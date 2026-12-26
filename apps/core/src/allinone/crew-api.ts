@@ -172,7 +172,7 @@ export const CREW_API_ROUTES: readonly ApiRoute[] = [
     if (typeof c.body.seatId === 'string') d.crewAccess!.cancelJoin(c.body.seatId);
     return { status: 200, body: { ok: true } };
   }),
-  command('/api/crew/free', ['desk', 'admin'], 'Frees the seat of a tablet, so another one can join.', (crew, c) => crew.freeSeat(c.actor, c.body.seatId)),
+  post('/api/crew/free', ['desk', 'admin'], 'Frees the seat of a tablet, so another one can join.', async (crew, c) => reply(await crew.freeSeat(c.actor, c.body.seatId))),
   post('/api/crew/join', [], 'A tablet joins the crew with the code of its join link.', (crew, c, d) => {
     const seatId = d.crewAccess!.joinSeat(c.body.token, c.device);
     if (!seatId || !crew.seatRole(seatId)) return no(crewRefusal('linkBad'));

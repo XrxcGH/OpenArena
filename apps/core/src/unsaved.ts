@@ -4,13 +4,17 @@
  * crash, or a watchdog kill then loses none of them: the next start puts them
  * in the log before it reads the state, so a stopped or ended match stays so and
  * the banner stays up. One file per event folder.
+ *
+ * A second file names what the disk refused and then did not let the log cut off again. Whoever asked was told that it
+ * was not saved, so the next start takes it out before anything reads the log.
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readFileSync, rmSync, truncateSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { validateEnvelope, type AnyEnvelope } from '@openarena/event-log';
-import { atomicWrite, atomicWriteLater, removeLater, type Line } from './folder.js';
+import { atomicWrite, atomicWriteLater, removeLater, type EventFolder, type Line } from './folder.js';
+import type { UncutEntries } from './log.js';
 
 /** The only events that act before the log has them. */
 export const SAFETY_TYPES: readonly string[] = ['desk.robot.stopAll', 'match.aborted', 'match.ended', 'emergency.raised', 'emergency.cleared', 'desk.emergency.called', 'desk.emergency.answered'];
@@ -18,8 +22,18 @@ export const SAFETY_TYPES: readonly string[] = ['desk.robot.stopAll', 'match.abo
 /** Names the newest event and its place: a refused save beside it may have moved it up. */
 const mark = (events: readonly AnyEnvelope[]): string | null => (events.length === 0 ? null : `${events.at(-1)!.seq}:${events.at(-1)!.id}`);
 
+/** The id of an entry's line, or '' for half a line. */
+function idOf(line: string): string {
+  try {
+    return String((JSON.parse(line) as { id?: unknown } | null)?.id ?? '');
+  } catch {
+    return '';
+  }
+}
+
 export class UnsavedFile {
   readonly file: string;
+  readonly #refusedFile: string;
   #onDisk: boolean;
   /** The last event in the file (see `mark`), or null when the file does not hold them all. */
   #through: string | null = null;
@@ -28,8 +42,42 @@ export class UnsavedFile {
   #working: Promise<void> | null = null;
 
   constructor(machineDir: string, eventDir: string) {
-    this.file = join(machineDir, `unsaved-${createHash('sha256').update(resolve(eventDir)).digest('hex').slice(0, 16)}.json`);
+    const id = createHash('sha256').update(resolve(eventDir)).digest('hex').slice(0, 16);
+    this.file = join(machineDir, `unsaved-${id}.json`);
+    this.#refusedFile = join(machineDir, `refused-${id}.json`);
     this.#onDisk = existsSync(this.file);
+  }
+
+  /** Notes the refused entries that are still in the log. Never rejects: the log tries again to cut them off meanwhile. */
+  keepRefused(uncut: UncutEntries, line: Line): Promise<void> {
+    return line.add(() => atomicWriteLater(this.#refusedFile, `${JSON.stringify(uncut)}\n`)).catch((err: Error) => console.error(`OpenArena could not note what the event log still has to take out: ${err.message}`));
+  }
+
+  /**
+   * At a start: cuts off the refused entries an earlier run could not. A stop saved with them is in the other file, and
+   * goes back in the log from there. Any other entry after them means that an older version went on, and then nothing is
+   * cut. Throws when the disk still refuses.
+   */
+  cutRefused(folder: EventFolder): void {
+    if (!existsSync(this.#refusedFile)) return;
+    let uncut: UncutEntries | null = null;
+    try {
+      uncut = JSON.parse(readFileSync(this.#refusedFile, 'utf8')) as UncutEntries;
+    } catch {
+      console.error('OpenArena could not read what the last run could not take out of the event log.');
+    }
+    if (uncut && Array.isArray(uncut.ids) && Number.isInteger(uncut.bytes) && uncut.bytes >= 0 && basename(String(uncut.file)) === uncut.file) {
+      const file = folder.path('logs', uncut.file);
+      const after = existsSync(file) ? readFileSync(file).subarray(uncut.bytes).toString('utf8') : '';
+      const refused = new Set(uncut.ids);
+      const held = new Set(this.read().map((ev) => ev.id));
+      const there = after.split('\n').map(idOf).filter((id) => id !== '');
+      if (there.some((id) => refused.has(id))) {
+        if (there.every((id) => refused.has(id) || held.has(id))) truncateSync(file, uncut.bytes);
+        else console.error('The event log still has entries that OpenArena said were not saved, because others follow them.');
+      }
+    }
+    rmSync(this.#refusedFile, { force: true });
   }
 
   /** What an earlier run left, oldest first. Anything that is not a whole safety event is left out. */

@@ -122,6 +122,7 @@ describe('a log that lost entries it had saved', () => {
       expect(await damage()).toMatchObject([{ lastGoodSeq: seq - 1, missingMatches: ['Q2'], backup: null }]);
       // Entered again, it is not missing any more.
       core!.append({ ...base, type: 'match.posted', data: { matchKey: 'Q2' } } as EnvelopeInput);
+      await core!.log.settled();
       expect(await damage()).toMatchObject([{ missingMatches: [] }]);
       await stop();
       expect(kept()).toBe(bytes);

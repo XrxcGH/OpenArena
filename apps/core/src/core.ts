@@ -36,7 +36,7 @@ import { createEventSwitch, type DeskEvents } from './desk/eventSwitch.js';
 import { fillEvent, type EventLibrary } from './desk/library.js';
 import { endServer, startLan, stopLan, trackConnections, type LanState } from './desk/lan.js';
 import { MachineStore } from './desk/machine.js';
-import { logTeams, settingsFromStored, syncSetup } from './desk/setupSync.js';
+import { countedLevel, logTeams, settingsFromStored, syncSetup, tierLabel } from './desk/setupSync.js';
 import { LoopLagMonitor, endsWithin } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
 import { BACKUP_EVERY_MS, BACKUP_SAYS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, restoreRuns, takeRestoreMarker, type BackupWritten, type SavedLog } from './allinone/backup.js';
@@ -283,6 +283,12 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   if (!(await hold.follow())) throw new CoreStartError('boot.folderInUse');
   const nowFn = options.now ?? (() => new Date());
   const loopbackIsDesk = options.loopbackIsDesk !== false;
+  const unsavedFile = new UnsavedFile(machine.dir, config.dataDir);
+  try {
+    unsavedFile.cutRefused(folder);
+  } catch (err) {
+    throw new CoreStartError('boot.folderNotWritable', err);
+  }
   let events: EventStore;
   try {
     events = new EventStore(folder);
@@ -306,8 +312,6 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   undo.push(() => access.close());
 
   const programs = new ProgramRegistry(PROFILES.map((p) => p.programId));
-  // What the last run could not log goes in the log before anything reads it: a stopped match never starts again by itself.
-  const unsavedFile = new UnsavedFile(machine.dir, config.dataDir);
   const defaultBackupDir = options.defaultBackupDir !== undefined ? options.defaultBackupDir : options.library && !options.demo ? join(dirname(options.library.root), 'backups') : null;
   /** Snapshots and backups: slow, and nothing waits for them but each other. */
   const slowLine = new Line();
@@ -325,6 +329,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       mode: 'live',
       fieldMode: lastFieldMode(folder, `openarena:${eventKey}`) ?? setup?.fieldSystemMode ?? null,
       programs,
+      // What the last run could not log goes in the log before anything reads it: a stopped match never starts again by itself.
       held: unsavedFile.read(),
       knownThrough: (stream) => known.logs.get(streamFileName(stream))?.throughSeq ?? 0,
       ...(options.now ? { now: options.now } : {}),
@@ -500,6 +505,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       },
       refused: (err, lost, moved) => {
         failed(err.cause ?? err);
+        if (log.uncut) void unsavedFile.keepRefused(log.uncut, machine.line);
         after = new Map();
         state = inView = withHeld();
         if (moved) bus.renumber(log.stream, log.lastSeq, log.held);
@@ -546,10 +552,12 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   playoffs = new Playoffs({ append, state: readable, now: nowFn, saved: () => log.settled() }, engine);
   const crewAccess = new CrewAccess({ machineDir: machine.dir, eventKey: () => engine.eventKey(), now: nowFn });
   undo.push(() => crewAccess.close());
+  /** Every entry, also those that still wait for the disk. A page is shown what is saved. */
+  const entries = (): readonly AnyEnvelope[] => (asking.getStore()?.reads ? log.all() : [...log.all(), ...log.waiting]);
   engine.crew = new Crew({
     state: readable,
     now: nowFn,
-    events: () => (asking.getStore()?.reads ? log.all() : [...log.all(), ...log.waiting]),
+    events: entries,
     saved: () => log.settled(),
     access,
     crewAccess,
@@ -592,9 +600,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   undo.push(() => robot.shutdown());
 
-  const afterSetupChange = () => syncSetup({ events, program, eventKey, state: readable, append, engine });
+  const afterSetupChange = () => syncSetup({ events, program, eventKey, state: readable, append, saved: () => log.settled(), engine });
   if (events.event?.eventKey === eventKey) {
     events.takeMode(state.mode);
+    const level = countedLevel(state);
+    if (level !== undefined) {
+      const recounted = state.scoring.recounts?.length ? log.all().flatMap((e) => (e.type === 'desk.settings.applied' && e.data.recount ? ((e.data.event ?? []) as Array<{ from: unknown }>).map(({ from }) => ({ from: String(from), at: e.at })) : [])).at(-1) : undefined;
+      events.takeLevel(level, tierLabel(engine), recounted);
+    }
     // A damaged log may have lost the newest list, so the file has the say then.
     if (log.damaged.length === 0) events.takeTeams(state.teams);
   }
@@ -754,7 +767,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   // An event still in setup shares the key "unconfigured" with every other one, so its backup would overwrite theirs.
   const canBackUp = (): boolean => !(home || (library && !events.setupComplete) || !backups.target());
   /** What the event log lost, and what people decided about it. */
-  const losses = (): LogDamage[] => withChoices(withMissing(log.damaged, known, state, () => log.all()), () => log.all());
+  const losses = (): LogDamage[] => withChoices(withMissing(log.damaged, known, readable(), entries), entries);
   let comparing = false;
   /** The backup folder did not answer at the start. Now it does, so the event is compared with its backups after all. */
   const compareAgain = (): void => {
@@ -854,6 +867,12 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
     logChange: (data) => void engine.writeDesk('desk.config.changed', data, data.byRole),
   };
+  /** Logs a change that is already in its own file. */
+  const fileChanged = (data: { section: string; byRole: string }): void => {
+    const request = asking.getStore();
+    if (request) request.fileFirst = true;
+    engine.writeDesk('desk.config.changed', data, data.byRole);
+  };
   const loss = { losses, log: (data: object & { byRole: string }) => void engine.writeDesk('desk.config.changed', data, data.byRole) };
   const apiDeps = {
     engine,
@@ -875,11 +894,11 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       await stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, nowFn());
       return [];
     },
-    configChanged: (section: string, byRole: string) => void engine.writeDesk('desk.config.changed', { section, byRole }, byRole),
+    configChanged: (section: string, byRole: string) => fileChanged({ section, byRole }),
     now: () => nowFn().getTime(),
     playoffs,
     loss,
-    yes: new TwoYes({ engine, loss, now: () => nowFn().getTime(), events: () => log.all(), setupChanged: afterSetupChange }),
+    yes: new TwoYes({ engine, loss, now: () => nowFn().getTime(), log, setupChanged: afterSetupChange }),
     pits: new Pits({ append, state: readable }, engine),
     crewAccess,
     day: new Day({ append, state: readable, now: nowFn }, engine),
@@ -1035,7 +1054,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
         const end = await savedOf(request);
         if (end.saved === 'all') return null;
         const { problems } = end.why as { problems?: Array<{ message: string }> };
-        if (!isDesk) return { status: 500, body: { ok: false, says: end.saved === 'part' ? says('aio.partlySaved') : 'OpenArena could not do that. Nothing was changed. Try again.', ...(problems ? { problems: problems.map((p) => p.message) } : {}) } };
+        if (!isDesk) return { status: 500, body: { ok: false, says: request.fileFirst ? says('log.savedNotLogged') : end.saved === 'part' ? says('aio.partlySaved') : 'OpenArena could not do that. Nothing was changed. Try again.', ...(problems ? { problems: problems.map((p) => p.message) } : {}) } };
         const why = !(end.why instanceof LogWriteError) ? 'OpenArena hit an error answering this request. Try again.' : request.fileFirst ? says('log.savedNotLogged') : end.saved === 'part' ? says('log.partlySaved') : end.why.message;
         return { status: 500, body: { ok: false, says: why } };
       });
@@ -1117,7 +1136,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     if (log.held.length > 0) {
       saveHeld();
       void keepHeld();
-    }
+    } else if (log.uncut) log.saveSoon();
     void keepStops();
     eventSwitch.retryUndo();
   }, options.saveRetryMs ?? SAVE_RETRY_MS);

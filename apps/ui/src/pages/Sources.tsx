@@ -101,9 +101,9 @@ export function SourcesPage({ state }: PageProps) {
                     <span className="badge err">Damaged</span> {n}
                   </div>
                 ))}
-                {setupRepairNotes(desk).map((n) => (
+                {setupRepairNotes(desk).map((n, i) => (
                   <div key={n}>
-                    <span className="badge warn">Event file damaged</span> {n}
+                    <span className="badge warn">{desk?.health?.setupRepairs?.[i]?.level ? 'Event level set back' : 'Event file damaged'}</span> {n}
                   </div>
                 ))}
                 {h.snapshotOk === false ? (

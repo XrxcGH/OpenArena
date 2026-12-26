@@ -113,6 +113,10 @@ describe('disk and certificate notices', () => {
     const missing = stubDesk({ setupRepairs: [{ file: 'teams.json', keptAs: null, fromLog: true }] });
     expect(flat(sources(missing))).toContain('The team list file, teams.json, was missing or empty');
     expect(bar(missing)).toContain('! Event file missing');
+    const level = stubDesk({ setupRepairs: [{ file: 'event.json', keptAs: null, fromLog: true, level: { was: 'DISTRICT CHAMP', now: 'REGIONAL OR DISTRICT' } }] });
+    expect(flat(sources(level))).toContain('so OpenArena uses REGIONAL OR DISTRICT again. If DISTRICT CHAMP is right, open Results and rankings and count the ranking again.');
+    expect(flat(sources(level))).not.toContain('Event file damaged');
+    expect(bar(level)).toContain('! Event level set back');
   });
 
   it('says a start file that failed loses no score', () => {

@@ -226,6 +226,7 @@ export const MESSAGES = {
   'setup.teamsRepaired': m('setup.teamsRepaired', 'The team list file, teams.json, was damaged, so OpenArena used the copy in the event log, which has no team notes.', 'Check the Teams page and type the notes again. The damaged file is kept in the event folder as {kept}.'),
   'setup.teamsLost': m('setup.teamsLost', 'The team list file, teams.json, was damaged, and the event log has no copy of it.', 'Enter the team list again on the Teams page. The damaged file is kept in the event folder as {kept}.'),
   'teams.changed': m('teams.changed', 'Someone else changed the team list while you were editing it, so your changes are not saved yet.', 'Add their changes to your list, check it, then press Save teams.'),
+  'setup.levelBack': m('setup.levelBack', 'The event settings file had the event level {was}, but every saved result is counted by {now}. The event log has probably lost the entry that changed it, so OpenArena uses {now} again.', 'If {was} is right, open Results and rankings and count the ranking again.'),
   'setup.eventMissing': m('setup.eventMissing', 'The event settings file, event.json, was missing or empty, so OpenArena used the copy in the event log.', 'Check the Event page.'),
 'setup.teamsMissing': m('setup.teamsMissing', 'The team list file, teams.json, was missing or empty, so OpenArena used the copy in the event log, which has no team notes.', 'Check the Teams page and type the notes again.'),
 'setup.saved': m('setup.saved', 'Saved.', ''),
