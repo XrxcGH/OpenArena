@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { allianceCountNow, officialCountNow, officialSelection, rollCallView, selectionChanges, selectionSettings, type OpenArenaState, type SelectionSettings as Values } from '@openarena/domain';
+import { allianceCountNow, officialCountNow, officialSelection, rollCallView, selectionChangesFrom, selectionSettings, type OpenArenaState, type SelectionSettings as Values } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { useAction } from '../allinone/client.js';
 import { Ico, mmss } from './stage.js';
@@ -17,7 +17,9 @@ function useSetting({ state, pack, act }: Props) {
   const s = selectionSettings(state, pack);
   const off = officialSelection(pack);
   const set = (change: Partial<Values>) => {
-    if (!act.busy) void act.run('/api/event/rules', { changes: selectionChanges(change) });
+    // Only what differs from this page, with what it was: another desk may have changed the rest.
+    const changes = selectionChangesFrom(s, change);
+    if (!act.busy && changes.length > 0) void act.run('/api/event/rules', { changes });
   };
   return { s, off, set };
 }

@@ -40,7 +40,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
   const themeLabel = `Switch to the ${theme === 'dark' ? 'light' : 'dark'} mode`;
   const emergencySays = state.alerts.emergency ? 'The emergency banner is up. Opens the dialog to clear it.' : 'Opens the dialog to raise the emergency banner.';
   const onField = Object.entries(state.matches.onField).filter((e): e is [string, string] => Boolean(e[1]));
-  const copySays = keptCopySays(desk.library);
+  const copySays = keptCopySays(desk.library, tz);
   const key = [mode, copySays, robotBadge, field.text, onField.map(([f, k]) => `${f}${k}${state.matches.byKey[k]?.state}`).join(), desk.app.experimental.ftcRobotControlUnverified].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
   // A program with no robot control (FRC): no robot badge, and the stop slot says what it does. Same slot, same press, no confirm.

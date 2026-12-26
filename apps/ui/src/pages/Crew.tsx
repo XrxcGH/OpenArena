@@ -6,7 +6,7 @@ import { crewPresets, isDeskOnly, moveOrder, moveWords, presetOf, scorersEach, s
 import { Icon } from '../shell/icons.js';
 import { Modal } from '../shell/Modal.js';
 import { Callout, UrlText } from '../shell/pageKit.js';
-import { get, useAction, usePoll } from './allinone/client.js';
+import { get, useAction, usePoll, type Reply } from './allinone/client.js';
 import { ReplyLine } from './allinone/parts.js';
 import { QrCode } from './Displays.js';
 import type { PageProps } from './index.js';
@@ -47,8 +47,9 @@ function Row({ title, sub, locked, children }: { title: string; sub?: string; lo
 export function CrewPage({ state }: PageProps) {
   const polled = usePoll('/api/crew', 2000);
   const act = useAction();
-  const [saved, setSaved] = useState<CrewView | null>(null);
-  const [undo, setUndo] = useState<{ words: string; setup: CrewSetup } | null>(null);
+  const [saved, setSaved] = useState<{ view: CrewView; at: number } | null>(null);
+  /** `after`: what this page saved. Undo is there only while the crew is still that. */
+  const [undo, setUndo] = useState<{ words: string; setup: CrewSetup; after: CrewSetup } | null>(null);
   const [pack, setPack] = useState<SeasonPack | null>(null);
   const [pin, setPin] = useState(false);
   const settings = state.event.settings;
@@ -56,29 +57,31 @@ export function CrewPage({ state }: PageProps) {
   useEffect(() => {
     void get('/api/pack').then((r) => setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null));
   }, [packId, state.event.rulesSeq]);
-  // The answer to a save is newer than the poll before it.
-  useEffect(() => setSaved(null), [polled]);
+  // The answer to a save is newer than a poll that was asked before it.
+  useEffect(() => setSaved((s) => (s && polled && (polled.askedAt as number) < s.at ? s : null)), [polled]);
+  const show = (next: CrewView) => setSaved({ view: next, at: performance.now() });
   const closePin = useCallback(() => setPin(false), []);
-  const view = saved ?? (polled?.ok ? (polled as unknown as CrewView) : null);
+  const view = saved?.view ?? (polled?.ok ? (polled as unknown as CrewView) : null);
 
   if (!settings) return <Callout>{says('aio.eventNotSetUp')}</Callout>;
   if (!view) return polled ? <ReplyLine reply={polled} /> : <h1 className="sr-only">Crew</h1>;
 
-  const save = async (setup: CrewSetup, words: string | null, names?: Record<string, string>) => {
+  const save = async (setup: CrewSetup, words: string | null, names?: { names: Record<string, string>; namesFrom: Record<string, string> }) => {
     const before = view.setup;
-    const r = await act.run('/api/crew/setup', { setup, ...(names ? { names } : {}) });
-    if (!r.ok) return false;
-    setSaved(r as unknown as CrewView);
-    setUndo(before && words ? { words, setup: before } : null);
+    const r = await act.run('/api/crew/setup', { setup, from: before, ...names });
+    if (!r.ok) return r;
+    const next = r as unknown as CrewView;
+    show(next);
+    if (!names) setUndo(before && words && next.setup && r.changed !== false ? { words, setup: before, after: next.setup } : null);
     act.clear();
-    return true;
+    return r;
   };
 
   // An event setting: the Event page has the same one, under Scoring.
   const saveFoulRecord = async (value: CrewView['foulRecord']) => {
-    const r = await act.run('/api/event/rules', { changes: [{ key: FOUL_RECORD, value }] });
+    const r = await act.run('/api/event/rules', { changes: [{ key: FOUL_RECORD, value, from: view.foulRecord }] });
     if (!r.ok) return;
-    setSaved({ ...view, foulRecord: value });
+    show({ ...view, foulRecord: value });
     setUndo(null);
     act.clear();
   };
@@ -181,13 +184,13 @@ export function CrewPage({ state }: PageProps) {
           </b>
           <small>Can change between matches</small>
         </p>
-        {undo ? (
+        {undo && JSON.stringify(undo.after) === JSON.stringify(setup) ? (
           <button type="button" className="btn" disabled={act.busy} onClick={() => void save(undo.setup, null)}>
             <Icon name="undo" size={18} /> {`Undo: back to ${undo.words}`}
           </button>
         ) : null}
       </div>
-      {deskOnly ? null : view.fields.map((f) => <FieldCrew key={f.fieldId} field={f} many={view.fields.length > 1} onNames={(names) => save(setup, null, names)} />)}
+      {deskOnly ? null : view.fields.map((f) => <FieldCrew key={f.fieldId} field={f} many={view.fields.length > 1} onNames={(names, namesFrom) => save(setup, null, { names, namesFrom })} onTurned={(rotation) => show({ ...view, fields: view.fields.map((x) => (x.fieldId === f.fieldId ? { ...x, rotation } : x)) })} />)}
       {pin ? <PinDialog set={view.pinSet} onClose={closePin} /> : null}
     </div>
   );
@@ -196,11 +199,24 @@ export function CrewPage({ state }: PageProps) {
 const headLine = (h: HeadJob) => (h.mode === 'desk' ? { text: 'AT THE DESK', tone: 'ok' as const } : h.holder === 'nobody' ? { text: 'NOBODY HAS THE JOB YET', tone: 'off' as const } : seatWords(h));
 
 /** One field: every tablet with its link and its join code, then who stands where, now and next. */
-function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNames: (names: Record<string, string>) => Promise<boolean> }) {
+function FieldCrew({ field, many, onNames, onTurned }: { field: Field; many: boolean; onNames: (names: Record<string, string>, from: Record<string, string>) => Promise<Reply>; onTurned: (rotation: Field['rotation']) => void }) {
   const act = useAction();
   const [join, setJoin] = useState<{ seat: JoinSeat; path: string } | null>(null);
   /** The names being typed; null while they are not edited. A poll never changes them. */
   const [names, setNames] = useState<Record<string, string> | null>(null);
+  /** The names when the typing began. */
+  const [namesFrom, setNamesFrom] = useState<Record<string, string>>({});
+  const saveNames = async () => {
+    // Only the ones typed here: another desk may have typed the others.
+    const mine = Object.keys(names!).filter((id) => names![id] !== namesFrom[id]);
+    const pick = (all: Record<string, string>) => Object.fromEntries(mine.map((id) => [id, all[id] ?? '']));
+    const r = await onNames(pick(names!), pick(namesFrom));
+    if (r.ok) return setNames(null);
+    if (r.code !== 'crewChanged') return;
+    const now = Object.fromEntries(field.referees.map((f) => [f.refereeId, (r.names as Record<string, string> | undefined)?.[f.refereeId] ?? '']));
+    setNames({ ...now, ...pick(names!) });
+    setNamesFrom(now);
+  };
   /** The working tablet somebody wants to free. */
   const [freeing, setFreeing] = useState<SeatView | null>(null);
   const closeFreeing = useCallback(() => setFreeing(null), []);
@@ -212,7 +228,11 @@ function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNa
     const r = await act.run('/api/crew/link', { seatId: seat.seatId });
     if (r.ok && typeof r.path === 'string') setJoin({ seat, path: r.path });
   };
-  const move = (kind: 'qualification' | 'playoff', by: number) => void act.run('/api/crew/rotation', { fieldId: field.fieldId, ...field.rotation, [kind]: field.rotation[kind] + by });
+  const turn = async (patch: Partial<Field['rotation']>) => {
+    const rotation = { ...field.rotation, ...patch };
+    if ((await act.run('/api/crew/rotation', { fieldId: field.fieldId, ...rotation, from: field.rotation })).ok) onTurned(rotation);
+  };
+  const move = (kind: 'qualification' | 'playoff', by: number) => void turn({ [kind]: field.rotation[kind] + by });
   const mayMove = field.head.mode === 'desk' || field.head.holder === 'you';
   const where = (list: Field['now'], refereeId: string) => list.find((p) => p.refereeId === refereeId)?.label ?? 'REST';
   return (
@@ -225,12 +245,16 @@ function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNa
               <button type="button" className="btn" onClick={() => setNames(null)}>
                 Cancel
               </button>
-              <button type="button" className="btn primary" onClick={() => void onNames(names).then((ok) => ok && setNames(null))}>
+              <button type="button" className="btn primary" onClick={() => void saveNames()}>
                 Save the names
               </button>
             </>
           ) : (
-            <button type="button" className="btn" onClick={() => setNames(Object.fromEntries(field.referees.map((r) => [r.refereeId, r.name ?? ''])))}>
+            <button type="button" className="btn" onClick={() => {
+                const now = Object.fromEntries(field.referees.map((r) => [r.refereeId, r.name ?? '']));
+                setNames(now);
+                setNamesFrom(now);
+              }}>
               Edit names
             </button>
           )
@@ -313,7 +337,7 @@ function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNa
                   <b>{moveOrder(field.now, field.rotation.direction)}</b>
                   {mayMove ? (
                     <span>
-                      <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/crew/rotation', { fieldId: field.fieldId, ...field.rotation, direction: field.rotation.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise' })}>
+                      <button type="button" className="btn" disabled={act.busy} onClick={() => void turn({ direction: field.rotation.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise' })}>
                         Turn it around
                       </button>
                     </span>

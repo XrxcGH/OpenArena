@@ -79,6 +79,12 @@ export function selectionChanges(set: Partial<SelectionSettings>): Array<{ key: 
   return Object.entries(out).flatMap(([key, value]) => (value === undefined ? [] : [{ key: `selection.${key}`, value }]));
 }
 
+/** The ones of `set` that differ from `shown`, each with the value it had there. */
+export function selectionChangesFrom(shown: SelectionSettings, set: Partial<SelectionSettings>): Array<{ key: string; value: number | string; from?: number | string }> {
+  const was = new Map(selectionChanges(shown).map((c) => [c.key, c.value]));
+  return selectionChanges(set).filter((c) => c.value !== was.get(c.key)).map((c) => ({ ...c, from: was.get(c.key) }));
+}
+
 /** G6: may an alliance invite a captain below it whose own time ran out? Not in FRC, unless this event says so. */
 export function skippedCaptainsAllowed(state: Pick<OpenArenaState, 'event'>, pack: Pack): boolean {
   return selectionSettings(state, pack).skippedCaptains;

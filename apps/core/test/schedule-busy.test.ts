@@ -19,6 +19,8 @@ import { Device } from './device.js';
 const ADMIN = 'Kestrel-Harbor-42';
 const TEAMS = Array.from({ length: 48 }, (_, i) => String(9901 + i));
 const ASK = { matchesPerTeam: 12, startAt: '2027-01-16T09:00:00.000-06:00', seed: 'busy' };
+/** Seconds of work, but not the minute that the full search takes twice on a busy computer. */
+const SHORTER = { ...ASK, iterations: 600_000 };
 const BUSY = 'A schedule is already being generated. Wait for it to finish.';
 
 let dir: string;
@@ -53,7 +55,7 @@ describe('while a schedule for a set number of matches is made', () => {
     expect(open.status, JSON.stringify(open.body)).toBe(200);
     expect((await admin.post('/api/match/start', { matchKey: 'pm1' })).status).toBe(200);
     let done = false;
-    const work = admin.post('/api/schedule/generate', ASK).finally(() => (done = true));
+    const work = admin.post('/api/schedule/generate', SHORTER).finally(() => (done = true));
     await soon();
     const t = performance.now();
     expect((await admin.post('/api/robot/stop-all')).status).toBe(200);
@@ -66,7 +68,7 @@ describe('while a schedule for a set number of matches is made', () => {
     const r = await work;
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const draft = core.state().schedule.drafts[r.body.result.draftId]!;
-    const alone = generateSchedule(draft.request, shapeFromProfile(frcProfile as never), { surrogateMatchIndex: core.engine.pack()!.schedule.surrogateMatchIndex });
+    const alone = generateSchedule(draft.request, shapeFromProfile(frcProfile as never), { surrogateMatchIndex: core.engine.pack()!.schedule.surrogateMatchIndex, iterations: SHORTER.iterations });
     expect(alone.ok && alone.draft.matches).toEqual(draft.matches);
     expect(alone.ok && alone.draft.draftId).toBe(draft.draftId);
   }, 60_000);

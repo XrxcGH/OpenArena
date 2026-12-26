@@ -5,7 +5,7 @@
  */
 
 import { sendPress } from '../../../desktop/src/stopLoop.js';
-import { coreNow } from './coreClock.js';
+import { coreNow, coreTimeKnown } from './coreClock.js';
 import { createStore } from './store.js';
 
 /** How many presses of this page have no answer yet. The bar at the top (shell/StopWaiting.tsx) shows while there is one. */
@@ -15,14 +15,17 @@ export const ownPresses = new Set<string>();
 
 /** The core's answer. */
 export async function sendStopAll(): Promise<unknown> {
-  // In the core's time, which it compares with its own start and with the starts of the matches.
-  const press = { id: crypto.randomUUID(), at: Math.round(coreNow()) };
-  ownPresses.add(press.id);
   const app = globalThis.window?.openarena?.desktop?.stopAll;
+  // In the core's time, which it compares with its own start and with the starts of the matches. The desktop app runs on
+  // the core's computer. Another computer's own clock could make this press look older than the match it must stop.
+  const at = Math.round(coreNow());
+  // A page on plain http has no randomUUID.
+  const press = { id: crypto.randomUUID?.() ?? `${at}-${Math.random()}`, at };
+  ownPresses.add(press.id);
   void app?.press(press).catch(() => undefined);
   let waited = false;
   try {
-    return await sendPress<unknown>(press, {
+    return await sendPress<unknown>(app || coreTimeKnown() ? press : { ...press, at: null }, {
       origin: () => '',
       gone: () => false,
       read: (status, body) => {

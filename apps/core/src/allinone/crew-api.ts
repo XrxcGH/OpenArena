@@ -154,7 +154,10 @@ export const CREW_API_ROUTES: readonly ApiRoute[] = [
   },
   post('/api/crew/setup', ['admin'], 'Saves the referee crew of this event.', async (crew, c) => {
     const r = await crew.saveSetup(c.actor, c.body);
-    return r.ok ? crewView(crew, c) : no(r);
+    if (!r.ok) return no(r);
+    const v = crewView(crew, c);
+    // False when it was so already: then the page has nothing of its own to undo.
+    return { ...v, body: { ...(v.body as object), changed: r.events.some((e) => e.type === 'desk.crew.set') } };
   }),
   { method: 'POST', path: '/api/crew/pin', roles: ['admin'], loopbackOnly: false, says: 'Sets the head referee PIN.', handle: (d, c) => withCrew(d, () => setPin(d, c)) },
   command('/api/crew/places', HEAD, 'Changes who stands where (head referee).', (crew, c) => crew.setPlaces(c.actor, c.body)),

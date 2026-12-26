@@ -6,7 +6,7 @@ import { setupKey, useKept } from '../lib/kept.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Callout, Card, Segmented, Switch, UrlText } from '../shell/pageKit.js';
 import { Problems } from '../shell/Modal.js';
-import { certificateNote } from '../shell/status.js';
+import { certificateNote, dayOf } from '../shell/status.js';
 import { notify } from '../shell/toast.js';
 import type { PageProps } from './index.js';
 
@@ -242,11 +242,11 @@ function CertificateSteps() {
         <dt>Server fingerprint (SHA-256)</dt>
         <dd className="fingerprint">{tls.serverFingerprint}</dd>
         <dt>Server certificate good until</dt>
-        <dd className="mono">{tls.expiresAt ? new Date(tls.expiresAt).toLocaleDateString() : 'Unknown'}</dd>
+        <dd className="mono">{tls.expiresAt ? dayOf(tls.expiresAt, desk) : 'Unknown'}</dd>
         {tls.authorityExpiresAt ? (
           <>
             <dt>Certificate good until</dt>
-            <dd className="mono">{new Date(tls.authorityExpiresAt).toLocaleDateString()}</dd>
+            <dd className="mono">{dayOf(tls.authorityExpiresAt, desk)}</dd>
           </>
         ) : null}
       </dl>

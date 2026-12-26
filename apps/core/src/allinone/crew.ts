@@ -124,6 +124,7 @@ const no = (code: CrewRefusalCode, fill: Record<string, string | number> = {}, p
 const done = <T>(events: AnyEnvelope[] = [], body?: T, text?: string): CommandResult<T> => ({ ok: true, events, ...(body !== undefined ? { body } : {}), ...(text ? { says: text } : {}) });
 const has = (a: Actor, ...roles: Actor['roles'][number][]): boolean => roles.some((r) => a.roles.includes(r));
 const words = (v: unknown): string => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');
+const same = (a: unknown, b: unknown): boolean => canonicalize(a ?? null) === canonicalize(b ?? null);
 const clockOf = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 3600 ? v : null);
 const kindOf = (v: unknown): FoulKind | null => (v === 'minor' || v === 'major' ? v : null);
 const placeWith = (places: Readonly<Record<string, string | null>>, refereeId: string): string | null => Object.keys(places).find((p) => places[p] === refereeId) ?? null;
@@ -498,6 +499,11 @@ export class Crew {
     if (problems.length > 0) return no('badInput', { problem: problems[0]! }, problems);
     const setup = cleanSetup(input.setup as CrewSetup);
     const before = this.setup;
+    // A page sends the setup and the names it started from, so it never puts back what another desk changed since.
+    const moved = input.from !== undefined && !same(input.from, before) && !same(setup, before);
+    const namesFrom = (input.namesFrom ?? {}) as Input;
+    const renamed = given.some(([id, n]) => id in namesFrom && words(namesFrom[id]) !== (this.#names[id] ?? '') && words(n) !== (this.#names[id] ?? ''));
+    if (moved || renamed) return { ...no('crewChanged'), body: { setup: before, names: this.#names } };
     const events: AnyEnvelope[] = [];
     if (!before || canonicalize(before) !== canonicalize(setup)) {
       const open = s.fields.map((f) => this.#openOn(f.fieldId)).find((r) => r !== null);
@@ -540,6 +546,7 @@ export class Crew {
     if (refused) return refused;
     const problem = rotationProblem(input);
     if (problem) return no('badInput', { problem });
+    if (input.from !== undefined && !same(input.from, this.#rotation(field.fieldId))) return no('crewChanged');
     return done([this.#write('desk.crew.rotationSet', { fieldId: field.fieldId, qualification: input.qualification, playoff: input.playoff, direction: input.direction ?? this.#rotation(field.fieldId).direction, byRole: this.#headRole() }, this.#headRole())]);
   }
 

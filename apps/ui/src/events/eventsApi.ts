@@ -7,6 +7,7 @@
 import { says, type EventDeleteDetails, type EventLibraryInfo, type EventSummary } from '@openarena/domain';
 import { fetchDesk, post, type PostResult } from '../desk.js';
 import { clearKept } from '../lib/kept.js';
+import { readSignal } from '../lib/link.js';
 import { withSignIn } from '../lib/signInAsk.js';
 import { notify } from '../shell/toast.js';
 
@@ -18,7 +19,7 @@ export interface EventsList {
 /** The full list. It reads every event folder, so it is fetched when the home or a dialog opens, never on a poll. */
 export async function fetchEvents(signal?: AbortSignal): Promise<EventsList> {
   const { status, body } = await withSignIn(async () => {
-    const res = await fetch('/api/events', { cache: 'no-store', credentials: 'same-origin', ...(signal ? { signal } : {}) });
+    const res = await fetch('/api/events', { cache: 'no-store', credentials: 'same-origin', signal: readSignal(signal) });
     const body = (await res.json()) as Partial<EventsList> & { signIn?: string };
     return { status: res.status, body, signIn: body.signIn };
   });
@@ -29,7 +30,7 @@ export async function fetchEvents(signal?: AbortSignal): Promise<EventsList> {
 /** What deleting an event would lose, and its newest backup, for the delete dialog. */
 export async function fetchDeleteDetails(id: string, signal?: AbortSignal): Promise<EventDeleteDetails> {
   const { status, body } = await withSignIn(async () => {
-    const res = await fetch(`/api/events/details?id=${encodeURIComponent(id)}`, { cache: 'no-store', credentials: 'same-origin', ...(signal ? { signal } : {}) });
+    const res = await fetch(`/api/events/details?id=${encodeURIComponent(id)}`, { cache: 'no-store', credentials: 'same-origin', signal: readSignal(signal) });
     const body = (await res.json()) as { details?: EventDeleteDetails; signIn?: string };
     return { status: res.status, body, signIn: body.signIn };
   });

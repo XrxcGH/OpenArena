@@ -34,10 +34,10 @@ export function compareSays(c: BackupCompare, event: 'The open event' | 'This ev
 export const KEPT_COPY = 'KEPT COPY';
 
 /** What that word means and since when, for its tooltip. Null for any other event. */
-export function keptCopySays(library: EventLibraryInfo | undefined): string | null {
+export function keptCopySays(library: EventLibraryInfo | undefined, timeZone?: string): string | null {
   const copy = library?.keptCopy;
   if (!copy) return null;
-  return `${says('events.copyOpen')}${copy.at ? ` Restore on ${when(copy.at)}.` : ''}`;
+  return `${says('events.copyOpen')}${copy.at ? ` Restore on ${when(copy.at, timeZone)}.` : ''}`;
 }
 
 /** The window title (taskbar and Alt+Tab). `page` is empty outside the working pages. */

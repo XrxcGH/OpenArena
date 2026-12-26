@@ -6,6 +6,7 @@
 
 import { DISK_LOW_BYTES, MATCH_STATE_TONE, lossOpen, matchShort, message, says, type DeskInfo, type MatchState, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
 import { coreNow } from '../lib/coreClock.js';
+import { eventTimeToIso } from '../lib/time.js';
 
 export type Tone = 'ok' | 'info' | 'warn' | 'err' | 'off';
 
@@ -121,7 +122,8 @@ export function setupRepairNotes(desk: DeskInfo | null): string[] {
 /** The desk plans for a new certificate from this long before it is made, or as soon as it falls before the event ends. */
 const CERT_WARN_MS = 30 * 86_400_000;
 
-const day = (iso: string) => new Date(iso).toLocaleDateString();
+/** The date by the event's clock. */
+export const dayOf = (at: string | number, desk: DeskInfo | null) => new Date(at).toLocaleDateString(undefined, { timeZone: desk?.event?.timeZone || undefined });
 
 /** The sentence for a certificate that took the place of another one. */
 const newCertificate = (desk: DeskInfo) => says(desk.lan.tls.authorityWhy === 'upgraded' ? 'net.certUpgraded' : desk.lan.tls.authorityWhy === 'lost' ? 'net.certLost' : 'net.certNew');
@@ -130,13 +132,13 @@ const newCertificate = (desk: DeskInfo) => says(desk.lan.tls.authorityWhy === 'u
 export function certificateNote(desk: DeskInfo | null, now = coreNow()): string | null {
   const tls = desk?.lan?.tls;
   if (desk && tls?.authorityReplacedAt) return newCertificate(desk);
-  if (tls?.oldAuthorityUntil) return says('net.certOldUntil').replace('{date}', day(tls.oldAuthorityUntil));
-  if (tls?.authorityHeld && tls.authorityExpiresAt) return says('net.certHeld').replace('{date}', day(tls.authorityExpiresAt));
+  if (tls?.oldAuthorityUntil) return says('net.certOldUntil').replace('{date}', dayOf(tls.oldAuthorityUntil, desk));
+  if (tls?.authorityHeld && tls.authorityExpiresAt) return says('net.certHeld').replace('{date}', dayOf(tls.authorityExpiresAt, desk));
   if (!tls?.authorityRenewsAt) return null;
   const renews = Date.parse(tls.authorityRenewsAt);
-  const eventEnds = desk?.event?.endDate ? Date.parse(`${desk.event.endDate}T23:59:59`) : NaN;
+  const eventEnds = desk?.event?.endDate ? Date.parse(eventTimeToIso(`${desk.event.endDate}T23:59`, desk.event.timeZone || undefined) ?? '') : NaN;
   const soon = renews - now < CERT_WARN_MS || (eventEnds >= now && renews <= eventEnds);
-  return soon ? says('net.certRenewsSoon').replace('{date}', new Date(renews).toLocaleDateString()) : null;
+  return soon ? says('net.certRenewsSoon').replace('{date}', dayOf(renews, desk)) : null;
 }
 
 export interface DeskFault {

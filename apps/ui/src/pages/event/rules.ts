@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RuleValue, SettingArea, SettingRow } from '@openarena/domain';
 import { isChanged, settingWords } from '@openarena/domain';
-import { get, post } from '../allinone/client.js';
+import { linkDown } from '../../lib/link.js';
+import { getOnce, post } from '../allinone/client.js';
 
 export type Draft = Record<string, RuleValue | null>;
 export interface UndoStep {
@@ -63,6 +64,9 @@ export function resetList(rows: readonly SettingRow[], areas?: readonly SettingA
   return { back: changed.filter(free), locked: changed.filter((r) => !free(r)) };
 }
 
+/** The values of these settings now. */
+const valuesOf = (rows: readonly SettingRow[], keys: string[]): Draft => Object.fromEntries(rows.filter((r) => keys.includes(r.key)).map((r) => [r.key, r.value]));
+
 export interface Rules {
   rows: SettingRow[] | null;
   /** Why the list cannot be read. */
@@ -95,11 +99,14 @@ export function useRules(): Rules {
   now.current.rows = rows;
   now.current.draft = draft;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** What each value was when it was changed here. The core refuses a change of a value that another desk changed since. */
+  const from = useRef<Draft>({});
 
   const read = useCallback(async () => {
-    const r = await get('/api/event/rules');
+    if (linkDown.get()) return;
+    const r = await getOnce('/api/event/rules');
     // An answer from before a save would put the old values back for a moment.
-    if (now.current.busy) return;
+    if (now.current.busy || linkDown.get()) return;
     if (r.ok) {
       setRows(r.settings as SettingRow[]);
       setProblem(null);
@@ -121,24 +128,37 @@ export function useRules(): Rules {
     now.current.busy = false;
     setSaving(false);
     if (!r.ok && r.ask === 'keepTimes') setAsked({ path, values, body, isUndo });
+    if (r.code === 'settingsChanged') {
+      // The refusal says what it is now, so trying again is a choice.
+      const fresh = await getOnce('/api/event/rules');
+      if (fresh.ok) {
+        setRows(fresh.settings as SettingRow[]);
+        from.current = valuesOf(fresh.settings as SettingRow[], Object.keys(from.current));
+      }
+    }
     if (!r.ok) return r.status === 0 ? 'NO ANSWER FROM OPENARENA' : (r.says ?? 'NOT SAVED');
     const after = r.settings as SettingRow[];
     setRows(after);
+    // A new event level moves its bonuses too.
+    from.current = { ...from.current, ...valuesOf(after, Object.keys(from.current).filter((k) => k in values || (k.startsWith('goal.') && 'event.tier' in values))) };
     // Only what is still as it was sent: a press made while it was on its way stays.
     setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => !(k in values) || values[k] !== v)));
-    const step = undoStep(before, after, values);
+    // A value that another desk had set to the same already is not this page's to take back.
+    const changed = r.changed as string[] | undefined;
+    const step = undoStep(before, after, changed ? Object.fromEntries(Object.entries(values).filter(([k]) => changed.includes(k))) : values);
     if (isUndo) setSteps((s) => s.slice(0, -1));
     else if (step) setSteps((s) => [...s.slice(-19), step]);
     return null;
   }, []);
 
-  const listOf = (values: Draft) => ({ changes: Object.entries(values).map(([key, value]) => ({ key, value })) });
+  const shownNow = (key: string) => now.current.rows?.find((r) => r.key === key)?.value;
+  const listOf = (values: Draft, was: Draft = {}) => ({ changes: Object.entries(values).map(([key, value]) => ({ key, value, from: key in was ? was[key] : shownNow(key) })) });
 
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     if (now.current.busy || Object.keys(now.current.draft).length === 0) return;
-    setNotSaved(await send('/api/event/rules', now.current.draft, listOf(now.current.draft)));
+    setNotSaved(await send('/api/event/rules', now.current.draft, listOf(now.current.draft, from.current)));
   }, [send]);
   // Leaving the page saves what is still waiting.
   useEffect(() => () => {
@@ -159,6 +179,7 @@ export function useRules(): Rules {
     set: (key, value) => {
       setNotSaved(null);
       const saved = rows?.find((r) => r.key === key)?.value;
+      if (!(key in now.current.draft) && saved !== undefined) from.current[key] = saved;
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
         timer.current = null;
@@ -170,7 +191,7 @@ export function useRules(): Rules {
       });
     },
     apply: async (values, more) => send('/api/event/rules', values, { ...listOf(values), ...more }),
-    fix: async (key, value, more) => send('/api/event/rules/fix', { [key]: value }, { change: { key, value }, ...more }),
+    fix: async (key, value, more) => send('/api/event/rules/fix', { [key]: value }, { change: { key, value, from: shownNow(key) }, ...more }),
     undoLast: () => {
       const last = steps.at(-1);
       if (!last) return;

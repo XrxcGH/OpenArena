@@ -39,8 +39,8 @@ export const list = (n: readonly number[]) => (n.length > 1 ? `${n.slice(0, -1).
 /** False for a moment after `key` changes, so the second half of a double tap does not press what just came up there. */
 export function useSettled(key: unknown, ms = 400): () => boolean {
   const at = useRef({ key, t: 0 });
-  if (at.current.key !== key) at.current = { key, t: Date.now() };
-  return () => Date.now() - at.current.t >= ms;
+  if (at.current.key !== key) at.current = { key, t: performance.now() };
+  return () => performance.now() - at.current.t >= ms;
 }
 
 /** The dark panel on the left: who, their teams, the clock, and the buttons that fit this moment. */

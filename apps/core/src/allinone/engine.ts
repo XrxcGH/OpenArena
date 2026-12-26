@@ -93,7 +93,7 @@ import { stoppedHere } from '../robot.js';
 import type { Crew } from './crew.js';
 
 /** Why a scorer entry or heartbeat was refused, so the tablet knows to wait, hold, or sign in. `confirm`: a correction or a desk commit that may be sent again to confirm it. */
-export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm' | 'newerValue' | 'headSetIt' | CrewRefusalCode;
+export type RefusalCode = 'stationTaken' | 'staleEntry' | 'notScoring' | 'entriesClosed' | 'earlierRun' | 'unknownStation' | 'unknownMatch' | 'badEntry' | 'confirm' | 'newerValue' | 'headSetIt' | 'pitsChanged' | CrewRefusalCode;
 
 export type CommandResult<T = unknown> =
   | { ok: true; events: AnyEnvelope[]; body?: T; says?: string }
@@ -535,6 +535,8 @@ export class Engine {
     const draft = typeof input.draftId === 'string' ? this.state.schedule.drafts[input.draftId] : undefined;
     if (!draft) return refuse('There is no draft with that id. Generate a schedule first.', 404);
     const level = draft.request.level;
+    const { latestDraftId } = this.state.schedule;
+    if (latestDraftId && latestDraftId !== input.draftId && this.state.schedule.drafts[latestDraftId]?.request.level === level) return refuse('Another desk made a newer draft. Look at it before you publish.');
     if (this.state.schedule.publishedLevels.includes(level)) return refuse(`A ${level} schedule is already published.`);
     // The Event page locks its values with this publish, so the schedule must be made with them. A number typed for this one schedule stays.
     const now = this.#scheduleSettings();
@@ -569,8 +571,8 @@ export class Engine {
    */
   editSchedule(
     actor: Actor,
-    input: { kind?: unknown; matchKey?: unknown; team?: unknown; replacement?: unknown; counts?: unknown; surrogate?: unknown; reason?: unknown; dryRun?: unknown },
-  ): CommandResult<{ matchKeys: string[]; notes: string[]; dryRun: boolean }> {
+    input: { kind?: unknown; matchKey?: unknown; team?: unknown; replacement?: unknown; counts?: unknown; surrogate?: unknown; reason?: unknown; dryRun?: unknown; seen?: unknown },
+  ): CommandResult<{ matchKeys: string[]; notes: string[]; dryRun: boolean; seen?: number }> {
     if (!has(actor, 'admin')) return refuse(says('auth.needRole'), 403);
     const gate = this.#scoringGate();
     if (gate) return gate;
@@ -588,6 +590,9 @@ export class Engine {
     const replacement = text(input.replacement) || null;
     const reason = (typeof input.reason === 'string' ? input.reason.trim() : '').slice(0, 200);
     const dryRun = input.dryRun === true;
+    // How many changes the schedule had at the preview. With more of them now, the preview showed something else.
+    const seen = (state.schedule.edits ?? []).length;
+    if (!dryRun && input.seen !== undefined && input.seen !== seen) return refuse('Another desk changed the schedule after this preview. Preview it again.');
     if (!dryRun && reason.length < 3) return refuse('Give a reason. It goes in the log with the change.', 422);
     const records = state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => r.match.level === 'qualification').map((r) => ({ ...r, match: { ...r.match, sides: sidesPlayed(r.match.sides, state.scoring.results[r.match.matchKey]) } }));
     const draft = state.schedule.latestDraftId ? state.schedule.drafts[state.schedule.latestDraftId] : undefined;
@@ -621,7 +626,7 @@ export class Engine {
     const pit = kind === 'withdraw' ? freePitOf(pits, team).says : kind === 'putBack' || kind === 'lateTeam' ? givePitBack(pits, team).says : null;
     if (pit) plan.notes.push(pit);
     if (dryRun) {
-      return { ok: true, events: [], body: { matchKeys, notes: plan.notes, dryRun: true }, says: [plan.says, ...plan.notes, 'Nothing has changed yet. Apply makes the change.'].join(' ') };
+      return { ok: true, events: [], body: { matchKeys, notes: plan.notes, dryRun: true, seen }, says: [plan.says, ...plan.notes, 'Nothing has changed yet. Apply makes the change.'].join(' ') };
     }
     const byRole = byOf(actor, ['admin']);
     const events: AnyEnvelope[] = [];

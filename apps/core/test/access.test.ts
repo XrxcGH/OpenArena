@@ -55,6 +55,14 @@ describe('the admin code and lockouts', () => {
   });
 });
 
+it("says when a lock ends by the event's clock, wherever this computer thinks it is", async () => {
+  const a = new AccessStore(new MachineStore(join(dir, 'zone')), now, async () => {}, { timeZone: () => 'Asia/Kolkata' });
+  await a.setCode(CODE);
+  for (let i = 0; i < 5; i += 1) await a.check('deviceZZZZZZZZZZZZZZ', 'wrong');
+  const r = await a.check('deviceZZZZZZZZZZZZZZ', 'wrong');
+  expect(!r.ok && r.says).toContain(new Date(a.lockouts()[0]!.until).toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata' }));
+});
+
 describe('limits across devices', () => {
   it('slows sign-in for the whole network after too many misses from many devices, until the admin clears it', async () => {
     const waits: number[] = [];

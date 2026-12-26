@@ -288,6 +288,13 @@
 }
 
 /* ---------------------------------------------------------------- standby (core unreachable) */
+.link-part {
+  display: contents;
+}
+.link-part[hidden],
+html[data-link-lost] .modal-backdrop {
+  display: none;
+}
 .standby {
   display: grid;
   place-content: center;

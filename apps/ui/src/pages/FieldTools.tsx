@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
+import { useDesk } from '../desk.js';
 import { keyField, keyFields, keySettingsStore, keysPausedStore, setKeySettings } from '../lib/fieldKeys.js';
 import { padLearnStore, padPageOpenStore, padStatusStore, padStatusWords, padTestStore } from '../lib/gamepad.js';
+import { coreNow } from '../lib/coreClock.js';
 import { useStore } from '../lib/store.js';
+import { stampOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { KeyTable, useStopKeyLine, useStopLabel } from '../shell/FieldKeys.js';
 import { Callout, Card, Switch } from '../shell/pageKit.js';
@@ -56,12 +59,14 @@ export function FieldToolsPage({ state }: PageProps) {
 const MODIFIER_CODES = new Set(['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'NumLock']);
 const LEARN_TIMEOUT_MS = 10_000;
 
-function timeWords(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+function timeWords(at: number, timeZone: string | undefined): string {
+  // The desktop app counts by this computer's clock.
+  return stampOf(at + coreNow() - Date.now(), timeZone);
 }
 
 function StopKeySection({ label }: { label: string }) {
   const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop?.stopKey;
+  const tz = useDesk().desk.event?.timeZone || undefined;
   const [snap, setSnap] = useState<OpenArenaStopKeySnapshot | null>(null);
   const [learning, setLearning] = useState(false);
   const [quiet, setQuiet] = useState(false);
@@ -128,7 +133,7 @@ function StopKeySection({ label }: { label: string }) {
         </p>
         {last && last.mode === 'test' ? (
           <p className="ft-press" role="status">
-            Pressed at {timeWords(last.at)}. OpenArena was {last.focused ? 'in front' : 'behind another window'}.
+            Pressed at {timeWords(last.at, tz)}. OpenArena was {last.focused ? 'in front' : 'behind another window'}.
           </p>
         ) : null}
         <div className="actions">
@@ -155,7 +160,7 @@ function StopKeySection({ label }: { label: string }) {
         </p>
         {last && last.mode === 'armed' ? (
           <p className="ft-press" role="status">
-            {timeWords(last.at)}: {last.says}
+            {timeWords(last.at, tz)}: {last.says}
           </p>
         ) : null}
         <div className="actions">

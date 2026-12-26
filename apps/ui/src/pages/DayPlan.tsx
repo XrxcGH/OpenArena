@@ -48,34 +48,49 @@ function useSame<T>(value: T): T {
   return kept.current.value;
 }
 
+interface DayJob {
+  plan: DayPlan;
+  change: string;
+  rev: number;
+}
+
 /**
  * The plan and its changes. A change shows at once and is saved behind it, one
  * at a time. One that could not be sent stays on the page until it is.
  */
-function useSavedPlan(saved: SavedDay | undefined, tell: (text: string) => void) {
+function useSavedPlan(saved: SavedDay | undefined, tell: (text: string) => void, eventKey: string) {
   const [reply, setReply] = useState<SavedDay | null>(null);
   const [local, setLocal] = useState<DayPlan | null>(null);
   const [unsent, setUnsent] = useState(false);
   const day = useSame(reply && reply.rev > (saved?.rev ?? 0) ? reply : saved);
   const rev = useRef(0);
   rev.current = day?.rev ?? 0;
-  const waiting = useRef<{ plan: DayPlan; change: string } | null>(null);
+  /** `rev`: the plan this one was made from, so a change that waits never covers one of another desk. */
+  const waiting = useRef<DayJob | null>(null);
+  /** Sent, and no answer came: it may be saved. It goes again before a newer change, so that one is not taken for a clash. */
+  const doubt = useRef<DayJob | null>(null);
+  /** The last plan this window saved. Undo is only for that one. */
+  const [mine, setMine] = useKept<number | null>(`dayMine|${eventKey}`, () => null);
   const busy = useRef(false);
   const send = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
     while (waiting.current) {
-      const job = waiting.current;
-      const r = await post('/api/day/save', { ...job, rev: rev.current });
+      const again = doubt.current;
+      const job = again ?? waiting.current;
+      const r = await post('/api/day/save', job);
+      doubt.current = r.status === 0 ? job : null;
       if (r.ok) {
         const next = r.day as SavedDay;
         rev.current = next.rev;
         setReply(next);
+        // No `seq`: it was saved already, by the copy that had no answer or by another desk that chose the same.
+        if (r.seq !== null || (again && next.rev === job.rev + 1)) setMine(next.rev);
         setUnsent(false);
         if (waiting.current === job) {
           waiting.current = null;
           setLocal(null);
-        }
+        } else if (waiting.current) waiting.current.rev = next.rev;
       } else if (r.status === 0 || r.status === 401 || r.status === 403) {
         setUnsent(true);
         break;
@@ -90,13 +105,13 @@ function useSavedPlan(saved: SavedDay | undefined, tell: (text: string) => void)
   }, [tell]);
   const change = useCallback(
     (what: string, plan: DayPlan) => {
-      waiting.current = { plan, change: what };
+      waiting.current = { plan, change: what, rev: waiting.current?.rev ?? rev.current };
       setLocal(plan);
       void send();
     },
     [send],
   );
-  return { day, plan: local ?? day?.plan ?? null, unsent, change, retry: () => void send(), took: setReply };
+  return { day, plan: local ?? day?.plan ?? null, unsent, change, mine: mine !== null && mine === day?.rev, retry: () => void send(), took: setReply };
 }
 
 type Tab = 'today' | 'ask' | 'awards' | 'print' | number;
@@ -109,7 +124,7 @@ export function DayPlanPage({ state }: PageProps) {
   const event = desk.event;
   const published = state.schedule.publishedLevels.includes('qualification');
   const tell = useCallback((text: string) => toast(text, 'err'), [toast]);
-  const { day, plan: savedPlan, unsent, change: save, retry, took } = useSavedPlan(state.schedule.day, tell);
+  const { day, plan: savedPlan, unsent, change: save, retry, took, mine } = useSavedPlan(state.schedule.day, tell, event?.eventKey ?? '');
   const listed = state.teams.order.length;
 
   // Before MAKE MY DAY the answers are kept in this window.
@@ -335,7 +350,7 @@ export function DayPlanPage({ state }: PageProps) {
                 {lost > 0 ? `See ways to keep ${goal}` : 'See ways'}
               </button>
             ) : null}
-            {day?.previous && !published && !fixes && !unsent ? (
+            {day?.previous && mine && !published && !fixes && !unsent ? (
               <button type="button" className="day-ghost" title={day.change} onClick={() => save('Undo', day.previous!)}>
                 <DayIcon name="undo" size={18} /> {day.change === 'Undo' ? 'Do it again' : lost > 0 || none || day.draftId ? 'Undo' : `Undo: ${day.change}`}
               </button>

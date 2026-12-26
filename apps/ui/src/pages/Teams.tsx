@@ -160,16 +160,19 @@ export function TeamImport({ next, nav, children }: { next?: () => void; nav?: R
     };
   }, [toast]);
   const [replace, setReplace] = useKept(setupKey(desk, 'teamsReplace'), () => false);
+  /** The list that Replace was chosen for. */
+  const version = useRef(desk.teamsVersion);
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [losing, setLosing] = useState<{ says: string; items: string[]; then?: () => void } | null>(null);
   const program = desk.programs.find((p) => p.programId === desk.event?.programId);
   const submit = async (allowLosing = false, then?: () => void) => {
     setBusy(true);
-    const r = await post<{ imported: number; says?: string }>('/api/teams/import', { csv, replace, askPits: true, ...(allowLosing ? { allowLosing } : {}) });
+    const r = await post<{ imported: number; says?: string }>('/api/teams/import', { csv, replace, ...(replace ? { version: version.current } : {}), askPits: true, ...(allowLosing ? { allowLosing } : {}) });
     setBusy(false);
     if (!r.ok && r.code === 'confirm') return setLosing({ says: r.says, items: r.problems ?? [], then });
     setLosing(null);
+    if (!r.ok && r.code === 'teamsChanged') version.current = r.body!.version as string;
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     setProblems([]);
     setCsv('');
@@ -197,7 +200,10 @@ export function TeamImport({ next, nav, children }: { next?: () => void; nav?: R
           </button>
         ) : null}
         <label className="checkbox">
-          <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+          <input type="checkbox" checked={replace} onChange={(e) => {
+            version.current = desk.teamsVersion;
+            setReplace(e.target.checked);
+          }} />
           Replace the whole list (otherwise teams merge by number)
         </label>
         <span className="spacer" />

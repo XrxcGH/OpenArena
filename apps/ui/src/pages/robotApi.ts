@@ -3,6 +3,7 @@
  * JSON body; the core answers them only on this computer.
  */
 
+import { readSignal } from '../lib/link.js';
 import { sendStopAll } from '../lib/stopSend.js';
 import { matchName } from '@openarena/domain';
 import { parseMatchKey } from '@openarena/event-log';
@@ -209,7 +210,7 @@ export interface RobotPanel {
 }
 
 export async function fetchRobot(signal?: AbortSignal): Promise<RobotPanel> {
-  const res = await fetch('/api/robot', { cache: 'no-store', ...(signal ? { signal } : {}) });
+  const res = await fetch('/api/robot', { cache: 'no-store', signal: readSignal(signal) });
   if (!res.ok) throw new Error(`robot ${res.status}`);
   return (await res.json()) as RobotPanel;
 }

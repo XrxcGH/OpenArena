@@ -140,8 +140,6 @@ export const THIS_COMPUTER = 'this-computer';
 /** How long past its end a session is held while a match is on a field. */
 export const SESSION_HOLD_MS = 2 * 3600_000;
 
-const timeLabel = (t: number | Date) => new Date(t).toLocaleTimeString('en-US');
-
 export const ACCESS_SAYS = {
   codesUnreadable:
     'OpenArena cannot read its codes file, so no one can sign in with the admin code until it is fixed. Nothing was reset, and signed-in devices stay signed in. Copy codes.json.bak over codes.json in the machine folder, or delete codes.json to set the admin code again, then restart OpenArena.',
@@ -402,13 +400,18 @@ export class AccessStore {
     for (const [k, r] of this.#record) if (r.lastAt + ADDRESS_MEMORY_MS <= t) this.#record.delete(k);
   }
 
+  /** The time of day at the event, not where this computer thinks it is. */
+  #timeLabel(t: number | Date): string {
+    return new Date(t).toLocaleTimeString('en-US', { timeZone: this.opts.timeZone?.() ?? undefined });
+  }
+
   /** Checks the admin code for one device, with the lockout schedule. A check with no source counts as this computer. */
   async check(device: string, code: string, source: CodeSource = { address: 'loopback', loopback: true }): Promise<CheckResult> {
     if (this.#codesFault) return { ok: false, says: this.#codesFault };
     const t = this.now().getTime();
     this.#pruneDoors(t);
     const door = this.#door(device);
-    if (door.lockedUntil > t) return { ok: false, says: ACCESS_SAYS.deviceLocked(timeLabel(door.lockedUntil)), lockedUntil: new Date(door.lockedUntil).toISOString() };
+    if (door.lockedUntil > t) return { ok: false, says: ACCESS_SAYS.deviceLocked(this.#timeLabel(door.lockedUntil)), lockedUntil: new Date(door.lockedUntil).toISOString() };
     if (!this.#code) return { ok: false, says: ACCESS_SAYS.noCode };
     if (this.#closed) return { ok: false, says: ACCESS_SAYS.busy };
     const known = !source.loopback && this.#known.has(device);
@@ -419,7 +422,7 @@ export class AccessStore {
       const recent = this.#recent(THIS_COMPUTER, t);
       if (recent.length + checking >= LOOPBACK_MISS_LIMIT) {
         const until = new Date((recent[0] ?? t) + DOOR_WINDOW_MS);
-        return { ok: false, says: ACCESS_SAYS.thisComputerLocked(timeLabel(until)), lockedUntil: until.toISOString() };
+        return { ok: false, says: ACCESS_SAYS.thisComputerLocked(this.#timeLabel(until)), lockedUntil: until.toISOString() };
       }
     }
     if (checking >= DOOR_CONCURRENT_CHECKS) return { ok: false, says: ACCESS_SAYS.busy };
@@ -438,7 +441,7 @@ export class AccessStore {
     const recent = this.#recent(address, t);
     if (recent.length + this.#runningFrom(address) < ADDRESS_MISS_LIMIT) return null;
     const until = new Date((recent[0] ?? t) + DOOR_WINDOW_MS);
-    return { ok: false, says: ACCESS_SAYS.addressLocked(address, timeLabel(until)), lockedUntil: until.toISOString() };
+    return { ok: false, says: ACCESS_SAYS.addressLocked(address, this.#timeLabel(until)), lockedUntil: until.toISOString() };
   }
 
   /** A code from a device on the network that has not signed in with the current code: it takes its turn. */
@@ -513,7 +516,7 @@ export class AccessStore {
       this.#waiting.splice(this.#waiting.indexOf(pick), 1);
       const door = this.#door(pick.device);
       const refused: CheckResult | null =
-        door.lockedUntil > t ? { ok: false, says: ACCESS_SAYS.deviceLocked(timeLabel(door.lockedUntil)), lockedUntil: new Date(door.lockedUntil).toISOString() } : this.#addressLocked(pick.address, t);
+        door.lockedUntil > t ? { ok: false, says: ACCESS_SAYS.deviceLocked(this.#timeLabel(door.lockedUntil)), lockedUntil: new Date(door.lockedUntil).toISOString() } : this.#addressLocked(pick.address, t);
       if (!refused) this.#running.push({ address: pick.address, first });
       pick.go(refused ? { refused } : { first });
     }

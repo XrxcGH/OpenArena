@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PIT_REASONS, PitArea, PitLabels, pitsView } from '@openarena/domain';
-import { get } from '../pages/allinone/client.js';
+import { getOnce } from '../pages/allinone/client.js';
+import { linkDown } from './link.js';
 
 export type PitsView = { pitList: boolean; reasons: typeof PIT_REASONS } & ReturnType<typeof pitsView>;
 export type PitAreaView = PitsView['areas'][number];
@@ -22,10 +23,11 @@ export function usePits() {
   useEffect(() => {
     let cancelled = false;
     const tick = async () => {
+      if (linkDown.get()) return;
       const before = changes.current;
-      const r = await get('/api/pits');
+      const r = await getOnce('/api/pits');
       // A read that started before a change is out of date.
-      if (cancelled || before !== changes.current) return;
+      if (cancelled || before !== changes.current || linkDown.get()) return;
       setProblem(r.ok ? null : (r.says ?? 'OpenArena could not read the pits.'));
       if (r.ok) set(r.pits as PitsView);
     };
