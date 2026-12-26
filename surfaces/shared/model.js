@@ -279,15 +279,16 @@ function plannedWithTimes(state, nowMs, fieldId) {
     let least = own && late ? nowMs : scheduled;
     if (own) {
       if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
-      before = { scheduled, atMs: least, fieldId: record.match.fieldId };
+      before = { scheduled, atMs: record.state === 'loaded' ? nowMs : least, fieldId: record.match.fieldId };
     }
     if (cycle === null || prev === null) {
       if (own && least > scheduled) return { record, atMs: least, label: ESTIMATE };
       return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: late ? LATE : SCHEDULED };
     }
-    let at = Math.max(prev + cycle * 1000, nowMs);
-    if (Number.isFinite(least)) at = Math.max(at, least);
-    prev = at;
+    const free = Math.max(prev + cycle * 1000, nowMs);
+    const at = Number.isFinite(least) ? Math.max(free, least) : free;
+    // A loaded match does not wait for its time, so one played before its turn moves nothing back.
+    prev = record.state === 'loaded' ? free : at;
     return { record, atMs: at, label: ESTIMATE };
   });
 }

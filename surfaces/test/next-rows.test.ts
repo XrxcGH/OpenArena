@@ -89,6 +89,17 @@ describe('the order of the matches to come', () => {
     expect(rows.map((r) => [r.code, r.first])).toEqual([['M5', true], ['M6', false], ['M7', false], ['M8', false]]);
     expect(rows[0]).toMatchObject({ time: 'TIME LATER', sides: [{ alliance: 1, from: '' }, { alliance: 4, from: '' }] });
   });
+  it('keeps a match played again where the core put it, behind the next one of its round', () => {
+    const list = [{ id: 'M2', red: 4, blue: 5, at: 9 }, { id: 'M1', red: 1, blue: 8, at: 20 }, { id: 'M3', red: 2, blue: 7, at: 26 }];
+    const state = playoff([...list, { id: 'M5', red: null, blue: null, from: ['Loser of playoff match 1', 'Loser of playoff match 2'] }]);
+    state.playoffs.bracket.series.sort((a: { seriesId: string }, b: { seriesId: string }) => a.seriesId.localeCompare(b.seriesId));
+    state.matches.byKey.M1!.match.number = 2;
+    expect(pitNext(state, T0, opts).rows.map((r) => [r.code, r.first])).toEqual([['M2', true], ['M1 AGAIN', false], ['M3', false], ['M5', false]]);
+  });
+  it('puts a match that waits for a result behind the one that is loaded before its turn', () => {
+    const f = nextFrame(playoff(list.filter((s) => s.id !== 'M4' && s.id !== 'M5').map((s) => (s.id === 'M7' ? { ...s, state: 'loaded' } : s))), T0, opts);
+    expect([f.code, ...f.later.map((r) => r.code)]).toEqual(['M7', 'M6', 'M8']);
+  });
   it('gives up next its second row, with where the side comes from', () => {
     const f = nextFrame(playoff(list.map((s) => (s.id === 'M4' ? { ...s, state: 'posted', winner: 3 } : s))), T0 + 5 * MIN, opts);
     expect(f.code).toBe('M5');
@@ -119,6 +130,17 @@ describe('the times on a late day', () => {
 
   it('count a loaded match that has not started', () => {
     expect(pitNext(day('loaded'), T0 + 12 * MIN, opts)).toMatchObject({ late: 12, about: true, rows: [{ code: 'Q2', time: 'T+20', given: 'T+7' }, {}, {}] });
+  });
+
+  it('do not take the time of a match that is loaded before its turn', () => {
+    expect(pitNext(day('scheduled', 'scheduled', 'scheduled', 'loaded'), T0, opts)).toMatchObject({ late: 0, about: false, rows: [{ code: 'Q1', time: 'T+0' }, { time: 'T+7' }, { time: 'T+14' }] });
+    // The same once there is a pace of play, and in the playoffs, where the core's plan is the pace.
+    const paced = day('posted', 'posted', 'scheduled', 'loaded');
+    [0, 7].forEach((m, i) => Object.assign(paced.matches.byKey[`demo:qm${i + 1}`]!, { startedAt: iso(T0 + m * MIN) }));
+    paced.matches.byKey['demo:qm4']!.match.scheduledStart = iso(T0 + 60 * MIN);
+    expect(pitNext(paced, T0 + 10 * MIN, opts)).toMatchObject({ late: 7, rows: [{ code: 'Q3', time: 'T+25' }] });
+    const bracket = playoff([two[0]!, { ...two[1]!, state: 'loaded', at: 30 }], { mode: { fieldMode: 'allInOne' } });
+    expect(pitNext(bracket, T0 - 5 * MIN, opts)).toMatchObject({ late: 0, about: false, rows: [{ code: 'M1', time: 'T+0' }] });
   });
 
   it('come back to the plan after a long break', () => {

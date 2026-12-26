@@ -10,7 +10,7 @@
  * pit list on.
  */
 
-import { afterMatch, barView, boardSides, cardFrame, codeOf, countsWins, plateOf } from '../shared/board-view.js';
+import { afterMatch, barView, boardSides, cardFrame, codeOf, countsWins, finalWords, plateOf } from '../shared/board-view.js';
 import { laterDay } from '../shared/event-time.js';
 import { allianceTeams, deckRows, halfWord, isPractice, lastResult, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
 import { LATE_FROM_MIN, nextRows } from '../shared/next-rows.js';
@@ -73,9 +73,6 @@ export function pitStrip(state, nowMs, opts) {
   }
   return { kind: 'none' };
 }
-
-/** "FINAL 2" for F2, which reads as field 2 here. A final that may be the only one has no number. @param {string} code @param {boolean} counts True when the finals count wins. */
-const finalWords = (code, counts) => code.replace(/^F(\d)/, (_, n) => (n === '1' && !counts ? 'FINAL' : `FINAL ${n}`));
 
 /** After a match a side is its whole alliance, with the team that sat out in its place. @param {PublicState} state @param {BoardSide} side @returns {BoardSide} */
 function wholeSide(state, side) {

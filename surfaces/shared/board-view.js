@@ -59,6 +59,9 @@ export function countsWins(state) {
   return /** @type {any[]} */ (state.playoffs?.bracket?.series ?? []).filter((s) => s.column === 'finals' && !/^OT/.test(s.seriesId)).length >= 3;
 }
 
+/** "FINAL 2" for F2, which reads as field 2. A final that may be the only one has no number. @param {string} code @param {boolean} counts True when the finals count wins. */
+export const finalWords = (code, counts) => code.replace(/^F(\d)/, (_, n) => (n === '1' && !counts ? 'FINAL' : `FINAL ${n}`));
+
 /** A match that is played a second time. REPLAY is the word for a video. */
 export const AGAIN = 'PLAYED AGAIN';
 

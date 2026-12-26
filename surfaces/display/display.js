@@ -295,7 +295,7 @@ function renderResult(v) {
   const tie = v.band !== null && !v.band.small;
   blocks.dataset.band = v.band ? (v.band.small ? 'broke' : 'tie') : '';
   blocks.replaceChildren(
-    ...(v.band ? [h('div', { class: 'band' }, h('b', {}, v.band.word), v.band.note ? h('span', {}, v.band.icon ? icon(v.band.icon) : null, ...scoreText(v.band.note)) : null)] : []),
+    ...(v.band ? [h('div', { class: 'band' }, h('b', {}, v.band.word), v.band.note ? h('span', {}, v.band.icon ? icon(v.band.icon) : null, h('bdi', {}, ...scoreText(v.band.note))) : null)] : []),
     ...order.map((side, i) => {
       const ranked = side.teams.some((t) => t.rank !== null);
       const out = side.out ? outBox(side.out, 'SAT OUT') : null;

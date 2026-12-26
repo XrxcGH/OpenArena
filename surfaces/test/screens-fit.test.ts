@@ -441,6 +441,29 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
     }
   });
 
+  it('keeps numbers, boxes and times apart, evenly, where the room is small', { timeout: 60_000 }, async () => {
+    const UP = { width: 1080, height: 1920 };
+    const w = world(3, readSeason('frc-2026-rebuilt'));
+    /** The free pixels between the drawn text of neighbors, left to right. */
+    const gaps = (parts: string) => page.run<number[]>(`(() => { const b = [...document.querySelectorAll('${parts}')].map((e) => { const r = document.createRange(); r.selectNodeContents(e); const t = r.getBoundingClientRect(); return e.matches('.out') ? e.getBoundingClientRect() : t; }).sort((x, y) => x.left - y.left); return b.slice(1).map((x, i) => x.left - b[i].right); })()`);
+    const last = w.show([w.rec('now', 'posted', w.started(300))], w.result(287, 264) as never);
+    (last.state as any).results.now.sides.forEach((s: any, i: number) => (s.score = i ? 2 : 9));
+    await page.open(last, UP, '', 'pit');
+    for (const side of ['red', 'blue']) {
+      const [a, b, c] = (await gaps(`#strip [data-side="${side}"] :is(.tn, .pts)`)) as [number, number, number];
+      const [near, one, two] = side === 'red' ? [c, a, b] : [a, b, c];
+      expect(Math.abs(one - two), side).toBeLessThan(2);
+      expect(near, side).toBeGreaterThan(one + 10);
+    }
+    const four = w.sitting(w.show([w.rec('now', 'running', { ...w.started(60), ...w.M }), ...w.later(7 * MIN)], { ...w.league, ...w.live() } as never), { red: ['99980'], blue: ['99981'] });
+    await page.open(four, UP, '', 'pit');
+    expect((await gaps('#strip .out'))[0]).toBeGreaterThan(20);
+    // Ten minutes late, with two-digit hours.
+    const late = w.show([...w.later(-10 * MIN)], {} as never);
+    await page.open(late, UP, '', 'pit');
+    expect((await gaps('#next .r:nth-child(2) :is(.w, .gv)'))[0]).toBeGreaterThan(14);
+  });
+
   it('draws the calm ground of a delay card over the lines of the background', { timeout: 60_000 }, async () => {
     await page.open(states(3, readSeason('frc-2026-rebuilt'))['status card']!, HD);
     // A ground with a negative z-index falls behind the page's background when the card is no layer of its own.

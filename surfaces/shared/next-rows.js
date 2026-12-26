@@ -48,7 +48,8 @@ export function publicTimes(state, nowMs, fieldId) {
     if (u.atMs === null) return { ...u, given, at: null };
     let at = Math.max(u.atMs, nowMs);
     if (before) at = Math.max(u.atMs, before.at + (u.label === ESTIMATE || given === null ? 0 : Math.min(Math.max(0, given - before.given), PACE.maxCycleSec * 1000)));
-    before = { at, given: given ?? at };
+    // A loaded match goes on now, also one played before its turn.
+    before = { at: u.record.state === 'loaded' ? nowMs : at, given: given ?? at };
     return { ...u, given, at };
   });
   const behind = (/** @type {{ at: number | null, given: number | null }} */ u) => (u.at === null || u.given === null ? 0 : u.at - u.given);
@@ -102,7 +103,12 @@ export function nextRows(state, nowMs, opts = {}) {
     const { alliance, teams, from } = id === 'red' ? b.red : b.blue;
     return { id, alliance, teams, from };
   }) }));
-  const rows = [...known, ...waiting].sort((a, b) => place(a) - place(b));
+  const rows = [...known];
+  // The core's order stays as it is: a match played again stands behind the next one of its round.
+  for (const w of waiting) {
+    const i = rows.findIndex((r) => r.record?.state !== 'loaded' && place(r) > place(w));
+    rows.splice(i < 0 ? rows.length : i, 0, w);
+  }
   const times = known.flatMap((r) => (r.shown === null ? [] : [r.given ?? r.shown])).sort((a, b) => a - b);
   const step = Math.min(...times.slice(1).map((t, i) => t - (times[i] ?? t)).filter((d) => d > 0));
   const gap = rows.findIndex((r) => !r.record);

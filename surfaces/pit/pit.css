@@ -64,6 +64,7 @@
 .sch .an + .tts[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }
 .sch[data-late] .tts[data-count='3'] { display: grid; grid-template-columns: auto auto; justify-content: center; gap: calc(12 * var(--px)) calc(36 * var(--px)); font-size: calc(36 * var(--px)); }
 .sch[data-late] .tts[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }
+.sch[data-late] .an + .tts[data-count] { column-gap: calc(22 * var(--px)); }
 .sch .q { color: var(--b-mute); font-size: calc(34 * var(--px)); }
 .sch [data-first] .m { background: var(--b-ink); color: var(--b-paper); }
 .sch [data-first] .q { color: inherit; }
@@ -133,22 +134,22 @@
   .pnow .tm, .pnow .tm[data-count='4'] { gap: calc(20 * var(--px)); font-size: calc(44 * var(--px)); justify-content: space-between; }
   .pnow .tm[data-count='4'] { font-size: calc(34 * var(--px)); gap: calc(8 * var(--px)); }
   .pnow .out { padding: calc(5 * var(--px)); font-size: calc(28 * var(--px)); }
-  /* Card marks take room: smaller numbers, and with a fourth team two over one beside it. */
+  /* Card marks take room: smaller numbers. Beside a team that sits out the numbers stand two over one. */
   .pnow .tm:has(.cd) { font-size: calc(34 * var(--px)); gap: calc(14 * var(--px)); --card: calc(30 * var(--px)); }
-  .pnow .tm[data-count='4']:has(.cd) { display: grid; grid-template: repeat(2, calc(36 * var(--px))) / repeat(3, auto); align-content: center; align-items: center; gap: calc(6 * var(--px)) calc(16 * var(--px)); font-size: calc(33 * var(--px)); }
+  .pnow .tm[data-count='4']:has(.cd, .out) { display: grid; grid-template: repeat(2, calc(36 * var(--px))) / repeat(3, auto); align-content: center; align-items: center; gap: calc(6 * var(--px)) calc(16 * var(--px)); font-size: calc(33 * var(--px)); }
   .pnow .tm[data-count='4']:has(.cd):not(:has(.out)) { grid-template-columns: auto auto; }
   /* A side of three beside it stands the same way, so the rows meet. */
-  .pnow:not(:has(.pts)):has(.tm[data-count='4'] .cd) .tm[data-count='3'] { display: grid; grid-template: repeat(2, calc(36 * var(--px))) / auto auto; align-content: center; align-items: center; justify-content: start; gap: calc(6 * var(--px)) calc(16 * var(--px)); font-size: calc(33 * var(--px)); }
-  .pnow:not(:has(.pts)):has(.tm[data-count='4'] .cd) .h[data-at='right'] .tm[data-count='3'] { justify-content: end; }
-  .pnow .tm:has(.cd) .out { grid-row: 1 / 3; grid-column: 3; }
-  .pnow .h[data-at='right'] .tm:has(.cd) .out { grid-column: 1; }
+  .pnow:not(:has(.pts)):has(.tm[data-count='4'] :is(.cd, .out)) .tm[data-count='3'] { display: grid; grid-template: repeat(2, calc(36 * var(--px))) / auto auto; align-content: center; align-items: center; justify-content: start; gap: calc(6 * var(--px)) calc(16 * var(--px)); font-size: calc(33 * var(--px)); }
+  .pnow:not(:has(.pts)):has(.tm[data-count='4'] :is(.cd, .out)) .h[data-at='right'] .tm[data-count='3'] { justify-content: end; }
+  .pnow .tm .out { grid-row: 1 / 3; grid-column: 3; }
+  .pnow .h[data-at='right'] .tm .out { grid-column: 1; }
   .pnow .pts { font-size: calc(66 * var(--px)); }
   .pnow .pts[data-long] { font-size: calc(56 * var(--px)); }
   .pnow .h:has(.cw) .pts[data-long] { margin-bottom: calc(24 * var(--px)); }
   .pnow .pts ~ .who .tm, .pnow .who:has(~ .pts) .tm { font-size: calc(28 * var(--px)); gap: calc(20 * var(--px)); }
   .pnow .pts ~ .who .tm:has(.cd), .pnow .who:has(~ .pts) .tm:has(.cd) { font-size: calc(26 * var(--px)); gap: calc(12 * var(--px)); }
   .pnow .pts ~ .who .tm[data-count='4'], .pnow .who:has(~ .pts) .tm[data-count='4'] { gap: calc(6 * var(--px)) calc(16 * var(--px)); font-size: calc(35 * var(--px)); }
-  .pnow .h[data-at='left'] .tm[data-count='4'] { justify-content: start; }
+  .pnow .h[data-at='left'] .tm[data-count='4'], .pnow .who:has(~ .pts) .tm { justify-content: start; }
   .pnow .h[data-at='right'] .tm[data-count='4'] { justify-content: end; }
   .pnow .plate { left: calc(800 * var(--px)); top: calc(45 * var(--px)); }
   .pnow[data-kind='card'] { flex-direction: column; align-items: flex-start; justify-content: center; gap: calc(18 * var(--px)); }
@@ -158,7 +159,8 @@
   .rnk { right: calc(40 * var(--px)); width: calc(1000 * var(--px)); top: calc(1106 * var(--px)); bottom: calc(124 * var(--px)); }
   .sch .r { grid-template-columns: calc(108 * var(--px)) calc(116 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); gap: calc(8 * var(--px)); }
   .sch[data-late] .r { grid-template-columns: calc(108 * var(--px)) calc(116 * var(--px)) calc(96 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); }
-  .sch[data-late] .w:not([data-long]) { font-size: calc(42 * var(--px)); }
+  .sch[data-late] .w:not([data-long]) { font-size: calc(38 * var(--px)); }
+  .sch .r:not(.sides) .gv:not([data-long]) { font-size: calc(30 * var(--px)); }
   /* Two numbers over one, as in the playoffs: three in a row read as one long number here. */
   .sch .tts[data-count='3'], .sch .an + .tts[data-count='3'], .sch .tts[data-count='4'] { display: grid; grid-template-columns: auto auto; justify-content: center; gap: calc(10 * var(--px)) calc(44 * var(--px)); font-size: calc(42 * var(--px)); }
   .sch .tts[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }

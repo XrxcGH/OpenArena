@@ -6,7 +6,7 @@
  * it into elements with the shared board renderers.
  */
 
-import { AGAIN, barView, boardSides, boardTitle, clockTime, codeOf, dayTime, fieldTag, isAgain, kindOf, partOf, plateOf, resultView, roundOf, withPieces } from '../shared/board-view.js';
+import { AGAIN, barView, boardSides, boardTitle, clockTime, codeOf, countsWins, dayTime, fieldTag, finalWords, isAgain, kindOf, partOf, plateOf, resultView, roundOf, withPieces } from '../shared/board-view.js';
 import { isPractice, matchOnField, matchViewKind, shownScoreView, sideLabel, upcomingWithTimes } from '../shared/model.js';
 import { LATE_FROM_MIN, nextRows, publicTimes } from '../shared/next-rows.js';
 import { copyOfField } from '../shared/says.js';
@@ -125,7 +125,7 @@ export function nextFrame(state, nowMs, opts = {}) {
       tag: again ? { word: AGAIN, tone: 'late' } : isLate ? { word: late > 90 ? 'RUNNING LATE' : `${late} MIN LATE`, tone: 'late' } : null,
       field: fieldTag(state, record.match.fieldId),
     },
-    code: codeOf(record.match),
+    code: finalWords(codeOf(record.match), countsWins(state)),
     when: up?.given === null || !up ? 'TIMES WILL FOLLOW' : `${isLate ? 'SCHEDULED' : 'STARTS'} ${dayTime(up.given, nowMs).toUpperCase()}`,
     sides: boardSides(state, record, labels),
     later: later.map((r) => laterRow(r, nowMs, labels)),

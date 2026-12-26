@@ -80,6 +80,10 @@ describe('the name of a final', () => {
     expect(code(2, 3, 'running')).toBe('FINAL 2');
     expect(code(1, 1, 'running')).toBe('FINAL');
   });
+  it('is written out on up next too', () => {
+    const code = (n: number, finals: number) => { const f = final(n, finals, 'loaded'); return (matchFrame(f.state, f.r, { pack, nowMs: T0 } as never) as unknown as { code: string }).code; };
+    expect([code(1, 1), code(1, 3), code(2, 3)]).toEqual(['FINAL', 'FINAL 1', 'FINAL 2']);
+  });
   it('keeps the round of a match that is played again', () => {
     const r = running({ isReplay: true });
     r.match = { ...r.match, level: 'playoff', set: 7, number: 2 };
