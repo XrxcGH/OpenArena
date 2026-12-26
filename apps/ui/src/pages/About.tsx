@@ -41,7 +41,7 @@ export function AboutPage(_props: PageProps) {
           <dd className="mono">{desk.event?.fieldSystemMode === 'linked' ? modeBadge('linked', fieldSystemLabel(desk, desk.event.fieldSystemSource)) : 'None (all-in-one)'}</dd>
           <dt>Data folder</dt>
           <dd>
-            <CopyPath path={desk.dataDir} label="Copy the data folder path" />
+            {desk.dataDir ? <CopyPath path={desk.dataDir} label="Copy the data folder path" /> : 'On the OpenArena computer'}
           </dd>
           <dt>Source code</dt>
           <dd className="mono">{REPO_URL}</dd>

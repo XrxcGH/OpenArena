@@ -12,12 +12,15 @@ export const LINK_MS = 4000;
 const READ_MS = 30_000;
 
 export const linkDown = createStore(false);
+/** Down only for this page: the core answers, but it does not let this second desk in. A sign-in and an emergency still go out. */
+export const deskShut = createStore(false);
 let cut = new AbortController();
 /** A save on its way when the link broke gets its answer soon after the link is back, or never. */
 const LATE_MS = 5000;
 let late = new AbortController();
 
-export function setLinkDown(down: boolean): void {
+export function setLinkDown(down: boolean, shut = false): void {
+  deskShut.set(down && shut);
   if (down === linkDown.get()) return;
   if (down) cut.abort();
   else {

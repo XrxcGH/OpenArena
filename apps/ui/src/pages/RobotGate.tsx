@@ -12,6 +12,7 @@
 import { useDesk } from '../desk.js';
 import { robotNotOffered, robotUiShown } from '../lib/program.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { MainOnly, useSecondDesk } from '../shell/MainOnly.js';
 import { EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { RobotPage } from './Robot.js';
@@ -33,6 +34,15 @@ export function RobotNotOfferedPage() {
 
 export function RobotGatedPage(props: PageProps) {
   const { desk } = useDesk();
+  const second = useSecondDesk();
   if (!robotUiShown(desk, props.state)) return <RobotNotOfferedPage />;
-  return <RobotPage {...props} />;
+  // The event bar has Stop All, and Settings turns robot control off, on a second desk too.
+  return second ? (
+    <>
+      <PageHeader title="Robot control" />
+      <MainOnly>{null}</MainOnly>
+    </>
+  ) : (
+    <RobotPage {...props} />
+  );
 }

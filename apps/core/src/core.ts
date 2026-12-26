@@ -9,7 +9,8 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
-import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
+import type { TLSSocket } from 'node:tls';
+import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type EventModeSet, type FieldMode, type StopVia } from '@openarena/event-log';
 import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { EventBus } from './bus.js';
@@ -30,6 +31,8 @@ import { updateHold, updateRefusal, type OtherEvent, type UpdateHold } from './u
 import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
 import { PROFILES, offersFtcRobotControl, profileFor } from './desk/catalog.js';
+import { sessionToken } from './desk/request.js';
+import { SecondDesk } from './desk/second-desk.js';
 import { createDeskTrust } from './desk/trust.js';
 import { DamagedEventError, EventStore } from './desk/eventStore.js';
 import { createEventSwitch, type DeskEvents } from './desk/eventSwitch.js';
@@ -97,7 +100,7 @@ const HOME_STOPS_MOST = 200;
 interface HomeStop {
   at: string;
   byRole: string;
-  via?: 'desktopKey';
+  via?: StopVia;
   /** The event's id. */
   event: string;
   /** The start time of each match it stops, by key: a replay is not that match. null: the log could not be read, so any match that runs. */
@@ -215,13 +218,6 @@ export interface StartOptions {
   deskWindowKey?: string | null;
 }
 
-function sessionToken(header: string | undefined): string | undefined {
-  for (const part of (header ?? '').split(';')) {
-    const i = part.indexOf('=');
-    if (i > 0 && part.slice(0, i).trim() === 'fs_session') return decodeURIComponent(part.slice(i + 1).trim());
-  }
-  return undefined;
-}
 
 /** The field system mode the log last recorded, so `log.opened` carries it. */
 function lastFieldMode(folder: EventFolder, stream: string): FieldMode | null {
@@ -847,6 +843,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       now: nowFn(),
     });
   const deskTrust = createDeskTrust({ loopbackIsDesk, windowKey: options.deskWindowKey ?? null, trustBrowsers: () => machine.settings.trustBrowsersOnThisComputer });
+  const secondDesk = new SecondDesk({ access, setting: () => machine.settings.secondDesk, now: () => nowFn().getTime() });
   const restoreDeps: RestoreDeps = {
     stager,
     eventsRoot: library?.root ?? null,
@@ -861,6 +858,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     access,
     loopbackIsDesk,
     deskTrust,
+    secondDesk,
     restore: restoreDeps,
     backups,
     folder,
@@ -991,6 +989,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     backupsUnread: () => known.backupsUnread,
     snapshotOk: () => snapshotter.ok,
     deskTrust,
+    secondDesk,
     afterSetupChange,
     updateHold: () => holdNow(),
     eventsLib: eventSwitch,
@@ -1051,7 +1050,10 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     } catch {
       // Stop All never waits on the session store: a session that cannot be read acts as this computer.
     }
-    return { roles, label: actorLabel(roles), device: codeDevice(req) };
+    // The server lets only a second desk in over the network, also one whose session just ended.
+    const second = Boolean((req.socket as TLSSocket).encrypted);
+    const label = actorLabel(roles);
+    return { roles, label: second && label === 'loopback' ? 'desk' : label, device: codeDevice(req), ...(second ? { second } : {}) };
   };
   /** True once all asked for so far is saved. False after SAFETY_ANSWER_MS, or as soon as the disk refuses it. */
   const savedSoon = (): Promise<boolean> =>
@@ -1071,6 +1073,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   };
   const serverDeps = {
     robot: robotApi,
+    secondDesk,
     actorOf,
     version: config.version,
     surfacesDir: config.surfacesDir,

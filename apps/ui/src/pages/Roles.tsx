@@ -4,6 +4,7 @@ import { post, useDesk } from '../desk.js';
 import { stampOf, timeOf } from '../lib/time.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
+import { MainOnly, useSecondDesk } from '../shell/MainOnly.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Card, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -24,6 +25,7 @@ export function RolesPage(_props: PageProps) {
 
 function RolesBody() {
   const { desk, refresh, toast } = useDesk();
+  const second = useSecondDesk();
   const [changing, setChanging] = useState(false);
   const signOutRole = async (role: Role) => {
     const r = await post<{ ended: number }>('/api/codes/sign-out', { role });
@@ -36,12 +38,15 @@ function RolesBody() {
       <Card
         title="Admin code"
         actions={
-          <button type="button" className="btn small" onClick={() => setChanging(true)}>
-            Change code
-          </button>
+          second ? null : (
+            <button type="button" className="btn small" onClick={() => setChanging(true)}>
+              Change code
+            </button>
+          )
         }
       >
         <p className="muted">{desk.adminCode.isDefault ? says('access.defaultCodeHere') : 'Set. It belongs to this computer and every event on it.'}</p>
+        {second ? <MainOnly>{null}</MainOnly> : null}
       </Card>
       <Card title="Roles">
         <TableBox>
@@ -97,7 +102,7 @@ function RolesBody() {
                 {desk.sessions.map((s) => (
                   <tr key={s.ref}>
                     <td>{ROLE_LABELS[s.role]}</td>
-                    <td className="mono">{s.device}</td>
+                    <td className={s.desk ? undefined : 'mono'}>{s.desk ?? s.device}</td>
                     <td className="mono">{s.address}</td>
                     <td>{timeOf(s.startedAt, desk.event?.timeZone)}</td>
                     <td>{timeOf(s.expiresAt, desk.event?.timeZone)}</td>

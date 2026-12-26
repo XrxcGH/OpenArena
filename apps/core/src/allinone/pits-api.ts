@@ -1,10 +1,11 @@
 /**
  * Pit layout routes, spliced into API_ROUTES (allinone/api.ts). Changes take
- * the same rights as the team list: the admin, on this computer. The view has
+ * the same rights as the team list: the admin, at a desk. The view has
  * locks and reasons, so it needs the desk or the admin.
  */
 
 import { says } from '@openarena/domain';
+import { secondMay } from '../desk/second-desk.js';
 import type { ApiRoute } from './api.js';
 import type { CommandResult } from './engine.js';
 import type { Pits } from './pits.js';
@@ -25,13 +26,13 @@ const route = (action: string, text: string, run: (p: Pits, c: Ctx) => CommandRe
   method: 'POST',
   path: `/api/pits/${action}`,
   roles: ['admin'],
-  loopbackOnly: true,
+  ...secondMay('Setup work, with the admin sign-in.'),
   says: text,
   handle: (d, c) => (d.pits ? reply(d.pits, run(d.pits, c)) : none()),
 });
 
 export const PITS_API_ROUTES: readonly ApiRoute[] = [
-  { method: 'GET', path: '/api/pits', roles: ['desk', 'admin'], signIn: 'desk', loopbackOnly: true, says: 'The pit layout, with locks and reasons, for the operator UI.', handle: (d) => (d.pits ? { status: 200, body: { ok: true, pits: d.pits.view() } } : none()) },
+  { method: 'GET', path: '/api/pits', roles: ['desk', 'admin'], signIn: 'desk', ...secondMay('The Pits page reads it.'), says: 'The pit layout, with locks and reasons, for the operator UI.', handle: (d) => (d.pits ? { status: 200, body: { ok: true, pits: d.pits.view() } } : none()) },
   route('layout', 'Sets the pit areas, and places the teams at random when asked.', (p, c) => p.setLayout(c.actor, c.body)),
   route('shuffle', 'Places every team that is not locked at random, or only the teams with no pit.', (p, c) => p.shuffle(c.actor, c.body)),
   route('place', 'Puts a team in a pit, or in a random free one.', (p, c) => p.place(c.actor, c.body)),

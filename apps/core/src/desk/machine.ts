@@ -15,6 +15,8 @@ export interface MachineSettings extends AppSettings {
   networkChangedAt: string | null;
   /** Every plain browser on this computer acts as the desk, not only the OpenArena window. */
   trustBrowsersOnThisComputer: boolean;
+  /** The desk opens on a second computer too (second-desk.ts). */
+  secondDesk: boolean;
 }
 
 const TRUST_BROWSERS_DEFAULT = true;
@@ -111,7 +113,7 @@ export class MachineStore {
   }
 
   #read(): MachineSettings {
-    const base: MachineSettings = { ...defaultAppSettings(), networkChangedAt: null, trustBrowsersOnThisComputer: TRUST_BROWSERS_DEFAULT };
+    const base: MachineSettings = { ...defaultAppSettings(), networkChangedAt: null, trustBrowsersOnThisComputer: TRUST_BROWSERS_DEFAULT, secondDesk: false };
     const stored = this.readJson<Partial<MachineSettings>>('settings.json');
     if (!stored) return base;
     return {
@@ -120,6 +122,7 @@ export class MachineStore {
       experimental: { ftcRobotControlUnverified: stored.experimental?.ftcRobotControlUnverified === true },
       networkChangedAt: typeof stored.networkChangedAt === 'string' ? stored.networkChangedAt : null,
       trustBrowsersOnThisComputer: typeof stored.trustBrowsersOnThisComputer === 'boolean' ? stored.trustBrowsersOnThisComputer : TRUST_BROWSERS_DEFAULT,
+      secondDesk: stored.secondDesk === true,
     };
   }
 

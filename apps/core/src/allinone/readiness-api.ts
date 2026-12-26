@@ -5,6 +5,7 @@
  * Emergency, Disable, or a team STOP.
  */
 
+import { secondMay } from '../desk/second-desk.js';
 import type { ApiRoute } from './api.js';
 import { sameDrive } from './backup.js';
 import { PRESENCE_WINDOW_MS } from './engine.js';
@@ -34,5 +35,5 @@ function readiness(d: Deps): Reply {
 }
 
 export const READINESS_API_ROUTES: ApiRoute[] = [
-  { method: 'GET', path: '/api/readiness', roles: ['desk', 'admin', 'official'], loopbackOnly: true, says: 'What the Overview ready check needs: scorer tablets seen and the backup.', handle: readiness },
+  { method: 'GET', path: '/api/readiness', roles: ['desk', 'admin', 'official'], ...secondMay('The Overview page reads it.'), says: 'What the Overview ready check needs: scorer tablets seen and the backup.', handle: readiness },
 ];

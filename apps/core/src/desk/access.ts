@@ -79,6 +79,8 @@ interface StoredSession {
   joined?: true;
   /** The fields whose head referee PIN was typed in this session, at one event. It ends with the session, and with the role. */
   head?: { event: string; fieldIds: string[] };
+  /** The desk on a second computer (second-desk.ts), and what it calls itself. */
+  secondDesk?: { name: string };
 }
 
 /** Where a code came from. Loopback has its own count and check slots. */
@@ -619,11 +621,11 @@ export class AccessStore {
   }
 
   /** `joined`: with a join link and no code, so the device does not count as one that knows the code. */
-  startSession(role: Role, device: string, address: string, joined = false): { token: string; expiresAt: Date } {
+  startSession(role: Role, device: string, address: string, joined = false, secondDesk?: { name: string }): { token: string; expiresAt: Date } {
     const token = randomBytes(32).toString('base64url');
     const start = this.now();
     const expiresAt = sessionExpiry(start, this.opts.timeZone?.() ?? null);
-    this.#sessions.set(sha256(token), { ref: randomBytes(4).toString('hex'), role, roles: [role], device, address, startedAt: start.toISOString(), expiresAt: expiresAt.toISOString(), ...(joined ? { joined } : {}) });
+    this.#sessions.set(sha256(token), { ref: randomBytes(4).toString('hex'), role, roles: [role], device, address, startedAt: start.toISOString(), expiresAt: expiresAt.toISOString(), ...(joined ? { joined } : {}), ...(secondDesk ? { secondDesk } : {}) });
     if (!joined) this.#know(device);
     this.#save();
     return { token, expiresAt };
@@ -761,6 +763,24 @@ export class AccessStore {
     return n;
   }
 
+  secondDeskNames(): string[] {
+    this.#prune();
+    return [...this.#sessions.values()].flatMap((s) => (s.secondDesk ? [s.secondDesk.name] : []));
+  }
+
+  /** Signs out every second desk, or the one with this reference. */
+  endSecondDesks(ref?: string): number {
+    let n = 0;
+    for (const [k, s] of this.#sessions) {
+      if (!s.secondDesk || (ref !== undefined && s.ref !== ref)) continue;
+      this.#sessions.delete(k);
+      this.#known.delete(s.device);
+      n += 1;
+    }
+    if (n > 0) this.#save();
+    return n;
+  }
+
   endSessionByRef(ref: string): boolean {
     for (const [k, s] of this.#sessions) {
       if (s.ref === ref) {
@@ -777,7 +797,7 @@ export class AccessStore {
     this.#prune();
     // One row per role a session holds; signing out by reference ends the whole session.
     return [...this.#sessions.values()].flatMap((s) =>
-      rolesOf(s).map((role) => ({ ref: s.ref, role, device: s.device.slice(0, 8), address: s.address, startedAt: s.startedAt, expiresAt: s.expiresAt })),
+      rolesOf(s).map((role) => ({ ref: s.ref, role, device: s.device.slice(0, 8), address: s.address, startedAt: s.startedAt, expiresAt: s.expiresAt, ...(s.secondDesk ? { desk: s.secondDesk.name } : {}) })),
     );
   }
 

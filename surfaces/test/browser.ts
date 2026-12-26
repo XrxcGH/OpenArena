@@ -164,6 +164,8 @@ export async function startDisplay(browser: string): Promise<Display> {
     async visit(url, size, ready, cookies) {
       await send('Page.navigate', { url: 'about:blank' });
       await until("location.href === 'about:blank'");
+      // The core's own certificate, which this browser was never set up for.
+      if (url.startsWith('https:')) await send('Security.setIgnoreCertificateErrors', { ignore: true });
       await send('Network.clearBrowserCookies');
       if (cookies.size > 0) await send('Network.setCookies', { cookies: [...cookies].map(([name, value]) => ({ name, value, url: new URL(url).origin })) });
       await setSize(size);

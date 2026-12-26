@@ -31,6 +31,7 @@ import { CALL_API_ROUTES } from './call-api.js';
 import { HOLD_API_ROUTES } from './hold-api.js';
 import type { Pits } from './pits.js';
 import type { DeskTrust } from '../desk/trust.js';
+import type { RouteReach, SecondDesk } from '../desk/second-desk.js';
 import { PRESENCE_WINDOW_MS, type Actor, type CommandResult, type Engine } from './engine.js';
 import { EXPORT_NAMES, buildExport, writeExports, type ExportName } from './exports-writer.js';
 import { allPaths, computeSideScores, matchName, pathsForStation } from '@openarena/domain';
@@ -45,6 +46,8 @@ export interface ApiDeps {
   loopbackIsDesk: boolean;
   /** Which requests from this computer act as the desk (desk/trust.ts). Absent: plain loopback when loopbackIsDesk. */
   deskTrust?: DeskTrust;
+  /** The desk on a second computer (desk/second-desk.ts); absent where the core serves none. */
+  secondDesk?: SecondDesk;
   backups: BackupStore;
   folder: EventFolder;
   /** Every entry on the disk, oldest first. */
@@ -93,17 +96,16 @@ interface Reply {
   raw?: { contentType: string; text: string; filename: string };
 }
 
-export interface ApiRoute {
+export type ApiRoute = {
   method: 'GET' | 'POST';
   path: string;
   /** Roles that may use it; empty means anyone, signed in or not. */
   roles: Role[];
   /** The role the operator UI offers to sign in as when this route refuses. A route for one role needs none. */
   signIn?: Role;
-  loopbackOnly: boolean;
   says: string;
   handle: (d: ApiDeps, c: Ctx) => Reply | Promise<Reply>;
-}
+} & RouteReach;
 
 const ok = (body: unknown = { ok: true }): Reply => ({ status: 200, body });
 const fail = (status: number, text: string, problems?: string[], extra?: Record<string, unknown>): Reply => ({ status, body: { ok: false, says: text, ...(problems ? { problems } : {}), ...(extra ?? {}) } });
@@ -519,9 +521,10 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
     const addr = req.socket.remoteAddress;
     // Only the plain loopback server is this computer; a LAN endpoint (HTTPS) is never trusted that way.
     const loopback = (addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1') && !(req.socket as TLSSocket).encrypted;
+    const second = d.secondDesk?.of(req) ?? null;
     const roles: Role[] = session ? rolesOf(session) : [];
     if ((d.deskTrust ? d.deskTrust.isDesk(req) : loopback && d.loopbackIsDesk) && !roles.includes('desk')) roles.push('desk');
-    const actor: Actor = { roles, ...(session ? { device: session.device } : {}), ...(session?.seat ? { seat: session.seat } : {}), ...(session?.joined ? { joined: true } : {}), ...(session?.head ? { head: session.head } : {}), cookie: device, here: loopback };
+    const actor: Actor = { roles, ...(session ? { device: session.device } : {}), ...(session?.seat ? { seat: session.seat } : {}), ...(session?.joined ? { joined: true } : {}), ...(session?.head ? { head: session.head } : {}), cookie: device, here: loopback, ...(second ? { second: true } : {}) };
     const finish = (reply: Reply) => {
       if (setCookies.length > 0) {
         const existing = reply.headers?.['Set-Cookie'];
@@ -533,7 +536,7 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
       // Codes never travel in a URL. The value is not logged.
       console.warn(`Refused a code sent in a query string to ${url.pathname}.`);
     }
-    if (route.loopbackOnly && !loopback) return finish(fail(403, 'This opens only on the OpenArena computer.'));
+    if (route.loopbackOnly && !loopback && !(second && route.secondDesk.may === 'yes')) return finish(fail(403, 'This opens only on the OpenArena computer.'));
     if (route.roles.length > 0 && !route.roles.some((r) => actor.roles.includes(r))) {
       return finish(
         fail(
@@ -558,6 +561,8 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
       } catch {
         return finish(fail(400, 'The request body is not readable JSON, or it is larger than 1 MB.'));
       }
+      // The main desk may have ended the sign-in while the rest of this request was on its way.
+      if (second && !d.secondDesk!.of(req)) return finish(fail(401, says('second.ended')));
     }
     try {
       finish(await route.handle(d, { req, url, body, actor, sessionToken: cookies.fs_session, device, loopback }));

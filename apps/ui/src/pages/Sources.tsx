@@ -178,7 +178,7 @@ export function SourcesPage({ state }: PageProps) {
               )}
               <dt>Event folder</dt>
               <dd>
-                <CopyPath path={desk.dataDir} label="Copy the event folder path" />
+                {desk.dataDir ? <CopyPath path={desk.dataDir} label="Copy the event folder path" /> : 'On the OpenArena computer'}
               </dd>
               <dt>Log stream</dt>
               <dd className="mono">{state.meta.stream}</dd>

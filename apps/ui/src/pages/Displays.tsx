@@ -4,11 +4,13 @@ import { post, useDesk } from '../desk.js';
 import { encodeQr, qrSvgPath } from '../lib/qr.js';
 import { setupKey, useKept } from '../lib/kept.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
+import { MainOnly } from '../shell/MainOnly.js';
 import { Callout, Card, Segmented, Switch, UrlText } from '../shell/pageKit.js';
 import { Problems } from '../shell/Modal.js';
 import { certificateNote, dayOf } from '../shell/status.js';
 import { notify } from '../shell/toast.js';
 import type { PageProps } from './index.js';
+import { SecondDeskCard } from './SecondDeskCard.js';
 
 /** The QR code for an address, drawn as one SVG path with its quiet zone. */
 export function QrCode({ text, label }: { text: string; label: string }) {
@@ -68,11 +70,14 @@ export function DisplaysPage(_props: PageProps) {
           </button>
         </div>
       </Card>
+      <SecondDeskCard />
       {listening.length > 0 ? <CertificateSteps /> : null}
       <Card title="Networks">
-        <AdminGate what="pick the networks OpenArena serves">
-          <NetworkPicker />
-        </AdminGate>
+        <MainOnly>
+          <AdminGate what="pick the networks OpenArena serves">
+            <NetworkPicker />
+          </AdminGate>
+        </MainOnly>
       </Card>
       {desk.event ? (
         <Card title="Screens">
@@ -213,9 +218,11 @@ function CertificateSteps() {
           <p>{note}</p>
           {tls.authorityReplacedAt ? (
             <div className="actions">
-              <button type="button" className="btn" onClick={() => void done()}>
-                Every device is set up
-              </button>
+              <MainOnly>
+                <button type="button" className="btn" onClick={() => void done()}>
+                  Every device is set up
+                </button>
+              </MainOnly>
             </div>
           ) : null}
         </Callout>

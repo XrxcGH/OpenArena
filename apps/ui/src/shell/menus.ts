@@ -1,4 +1,4 @@
-import { GROUNDWORK_URL, PRODUCT_NAME } from '@openarena/domain';
+import { GROUNDWORK_URL, MAIN_ONLY_SAYS, PRODUCT_NAME } from '@openarena/domain';
 import { KEYS_HELP_EVENT } from './FieldKeys.js';
 import { requestPractice } from '../lib/practice.js';
 import { setUiScale, stepUiScale, UI_SCALES } from '../lib/uiScale.js';
@@ -17,6 +17,8 @@ export function buildMenus(c: {
   scale: number;
   emergencyUp: boolean;
   matchRunning: boolean;
+  /** The desk of a second computer. */
+  second?: boolean;
   go: (id: string) => void;
   setTheme: (t: Theme) => void;
   restartCore: () => Promise<void>;
@@ -37,7 +39,7 @@ export function buildMenus(c: {
         page('Make a backup', 'reports'),
         page('Export teams', 'teams'),
         { kind: 'sep' },
-        { label: 'Restart the core', onSelect: () => void c.restartCore(), disabled: c.matchRunning, ...(c.matchRunning ? { desc: 'After this match ends' } : {}) },
+        { label: 'Restart the core', onSelect: () => void c.restartCore(), disabled: c.matchRunning || c.second, ...(c.second ? { desc: MAIN_ONLY_SAYS } : c.matchRunning ? { desc: 'After this match ends' } : {}) },
         ...(bridge ? [{ kind: 'sep' as const }, { label: 'Stop OpenArena', onSelect: () => void bridge.stop() }] : []),
       ],
     },

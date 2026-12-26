@@ -3,6 +3,7 @@ import type { TLSSocket } from 'node:tls';
 import { randomBytes } from 'node:crypto';
 import type { Role } from '@openarena/domain';
 import { SESSION_HOLD_MS, rolesOf, type AccessStore, type CodeSource } from './access.js';
+import type { SecondDesk } from './second-desk.js';
 import { isPlainLoopback, type DeskTrust } from './trust.js';
 
 /** One request to a desk route, with who sent it resolved. */
@@ -23,6 +24,8 @@ export interface Ctx {
   /** This request came from the OpenArena window. */
   deskWindow: boolean;
   source: CodeSource;
+  /** This request is a signed-in desk on a second computer (second-desk.ts). */
+  second: { name: string } | null;
 }
 
 export type Handler = (ctx: Ctx) => Promise<void> | void;
@@ -33,10 +36,18 @@ function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (header ?? '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      // Not one of ours. The others still count.
+    }
   }
   return out;
 }
+
+/** The session token in a cookie header. */
+export const sessionToken = (header: string | undefined): string | undefined => parseCookies(header).fs_session;
 
 export function readBody(req: IncomingMessage): Promise<Record<string, unknown> | null> {
   return new Promise((resolve) => {
@@ -93,7 +104,7 @@ export function sessionCookie(ctx: Pick<Ctx, 'secure'>, token: string, expiresAt
 export const clearSessionCookie = (ctx: Ctx) => ctx.res.setHeader('Set-Cookie', `fs_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag(ctx)}`);
 
 /** Resolves who sent a request, and gives a device with no usable cookie a new one. */
-export function requestContext(req: IncomingMessage, res: ServerResponse, url: URL, access: AccessStore, trust: DeskTrust): Ctx {
+export function requestContext(req: IncomingMessage, res: ServerResponse, url: URL, access: AccessStore, trust: DeskTrust, secondDesk: SecondDesk): Ctx {
   const cookies = parseCookies(req.headers.cookie);
   const knownDevice = /^[A-Za-z0-9_-]{16,64}$/.test(cookies.fs_device ?? '');
   const token = cookies.fs_session;
@@ -115,6 +126,7 @@ export function requestContext(req: IncomingMessage, res: ServerResponse, url: U
     deskTrusted: trust.isDesk(req),
     deskWindow: trust.window(req),
     source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback, gone: gone.signal },
+    second: secondDesk.of(req),
   };
   if (!cookies.fs_device) res.setHeader('Set-Cookie', deviceCookie(ctx));
   return ctx;

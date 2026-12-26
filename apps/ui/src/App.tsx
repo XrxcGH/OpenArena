@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { message, robotsMayRun, type DeskInfo } from '@openarena/domain';
-import { fetchState, type CoreStatus } from './api.js';
+import { MAIN_ONLY_SAYS, message, robotsMayRun, type DeskInfo, type OpenArenaState } from '@openarena/domain';
+import { ShutError, fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, type DeskContextValue } from './desk.js';
 import { EventFlow, type EventRequest } from './events/EventDialogs.js';
 import { EventsHome } from './events/EventsHome.js';
@@ -23,9 +23,11 @@ import { ClockBackNotice } from './shell/ClockBack.js';
 import { EventBar } from './shell/EventBar.js';
 import { DialogFault, Fault, PageFault } from './shell/Fault.js';
 import { LogLossAsk, LogLossNotice } from './shell/LogLoss.js';
+import { MainOnly } from './shell/MainOnly.js';
 import { FieldKeys } from './shell/FieldKeys.js';
 import { buildMenus } from './shell/menus.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
+import { SecondDoor } from './shell/SecondDoor.js';
 import { SideNav } from './shell/SideNav.js';
 import { restartNoticeText, restartWaits } from './shell/status.js';
 import { StatusBar } from './shell/StatusBar.js';
@@ -108,10 +110,15 @@ export function App() {
           if (cancelled) return;
         }
         setStatus({ kind: 'up', ...up });
-      } catch {
+      } catch (err) {
         if (cancelled) return;
-        setLinkDown(true);
-        setStatus((s) => (s.kind === 'down' ? s : { kind: 'down', since: Date.now(), ...(s.kind === 'up' ? { state: s.state } : {}) }));
+        const shut = err instanceof ShutError ? err.shut : undefined;
+        setLinkDown(true, Boolean(shut));
+        setStatus((s) => {
+          if (s.kind === 'down' && s.shut?.why === shut?.why && s.shut?.mayStop === shut?.mayStop) return s;
+          const { state } = s as { state?: OpenArenaState };
+          return { kind: 'down', since: s.kind === 'down' ? s.since : Date.now(), ...(state ? { state } : {}), ...(shut ? { shut } : {}) };
+        });
       }
       setNow(new Date(coreNow()));
       timer = setTimeout(tick, Math.max(0, POLL_MS - (performance.now() - began)));
@@ -131,7 +138,12 @@ export function App() {
   const live = status.kind === 'up' ? status.state : null;
   const matchRunning = live ? Object.values(live.matches.onField).some((k) => k != null && robotsMayRun(live.matches.byKey[k]?.state ?? 'scheduled')) : false;
 
+  const second = Boolean(desk?.secondDesk?.here);
   const restartCore = useCallback(async () => {
+    if (second) {
+      toast(MAIN_ONLY_SAYS, 'info');
+      return;
+    }
     if (matchRunning) {
       toast('Restart the core after this match ends. Stop All stays on the event bar.', 'warn');
       return;
@@ -152,7 +164,7 @@ export function App() {
     } else {
       await restartFromBrowser();
     }
-  }, [toast, matchRunning]);
+  }, [toast, matchRunning, second]);
 
   const go = useCallback(
     (id: string) => {
@@ -166,6 +178,7 @@ export function App() {
 
   // While the link is lost the page stays as it was, out of sight, so nothing typed in it is lost.
   const lost = status.kind === 'down';
+  const shut = lost ? status.shut : undefined;
   const state = status.kind === 'connecting' ? null : (status.state ?? null);
   const inShell = Boolean(live && desk && !desk.wizard.needed);
   const page = PAGES.find((p) => p.id === pageId) ?? PAGES.find((p) => p.id === HOME_PAGE)!;
@@ -219,6 +232,7 @@ export function App() {
     scale,
     emergencyUp: Boolean(live?.alerts.emergency),
     matchRunning,
+    second,
     go,
     setTheme: setMode,
     restartCore,
@@ -237,6 +251,11 @@ export function App() {
         <button type="button" className="btn stop connbar-stop-all" onClick={() => pressStopAll()}>
           <span aria-hidden="true">✕</span> Stop All
         </button>
+        {shut ? (
+          <button type="button" className="btn connbar-emergency" aria-haspopup="dialog" onClick={() => setEmergencyOpen('raise')}>
+            Emergency
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -266,7 +285,9 @@ export function App() {
         <div className="page-wrap">
           <main className="page page-anim" tabIndex={-1} aria-label="Events">
             <Fault fallback={(again) => <PageFault again={again} />}>
-              <EventsHome onRequest={setEventRequest} />
+              <MainOnly>
+                <EventsHome onRequest={setEventRequest} />
+              </MainOnly>
             </Fault>
           </main>
         </div>
@@ -279,7 +300,9 @@ export function App() {
         <div className="page-wrap">
           <main className="page page-anim" tabIndex={-1} aria-label="Set up OpenArena">
             <Fault fallback={(again) => <PageFault again={again} />}>
-              <Wizard />
+              <MainOnly>
+                <Wizard />
+              </MainOnly>
             </Fault>
           </main>
         </div>
@@ -307,9 +330,11 @@ export function App() {
             <div className="desk-status-card" role="status">
               <span className="badge info">Restart</span>
               <span>{restartNoticeText(desk.lan.restartReasons)}</span>
-              <button type="button" className="btn small" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
-                Restart the core now
-              </button>
+              <MainOnly>
+                <button type="button" className="btn small" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
+                  Restart the core now
+                </button>
+              </MainOnly>
             </div>
           ) : null}
           <div className="page-wrap">
@@ -334,11 +359,15 @@ export function App() {
     <>
       {lost ? (
         <>
-          {standbyStopAll}
-          <div className="standby" role="alert">
-            <h1>{unreachable.what}</h1>
-            <p>{unreachable.todo}</p>
-          </div>
+          {shut && !shut.mayStop ? null : standbyStopAll}
+          {shut ? (
+            <SecondDoor why={shut.why} kept={Boolean(state && desk)} />
+          ) : (
+            <div className="standby" role="alert">
+              <h1>{unreachable.what}</h1>
+              <p>{unreachable.todo}</p>
+            </div>
+          )}
         </>
       ) : null}
       {/* A core that started again may have another event, so its pages start new. */}
@@ -346,6 +375,12 @@ export function App() {
         {body}
       </div>
     </>
+  );
+
+  const emergencyDialog = (
+    <div className="link-door">
+      {emergencyOpen && (live || (emergencyOpen === 'raise' && shut?.mayStop)) ? <EmergencyDialog mode={emergencyOpen} state={live} onClose={() => setEmergencyOpen(null)} /> : null}
+    </div>
   );
 
   return (
@@ -367,7 +402,7 @@ export function App() {
               />
             )}
           >
-            {emergencyOpen && live ? <EmergencyDialog mode={emergencyOpen} state={live} onClose={() => setEmergencyOpen(null)} /> : null}
+            {emergencyDialog}
             {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
             {eventRequest && live && desk ? <EventFlow request={eventRequest} state={live} desk={desk} onClose={closeEventFlow} /> : null}
             <LogLossAsk />
@@ -376,7 +411,10 @@ export function App() {
           {inShell && live ? <FieldKeys state={live} /> : null}
         </DeskContext.Provider>
       ) : (
-        body
+        <>
+          {body}
+          {emergencyDialog}
+        </>
       )}
       {inShell ? null : (
         <>

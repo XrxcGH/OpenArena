@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
+import type { StopVia } from '@openarena/event-log';
 import { initialState, type MatchRecord } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { RobotService } from '../src/robot.js';
@@ -392,7 +393,7 @@ describe('RobotService.stopAll and the engine aborts', () => {
     return s;
   }
 
-  function service(abortRunning?: (byRole: string, via?: 'desktopKey', cause?: 'stopAll' | 'eventClosed') => { aborted: string[]; overrides: string[]; failed: number }) {
+  function service(abortRunning?: (byRole: string, via?: StopVia, cause?: 'stopAll' | 'eventClosed') => { aborted: string[]; overrides: string[]; failed: number }) {
     const state = running();
     const appended: Array<{ type: string; data: Record<string, unknown> }> = [];
     const svc = new RobotService({

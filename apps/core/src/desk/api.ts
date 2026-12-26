@@ -21,7 +21,10 @@ import { settingsRoutes } from './settingsRoutes.js';
 /** Changes of event.json and teams.json: each is checked on what the one before it saved. */
 const EVENT_FILES = /^\/api\/(event|teams)\/|^\/api\/wizard\/finish$/;
 /** The admin code, and turning on what an easy one keeps off. */
-const CODES = /^\/api\/(codes\/change|wizard\/admin-code|settings\/experimental)$/;
+const CODES = /^\/api\/(codes\/change|wizard\/admin-code|settings\/experimental|settings\/second-desk)$/;
+
+const SECOND_DESK = '/api/settings/second-desk';
+const RAISE = '/api/emergency/raise';
 
 export function createDeskApi(deps: DeskDeps) {
   const eventFiles = new Line();
@@ -29,7 +32,7 @@ export function createDeskApi(deps: DeskDeps) {
   let turns = 0;
   /** What a change waits for, or null: nothing that makes something safer waits for a save someone else asked for. */
   const lineFor = (path: string, body: Record<string, unknown>): Line | null =>
-    EVENT_FILES.test(path) ? eventFiles : CODES.test(path) && body.ftcRobotControlUnverified !== false ? codes : null;
+    EVENT_FILES.test(path) ? eventFiles : CODES.test(path) && !(path === SECOND_DESK ? body.on === false : body.ftcRobotControlUnverified === false) ? codes : null;
   const kit = createDeskKit(deps);
   const { routes } = kit;
   const deskInfo = createDeskInfo(deps);
@@ -47,7 +50,7 @@ export function createDeskApi(deps: DeskDeps) {
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
       const method = req.method === 'HEAD' ? 'GET' : (req.method ?? 'GET');
       const handler = routes.get(`${method} ${url.pathname}`)!;
-      const ctx = requestContext(req, res, url, deps.access, deps.deskTrust);
+      const ctx = requestContext(req, res, url, deps.access, deps.deskTrust, deps.secondDesk);
       // Codes never travel in an address or a header.
       if ([...url.searchParams.keys()].some((k) => /code|pin|pass/i.test(k)) || Object.keys(req.headers).some((h) => h === 'authorization' || /^x-.*(code|pin|pass)/i.test(h))) {
         console.warn(`Refused a request to ${url.pathname} that carried a code in its address or headers (the value was not logged).`);
@@ -62,7 +65,9 @@ export function createDeskApi(deps: DeskDeps) {
       }
       try {
         const line = method === 'POST' ? lineFor(url.pathname, ctx.body) : null;
-        await (line ? line.add(async () => handler(ctx)) : handler(ctx));
+        // Asked again once it is this one's turn: from here on it is saved whole. The banner never waits for a sign-in.
+        const run = async () => (method === 'POST' && url.pathname !== RAISE && kit.secondEnded(ctx) ? undefined : handler(ctx));
+        await (line ? line.add(run) : run());
       } catch (err) {
         if (res.headersSent) throw err;
         const partly = err instanceof LogWriteError && asking.getStore()?.wrote === true;

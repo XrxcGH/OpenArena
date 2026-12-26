@@ -57,6 +57,20 @@ During the day:
 - **Lunch or a delay:** **Event** menu, then **Show a status card**. Pick the kind, add a line and a return time if you like, and press **Show card**. Press **Clear card** at the top of the window when you resume.
 - **Emergency:** press **Emergency** on the top bar. The banner stays on the audience display, field timer, pit display, and tablets until someone clears it. The front page and the test card do not show it, so do not leave a public screen on those.
 
+## Use a second desk
+
+A second computer on the event network can open the desk too, such as a laptop at the scorer table.
+
+1. On the OpenArena computer, open **Displays**, find **Second desk**, type the admin code, and turn the switch on. OpenArena refuses while the admin code is 2027 or easy to guess.
+2. On the second computer, set up the certificate once, as on a tablet. Then open the address on the card. It starts with https and ends with /app/.
+3. Give this desk a name, type the admin code, and press **Sign in**.
+
+**Displays** lists every second desk by its name. Press **Sign out** to end one. Turning the switch off ends all of them at once.
+
+- Where a second desk says **Do this on the OpenArena computer.**, go there. That is so for networks and the port, the admin code and the PIN, certificates, restores and the backup folder, opening or deleting an event, a restart, updates, and starting robots.
+- **Stop All** and **Emergency** work on the second desk. When its sign-in ends, they go on working on that page for 10 minutes, unless the core restarts in that time. After that, use the OpenArena computer.
+- Turn the switch off when nobody uses the second desk any more. It stays on after a restart.
+
 ## Scores and results
 
 - **From the match to the screens:** each scorer presses **Send final to the head referee**. The head referee checks the score and presses **Commit score**. The desk then presses **Post to screens** on **Matches**. Screens show the final score only after that.
