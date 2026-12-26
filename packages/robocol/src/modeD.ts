@@ -7,6 +7,7 @@
  * OpenArena never originates an INIT without this match's on-field tap.
  */
 
+import type { StopVia } from '@openarena/event-log';
 import type { FtcDsTiming } from '@openarena/domain';
 import type { Clock, Transport } from './io.js';
 import { RcLink } from './link.js';
@@ -118,7 +119,7 @@ export class ModeDController {
     this.runner.dispatch({ t: 'teamStop', now: this.now() });
   }
 
-  stopAll(byRole: string, matchKey: string | null = this.runner.state.matchKey, via?: 'desktopKey'): void {
+  stopAll(byRole: string, matchKey: string | null = this.runner.state.matchKey, via?: StopVia): void {
     this.runner.dispatch({ t: 'stopAll', now: this.now(), byRole });
     this.log({ type: 'desk.robot.stopAll', data: { matchKey, byRole, ...(via ? { via } : {}) } });
   }

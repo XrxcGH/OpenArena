@@ -4,6 +4,7 @@ import { post, useDesk } from '../desk.js';
 import { robotNotOffered, robotUiShown } from '../lib/program.js';
 import { AdminGate, PageHeader, useAdmin } from '../shell/AdminGate.js';
 import { AppearanceCard } from '../shell/AppearanceCard.js';
+import { MainOnly, useSecondDesk } from '../shell/MainOnly.js';
 import { Problems } from '../shell/Modal.js';
 import { UpdateCard } from '../shell/UpdateCard.js';
 import { Callout, Card, Segmented, Switch } from '../shell/pageKit.js';
@@ -21,9 +22,11 @@ export function SettingsPage({ state }: PageProps) {
       <Card title="Core">
         <div className="card-row">
           <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
-          <button type="button" className="btn" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
-            Restart the core now
-          </button>
+          <MainOnly>
+            <button type="button" className="btn" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
+              Restart the core now
+            </button>
+          </MainOnly>
         </div>
       </Card>
       {/* A program with no robot control (FRC): one plain card in place of both robot cards. */}
@@ -53,6 +56,7 @@ export function SettingsPage({ state }: PageProps) {
 function RobotSwitch() {
   const { desk, refresh, toast } = useDesk();
   const on = desk.app.experimental.ftcRobotControlUnverified;
+  const second = useSecondDesk();
   const [ack, setAck] = useState(false);
   const [adminCode, setAdminCode] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
@@ -78,6 +82,8 @@ function RobotSwitch() {
       <Problems items={problems} />
       {on ? (
         <Switch checked label="Robot control on this computer" disabled={busy} onChange={(v) => void (v ? undefined : set(false))} />
+      ) : second ? (
+        <MainOnly>{null}</MainOnly>
       ) : (
         <div className="col" style={{ gap: 'var(--space-3)' }}>
           <label className="checkbox">
@@ -98,6 +104,7 @@ function RobotSwitch() {
  */
 function RobotControlTest({ state }: PageProps) {
   const { toast, go } = useDesk();
+  const second = useSecondDesk();
   const setting = state.robot.setting ?? { value: 'off', transport: null, acknowledgedUnverified: false, changedAt: null };
   const [transport, setTransport] = useState<'sim' | 'bench' | 'practice'>('sim');
   const [team, setTeam] = useState('');
@@ -136,7 +143,9 @@ function RobotControlTest({ state }: PageProps) {
         {setting.transport ? ` (${setting.transport === 'sim' ? 'simulator' : setting.purpose === 'practice' ? 'this laptop as the Driver Station, practice matches' : 'this laptop, bench tests on one hub'})` : ''}. This beta allows test only, with adults only.
       </p>
       <Problems items={problems} />
-      {setting.value === 'off' ? (
+      {setting.value === 'off' && second ? (
+        <MainOnly>{null}</MainOnly>
+      ) : setting.value === 'off' ? (
         <form
           className="col"
           style={{ gap: 'var(--space-3)' }}

@@ -7,7 +7,7 @@
  * was refused. Nothing here touches a surface or the network.
  */
 
-import { formatAt, formatMatchKey, type AnyEnvelope, type EventType, type StoppedBy, type Confidence, type EnvelopeInput, type MatchOutcome, type Visibility } from '@openarena/event-log';
+import { formatAt, formatMatchKey, type AnyEnvelope, type EventType, type StoppedBy, type StopVia, type Confidence, type EnvelopeInput, type MatchOutcome, type Visibility } from '@openarena/event-log';
 import {
   clockWords,
   STATE_WORDS,
@@ -136,6 +136,8 @@ export interface Actor {
   head?: { event: string; fieldIds: string[] };
   /** True on the OpenArena computer. */
   here?: boolean;
+  /** True on the desk of a second computer. */
+  second?: boolean;
 }
 
 const refuse = (says: string, status = 409, problems?: string[], code?: RefusalCode): CommandResult<never> => ({ ok: false, status, says, ...(problems ? { problems } : {}), ...(code ? { code } : {}) });
@@ -833,7 +835,7 @@ export class Engine {
    * never thrown, so the next match is still aborted. `only` leaves out the
    * running matches it is false for.
    */
-  stopAllAborts(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll', only: (r: MatchRecord) => boolean = () => true): { aborted: string[]; overrides: string[]; failed: number } {
+  stopAllAborts(byRole: string, via?: StopVia, cause: 'stopAll' | 'eventClosed' = 'stopAll', only: (r: MatchRecord) => boolean = () => true): { aborted: string[]; overrides: string[]; failed: number } {
     const aborted: string[] = [];
     const overrides: string[] = [];
     let failed = 0;
@@ -897,7 +899,7 @@ export class Engine {
   #stopper(actor: Actor, record: MatchRecord): StoppedBy {
     // Also when it stops the other field.
     if (this.crew && this.crew.headField(actor) !== null) return { role: 'headReferee', device: 'HEAD REFEREE TABLET' };
-    return { role: byOf(actor, ['official', 'desk']), device: actor.here ? 'THIS COMPUTER' : 'DESK' };
+    return { role: byOf(actor, ['official', 'desk']), device: actor.here ? 'THIS COMPUTER' : actor.second ? 'SECOND DESK' : 'DESK' };
   }
 
   /** Somebody told the drivers of a stopped match to stop their robots. */

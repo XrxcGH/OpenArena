@@ -79,7 +79,7 @@ export function robotLogSentence(e: RobotLogEvent | { type: 'desk.robot.setting'
       return `${e.data.enabled ? 'Enabled' : 'Disabled'}${match}: ${e.data.reason}`;
     }
     case 'desk.robot.stopAll':
-      return e.data.via === 'desktopKey' ? `Stop All by ${e.data.byRole} from the desk key` : `Stop All by ${e.data.byRole}`;
+      return e.data.via ? `Stop All by ${e.data.byRole} from the ${e.data.via === 'desktopKey' ? 'desk key' : 'second desk'}` : `Stop All by ${e.data.byRole}`;
     case 'desk.robot.ftc.command': {
       const d = e.data;
       const what = d.command === 'stop' ? 'STOP' : `${COMMAND_WORDS[d.command]} ${d.opModeName}`;

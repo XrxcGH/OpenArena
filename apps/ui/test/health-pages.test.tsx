@@ -150,7 +150,7 @@ describe('disk and certificate notices', () => {
   });
 
   it('shows the root to install, who refused it, and how to remove an old one', () => {
-    const displays = (over: object) => flat(render(<DisplaysPage state={initialState()} />, { ...tls(over), app: { port: 8731, bindings: [] }, wizard: { needed: false, missing: [] } } as unknown as DeskInfo));
+    const displays = (over: object) => flat(render(<DisplaysPage state={initialState()} />, { ...tls(over), app: { port: 8731, bindings: [] }, sessions: [], adminCode: { set: true, isDefault: false }, wizard: { needed: false, missing: [] } } as unknown as DeskInfo));
     const html = displays({ authorityName: 'OpenArena local root (2027-01-10 AB12)', authorityReplacedAt: '2027-01-09T00:00:00Z', authorityWhy: 'upgraded', refused: ['10.0.0.31', '10.0.0.32'] });
     expect(html).toContain('<dd>OpenArena local root (2027-01-10 AB12)</dd>');
     expect(html).toContain('do not trust the certificate yet: 10.0.0.31, 10.0.0.32.');

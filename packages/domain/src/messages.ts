@@ -19,6 +19,9 @@ export interface Message {
 
 const m = (id: string, what: string, todo: string): Message => ({ id, what, todo });
 
+/** What a second desk says where a job is done only on the OpenArena computer. */
+export const MAIN_ONLY_SAYS = 'Do this on the OpenArena computer.';
+
 export const MESSAGES = {
   // Surfaces: waiting states. A surface is never blank; it always says why.
   'surface.connecting': m('surface.connecting', 'Connecting to OpenArena.', 'This screen joins on its own. If it stays here, check that this device is on the event network.'),
@@ -246,6 +249,17 @@ export const MESSAGES = {
   'access.wrongOrigin': m('access.wrongOrigin', 'This request came from another site, so OpenArena refused it.', 'Use OpenArena\'s own pages.'),
   'access.codeInUrl': m('access.codeInUrl', 'Codes are never accepted in an address or a header.', 'Sign in on the sign-in page.'),
   'access.noQrForRole': m('access.noQrForRole', 'QR sign-in is never offered for Admin or Field lead.', 'Type the admin code on the device.'),
+
+  // The desk on a second computer.
+  'second.defaultCode': m('second.defaultCode', `The second desk cannot be turned on while the admin code is the default, ${DEFAULT_ADMIN_CODE}.`, 'Change the admin code on the Roles and access page first.'),
+  'second.easyCode': m('second.easyCode', 'The second desk needs an admin code that is hard to guess.', 'Use at least 8 characters, and more than a common word with numbers. Change it on the Roles and access page first.'),
+  'second.noDefaultCode': m('second.noDefaultCode', `The admin code cannot be ${DEFAULT_ADMIN_CODE} while the second desk is on.`, 'Choose another code, or turn the second desk off on the Displays page first.'),
+  'second.noEasyCode': m('second.noEasyCode', 'That code is too easy to guess while the second desk is on.', 'Use at least 8 characters, and more than a common word with numbers, or turn the second desk off on the Displays page first.'),
+  'second.off': m('second.off', 'The second desk is turned off.', 'To turn it on, open the Displays page on the OpenArena computer.'),
+  'second.ended': m('second.ended', 'The sign-in of this second desk ended, so nothing was changed.', 'Sign in again.'),
+  'second.signIn': m('second.signIn', 'This second desk is not signed in.', 'Type the admin code to go on.'),
+  'second.offNotSaved': m('second.offNotSaved', 'The second desk is off now, but OpenArena could not save that, so it would be on again after a restart.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
+  'second.endNotSaved': m('second.endNotSaved', 'That second desk is signed out now, but OpenArena could not save that, so it would be signed in again after a restart.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
 
   // Network and TLS.
   'net.loopbackOnly': m('net.loopbackOnly', 'OpenArena serves only this computer until a network is picked.', 'Pick the event network on the Displays page.'),

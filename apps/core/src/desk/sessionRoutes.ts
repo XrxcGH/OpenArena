@@ -3,6 +3,7 @@
 import { CODED_ROLES, NO_QR_SIGN_IN, ROLES, ROLE_LABELS, cleanCode, says, type Role } from '@openarena/domain';
 import { NETWORK_DEVICES, codeDevice, rolesOf } from './access.js';
 import type { DeskKit } from './kit.js';
+import { cleanDeskName } from './second-desk.js';
 import { clearSessionCookie, deviceCookie, json, refuse, sessionCookie, str, type Ctx, type Handler } from './request.js';
 
 type CodedRole = Exclude<Role, 'viewer'>;
@@ -28,8 +29,21 @@ export function sessionRoutes({ deps, on, needAdmin, stepUp, codeBlocked, config
     const role = ctx.body.role;
     if (typeof role !== 'string' || !CODED_ROLES.includes(role as CodedRole)) return refuse(ctx, 400, 'Choose a role to sign in as.');
     if (ctx.body.viaQr === true && NO_QR_SIGN_IN.includes(role as Role)) return refuse(ctx, 403, says('access.noQrForRole'));
+    const second = ctx.body.secondDesk === true;
+    const closed = () => second && !(ctx.secure && deps.secondDesk.isOpen());
+    if (closed()) return refuse(ctx, 403, says('second.off'));
     const r = await deps.access.check(codeDevice(ctx.req), str(ctx.body.code, 256), ctx.source);
     if (!r.ok) return refuse(ctx, 403, r.says, r.lockedUntil ? { lockedUntil: r.lockedUntil } : {});
+    if (second) {
+      if (closed()) return refuse(ctx, 403, says('second.off'));
+      // Always a new session, so what a tablet signed in as never opens the desk.
+      deps.access.endSession(ctx.token);
+      // A sign-in sent again after its answer was lost is still one desk.
+      deps.access.endSecondDesks({ device: ctx.device });
+      const s = deps.access.startSession('desk', ctx.device, ctx.source.address, false, { name: cleanDeskName(ctx.body.name, deps.access.secondDeskNames()) });
+      ctx.res.setHeader('Set-Cookie', [sessionCookie(ctx, s.token, s.expiresAt, deps.now()), deviceCookie(ctx)]);
+      return json(ctx, 200, { ok: true, session: { role: 'desk', roles: ['desk'], expiresAt: s.expiresAt.toISOString() }, roles: ['desk'] });
+    }
     if (deps.access.addRole(ctx.token, role as Role, true)) {
       const s = deps.access.session(ctx.token)!;
       ctx.res.setHeader('Set-Cookie', deviceCookie(ctx));

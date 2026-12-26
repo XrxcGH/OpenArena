@@ -15,11 +15,12 @@ import { coreStatus, deskFaults, diskFreeText, diskLow, fieldStatus } from './st
 import { useFitLevel } from './useFitLevel.js';
 
 const MAX_LEVEL = 4;
+const SHUT_LINK = { signIn: { tone: 'info', glyph: '…', text: 'Second desk: not signed in' }, off: { tone: 'info', glyph: '…', text: 'Second desk: turned off' } } as const;
 
 export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo | null }) {
   const ref = useRef<HTMLElement>(null);
   const state: OpenArenaState | null = status.kind === 'up' ? status.state : null;
-  const link = status.kind === 'up' && desk ? fieldStatus(state, desk) : coreStatus(status.kind === 'up' ? 'connecting' : status.kind);
+  const link = status.kind === 'down' && status.shut ? SHUT_LINK[status.shut.why] : status.kind === 'up' && desk ? fieldStatus(state, desk) : coreStatus(status.kind === 'up' ? 'connecting' : status.kind);
   const h = desk?.health;
   const disk = diskFreeText(desk);
   const low = diskLow(desk);
@@ -52,7 +53,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
         {h?.restarts ? <span className="statusbar-text">{short ? `Restarts ${h.restarts}` : `Restarted ${h.restarts} times in 10 minutes`}</span> : null}
       </div>
       <div className="statusbar-cell statusbar-center">
-        <span className="statusbar-text">{eventName ? `Event: ${eventName}` : 'Event: not set up'}</span>
+        <span className="statusbar-text">{eventName ? `Event: ${eventName}` : status.kind === 'down' && status.shut ? '' : 'Event: not set up'}</span>
       </div>
       <div className="statusbar-cell statusbar-right">
         {/* Announces a fault as it opens or closes (sr-only takes no width), as Kinetic's status bar does. */}

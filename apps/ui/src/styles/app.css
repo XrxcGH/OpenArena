@@ -292,8 +292,12 @@
   display: contents;
 }
 .link-part[hidden],
-html[data-link-lost] .modal-backdrop {
+html[data-link-lost] .modal-backdrop:not(.link-door *) {
   display: none;
+}
+.second-door {
+  width: min(320px, 90vw);
+  text-align: left;
 }
 .standby {
   display: grid;

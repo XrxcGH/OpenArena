@@ -4,6 +4,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { crewPresets, isDeskOnly, moveOrder, moveWords, presetOf, scorersEach, seatWords, withPreset, withScorers } from '../lib/crew.js';
 import { Icon } from '../shell/icons.js';
+import { MainOnly } from '../shell/MainOnly.js';
 import { Modal } from '../shell/Modal.js';
 import { Callout, UrlText } from '../shell/pageKit.js';
 import { get, useAction, usePoll, type Reply } from './allinone/client.js';
@@ -170,9 +171,11 @@ export function CrewPage({ state }: PageProps) {
         <Row title="Head referee PIN" sub="For cards, and to use another tablet">
           <div className="crew-pin">
             <b className={`crew-word ${view.pinSet ? 'ok' : 'warn'}`}>{view.pinSet ? 'Set' : 'Not set'}</b>
-            <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setPin(true)}>
-              {view.pinSet ? 'Change the PIN' : 'Set the PIN'}
-            </button>
+            <MainOnly>
+              <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setPin(true)}>
+                {view.pinSet ? 'Change the PIN' : 'Set the PIN'}
+              </button>
+            </MainOnly>
           </div>
         </Row>
       </div>

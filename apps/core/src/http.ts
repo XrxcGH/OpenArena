@@ -10,6 +10,7 @@ import { realpathSync, statSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { HERE_ONLY, MAIN_ONLY, type SecondDesk, type SecondRefusal } from './desk/second-desk.js';
 import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
 import { computeSideScores, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type CommitPack, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
@@ -27,6 +28,8 @@ export interface RequestActor {
   /** The log's role: the session's highest role, or `loopback`. */
   label: string;
   device?: string;
+  /** The desk of a second computer. */
+  second?: boolean;
 }
 
 /** The robot-control service as the server sees it (see robot.ts). */
@@ -116,6 +119,8 @@ export interface ServerDeps {
   screens?: Map<object, ScreenSeen>;
   /** Experimental robot control (see robot.ts). Absent: the robot routes say it is not part of this build. */
   robot?: RobotApi;
+  /** The desk on a second computer. Absent: none gets in. */
+  secondDesk?: SecondDesk;
   /** Resolves who sent a request (the session cookie); robot actions log this role, never one from the body. */
   actorOf?: (req: IncomingMessage) => RequestActor;
 }
@@ -513,6 +518,13 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     return deps.actorOf?.(req).roles.some((r) => r === 'desk' || r === 'official') ?? false;
   }
 
+  /** Stop All or the emergency banner from a second desk: never turned back for what else its address asked for. */
+  function stopsFromDesk(req: IncomingMessage): boolean {
+    const path = (req.url ?? '').split('?')[0]!;
+    if (req.method !== 'POST' || (path !== '/api/emergency/raise' && matchRoute('POST', path)?.secondDesk?.may !== 'stop')) return false;
+    return deps.secondDesk?.mayStop(req) === true;
+  }
+
   function handle(req: IncomingMessage, res: ServerResponse): void {
     const { socket } = req;
     const ahead = waiting.get(socket) ?? 0;
@@ -528,7 +540,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       // A page always says how long its request is. One sent in endless tiny parts costs far more to read than to send.
       if (req.headers['transfer-encoding'] !== undefined) return drop(socket);
       res.setTimeout(UNREAD_MS, () => socket.destroy());
-      if (!addressOf(socket.remoteAddress ?? '').reads.take()) {
+      if (!addressOf(socket.remoteAddress ?? '').reads.take() && !stopsFromDesk(req)) {
         res.setHeader('Connection', 'close');
         return sendText(res, 429, says('net.busy'));
       }
@@ -542,9 +554,13 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const rule = matchRoute(method, path);
     if (!rule) return sendText(res, 404, 'There is nothing at this address on OpenArena.');
     // LAN endpoints (HTTPS) never answer this-computer-only routes, whoever asks.
-    if (rule.loopbackOnly && (deps.tls || !isLoopback(req.socket.remoteAddress))) {
-      return sendText(res, 403, 'This page opens only on the OpenArena computer.');
-    }
+    // Only a second desk gets in, by its own sign-in and what each route says of it.
+    const away = rule.loopbackOnly && (deps.tls || !isLoopback(req.socket.remoteAddress)) ? rule.secondDesk : null;
+    const refusal = (): SecondRefusal | null => away && (deps.secondDesk ? deps.secondDesk.refusal(req, away) : { status: 403, says: HERE_ONLY });
+    const turnBack = ({ status, says: why, mayStop }: SecondRefusal) =>
+      path.startsWith('/api/') ? sendJson(res, status, { ok: false, says: why, ...(mayStop === undefined ? {} : { mayStop }) }) : sendText(res, status, why);
+    const no = refusal();
+    if (no) return turnBack(no);
     if (deps.api?.handles(method, path)) {
       deps.api.handle(req, res, url).catch(() => {
         if (!res.headersSent) sendText(res, 500, 'OpenArena hit an error answering this request. Try again.');
@@ -578,7 +594,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       if (!deps.robot) return sendJson(res, 404, { ok: false, says: 'Robot control is not part of this build.' });
       return sendJson(res, 200, deps.robot.view());
     }
-    if (method === 'POST' && path.startsWith('/api/robot/')) return void robotAction(req, res, path.slice('/api/robot/'.length));
+    if (method === 'POST' && path.startsWith('/api/robot/')) return void robotAction(req, res, path.slice('/api/robot/'.length), (body) => (away?.may === 'yes' && body.value !== 'off' ? MAIN_ONLY : refusal()));
     if (path === '/api/feed') {
       const stream = url.searchParams.get('stream') ?? deps.getStream();
       const afterSeq = Number.parseInt(url.searchParams.get('afterSeq') ?? '0', 10);
@@ -609,7 +625,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     return sendText(res, 404, 'There is nothing at this address on OpenArena.');
   }
 
-  async function robotAction(req: IncomingMessage, res: ServerResponse, action: string): Promise<void> {
+  async function robotAction(req: IncomingMessage, res: ServerResponse, action: string, refusal: (body: Record<string, unknown>) => SecondRefusal | null): Promise<void> {
     if (!deps.robot) return sendJson(res, 404, { ok: false, says: 'Robot control is not part of this build.' });
     // A page from another site may not post here: JSON only, and the same origin when the browser says one.
     const origin = req.headers.origin;
@@ -630,6 +646,9 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       return sendJson(res, 400, { ok: false, says: 'That request is not valid JSON.' });
     }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) return sendJson(res, 400, { ok: false, says: 'That request is not a JSON object.' });
+    // Asked again with all of it here: the main desk may have ended the sign-in meanwhile.
+    const no = refusal(body as Record<string, unknown>);
+    if (no) return sendJson(res, no.status, { ok: false, says: no.says });
     const actor = deps.actorOf ? deps.actorOf(req) : { roles: [], label: 'loopback' };
     try {
       const r = await deps.robot.act(action, body as Record<string, unknown>, actor);
@@ -661,7 +680,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const address = socket.remoteAddress ?? '';
     if (isLoopback(address)) return;
     const from = addressOf(address);
-    if (turnedAway(address) || from.connections >= ADDRESS_CONNECTIONS || connections >= ALL_CONNECTIONS) return void socket.destroy();
+    if (turnedAway(address) || from.connections >= ADDRESS_CONNECTIONS || (connections >= ALL_CONNECTIONS && !deps.secondDesk?.usedFrom(address))) return void socket.destroy();
     from.connections += 1;
     connections += 1;
     socket.once('close', () => {

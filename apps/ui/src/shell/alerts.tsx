@@ -1,11 +1,12 @@
 /** The emergency banner and status card: the strip under the event bar, and the dialogs that raise them. */
 
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, STATUS_CARD_LABELS, says, type EmergencyKind, type OpenArenaState, type ScreenSeen, type StatusCardKind } from '@openarena/domain';
-import { post, useDesk } from '../desk.js';
+import { DeskContext, post, useDesk } from '../desk.js';
 import { coreNow } from '../lib/coreClock.js';
 import { eventNow, eventTimeToIso, timeOf } from '../lib/time.js';
 import { Modal, Problems } from './Modal.js';
+import { notify } from './toast.js';
 
 const PUBLIC_SCREENS: ReadonlyArray<ScreenSeen['kind']> = ['display', 'pit', 'timer'];
 const TABLETS: ReadonlyArray<ScreenSeen['kind']> = ['score', 'ref'];
@@ -66,8 +67,10 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
 
 const EMERGENCY_KINDS: EmergencyKind[] = ['evacuate', 'shelter', 'medical', 'hold', 'custom'];
 
-export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: OpenArenaState; onClose: () => void }) {
-  const { desk, toast } = useDesk();
+/** Also on a second desk that was just signed out and loaded again: it knows nothing of the event then. */
+export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: OpenArenaState | null; onClose: () => void }) {
+  const desk = useContext(DeskContext)?.desk;
+  const toast = notify;
   const [kind, setKind] = useState<EmergencyKind>('hold');
   const [text, setText] = useState<string>(EMERGENCY_DEFAULT_TEXT.hold);
   const [busy, setBusy] = useState(false);
@@ -80,13 +83,13 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
     if (r.saved === false) toast(String(r.says), 'warn');
     if (r.stillRunning) toast(String(r.stillRunning), 'warn');
     else if (r.saved !== false) {
-      const reach = bannerReach(desk.screens);
+      const reach = bannerReach(desk?.screens);
       toast(mode === 'raise' ? `The emergency banner is up. ${reach.says}` : 'The emergency banner is cleared.', mode === 'raise' && !reach.seen ? 'warn' : 'ok');
     }
     onClose();
   };
   if (mode === 'clear') {
-    const e = state.alerts.emergency;
+    const e = state?.alerts.emergency;
     return (
       <Modal
         title="Clear the emergency banner"
