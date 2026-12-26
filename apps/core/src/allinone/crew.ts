@@ -180,7 +180,8 @@ export class Crew {
   readonly #headSeen = new Map<string, number>();
   readonly #startedAt: number;
   #names: Record<string, string>;
-  readonly #nameLine = new Line();
+  /** Saves of the setup and the names, one after another, so each is checked against what the one before it left. */
+  readonly #setupLine = new Line();
   #counts: Record<string, OpenCount>;
   /** The counts in the file. */
   #countsSaved: Record<string, OpenCount>;
@@ -488,7 +489,11 @@ export class Crew {
     };
   }
 
-  async saveSetup(actor: Actor, input: Input): Promise<CommandResult> {
+  saveSetup(actor: Actor, input: Input): Promise<CommandResult> {
+    return this.#setupLine.add(() => this.#saveSetup(input));
+  }
+
+  async #saveSetup(input: Input): Promise<CommandResult> {
     const s = this.e.settings();
     const pack = this.e.pack();
     if (!s || !pack) return { ok: false, status: 409, says: says(s ? 'aio.packMissing' : 'aio.eventNotSetUp') };
@@ -515,12 +520,12 @@ export class Crew {
       events.push(this.#write('desk.crew.placed', { fieldId: f.fieldId, places: startPlaces(f), cause: 'start', byRole: 'admin' }, 'admin'));
     }
     if (given.length > 0) {
-      await this.#nameLine.add(async () => {
-        const names = { ...this.#names, ...Object.fromEntries(given.map(([id, n]) => [id, words(n)])) };
-        for (const [id, n] of Object.entries(names)) if (!n) delete names[id];
-        await this.d.saveFile(NAMES_FILE, { names });
-        this.#names = names;
-      });
+      // A setup the disk refuses never leaves its names.
+      if (events.length > 0) await this.d.saved();
+      const names = { ...this.#names, ...Object.fromEntries(given.map(([id, n]) => [id, words(n)])) };
+      for (const [id, n] of Object.entries(names)) if (!n) delete names[id];
+      await this.d.saveFile(NAMES_FILE, { names });
+      this.#names = names;
     }
     return done(events, undefined, 'The crew is saved.');
   }
@@ -585,16 +590,19 @@ export class Crew {
     if (this.seatRole(seatId) === 'referee') this.#seen.set(seatId, this.#ms());
   }
 
-  freeSeat(actor: Actor, seatId: unknown): CommandResult {
+  /** The tablet keeps its seat until this is saved. */
+  async freeSeat(actor: Actor, seatId: unknown): Promise<CommandResult> {
     if (!this.setup) return no('noCrew');
     if (typeof seatId !== 'string' || !this.seatRole(seatId)) return no('badInput', { problem: 'The crew has no such tablet.' });
     const label = this.#seatLabel(seatId);
+    const byRole = byOf(actor, ['desk', 'admin']);
+    const ev = this.e.writeDesk('desk.config.changed', { section: 'crewSeat', byRole, stationId: seatId, action: 'released' }, byRole);
+    await this.d.saved();
     this.d.access.freeSeat({ event: this.e.eventKey(), seatId });
     this.d.crewAccess.endJoin(seatId);
     this.#seen.delete(seatId);
     if (this.seatRole(seatId) === 'scorer') this.e.dropClaim(seatId);
-    const byRole = byOf(actor, ['desk', 'admin']);
-    return done([this.e.writeDesk('desk.config.changed', { section: 'crewSeat', byRole, stationId: seatId, action: 'released' }, byRole)], undefined, `${label} is free. Another tablet can join.`);
+    return done([ev], undefined, `${label} is free. Another tablet can join.`);
   }
 
   // -------------------------------------------------------------------------

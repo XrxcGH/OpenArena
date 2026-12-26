@@ -172,3 +172,12 @@ export class HeldEvent {
     rmSync(this.dir, { recursive: true, force: true });
   }
 }
+
+/** `until` for what a file says. Windows refuses to replace a file that is open, so it is read seldom, and the save goes first. */
+export async function untilFile(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 20; i += 1) {
+    await wait(250);
+    if (check()) return;
+  }
+  throw new Error(`Not within 5000 ms: ${check}`);
+}

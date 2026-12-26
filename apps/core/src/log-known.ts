@@ -182,10 +182,10 @@ export async function knownLogs(folder: EventFolder, base: string, eventKey: str
 }
 
 /**
- * What staff enter and a restore of an older backup would take out: matches, scores, fouls, cards, alliances, and the
- * schedule. Not what a start or the match clock writes by itself.
+ * What staff enter and a restore of an older backup would take out: matches, scores, fouls, cards, alliances, the
+ * schedule, and the event's own values, which a recount changes too. Not what a start or the match clock writes by itself.
  */
-const STAFF_ENTRY = /^(alliances|awards|card|foul|playoff|schedule)\.|^desk\.(day|pits|schedule)\.|^match\.(scheduled|started|committed|posted)$|^score\.(final|corrected|scorer\.committed)$/;
+const STAFF_ENTRY = /^(alliances|awards|card|foul|playoff|schedule)\.|^desk\.(day|pits|schedule|settings)\.|^match\.(scheduled|started|committed|posted)$|^score\.(final|corrected|scorer\.committed)$/;
 
 /** The known results the event does not have now, or has only in an older form, in the short form. */
 function missingFrom(k: KnownLog, state: OpenArenaState): string[] {

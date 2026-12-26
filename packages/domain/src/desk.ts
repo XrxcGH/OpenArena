@@ -173,6 +173,8 @@ export interface SetupRepair {
   keptAs: string | null;
   /** True when the event log had a copy; false when the new file is empty. */
   fromLog: boolean;
+  /** event.json had another event level than the one every saved result was counted by. The log's one is used again. */
+  level?: { was: string; now: string };
 }
 
 export interface CoreHealth {

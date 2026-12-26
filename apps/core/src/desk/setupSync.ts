@@ -15,6 +15,8 @@ export interface SetupSyncDeps {
   eventKey: string;
   state: () => OpenArenaState;
   append: (input: EnvelopeInput) => AnyEnvelope;
+  /** Resolves once all that is logged is on the disk; rejects when the disk refused it. */
+  saved: () => Promise<void>;
   engine: Pick<Engine, 'catchUpRankedTeams' | 'catchUpRankings'>;
 }
 
@@ -24,19 +26,15 @@ export interface SetupSyncDeps {
  * screens read. Only the event this log is for is copied, and only after the
  * wizard is done.
  */
-export function syncSetup({ events, program, eventKey, state, append, engine }: SetupSyncDeps): void {
+export function syncSetup({ events, program, eventKey, state, append, saved, engine }: SetupSyncDeps): void {
   let stored = events.event;
   if (!stored?.wizardCompletedAt || stored.eventKey !== eventKey) return;
   const base = { program, eventKey, source: 'openarena', confidence: 'authoritative' as const, by: 'admin' };
-  // A recount logs its event level first, so after a full disk or a stop halfway the log's level is the right one.
+  // A recount logs its event level first, and event.json follows once that is saved.
   const level = state().scoring.recounts?.filter((r) => r.level !== undefined).at(-1)?.level;
   if (level !== undefined && stored.eventTier !== level) {
     stored = { ...stored, eventTier: level };
-    try {
-      events.saveEvent(stored);
-    } catch {
-      // The log has it. The next change or start writes the file.
-    }
+    events.saveLevel(level, saved).catch(() => undefined); // The disk refused the recount, so there is no new level.
   }
   // The wizard chose the mode; the log records it once.
   if (stored.fieldSystemMode && state().mode.fieldMode === null) {
@@ -54,7 +52,7 @@ export function syncSetup({ events, program, eventKey, state, append, engine }: 
   }
   logTeams({ events, program, eventKey, state, append }, events.teams);
   engine.catchUpRankedTeams();
-  // A recount whose ranking did not get saved. A disk that is still full never keeps the event from opening.
+  // A recount whose ranking did not get saved. Only at a start does this throw: a disk that is still full never keeps the event from opening.
   if (state().scoring.recounts) {
     try {
       engine.catchUpRankings();
@@ -65,7 +63,7 @@ export function syncSetup({ events, program, eventKey, state, append, engine }: 
 }
 
 /** Logs a team list, unless the log has it or is not this event's. True when it did. */
-export function logTeams({ events, program, eventKey, state, append }: Omit<SetupSyncDeps, 'engine'>, list: readonly Team[]): boolean {
+export function logTeams({ events, program, eventKey, state, append }: Omit<SetupSyncDeps, 'saved' | 'engine'>, list: readonly Team[]): boolean {
   if (!events.setupComplete || events.event!.eventKey !== eventKey) return false;
   const teams = loggedTeams(list);
   const logged = state().teams;
