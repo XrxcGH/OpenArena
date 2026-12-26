@@ -388,6 +388,24 @@ export function recordSystem(state) {
  */
 
 /**
+ * Every team of an alliance, also the one that sits out: the captain first,
+ * then the picks and the backup. A match with another team keeps its own.
+ * @param {PublicState} state
+ * @param {number | null} alliance
+ * @param {string[]} [playing] The teams of its match.
+ * @returns {string[]}
+ */
+export function allianceTeams(state, alliance, playing = []) {
+  const a = /** @type {any[]} */ (state.playoffs?.selection?.alliances ?? []).find((x) => x.alliance === alliance);
+  const listed = /** @type {string[]} */ (a?.members ?? [a?.captain, ...(a?.picks ?? []), a?.backup].filter(Boolean));
+  const all = listed.length ? listed : (a?.lineup ?? []);
+  return alliance !== null && all.length >= playing.length && playing.every((t) => all.includes(t)) ? all : playing;
+}
+
+/** True once a match was started. Before that nobody outside the crew knows who plays in an alliance with a spare team. @param {MatchRecord} record */
+export const hasStarted = (record) => !UPCOMING.has(record.state);
+
+/**
  * A match's sides with their teams and no score, for a match not yet played.
  * @param {PublicState} state
  * @param {MatchRecord} record

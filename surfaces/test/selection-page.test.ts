@@ -40,6 +40,16 @@ describe('the alliance selection screen', () => {
     expect(p.rows.map((r) => r.cells[1]!.kind)).toEqual(['wait', 'picking']);
   });
 
+  it('explains SAID NO only while a row in the list looks that way', () => {
+    // A captain's place is still open: a team that said no can take it, so its row is plain and needs no key.
+    const s = screen({ list: [{ team: '99904', rank: 4, st: 'no' }, { team: '99905', rank: 5, st: '' }] });
+    const open = selectionPage(s, T0);
+    const taken = selectionPage({ ...s, caps: s.caps.map((c) => ({ ...c, st: 'captain' as const })) }, T0);
+    expect(open.teams.some((t) => t.look === 'no')).toBe(open.keys.includes('no'));
+    expect(open.teams.map((t) => t.look)).toContain('may');
+    expect(taken.keys).toContain('no');
+  });
+
   it('calls the missing teams by number during roll call', () => {
     const teams = [{ team: '99901', rank: 1, st: 'here' }, { team: '99904', rank: 4, st: 'notAsked' }];
     const roll = screen({ phase: 'rollCall', clock: null, rollCall: { teams, missing: ['99904'], paged: ['99904'] } });

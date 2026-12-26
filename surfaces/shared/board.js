@@ -6,6 +6,7 @@
  * the page. Text always goes in as text.
  */
 
+import { AGAIN } from './board-view.js';
 import { h, setFitText, setText } from './dom.js';
 import { icon } from './icons.js';
 
@@ -52,6 +53,9 @@ export function ink(n, edge = '', tight = TIGHT) {
   return el;
 }
 
+/** "2 - 0" with its hyphen drawn as wide as the dash of a score. @param {string} text @returns {Array<Node | string>} */
+export const scoreText = (text) => text.split(/( - )/).map((x) => (x === ' - ' ? h('i', { class: 'to' }, x) : x));
+
 /** A card mark. The letter says which card it is, never color alone. @param {'yellow' | 'red'} color */
 export function cardMark(color) {
   return h('i', { class: 'cd', 'data-card': color, role: 'img', 'aria-label': `${color} card` }, h('b', {}, color === 'yellow' ? 'Y' : 'R'));
@@ -71,7 +75,7 @@ export function sideName(side) {
 function pieceChip(p, right) {
   const count = [icon(p.icon), h('span', { class: 'n', 'data-one': String(p.count).startsWith('1') }, String(p.count)), h('span', { class: 'wd' }, p.word)];
   const aim = p.aim ? [icon('aim')] : [];
-  return h('span', { class: 'goal', 'data-open': p.open, 'data-word': p.word }, ...(right ? [...aim, ...count] : [...count, ...aim]));
+  return h('span', { class: 'goal', 'data-open': p.open, 'data-unknown': !p.known, 'data-word': p.word }, ...(right ? [...aim, ...count] : [...count, ...aim]));
 }
 
 /**
@@ -84,7 +88,12 @@ export function renderHead(els, head) {
   if (!same(els.tag, head.tag ?? null)) els.tag.replaceChildren(...(head.tag?.icon ? [icon(head.tag.icon)] : []), head.tag?.word ?? '');
   els.tag.dataset.tone = head.tag?.tone ?? '';
   // A long event name, or the long name of a pit area, takes two smaller lines.
-  setFitText(els.round, head.round ?? '', 26);
+  // A match played again says so in a label of its own, as up next does.
+  const round = head.round ?? '';
+  const again = round.endsWith(AGAIN);
+  if (!els.tag.previousElementSibling?.classList.contains('again')) els.tag.before(h('span', { class: 'tag again', 'data-tone': 'late' }));
+  setText(/** @type {HTMLElement} */ (els.tag.previousElementSibling), again ? AGAIN : '');
+  setFitText(els.round, again ? round.slice(0, -AGAIN.length).replace(/, $/, '') : round, 26);
   setFitText(els.event, head.event ?? '', 28);
 }
 
@@ -94,7 +103,7 @@ export function renderHead(els, head) {
  * pixels; board.css scales them.
  * @param {HTMLElement} el
  * @param {PlateView} v
- * @param {{ w: number, h: number, p: number, cs?: number, gap?: number, bare?: boolean }} o `p` is the size of the period word; `bare` leaves out the icon.
+ * @param {{ w: number, h: number, p: number, cs?: number, gap?: number, bare?: boolean, chars?: number }} o `p` is the size of the period word; `bare` leaves out the icon; `chars` keeps room for that many letters, so two words have one size.
  */
 export function renderPlate(el, v, o) {
   if (same(el, [v, o])) return;
@@ -103,7 +112,7 @@ export function renderPlate(el, v, o) {
   const gap = o.gap ?? 0.065;
   let f = Math.round(o.h * (o.cs ?? 0.42));
   // A code or a clock wider than the plate's middle steps down, so it never runs into the slanted ends.
-  const chars = v.dead ? 4 : v.clock.length;
+  const chars = v.dead ? 4 : Math.max(v.clock.length, o.chars ?? 0);
   const room = o.w - o.h * 0.5;
   f = Math.min(f, Math.floor(room / Math.max(1, chars * 0.62)));
   const p = Math.min(o.p, Math.floor(room / Math.max(1, (v.per.length + (v.sec ? v.sec.length + 1.6 : 0)) * 0.62)));
@@ -111,7 +120,7 @@ export function renderPlate(el, v, o) {
   const bottom = !v.per || v.dead ? 0.353 * f : 0.36 * f + gap * o.h + p * (v.sec ? 1.14 : 0.853);
   const dy = !o.bare && !v.dead ? 0 : -(top + bottom) / 2;
   el.setAttribute('style', `--w: ${o.w}; --h: ${o.h}; --f: ${f}; --p: ${p}; --g: ${gap}; --dy: ${dy.toFixed(1)}`);
-  const digits = v.dead ? h('span', { class: 'none', 'aria-label': 'No time' }, h('i', {}, '-'), h('b', {}, ':'), h('i', {}, '-'), h('i', {}, '-')) : /^\d:\d\d$/.test(v.clock) ? h('span', {}, v.clock) : ink(v.clock);
+  const digits = v.dead ? h('span', { class: 'none', 'aria-label': 'No time' }, h('i', {}, '-'), h('b', {}, ':'), h('i', {}, '-'), h('i', {}, '-')) : /^\d:\d\d$/.test(v.clock) ? h('span', { 'data-one': v.clock.startsWith('1') }, v.clock) : ink(v.clock);
   el.replaceChildren(
     ...(o.bare ? [] : [h('div', { class: 'pic' }, icon(v.icon))]),
     h('div', { class: 'n clock-digits' }, digits),

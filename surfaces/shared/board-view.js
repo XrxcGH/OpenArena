@@ -13,8 +13,8 @@
 import { clockView, formatClock } from './clock.js';
 import { goalAt } from './goal-shifts.js';
 import { laterDay, timeText } from './event-time.js';
-import { fieldLabel, halfWord, isPlayoff, isPractice, matchShort, matchTitle, plainSides, railView, sideLabel, breakdownView } from './model.js';
-import { BRACKETS } from './bracket-view.js';
+import { allianceTeams, fieldLabel, halfWord, hasStarted, isPlayoff, isPractice, matchShort, matchTitle, plainSides, railView, sideLabel, breakdownView, teamName } from './model.js';
+import { BRACKETS, bracketBoard } from './bracket-view.js';
 import { STATUS_CARD_LABELS } from './says.js';
 
 /**
@@ -29,8 +29,8 @@ import { STATUS_CARD_LABELS } from './says.js';
  * @typedef {{ side: string, team: string | null, card: CardColor }} GivenCard A card in a posted result.
  * @typedef {{ number: string, name: string, card: CardColor | null, given: boolean, rank: number | null, move: number }} BoardTeam
  *   `given`: the card is from this match and is written in words; else it is a yellow carried from an earlier one. `move`: places up after this match, below 0 for down.
- * @typedef {{ count: number, word: string, icon: IconName, open: boolean, aim: boolean }} PieceChip The game pieces of a side: "58 FUEL". `open`: its goal counts now. `aim`: it is active too.
- * @typedef {{ id: string, word: string, alliance: number | null, card: CardColor | null, given: boolean, score: number | null, pieces: PieceChip | null, teams: BoardTeam[], out: string }} BoardSide
+ * @typedef {{ count: number, word: string, icon: IconName, open: boolean, aim: boolean, known: boolean }} PieceChip The game pieces of a side: "58 FUEL". `open`: its goal counts now. `aim`: it is active too. `known`: false while a match runs and nobody said whose goal is active.
+ * @typedef {{ id: string, word: string, alliance: number | null, card: CardColor | null, given: boolean, score: number | null, pieces: PieceChip | null, teams: BoardTeam[], out: string, hidden: boolean }} BoardSide `hidden`: its lineup is not public yet, so the teams are the whole alliance.
  * @typedef {{ clock: string, icon: IconName, per: string, sec: string, dark: boolean, dead: boolean }} PlateView
  * @typedef {{ id: string, label: string, icon: IconName | null, flex: number, state: 'done' | 'now' | 'next', fill: number, half: string }} BarPart
  */
@@ -74,8 +74,14 @@ export function roundOf(state, record) {
   return [word, isAgain(record) ? AGAIN : ''].filter(Boolean).join(', ');
 }
 
-/** The header's match name: "QUALIFICATION 14", "M8", "FINAL 1". @param {import('./model.js').Match} match */
-export function boardTitle(match) {
+/** True for a final that decides the event unless it makes a second one: it has no number. @param {PublicState} state @param {import('./model.js').Match} match */
+function onlyFinal(state, match) {
+  return match.level === 'final' && match.set === 1 && seriesOf(state, match.matchKey)?.column === 'finals' && !countsWins(state);
+}
+
+/** The header's match name: "QUALIFICATION 14", "M8", "FINAL 1", or "FINAL" when there may be only one. @param {PublicState} state @param {import('./model.js').Match} match */
+export function boardTitle(state, match) {
+  if (onlyFinal(state, match)) return 'FINAL';
   if (match.level === 'playoff' && match.set !== undefined) return codeOf(match);
   return matchTitle(match).replace(/ \(tie replay.*\)$/, '').toUpperCase();
 }
@@ -123,6 +129,13 @@ export function boardSides(state, record, labels, scores = null, given = null) {
   const card = (mine, carried) => ({ card: cardOf(mine) ?? carried ?? null, given: mine.length > 0 });
   return plainSides(state, record, labels).map((side) => {
     const alliance = alliances?.[side.id] ?? null;
+    const sits = /** @type {string[]} */ (alliances?.sitsOut?.[side.id] ?? []);
+    const listed = allianceTeams(state, alliance, side.teams.map((t) => t.number));
+    // Without a list of the alliance the order of the numbers gives nothing away.
+    const all = sits.every((t) => listed.includes(t)) ? listed : [...new Set([...listed, ...sits])].sort((a, b) => Number(a) - Number(b));
+    // Who sits out is secret until the field is set. Nothing tells a screen when that is, so it waits for the start.
+    const hidden = !hasStarted(record) && alliance !== null && all.length > 2;
+    const teams = hidden ? all.map((number) => ({ number, name: teamName(state, number) })) : side.teams;
     return {
       id: side.id,
       word: sideLabel(side.id, labels).toUpperCase(),
@@ -130,8 +143,9 @@ export function boardSides(state, record, labels, scores = null, given = null) {
       ...card((given ?? []).filter((c) => c.side === side.id && c.team === null), alliance === null ? null : state.cards?.alliances[alliance]),
       score: scores?.find((s) => s.id === side.id)?.score ?? null,
       pieces: null,
-      teams: side.teams.map((t) => ({ number: t.number, name: t.name, ...card((given ?? []).filter((c) => c.team === t.number), state.cards?.teams[t.number]), rank: null, move: 0 })),
-      out: (alliances?.sitsOut?.[side.id] ?? []).join(' '),
+      teams: teams.map((t) => ({ number: t.number, name: t.name, ...card((given ?? []).filter((c) => c.team === t.number), state.cards?.teams[t.number]), rank: null, move: 0 })),
+      out: hidden ? '' : sits.join(' '),
+      hidden,
     };
   });
 }
@@ -151,11 +165,12 @@ export function withPieces(sides, pack, record, live, nowMs) {
   const p = pack?.pieces;
   if (!p) return sides;
   const elapsed = nowMs !== null && record.state === 'running' && record.startedAt ? (nowMs - Date.parse(record.startedAt)) / 1000 : null;
+  const turns = Boolean(pack.goalShifts) && elapsed !== null && pack.periods.some((x) => elapsed >= x.startSec && elapsed < x.endSec);
   return sides.map((side) => {
     const count = live?.find((s) => s.id === side.id)?.pieces;
     if (count === undefined) return side;
     const goal = elapsed === null ? null : goalAt(pack.goalShifts, pack.periods, elapsed, side.id, record.goalFirst?.side);
-    return { ...side, pieces: { count, word: count === 1 ? p.one : p.label, icon: /** @type {IconName} */ (p.icon), open: Boolean(goal && (goal.on || goal.late)), aim: Boolean(goal?.on) } };
+    return { ...side, pieces: { count, word: count === 1 ? p.one : p.label, icon: /** @type {IconName} */ (p.icon), open: Boolean(goal && (goal.on || goal.late)), aim: Boolean(goal?.on), known: goal !== null || !turns } };
   });
 }
 
@@ -318,6 +333,18 @@ export function goLine(state, series, alliance) {
 }
 
 /**
+ * The finals under the champion, the higher number first: "FINALS 2 - 0" in
+ * matches won, or "FINAL 118 - 104", the score of the match that decided.
+ * @param {PublicState} state
+ * @returns {{ word: string, score: string } | null}
+ */
+export function finalsLine(state) {
+  const box = bracketBoard(state).boxes.find((b) => b.champion);
+  const last = box?.scores[box.scores.length - 1];
+  return last ? { word: countsWins(state) ? 'FINALS' : 'FINAL', score: [last.red, last.blue].sort((a, b) => b - a).join(' - ') } : null;
+}
+
+/**
  * The posted result: the winner (or a tie, and what follows), each side's
  * teams with their rank now, the score cards, and the ranking points.
  * @param {PublicState} state
@@ -373,7 +400,12 @@ export function resultView(state, record, result, view, opts) {
     }
   } else if (result.outcome?.reason === 'tiebreak') band = { word: 'TIE BROKEN BY', icon: null, note: (result.outcome.criterion ?? 'A TIEBREAKER').toUpperCase(), small: true };
 
-  return { sides, band, cards: scoreCards(result, opts.pack, record.match.level), rp: playoff || practice ? null : rpCard(result, opts.pack, tie) };
+  const rp = playoff || practice ? null : rpCard(result, opts.pack, tie);
+  const cards = scoreCards(result, opts.pack, record.match.level);
+  // One part that is the whole score only says the two large numbers again.
+  const [only] = cards;
+  const again = !rp && cards.length === 1 && result.sides.every((s) => only?.values[s.id] === String(s.score));
+  return { sides, band, cards: again ? [] : cards, rp };
 }
 
 /** The most score cards beside the ranking points, and alone. */

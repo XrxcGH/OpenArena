@@ -28,7 +28,7 @@
 .as-board .hd { margin: 0 -22px; padding: 0 22px; background: none; border-bottom: 4px solid var(--as-ink); font-size: 25px; color: var(--as-mute); }
 .as-board .hd div { display: flex; align-items: center; justify-content: center; gap: 10px; letter-spacing: 0.03em; }
 .as-board .hd .cur { background: var(--as-ink); color: var(--as-paper); }
-.as-board .a { display: grid; place-items: center; background: var(--as-ink); color: var(--as-paper); font-size: 56px; }
+.as-board .a { display: grid; place-items: center; background: var(--as-ink); color: var(--as-paper); font-size: 56px; padding-top: 2px; }
 .as-board .t { position: relative; display: grid; place-items: center; }
 .as-board .mv { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 34px; height: 36px; border-radius: 6px; background: var(--as-green); font-size: 22px; }
 .as-board .e { margin: 12px 10px; border: 3px dashed #a59dc2; display: grid; place-items: center; }

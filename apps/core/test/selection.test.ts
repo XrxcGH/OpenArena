@@ -299,9 +299,12 @@ describe('FRC alliances of 4', () => {
     expect(state.playoffs.byMatch[matchKey]).toMatchObject({ red: s.red, blue: s.blue, sitsOut: { red: out(state)[0], blue: out(state)[1] } });
     // The yellow of alliance 1 from its last match is on the board before this one starts.
     expect(state.cards.alliances).toEqual({ 1: 'yellow' });
-    expect(board(state).map((x) => [x.alliance, x.card, x.out])).toEqual([s.red!, s.blue!].map((n, i) => [n, n === 1 ? 'yellow' : null, out(state)[i]![0]]));
+    // Who sits out is not on it: the lineup is secret until the match starts. All four stand there, captain first.
+    expect(board(state).map((x) => [x.alliance, x.card, x.out, x.teams.map((t: any) => t.number)])).toEqual([s.red!, s.blue!].map((n) => [n, n === 1 ? 'yellow' : null, '', members(n)]));
 
     await ok(d.desk, '/api/match/start', { matchKey });
+    state = await pub();
+    expect(board(state).map((x) => x.out)).toEqual(out(state).map((o) => o[0]));
     const clean = s.red === 1 ? 'blue' : 'red';
     const other = clean === 'red' ? 'blue' : 'red';
     const give = (n: number, side: string, card: string) => ok(d.desk, '/api/card/give', { cardId: `c-fixture1${n}`, version: 1, matchKey, side, team: null, card, rule: 'Fixture words', matchClock: 20, pin: PIN });
@@ -341,8 +344,8 @@ describe('FRC alliances of 4', () => {
       expect(words).toContain('YELLOW CARD');
       const shown = await page.run<{ score: string; parts: string[] }>(`(() => { const q = (s) => [...document.querySelectorAll(s)].filter((e) => e.checkVisibility()); return { score: q('#result-view .rb[data-side="${other}"] .pts')[0].textContent, parts: q('#result-view .why [data-side="${other}"]').map((e) => e.textContent.trim()) }; })()`);
       expect(shown.score).toBe('0');
-      expect(shown.parts.length).toBeGreaterThan(0);
-      expect(shown.parts.every((t) => /^\+?0$/.test(t)), shown.parts.join()).toBe(true);
+      // This season has one part, the whole score, so no card says it again.
+      expect(shown.parts).toEqual([]);
     } finally {
       await page.close();
     }

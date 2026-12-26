@@ -13,7 +13,9 @@
  * swaps the sides, `dwell=<seconds>` sets how long each page of rankings or pits stays up.
  */
 
-import { boardCredit, cardMark, ink, leftToRight, lineCells, outBox, renderBar, renderHead, renderPlate, same, sideName } from '../shared/board.js';
+import { boardCredit, cardMark, ink, leftToRight, lineCells, outBox, renderBar, renderHead, renderPlate, same, scoreText, sideName } from '../shared/board.js';
+import { finalsLine } from '../shared/board-view.js';
+import { bracketBoard } from '../shared/bracket-view.js';
 import { creditOn, h, setText, shortClock, syncCredit } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
 import { icon } from '../shared/icons.js';
@@ -43,6 +45,8 @@ function render(ctx) {
   const strip = pitStrip(state, now, opts);
   const next = pitNext(state, now, opts);
   const alliances = pitAlliances(state);
+  const winner = next.rows.length ? null : bracketBoard(state).champion;
+  const champion = winner && { ...winner, finals: finalsLine(state) };
   const ranks = alliances.length ? null : rankingsPages(state);
   const pits = pitListPages(state, onSide.matches ? PIT_LIST_ROWS * 2 * (PIT_LIST_COLUMNS / 2) : undefined);
 
@@ -72,7 +76,7 @@ function render(ctx) {
   }
   const page = Number(turn.split(' ')[0]);
   renderStrip(byId('strip'), strip);
-  renderNext(byId('next'), next.rows, labels);
+  renderNext(byId('next'), next, labels, champion);
   if (alliances.length) renderAlliances(byId('ranks'), alliances);
   else renderRanks(byId('ranks'), ranks?.pages[page] ?? [], [ranks?.asOf ?? '', (ranks?.pages.length ?? 0) > 1 ? `${page + 1} OF ${ranks?.pages.length}` : '']);
   const live = strip.kind === 'field' ? strip : null;
@@ -95,7 +99,7 @@ function renderStrip(el, strip) {
   const order = leftToRight(strip.sides);
   if (!same(el, [strip.kind, strip.small, strip.code, order])) {
     el.replaceChildren(
-      h('div', { class: 'm', 'data-long': strip.code.length > 3 }, h('small', {}, strip.small), ink(strip.code)),
+      h('div', { class: 'm', 'data-long': strip.code.length > 3, 'data-word': strip.code.length > 5 }, h('small', {}, strip.small), ink(strip.code)),
       ...order.map((side, i) => {
         // A posted score takes the room of a team that sat out.
         const out = side.out && side.score === null ? outBox(side.out, 'SITS OUT') : null;
@@ -108,25 +112,37 @@ function renderStrip(el, strip) {
     );
   }
   const plate = /** @type {HTMLElement | null} */ (el.lastElementChild);
-  if (plate) renderPlate(plate, strip.plate, { ...(onSide.matches ? { w: 330, h: 116, p: 24 } : { w: 350, h: 178, p: 26 }), bare: strip.plate.icon !== 'stop' && strip.plate.icon !== 'noscreen' });
+  if (plate) renderPlate(plate, strip.plate, { ...(onSide.matches ? { w: 330, h: 116, p: 24 } : { w: 350, h: 178, p: 26 }), chars: / WINS$/.test(strip.plate.clock) ? 'BLUE WINS'.length : 0, bare: strip.plate.icon !== 'stop' && strip.plate.icon !== 'noscreen' });
 }
 
-/** @param {HTMLElement} el @param {import('./pit-view.js').NextRow[]} rows @param {import('../shared/model.js').SideLabel[]} labels */
-function renderNext(el, rows, labels) {
-  if (same(el, [rows, labels])) return;
+/**
+ * The next matches. On a late day the time is ABOUT, with the given one beside it. After the last match the champions stand here.
+ * @param {HTMLElement} el
+ * @param {ReturnType<typeof pitNext>} next
+ * @param {import('../shared/model.js').SideLabel[]} labels
+ * @param {{ alliance: number, teams: string[], finals: ReturnType<typeof finalsLine> } | null} champion
+ */
+function renderNext(el, { rows, about }, labels, champion) {
+  if (same(el, [rows, about, labels, champion])) return;
+  el.toggleAttribute('data-late', about);
   const heads = leftToRight(rows[0]?.sides.map((s) => s.id) ?? []);
   el.replaceChildren(
-    h('div', { class: 'r sides' }, h('div', {}), h('div', { class: 'st' }, rows.some((r) => r.time) ? 'STARTS' : ''), ...heads.map((id) => h('div', { 'data-side': id }, (labels.find((l) => l.id === id)?.label ?? id).toUpperCase()))),
+    h('div', { class: 'r sides' }, h('div', {}), h('div', { class: 'st' }, about ? 'ABOUT' : rows.some((r) => r.time) ? 'STARTS' : ''), about ? h('div', { class: 'gv' }, 'GIVEN') : null, ...heads.map((id) => h('div', { 'data-side': id }, (labels.find((l) => l.id === id)?.label ?? id).toUpperCase()))),
     ...rows.map((r) =>
       h(
         'div',
         { class: 'r', 'data-first': r.first },
         h('div', { class: 'm', 'data-four': r.code.length === 4, 'data-long': r.code.length > 4 }, r.code),
-        h('div', { class: 'w', 'data-long': r.time.length > 5 }, r.first ? h('small', {}, 'NEXT') : null, h('span', {}, r.time)),
+        h('div', { class: 'w', 'data-long': r.time.length > 5 }, r.first && !about ? h('small', {}, 'NEXT') : null, h('span', {}, r.time)),
+        about ? h('div', { class: 'gv', 'data-long': r.given.length > 5 }, r.given) : null,
         ...leftToRight(r.sides).map((s) => h('div', { class: 'sd', 'data-side': s.id }, ...lineCells(s))),
       ),
     ),
-    ...(rows.length ? [] : [h('p', { class: 'none-left' }, 'NO MORE MATCHES')]),
+    ...(rows.length
+      ? []
+      : champion
+        ? [h('div', { class: 'none-left won' }, h('b', {}, icon('cup'), 'CHAMPIONS'), h('div', { class: 'n' }, h('span', { class: 'an' }, String(champion.alliance)), ...champion.teams.map((t) => h('span', {}, t))), champion.finals ? h('small', {}, ...scoreText(`${champion.finals.word} ${champion.finals.score}`)) : null)]
+        : [h('p', { class: 'none-left' }, 'NO MORE MATCHES')]),
   );
 }
 
@@ -164,7 +180,7 @@ function renderList(el, teams) {
   el.style.setProperty('--rows', String(rows));
   el.replaceChildren(
     ...Array.from({ length: columns }, (_, c) =>
-      h('div', {}, ...teams.slice(c * rows, (c + 1) * rows).map((t, _, all) => h('p', { 'data-tight': !named && all.some((x) => x.pit.length > 4) }, h('b', { class: 'n' }, t.team), h('small', { class: named ? 'nm' : '', dir: 'auto' }, named ? t.name : word), h('strong', { class: 'n', 'data-long': t.pit.length > 3 }, named ? h('em', {}, 'PIT') : null, h('span', {}, t.pit))))),
+      h('div', {}, ...teams.slice(c * rows, (c + 1) * rows).map((t, _, all) => h('p', { 'data-tight': !named && all.some((x) => x.pit.length > 4) }, h('b', { class: 'n' }, t.team), h('small', { class: named ? 'nm' : '', dir: 'auto' }, named ? t.name : word), h('strong', { class: 'n', 'data-long': t.pit.length > 3, 'data-wrap': t.pit.length > 5 }, named ? h('em', {}, 'PIT') : null, h('span', {}, t.pit))))),
     ),
   );
 }

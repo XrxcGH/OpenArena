@@ -16,8 +16,8 @@
  * stays up after the desk posts it.
  */
 
-import { boardCredit, cardMark, cardWord, ink, leftToRight, lineCells, outBox, renderAlarm, renderBar, renderHalves, renderHead, renderPlate, same, sideName } from '../shared/board.js';
-import { afterMatch, cardFrame } from '../shared/board-view.js';
+import { boardCredit, cardMark, cardWord, ink, leftToRight, lineCells, outBox, renderAlarm, renderBar, renderHalves, renderHead, renderPlate, same, scoreText, sideName } from '../shared/board.js';
+import { afterMatch, cardFrame, finalsLine } from '../shared/board-view.js';
 import { bracketBoard } from '../shared/bracket-view.js';
 import { creditOn, h, setText, STARTUP_CREDIT, syncCredit } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
@@ -26,7 +26,7 @@ import { allianceRows, lastAnswerLine, playoffPanels } from '../shared/playoffs.
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, showPanel } from '../shared/views.js';
 import { hideSelection, renderSelection } from './selection.js';
-import { asPostedPreview, beforeFirstMatch, comingUp, delayPart, finalsLine, firstMatchWords, matchFrame, nextFrame } from './frame.js';
+import { asPostedPreview, beforeFirstMatch, comingUp, delayPart, firstMatchWords, matchFrame, nextFrame } from './frame.js';
 import { renderBracket } from './bracket.js';
 
 const PARAMS = new URLSearchParams(location.search);
@@ -258,7 +258,7 @@ function renderNext(f) {
           h(
             'div',
             { class: 'ts n', 'data-four': four },
-            ...side.teams.map((t, n) => h('div', { class: 't' }, h('div', { class: 'pos', 'aria-label': `${side.word} ${n + 1}` }, String(n + 1)), h('span', { class: 'tn' }, t.number, t.card ? cardMark(t.card) : null))),
+            ...side.teams.map((t, n) => h('div', { class: 't' }, side.hidden ? null : h('div', { class: 'pos', 'aria-label': `${side.word} ${n + 1}` }, String(n + 1)), h('span', { class: 'tn' }, t.number, t.card ? cardMark(t.card) : null))),
             side.out ? h('div', { class: 't o' }, h('small', {}, 'SITS OUT'), h('span', {}, side.out)) : null,
           ),
         );
@@ -268,9 +268,9 @@ function renderNext(f) {
   }
   const later = byId('later');
   later.classList.toggle('fs-hidden', f.later.length === 0);
-  if (same(later, [f.later, f.timed, order.map((s) => s.id)])) return;
+  if (same(later, [f.later, f.column, order.map((s) => s.id)])) return;
   later.replaceChildren(
-    h('div', { class: 'r sides' }, h('span', {}), h('span', { class: 'st' }, f.timed ? 'STARTS' : ''), ...order.map((s) => h('span', {}, s.word))),
+    h('div', { class: 'r sides' }, h('span', {}), h('span', { class: 'st' }, f.column), ...order.map((s) => h('span', {}, s.word))),
     ...f.later.map((r) => h('div', { class: 'r' }, h('span', { 'data-long': r.code.length > 4 }, r.code), h('span', { class: 'w', 'data-long': r.time.length > 5 }, r.time), ...leftToRight(r.sides).map(lineBar))),
   );
 }
@@ -295,7 +295,7 @@ function renderResult(v) {
   const tie = v.band !== null && !v.band.small;
   blocks.dataset.band = v.band ? (v.band.small ? 'broke' : 'tie') : '';
   blocks.replaceChildren(
-    ...(v.band ? [h('div', { class: 'band' }, h('b', {}, v.band.word), v.band.note ? h('span', {}, v.band.icon ? icon(v.band.icon) : null, v.band.note) : null)] : []),
+    ...(v.band ? [h('div', { class: 'band' }, h('b', {}, v.band.word), v.band.note ? h('span', {}, v.band.icon ? icon(v.band.icon) : null, ...scoreText(v.band.note)) : null)] : []),
     ...order.map((side, i) => {
       const ranked = side.teams.some((t) => t.rank !== null);
       const out = side.out ? outBox(side.out, 'SAT OUT') : null;
@@ -313,7 +313,7 @@ function renderResult(v) {
         h('div', { class: 'hd' }, sideName(side), side.won && !tie ? h('span', { class: 'wt' }, side.verdict) : null),
         h('div', { class: 'mid' }, h('span', { class: 'n pts', 'data-wide': String(side.score ?? '').length > 3 }, side.score === null ? '' : ink(side.score))),
         row,
-        side.go ? h('div', { class: 'go' }, side.go.icon ? icon(side.go.icon) : null, h('span', {}, side.go.word), side.go.what ? h('b', {}, side.go.what) : null) : null,
+        side.go ? h('div', { class: 'go' }, side.go.icon ? icon(side.go.icon) : null, h('span', {}, side.go.word), side.go.what ? h('b', {}, ...scoreText(side.go.what)) : null) : null,
       );
     }),
   );
@@ -323,8 +323,11 @@ function renderResult(v) {
   const box = (/** @type {string} */ id, /** @type {string | Node} */ value, off = false) => h('div', { class: 'nb', 'data-side': id, 'data-off': off }, value);
   why.style.gridTemplateColumns = v.rp ? `repeat(${v.cards.length}, minmax(0, 1fr)) minmax(0, ${1 + v.rp.goals.length * 0.8}fr)` : '';
   if (v.rp && v.cards.length === 4) why.style.gridTemplateColumns = 'repeat(4, calc(238 * var(--px))) minmax(0, 1fr)';
-  const small = v.cards.length + (v.rp ? 1 : 0) > 4;
+  // Beside the ranking points the cards are narrow, so their headings are small.
+  const small = v.rp !== null && v.cards.length > 3;
   why.dataset.cards = String(v.cards.length + (v.rp ? 1 : 0));
+  why.toggleAttribute('data-small', small);
+  blocks.toggleAttribute('data-alone', !v.cards.length && !v.rp);
   why.replaceChildren(
     ...v.cards.map((c) => h('div', { class: 'part' }, h('div', { class: 'l' }, c.icon ? icon(c.icon) : null, h('span', {}, ...(small ? twoLines(c.label) : [c.label]))), ...sides.map((id) => box(id, c.values[id] ?? '0')))),
     ...(v.rp ? [rpPart(v.rp, sides, box)] : []),
@@ -333,7 +336,7 @@ function renderResult(v) {
 
 /** How many places a team moved up or down after this match. @param {number} move */
 function moveMark(move) {
-  return h('span', { class: 'mv', 'data-up': move > 0, 'aria-label': `${move > 0 ? 'up' : 'down'} ${Math.abs(move)}` }, icon(move > 0 ? 'arrowUp' : 'arrowDown'), String(Math.abs(move)));
+  return h('span', { class: 'mv', 'data-up': move > 0, 'aria-label': `${move > 0 ? 'up' : 'down'} ${Math.abs(move)}` }, icon('up'), String(Math.abs(move)));
 }
 
 /** A heading too long for a narrow card, in two lines of its own words, so its icon stays beside them. @param {string} label @returns {Array<string | Node>} */
@@ -374,7 +377,7 @@ function renderChampion(el, champion, finals) {
     h('div', { class: 'cup' }, icon('cup')),
     h('h1', {}, 'CHAMPIONS'),
     h('div', { class: 'who n', 'data-count': String(champion.teams.length) }, h('div', { class: 'a' }, h('small', { class: 'lab' }, 'ALLIANCE'), ink(champion.alliance)), ...champion.teams.map((t) => h('span', { class: 't' }, t))),
-    ...(finals ? [h('div', { class: 'sub' }, h('span', {}, finals.word), h('b', {}, finals.score))] : []),
+    ...(finals ? [h('div', { class: 'sub' }, h('span', {}, finals.word), h('b', {}, ...scoreText(finals.score)))] : []),
   );
 }
 
