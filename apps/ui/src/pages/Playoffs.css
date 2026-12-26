@@ -99,6 +99,13 @@
   padding-left: var(--space-2);
   border-left: 3px solid var(--border);
 }
+/* Before there is a score the names get its room. */
+.po-sides:not(:has(.po-score:not(:empty))) :is(.po-score, .po-won) {
+  display: none;
+}
+.po-sides:not(:has(.po-score:not(:empty))) .po-side {
+  grid-template-columns: auto 1fr;
+}
 .po-side.red {
   border-left-color: var(--alliance-red);
 }

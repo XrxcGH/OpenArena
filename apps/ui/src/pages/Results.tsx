@@ -273,6 +273,8 @@ function ReviewRequests({ state, rows }: { state: OpenArenaState; rows: DisputeR
   return (
     <Section title={open > 0 ? `Requests for review (${open} open)` : 'Requests for review'}>
       <p className="aio-muted">A team asked the head referee to look at a score. Record the outcome here, or with the form above.</p>
+      {/* Open requests come first, so the next one comes up where the last one stood. */}
+      <Settle on={rows.map((d) => `${d.matchKey} ${d.team} ${d.state}`).join()}>
       <div className="table-box">
         <table className="table aio">
           <thead>
@@ -312,6 +314,7 @@ function ReviewRequests({ state, rows }: { state: OpenArenaState; rows: DisputeR
           </tbody>
         </table>
       </div>
+      </Settle>
       <ReplyLine reply={act.reply} done="Recorded." onRetry={act.retry} />
     </Section>
   );
@@ -442,7 +445,7 @@ export function CorrectionValues({ sides, paths, valueOf, onEdit }: { sides: str
             <tr key={key}>
               <td>{row.label}</td>
               {row.whole ? (
-                <td colSpan={Math.max(1, sides.length)}>{input(row.whole)}</td>
+                <td className="fix-whole" colSpan={Math.max(1, sides.length)}>{input(row.whole)}</td>
               ) : (
                 sides.map((id) => {
                   const p = row.cells[id];
@@ -489,10 +492,16 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
     setEdits({});
     setMarks({});
     setNeedsConfirm(null);
+    // The team numbers stand beside the values, so those of another match never show.
+    setPaths({});
+    let gone = false;
     void get(`/api/review?match=${encodeURIComponent(matchKey)}`).then((r) => {
       const view = r.view as { paths?: Record<string, PathInfo> } | null;
-      setPaths(view?.paths ?? {});
+      if (!gone) setPaths(view?.paths ?? {});
     });
+    return () => {
+      gone = true;
+    };
   }, [matchKey]);
 
   const changed = Object.fromEntries(

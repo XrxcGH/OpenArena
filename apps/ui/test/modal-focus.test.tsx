@@ -689,7 +689,7 @@ describe('a part that fails', () => {
     core = (path) => (asked.push(path), Response.json({ ok: true, stops: [] }));
     await click(stop);
     expect(asked).toEqual(['/api/robot/stop-all']);
-    expect(body.textContent).toContain('No match was running. OpenArena does not control the robots.');
+    expect(body.textContent).toContain('No match is running now. OpenArena does not control the robots.');
     quiet.mockRestore();
   });
 });

@@ -314,9 +314,11 @@ function FieldCrew({ field, many, onNames }: { field: Field; many: boolean; onNa
                   <b>{moveOrder(field.now, field.rotation.direction)}</b>
                   {mayMove ? (
                     <span>
-                      <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/crew/rotation', { fieldId: field.fieldId, ...field.rotation, direction: field.rotation.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise' })}>
-                        Turn it around
-                      </button>
+                      <Settle on={field.rotation.direction}>
+                        <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/crew/rotation', { fieldId: field.fieldId, ...field.rotation, direction: field.rotation.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise' })}>
+                          Turn it around
+                        </button>
+                      </Settle>
                     </span>
                   ) : null}
                 </div>

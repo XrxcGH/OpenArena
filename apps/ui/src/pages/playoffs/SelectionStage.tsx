@@ -3,7 +3,7 @@ import { clockNow, runView, selectionSettings, type OpenArenaState, type RunTeam
 import type { SeasonPack } from '@openarena/schemas';
 import { useNow, type useAction } from '../allinone/client.js';
 import { AllianceRows, Ask, Ico, Side, TeamPicker, list, mmss } from './stage.js';
-import { useSettling } from '../../shell/Settle.js';
+import { Settle, useSettling } from '../../shell/Settle.js';
 
 type Pack = Pick<SeasonPack, 'alliances' | 'playoffFormats'>;
 type Dialog = { kind: 'skip' | 'give' | 'restart' | 'noTeam' | 'captainGone' | 'invitedGone' } | { kind: 'isHere'; team: RunTeam };
@@ -315,7 +315,7 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
         ) : null}
         <span className="end">
           {final ? (
-            onUndoFinal
+            <Settle on="final">{onUndoFinal}</Settle>
           ) : (
             <>
               {last && !run.invite ? (

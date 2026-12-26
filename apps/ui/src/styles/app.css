@@ -176,6 +176,18 @@
     gap: 8px;
   }
 }
+/* An upright screen has room for the match or the mode, and the match matters more. */
+@media (max-width: 820px) {
+  .connbar-group:has(.connbar-match) .mode-badge {
+    display: none;
+  }
+  .connbar .chip {
+    font-size: var(--t-h3);
+  }
+  .connbar-desk {
+    padding: 0 12px;
+  }
+}
 .hold-why {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

@@ -1400,7 +1400,9 @@ input[type='range']:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--modal-pad);
+  /* The event bar's Emergency and Stop and the calls stand above every dialog, so none starts behind them. */
+  --modal-top: calc(60px + var(--calls-h, 0px));
+  padding: var(--modal-top) var(--modal-pad) var(--modal-pad);
   background: var(--overlay);
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
@@ -1417,7 +1419,7 @@ input[type='range']:focus-visible {
 .modal {
   width: min(720px, 92vw);
   max-width: calc(100vw - 32px);
-  max-height: min(86vh, calc(100vh - var(--titlebar-offset, 0px) - 32px));
+  max-height: min(86vh, calc(100vh - var(--titlebar-offset, 0px) - 76px));
   overflow: auto;
   padding: var(--space-6);
   background: var(--panel);
@@ -1990,7 +1992,7 @@ a.gw-endorse:hover .gw-endorse-line {
     --modal-pad: var(--space-2);
   }
   .modal {
-    max-height: calc(100vh - var(--titlebar-offset, 0px) - 16px);
+    max-height: calc(100vh - var(--titlebar-offset, 0px) - 68px);
   }
 }
 /* A chip, badge, or status in a table sits on the middle of its row. */

@@ -266,6 +266,7 @@ function TakingPart({ state, act }: { state: OpenArenaState; act: Act }) {
           Mark not taking part
         </button>
       </div>
+      <Settle on={out.join()}>
       {out.map((t) => {
         const problem = takingPartProblem(slice, t, true);
         return (
@@ -278,6 +279,7 @@ function TakingPart({ state, act }: { state: OpenArenaState; act: Act }) {
           </div>
         );
       })}
+      </Settle>
     </Section>
   );
 }
@@ -583,6 +585,7 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
         )}
         {invite ? <InvitePanel view={view} rules={rules} seedOrder={seedOrder} team={invite} onAnswer={answer} onCancel={() => setInvite(null)} /> : null}
         <AllianceTable state={state} view={view} picks={slice.selection.picksPerAlliance} open={open} {...(open && rules.captainPromotion ? { onInvite: setInvite } : {})} />
+        <Settle on={open}>
         <div className="aio-actions">
           <button type="button" className="btn" disabled={act.busy || (open && slice.selection.answers.length === 0)} onClick={() => void act.run('/api/playoffs/selection/undo')}>
             {open ? 'Undo the last answer' : 'Reopen alliance selection'}
@@ -613,6 +616,7 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
             </>
           )}
         </div>
+        </Settle>
         <Restart state={state} pack={pack} act={act} />
       </Section>
       {open ? (
@@ -737,6 +741,8 @@ function Backups({ state, view, act }: { state: OpenArenaState; view: SelectionV
   return (
     <Section title="Backup teams">
       <p>{PLAYOFF_SAYS.backupPool(pool)}</p>
+      {/* A backup that is in has no button, so the next alliance comes up where it stood. */}
+      <Settle on={pool.join()}>
       {view.alliances.map((a) =>
         a.backup ? (
           <p key={a.alliance} className="aio-muted">
@@ -746,6 +752,7 @@ function Backups({ state, view, act }: { state: OpenArenaState; view: SelectionV
           <BackupRow key={a.alliance} state={state} alliance={a.alliance} lineup={a.lineup} pool={pool} act={act} />
         ),
       )}
+      </Settle>
     </Section>
   );
 }

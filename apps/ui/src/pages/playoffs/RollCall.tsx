@@ -70,6 +70,8 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
             </div>
           }
         >
+          {/* Each of these presses turns into its opposite. */}
+          <Settle on={`${onScreens} ${c?.mode}`}>
           {full ? null : (
             <button type="button" className={`wide tall${onScreens ? '' : ' vio'}`} onClick={() => tell('/page', { on: !onScreens })}>
               {onScreens ? 'TAKE OFF THE SCREENS' : 'PAGE THESE TEAMS'}
@@ -91,6 +93,7 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
           ) : (
             <button type="button" className="wide line" onClick={() => tell('/clock', { action: 'start' })}>{`START THE BREAK, ${Math.floor((s.breakBeforeSec || 480) / 60)} MIN`}</button>
           )}
+          </Settle>
         </Side>
         <div className="ps-right">
           <div className="ps-head">
@@ -140,6 +143,7 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
                 </div>
               ) : (
                 <div key={t.team} className={`ps-rt ${t.st}`}>
+                  <Settle on={t.st}>
                   <button type="button" aria-label={`Team ${t.team}, rank ${t.rank}, ${SAYS[t.st].toLowerCase()}. ${t.st === 'notAsked' ? 'Mark it here' : 'Ask it again'}`} onClick={() => mark(t.team, t.st === 'notAsked' ? 'here' : 'notAsked')}>
                     <i>{t.rank}</i>
                     <b>{t.team}</b>
@@ -153,6 +157,7 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
                       LEFT
                     </button>
                   ) : null}
+                  </Settle>
                 </div>
               ))}
             </div>

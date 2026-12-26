@@ -6,6 +6,7 @@ import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Card, TableBox } from '../shell/pageKit.js';
+import { useSettling } from '../shell/Settle.js';
 import type { PageProps } from './index.js';
 
 /** The core's whole-network and this-computer lockout rows, in words. */
@@ -33,6 +34,8 @@ function RolesBody() {
   };
   // One row for each device: Sign out ends every role it holds.
   const devices = desk.sessions.filter((s, i, all) => all.findIndex((x) => x.ref === s.ref) === i).map((s) => ({ ...s, roles: desk.sessions.filter((x) => x.ref === s.ref).map((x) => x.role) }));
+  // The next device comes up where the one that went stood.
+  const settling = useSettling(devices.map((s) => s.ref).join(' '));
   return (
     <>
       <Card
@@ -104,7 +107,8 @@ function RolesBody() {
                     <td>{timeOf(s.startedAt, desk.event?.timeZone)}</td>
                     <td>{timeOf(s.expiresAt, desk.event?.timeZone)}</td>
                     <td className="actions">
-                      <button type="button" className="btn small" onClick={async () => {
+                      <button type="button" className="btn small" onClick={async (e) => {
+                        if (settling(e)) return;
                         await post('/api/codes/sign-out', { ref: s.ref });
                         await refresh();
                       }}>

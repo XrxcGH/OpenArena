@@ -143,8 +143,6 @@ const FINE: Record<string, string> = {
   "pages/day/Questions.tsx: {more ? 'Less' : 'More'}": 'Shows more of a form',
   "pages/event/FixMistake.tsx: {value === GOAL_OFF ? 'KEEP THE BONUS' : 'REMOVE THE BONUS'}": 'Nothing is saved before the reason and the admin code',
   "pages/event/FixMistake.tsx: {agreed ? <Icon name=\"check\" /> : null} {agreed ? `SAID YES ": 'Nothing is saved before the reason and the admin code',
-  "pages/playoffs/RollCall.tsx: <i>{t.rank}</i> <b>{t.team}</b> <small> {t.st === 'here' ? <": 'The team tile. The question takes its place, and that waits',
-  'pages/playoffs/RollCall.tsx: LEFT': 'This is the press that asks',
   "pages/playoffs/stage.tsx: <Ico n={typing ? 'x' : 'pen'} /> {typing ? 'ALL TEAMS' : 'TY": 'Changes how a team is picked',
 };
 

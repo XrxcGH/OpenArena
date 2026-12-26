@@ -232,6 +232,7 @@ export function App() {
         {standbyStopAll}
         <div className="standby" role="alert">
           <h1>{m.what}</h1>
+          <p>If a robot must stop, stop it by hand now.</p>
           <p>{m.todo}</p>
         </div>
       </>

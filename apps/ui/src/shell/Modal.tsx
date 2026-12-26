@@ -49,7 +49,9 @@ export function Modal({ title, onClose, actions, children, busy = false, wide = 
     if (!box || !press) return;
     box.style.translate = '';
     const answers = [...box.querySelectorAll('.modal-actions button')].map((b) => b.getBoundingClientRect());
-    const dy = moveClear(press, answers, box.getBoundingClientRect(), { top: 40, bottom: window.innerHeight - 8 });
+    const back = box.parentElement!;
+    const top = back.getBoundingClientRect().top + (parseFloat(getComputedStyle(back).paddingTop) || 0) * cssZoomFactor();
+    const dy = moveClear(press, answers, box.getBoundingClientRect(), { top, bottom: window.innerHeight - 8 });
     if (dy !== 0) box.style.translate = `0 ${dy / cssZoomFactor()}px`;
   }, [asks]);
   return (

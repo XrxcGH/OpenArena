@@ -66,7 +66,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
         {h ? (
           <>
             <span className="statusbar-item">{seen ? `Screens ${seen.screens}, tablets ${seen.tablets}` : `${h.screensConnected} connected`}</span>
-            {waiting ? (
+            {waiting || status.kind === 'down' ? (
               <span className="statusbar-item">
                 <span className="badge err"><Icon name="alert" size={14} /> Saving is not confirmed</span>
               </span>

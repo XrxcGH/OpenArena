@@ -248,6 +248,11 @@ describe('teams', () => {
     expect(r.status).toBe(200);
     expect(r.json.teams.map((t: { number: string }) => t.number)).toEqual(['99901', '99902', '99903', '99904']);
     expect(r.json.teams[1].displayName).toBe('Sprocket, Inc.');
+    // A list with fewer columns changes only those.
+    const say = await call('/api/teams/import', { csv: 'Number,Say it as\n99902,Sprock it' });
+    expect(say.json.teams[1]).toMatchObject({ displayName: 'Sprocket, Inc.', shortName: 'Sprocket', city: 'Springfield', pronunciation: 'Sprock it' });
+    const clear = await call('/api/teams/import', { csv: 'Number,City\n99902,' });
+    expect(clear.json.teams[1]).toMatchObject({ displayName: 'Sprocket, Inc.', city: '' });
     const dup = await call('/api/teams/save', { teams: [{ number: '99901' }, { number: '99901' }] });
     expect(dup.json.says).toMatch(/more than once/);
   });

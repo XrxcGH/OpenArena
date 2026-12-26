@@ -159,7 +159,10 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
     const r = parseTeamsCsv(str(ctx.body.csv, MAX_BODY), rule.programId, rule.pattern, rule.rule);
     if (r.problems.length > 0) return refuse(ctx, 400, r.problems[0]!, { problems: r.problems, teams: r.teams });
-    const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams);
+    // A list with only some columns keeps the rest of a team as it was.
+    const were = new Map(deps.events.teams.map((t) => [t.number, t]));
+    const updated = r.teams.map((t) => ({ ...t, ...were.get(t.number), ...Object.fromEntries(r.columns.map((c) => [c, t[c]])), programId: t.programId }));
+    const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, updated);
     const listProblems = deps.teamListProblems(merged);
     if (listProblems.length > 0) return refuse(ctx, 409, listProblems[0]!, { problems: listProblems });
     const pits = pitsAfter(ctx, merged);

@@ -93,6 +93,16 @@ describe('team CSV', () => {
     expect(twice.teams).toEqual([]);
     expect(twice.problems[0]).toMatch(/same column twice/);
   });
+  it('reads rows copied from a spreadsheet, and columns with nothing in their head', () => {
+    const r = parseTeamsCsv('Number\tTeam name\n99901\tGears, Inc.', 'ftc', FTC.pattern, FTC.rule);
+    expect(r.problems).toEqual([]);
+    expect(r.teams[0]).toMatchObject({ number: '99901', displayName: 'Gears, Inc.' });
+    const empty = parseTeamsCsv('Number,Team name,,\n99901,Gears,,', 'ftc', FTC.pattern, FTC.rule);
+    expect(empty.problems).toEqual([]);
+    expect(empty.teams[0]).toMatchObject({ number: '99901', displayName: 'Gears' });
+    // A value under such a head would be lost without a word.
+    expect(parseTeamsCsv('Number,Team name,\n99901,Gears,x', 'ftc', FTC.pattern, FTC.rule).problems[0]).toMatch(/more values than named columns/);
+  });
   it('refuses unknown columns by name, before reading any row', () => {
     const r = parseTeamsCsv('number,studentName\n99901,x', 'ftc', FTC.pattern, FTC.rule);
     expect(r.teams).toEqual([]);

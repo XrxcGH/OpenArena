@@ -13,6 +13,7 @@ import { PRACTICE_LINE, STATE_WORDS, isPracticeMatch, matchName, says, type Matc
 import { requestPractice, takePracticeAsk, usePracticeAsk } from '../../lib/practice.js';
 import { Callout } from '../../shell/pageKit.js';
 import { Modal } from '../../shell/Modal.js';
+import { Settle } from '../../shell/Settle.js';
 import { notify } from '../../shell/toast.js';
 import { stopAll } from '../robotApi.js';
 import { get, useAction, type Reply } from './client.js';
@@ -281,6 +282,8 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
       {robotOn && (record.state === 'loaded' || record.state === 'running') ? (
         <p className="aio-muted">Robot control (experimental and unverified) is not linked to this practice clock. Stop the match also sends Stop All.</p>
       ) : null}
+      {/* Start stands where Run again stood. */}
+      <Settle on={`${key} ${record.state}`}>
       <div className="aio-actions">
         {record.state === 'loaded' ? (
           <>
@@ -337,6 +340,7 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
           </>
         ) : null}
       </div>
+      </Settle>
       {record.state === 'loaded' && emergency ? (
         <p id={whyId} className="aio-check fail">
           {says('emergency.blocksStart')}
