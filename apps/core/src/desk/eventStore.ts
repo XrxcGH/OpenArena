@@ -6,7 +6,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { canonicalize, type DeskTeamsSet } from '@openarena/event-log';
 import { blankEvent, initialState, says, type EventSettings, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
 import { Line, atomicWriteLater, jsonText, prepareLater, removeLater, type EventFolder } from '../folder.js';
@@ -262,14 +262,14 @@ export class EventStore {
 
   /**
    * takeMode for the event level, once results count by it: it can no longer change without a line in the log.
-   * `before`: the level a recount in the log changed. When event.json has yet another one, the log lost what set it,
-   * so the desk is told.
+   * `recounted`: the last change of it by a recount. A file from before that only did not follow. Any other one means
+   * that the log lacks what set it, so the desk is told.
    */
-  takeLevel(level: string, before: string | undefined, label: (tier: string) => string): void {
+  takeLevel(level: string, label: (tier: string) => string, recounted?: { from: string; at: string }): void {
     const event = this.#event;
     const was = event?.eventTier || 'standard';
     if (!event?.wizardCompletedAt || was === (level || 'standard')) return;
-    if (was !== before) this.repairs.push({ file: 'event.json', keptAs: null, fromLog: true, level: { was: label(was), now: label(level) } });
+    if (was !== recounted?.from || statSync(this.folder.path('event.json')).mtimeMs > Date.parse(recounted.at)) this.repairs.push({ file: 'event.json', keptAs: null, fromLog: true, level: { was: label(was), now: label(level) } });
     this.#event = { ...event, eventTier: level };
     this.#rewrite();
   }

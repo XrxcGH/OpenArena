@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type EventModeSet, type FieldMode } from '@openarena/event-log';
-import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, tierWords, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
+import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
@@ -36,7 +36,7 @@ import { createEventSwitch, type DeskEvents } from './desk/eventSwitch.js';
 import { fillEvent, type EventLibrary } from './desk/library.js';
 import { endServer, startLan, stopLan, trackConnections, type LanState } from './desk/lan.js';
 import { MachineStore } from './desk/machine.js';
-import { logTeams, settingsFromStored, syncSetup } from './desk/setupSync.js';
+import { countedLevel, logTeams, settingsFromStored, syncSetup, tierLabel } from './desk/setupSync.js';
 import { LoopLagMonitor, endsWithin } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
 import { BACKUP_EVERY_MS, BACKUP_SAYS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, restoreRuns, takeRestoreMarker, type BackupWritten, type SavedLog } from './allinone/backup.js';
@@ -283,6 +283,12 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   if (!(await hold.follow())) throw new CoreStartError('boot.folderInUse');
   const nowFn = options.now ?? (() => new Date());
   const loopbackIsDesk = options.loopbackIsDesk !== false;
+  const unsavedFile = new UnsavedFile(machine.dir, config.dataDir);
+  try {
+    unsavedFile.cutRefused(folder);
+  } catch (err) {
+    throw new CoreStartError('boot.folderNotWritable', err);
+  }
   let events: EventStore;
   try {
     events = new EventStore(folder);
@@ -306,8 +312,6 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   undo.push(() => access.close());
 
   const programs = new ProgramRegistry(PROFILES.map((p) => p.programId));
-  // What the last run could not log goes in the log before anything reads it: a stopped match never starts again by itself.
-  const unsavedFile = new UnsavedFile(machine.dir, config.dataDir);
   const defaultBackupDir = options.defaultBackupDir !== undefined ? options.defaultBackupDir : options.library && !options.demo ? join(dirname(options.library.root), 'backups') : null;
   /** Snapshots and backups: slow, and nothing waits for them but each other. */
   const slowLine = new Line();
@@ -325,6 +329,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       mode: 'live',
       fieldMode: lastFieldMode(folder, `openarena:${eventKey}`) ?? setup?.fieldSystemMode ?? null,
       programs,
+      // What the last run could not log goes in the log before anything reads it: a stopped match never starts again by itself.
       held: unsavedFile.read(),
       knownThrough: (stream) => known.logs.get(streamFileName(stream))?.throughSeq ?? 0,
       ...(options.now ? { now: options.now } : {}),
@@ -500,6 +505,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       },
       refused: (err, lost, moved) => {
         failed(err.cause ?? err);
+        if (log.uncut) void unsavedFile.keepRefused(log.uncut, machine.line);
         after = new Map();
         state = inView = withHeld();
         if (moved) bus.renumber(log.stream, log.lastSeq, log.held);
@@ -597,10 +603,10 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const afterSetupChange = () => syncSetup({ events, program, eventKey, state: readable, append, saved: () => log.settled(), engine });
   if (events.event?.eventKey === eventKey) {
     events.takeMode(state.mode);
-    const level = state.event.settings?.eventTier;
-    if (level !== undefined && Object.keys(state.scoring.results).some((k) => state.matches.byKey[k]?.match.level === 'qualification')) {
-      const recounted = state.scoring.recounts?.length ? log.all().flatMap((e) => (e.type === 'desk.settings.applied' && e.data.recount ? ((e.data.event ?? []) as Array<{ from: unknown }>) : [])).at(-1) : undefined;
-      events.takeLevel(level, recounted && String(recounted.from), (tier) => tierWords(engine.seasonPack()?.eventTiers ?? [], tier));
+    const level = countedLevel(state);
+    if (level !== undefined) {
+      const recounted = state.scoring.recounts?.length ? log.all().flatMap((e) => (e.type === 'desk.settings.applied' && e.data.recount ? ((e.data.event ?? []) as Array<{ from: unknown }>).map(({ from }) => ({ from: String(from), at: e.at })) : [])).at(-1) : undefined;
+      events.takeLevel(level, tierLabel(engine), recounted);
     }
     // A damaged log may have lost the newest list, so the file has the say then.
     if (log.damaged.length === 0) events.takeTeams(state.teams);
@@ -1130,7 +1136,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     if (log.held.length > 0) {
       saveHeld();
       void keepHeld();
-    }
+    } else if (log.uncut) log.saveSoon();
     void keepStops();
     eventSwitch.retryUndo();
   }, options.saveRetryMs ?? SAVE_RETRY_MS);

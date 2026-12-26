@@ -590,14 +590,17 @@ export class Crew {
     if (this.seatRole(seatId) === 'referee') this.#seen.set(seatId, this.#ms());
   }
 
-  /** The tablet keeps its seat until this is saved. */
+  /** The tablet keeps its seat until this is saved. One that took the seat meanwhile stays. */
   async freeSeat(actor: Actor, seatId: unknown): Promise<CommandResult> {
     if (!this.setup) return no('noCrew');
     if (typeof seatId !== 'string' || !this.seatRole(seatId)) return no('badInput', { problem: 'The crew has no such tablet.' });
     const label = this.#seatLabel(seatId);
     const byRole = byOf(actor, ['desk', 'admin']);
+    const holder = () => this.d.access.seats(this.e.eventKey()).get(seatId);
+    const freed = holder();
     const ev = this.e.writeDesk('desk.config.changed', { section: 'crewSeat', byRole, stationId: seatId, action: 'released' }, byRole);
     await this.d.saved();
+    if (holder() !== freed) return done([ev], undefined, `${label} has another tablet by now.`);
     this.d.access.freeSeat({ event: this.e.eventKey(), seatId });
     this.d.crewAccess.endJoin(seatId);
     this.#seen.delete(seatId);

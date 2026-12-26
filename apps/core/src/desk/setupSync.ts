@@ -1,5 +1,5 @@
 import { canonicalize, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import type { EventSettings, OpenArenaState, StoredEvent, Team } from '@openarena/domain';
+import { tierWords, type EventSettings, type OpenArenaState, type StoredEvent, type Team } from '@openarena/domain';
 import type { Engine } from '../allinone/engine.js';
 import { loggedTeams, type EventStore } from './eventStore.js';
 
@@ -9,6 +9,13 @@ export function settingsFromStored(stored: StoredEvent): EventSettings {
   return settings;
 }
 
+/** The event level that the saved qualification results are counted by, or undefined before the first one. From then on only a recount changes it. */
+export function countedLevel(state: OpenArenaState): string | undefined {
+  return Object.keys(state.scoring.results).some((k) => state.matches.byKey[k]?.match.level === 'qualification') ? state.event.settings?.eventTier : undefined;
+}
+
+export const tierLabel = (engine: Pick<Engine, 'seasonPack'>) => (tier: string): string => tierWords(engine.seasonPack()?.eventTiers ?? [], tier);
+
 export interface SetupSyncDeps {
   events: EventStore;
   program: string;
@@ -17,7 +24,7 @@ export interface SetupSyncDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
   /** Resolves once all that is logged is on the disk; rejects when the disk refused it. */
   saved: () => Promise<void>;
-  engine: Pick<Engine, 'catchUpRankedTeams' | 'catchUpRankings'>;
+  engine: Pick<Engine, 'catchUpRankedTeams' | 'catchUpRankings' | 'seasonPack'>;
 }
 
 /**
@@ -30,11 +37,12 @@ export function syncSetup({ events, program, eventKey, state, append, saved, eng
   let stored = events.event;
   if (!stored?.wizardCompletedAt || stored.eventKey !== eventKey) return;
   const base = { program, eventKey, source: 'openarena', confidence: 'authoritative' as const, by: 'admin' };
-  // A recount logs its event level first, and event.json follows once that is saved.
-  const level = state().scoring.recounts?.filter((r) => r.level !== undefined).at(-1)?.level;
-  if (level !== undefined && stored.eventTier !== level) {
+  const level = countedLevel(state());
+  if (level !== undefined && (stored.eventTier || 'standard') !== (level || 'standard')) {
+    // A recount logs its event level first, and event.json follows once that is saved. Without one, the log refused the level in event.json before the first result.
+    if (state().scoring.recounts?.some((r) => r.level !== undefined)) events.saveLevel(level, saved).catch(() => undefined); // The disk refused the recount, so there is no new level.
+    else events.takeLevel(level, tierLabel(engine));
     stored = { ...stored, eventTier: level };
-    events.saveLevel(level, saved).catch(() => undefined); // The disk refused the recount, so there is no new level.
   }
   // The wizard chose the mode; the log records it once.
   if (stored.fieldSystemMode && state().mode.fieldMode === null) {

@@ -102,6 +102,13 @@ function lastWaiting(list: readonly Waiting[], safety: boolean): Waiting | undef
   return undefined;
 }
 
+/** Refused entries that may still be in a log file, from `bytes` on: the disk neither saved them nor let them be cut off. */
+export interface UncutEntries {
+  file: string;
+  bytes: number;
+  ids: string[];
+}
+
 /** What a running core does when the disk took, or refused, what waited. */
 export interface LogHooks {
   /** These are on the disk now, in this order. `safety`: it was held, so it was in force before. The next save, and whoever asked for these, wait until this is done. */
@@ -238,6 +245,8 @@ export class EventLog {
   #closed = false;
   /** Where the file must be cut after an append that failed and could not be taken back out; null when it ends clean. */
   #cutTo: number | null = null;
+  /** What such an append left in the file. */
+  #uncut: UncutEntries | null = null;
   /** Events the file does not have yet, oldest first. Until hooks are set, only safety events. */
   #queue: Waiting[] = [];
   #hooks: LogHooks | null = null;
@@ -372,6 +381,11 @@ export class EventLog {
     return this.#queue.map((w) => w.event);
   }
 
+  /** What was refused and is still in the file, or null. saveSoon tries again to take it out. */
+  get uncut(): UncutEntries | null {
+    return this.#uncut;
+  }
+
   /** From here on no save holds up this thread: use queue, hold and settled, and not append. */
   runLater(hooks: LogHooks): void {
     this.#hooks = hooks;
@@ -434,6 +448,8 @@ export class EventLog {
   /** Saves everything that waits, all that came meanwhile in one next save, until nothing waits or the disk refuses. */
   async #saveAll(): Promise<void> {
     this.#saving = true;
+    // Asked for only to take a refused entry back out of the file.
+    if (this.#queue.length === 0 && !this.#closed) await this.#cutBackLater().catch(() => undefined);
     while (this.#queue.length > 0 && !this.#closed) {
       const batch = [...this.#queue];
       try {
@@ -475,6 +491,8 @@ export class EventLog {
     const still = lost.length === 0 ? null : new Set(this.#hooks?.stillApply(held.map((w) => w.event)));
     let moved = false;
     this.#queue = held.filter((w) => !still || still.has(w.event));
+    // While it cannot be cut nothing more is written, so the first refusal has them all.
+    if (this.#cutTo !== null && lost.length > 0) this.#uncut ??= { file: streamFileName(this.stream), bytes: this.#cutTo, ids: waiting.filter((w) => !this.#queue.includes(w)).map((w) => w.event.id) };
     this.#queue.forEach((w, i) => {
       const seq = this.events.length + 1 + i;
       if (w.event.seq === seq) return;
@@ -566,6 +584,7 @@ export class EventLog {
       throw new LogWriteError('log.notRepaired', err);
     }
     this.#cutTo = null;
+    this.#uncut = null;
   }
 
   /** #write, without holding up this thread. */
@@ -598,6 +617,7 @@ export class EventLog {
       throw new LogWriteError('log.notRepaired', err);
     }
     this.#cutTo = null;
+    this.#uncut = null;
   }
 
   /** A crash can lose only the last line's end. That event is whole, so it stays, and the next one gets its own line. */
