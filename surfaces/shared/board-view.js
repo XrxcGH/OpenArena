@@ -59,7 +59,13 @@ export function countsWins(state) {
   return /** @type {any[]} */ (state.playoffs?.bracket?.series ?? []).filter((s) => s.column === 'finals' && !/^OT/.test(s.seriesId)).length >= 3;
 }
 
-/** "FINAL 2" for F2, which reads as field 2. A final that may be the only one has no number. @param {string} code @param {boolean} counts True when the finals count wins. */
+/** The finals have numbers: they count wins, or a second one is planned. A final that may be the only one has none. @param {PublicState} state */
+export function numbersFinals(state) {
+  const finals = /** @type {any[]} */ (state.playoffs?.bracket?.series ?? []).filter((s) => s.column === 'finals');
+  return countsWins(state) || finals.slice(1).some((s) => s.matchKeys?.length > 0);
+}
+
+/** "FINAL 2" for F2, which reads as field 2. @param {string} code @param {boolean} counts True when the finals have numbers. */
 export const finalWords = (code, counts) => code.replace(/^F(\d)/, (_, n) => (n === '1' && !counts ? 'FINAL' : `FINAL ${n}`));
 
 /** A match that is played a second time. REPLAY is the word for a video. */
@@ -79,7 +85,7 @@ export function roundOf(state, record) {
 
 /** True for a final that decides the event unless it makes a second one: it has no number. @param {PublicState} state @param {import('./model.js').Match} match */
 function onlyFinal(state, match) {
-  return match.level === 'final' && match.set === 1 && seriesOf(state, match.matchKey)?.column === 'finals' && !countsWins(state);
+  return match.level === 'final' && match.set === 1 && seriesOf(state, match.matchKey)?.column === 'finals' && !numbersFinals(state);
 }
 
 /** The header's match name: "QUALIFICATION 14", "M8", "FINAL 1", or "FINAL" when there may be only one. @param {PublicState} state @param {import('./model.js').Match} match */
@@ -322,7 +328,8 @@ export function goLine(state, series, alliance) {
   if (series.column === 'finals') {
     if (bracket.champion === alliance) return { icon: 'check', word: 'CHAMPIONS', what: '' };
     if (typeof bracket.champion === 'number') return { icon: null, word: 'SECOND PLACE', what: '' };
-    if (!countsWins(state)) return { icon: 'redo', word: 'PLAY AGAIN', what: 'FINAL 2' };
+    // The first final counted: the bracket winner lost it, so one more decides.
+    if (!countsWins(state)) return { icon: 'to', word: 'NEXT', what: 'FINAL 2' };
     const finals = all.filter((s) => s.column === 'finals');
     const mine = finals.filter((s) => s.winner === alliance).length;
     const theirs = finals.filter((s) => typeof s.winner === 'number' && s.winner !== alliance).length;

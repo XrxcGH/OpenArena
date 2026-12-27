@@ -131,6 +131,8 @@
 .brd .cd[data-card='yellow'] { background: var(--b-card-yellow); color: var(--b-ink); }
 .brd .cd[data-card='red'] { background: var(--b-card-red); color: var(--b-paper); }
 .brd .tn:has(.cd) { display: inline-flex; align-items: center; gap: calc(14 * var(--px)); }
+/* FTC: the number itself on yellow. */
+.brd .tn[data-yellow] { background: var(--b-card-yellow); color: var(--b-ink); border-radius: 0.09em; padding: 0.1em 0.16em; margin: -0.1em 0; }
 .brd .tm[data-count='4']:has(.tn .cd) { letter-spacing: -0.045em; }
 
 /* A stop and a lost link: one wide band with an icon and a word. */
@@ -145,7 +147,12 @@
 .brd .note:empty { display: none; }
 
 /* Team numbers of a match to come, in a bar of its color. */
-.brd .an { display: grid; place-items: center; width: 1.2em; height: 1.2em; background: var(--b-ink); color: var(--b-paper); flex: none; }
+.brd .an { position: relative; display: grid; place-items: center; width: 1.2em; height: 1.2em; background: var(--b-ink); color: var(--b-paper); flex: none; }
+/* The alliance's card over the edge of its number. */
+.brd .an .cd { --card: calc(32 * var(--px)); position: absolute; right: calc(-18 * var(--px)); top: 50%; transform: translateY(-50%); }
+.brd .an:has(.cd) { margin-right: calc(16 * var(--px)); }
+.brd .tts { --card: calc(34 * var(--px)); }
+.brd .tts .tn:has(.cd) { gap: calc(8 * var(--px)); }
 .brd .tts { flex: 1; display: flex; align-items: center; justify-content: space-evenly; }
 .brd .s .sw { flex: none; margin-left: calc(26 * var(--px)); font-size: calc(32 * var(--px)); letter-spacing: 0.04em; }
 .brd .q { font-size: calc(32 * var(--px)); letter-spacing: 0; }

@@ -6,7 +6,7 @@
  * it into elements with the shared board renderers.
  */
 
-import { AGAIN, barView, boardSides, boardTitle, clockTime, codeOf, countsWins, dayTime, fieldTag, finalWords, isAgain, kindOf, partOf, plateOf, resultView, roundOf, withPieces } from '../shared/board-view.js';
+import { AGAIN, barView, boardSides, boardTitle, clockTime, codeOf, dayTime, fieldTag, finalWords, isAgain, kindOf, numbersFinals, partOf, plateOf, resultView, roundOf, withPieces } from '../shared/board-view.js';
 import { isPractice, matchOnField, matchViewKind, shownScoreView, sideLabel, upcomingWithTimes } from '../shared/model.js';
 import { LATE_FROM_MIN, nextRows, publicTimes } from '../shared/next-rows.js';
 import { copyOfField } from '../shared/says.js';
@@ -22,8 +22,8 @@ import { copyOfField } from '../shared/says.js';
  * @typedef {import('../shared/board-view.js').BarPart} BarPart
  * @typedef {{ word: string, tone?: 'late' | 'ok', icon?: import('../shared/icons.js').IconName }} Tag
  * @typedef {{ title: string, round: string, tag: Tag | null, field: string }} Head
- * @typedef {{ kind: 'board', head: Head, sides: BoardSide[], plate: PlateView, bar: BarPart[], alarm: 'stop' | 'link' | '' }} BoardFrame
- * @typedef {{ code: string, time: string, sides: Array<{ id: string, word: string, alliance: number | null, teams: string[], from: string }> }} LaterRow
+ * @typedef {{ kind: 'board', head: Head, code: string, sides: BoardSide[], plate: PlateView, bar: BarPart[], alarm: 'stop' | 'link' | '' }} BoardFrame
+ * @typedef {{ code: string, time: string, sides: Array<import('../shared/next-rows.js').RowSide & { word: string }> }} LaterRow
  * @typedef {{ kind: 'next', head: Head, code: string, when: string, sides: BoardSide[], later: LaterRow[], column: string }} NextFrame `column`: the heading over the times of the later matches.
  * @typedef {{ kind: 'result', head: Head, view: import('../shared/board-view.js').ResultView }} ResultFrame
  */
@@ -85,6 +85,7 @@ export function matchFrame(state, record, opts) {
   return {
     kind: 'board',
     head: head(lost ? 'LAST KNOWN' : 'UNOFFICIAL'),
+    code: codeOf(record.match),
     sides: withPieces(boardSides(state, record, labels, scores), pack, record, counted, lost ? null : opts.nowMs),
     plate: plateOf(pack, record, opts.nowMs, { stoppedAt: opts.stoppedAt, lost }),
     bar: barView(pack, record, opts.nowMs, opts.stoppedAt),
@@ -92,9 +93,9 @@ export function matchFrame(state, record, opts) {
   };
 }
 
-/** A row of the matches to come. @param {import('../shared/next-rows.js').NextRow} r @param {number} nowMs @param {SideLabel[]} labels @returns {LaterRow} */
-function laterRow(r, nowMs, labels) {
-  return { code: r.code.replace(/ AGAIN$/, ''), time: r.shown === null ? '' : dayTime(r.shown, nowMs).toUpperCase(), sides: r.sides.map((s) => ({ ...s, word: sideLabel(s.id, labels).toUpperCase() })) };
+/** A row of the matches to come. @param {import('../shared/next-rows.js').NextRow} r @param {number} nowMs @param {SideLabel[]} labels @param {boolean} bracket In the playoffs a time that nobody knows yet says so, as in the pit. @returns {LaterRow} */
+function laterRow(r, nowMs, labels, bracket) {
+  return { code: r.code.replace(/ AGAIN$/, ''), time: r.shown === null ? (bracket ? 'TIME LATER' : '') : dayTime(r.shown, nowMs).toUpperCase(), sides: r.sides.map((s) => ({ ...s, word: sideLabel(s.id, labels).toUpperCase() })) };
 }
 
 /**
@@ -127,10 +128,10 @@ export function nextFrame(state, nowMs, opts = {}) {
       tag: again ? { word: AGAIN, tone: 'late' } : isLate ? { word: late > 90 ? 'RUNNING LATE' : `${late} MIN LATE`, tone: 'late' } : null,
       field: fieldTag(state, record.match.fieldId),
     },
-    code: finalWords(codeOf(record.match), countsWins(state)),
+    code: finalWords(codeOf(record.match), numbersFinals(state)),
     when: up?.given === null || !up ? 'TIMES WILL FOLLOW' : `${isLate ? 'SCHEDULED' : 'STARTS'} ${dayTime(up.given, nowMs).toUpperCase()}`,
     sides: boardSides(state, record, labels),
-    later: later.map((r) => laterRow(r, nowMs, labels)),
+    later: later.map((r) => laterRow(r, nowMs, labels, Boolean(state.playoffs?.bracket))),
     column: later.some((r) => r.about) ? 'ABOUT' : later.some((r) => r.shown !== null) ? 'STARTS' : '',
   };
 }
@@ -138,7 +139,7 @@ export function nextFrame(state, nowMs, opts = {}) {
 /** The next match for the strip under a delay card, or null. @param {PublicState} state @param {number} nowMs @param {string | null} fieldId @param {SideLabel[]} labels @returns {LaterRow | null} */
 export function comingUp(state, nowMs, fieldId, labels) {
   const row = nextRows(state, nowMs, { fieldId }).rows.find((r) => r.record);
-  return row ? laterRow(row, nowMs, labels) : null;
+  return row ? laterRow(row, nowMs, labels, Boolean(state.playoffs?.bracket)) : null;
 }
 
 /** What the audience reads under the event's name before the first match. @param {PublicState} state @param {number} nowMs @param {string | null} fieldId */

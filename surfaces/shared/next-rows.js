@@ -17,7 +17,7 @@ import { ESTIMATE } from './says.js';
 /**
  * @typedef {import('./model.js').PublicState} PublicState
  * @typedef {import('./model.js').MatchRecord} MatchRecord
- * @typedef {{ id: string, alliance: number | null, teams: string[], from: string }} RowSide
+ * @typedef {{ id: string, alliance: number | null, teams: string[], from: string, card: import('./board-view.js').CardColor | null, cards: string[] }} RowSide `card`: the yellow the alliance carries. `cards`: the teams that carry one, in qualification.
  * @typedef {{ record: MatchRecord, atMs: number | null, label: string, given: number | null, shown: number | null, about: boolean, late: number | null }} TimedMatch
  *   `given`: the time the teams have. `shown`: the time to show, with the word ABOUT when `about`.
  *   `late`: minutes behind the given time, null when the times say nothing about today.
@@ -60,6 +60,11 @@ export function publicTimes(state, nowMs, fieldId) {
   });
 }
 
+/** One side of a row, with the yellow cards it carries from posted matches. @param {PublicState} state @param {string} id @param {number | null} alliance @param {string[]} teams @param {string} [from] @returns {RowSide} */
+function rowSide(state, id, alliance, teams, from = '') {
+  return { id, alliance, teams, from, card: (alliance === null ? null : state.cards?.alliances[alliance]) ?? null, cards: alliance === null ? teams.filter((t) => state.cards?.teams[t]) : [] };
+}
+
 /**
  * The rows of the matches to come. A bracket match that waits for a result
  * stands in its place in the order of play, with where each side comes from.
@@ -83,7 +88,7 @@ export function nextRows(state, nowMs, opts = {}) {
       given: u.given,
       shown: u.shown,
       about: u.about,
-      sides: match.sides.map((s) => ({ id: s.id, alliance: alliances?.[s.id] ?? null, teams: allianceTeams(state, alliances?.[s.id] ?? null, s.teams), from: '' })),
+      sides: match.sides.map((s) => rowSide(state, s.id, alliances?.[s.id] ?? null, allianceTeams(state, alliances?.[s.id] ?? null, s.teams))),
     };
   });
   const first = { late: list[0]?.late ?? null, about: list.some((u) => u.about) };
@@ -101,7 +106,7 @@ export function nextRows(state, nowMs, opts = {}) {
   /** @type {NextRow[]} */
   const waiting = open.map((b) => ({ key: b.id, code: b.name, record: null, given: null, shown: null, about: false, sides: ids.map((id) => {
     const { alliance, teams, from } = id === 'red' ? b.red : b.blue;
-    return { id, alliance, teams, from };
+    return rowSide(state, id, alliance, teams, from);
   }) }));
   const rows = [...known];
   // The core's order stays as it is: a match played again stands behind the next one of its round.

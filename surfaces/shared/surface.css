@@ -109,7 +109,7 @@ body {
 }
 .fs-emergency p { margin: 0; }
 .fs-emergency-kind {
-  grid-row: 2; min-width: 0; overflow-wrap: anywhere; text-wrap: balance;
+  grid-row: 2; min-width: 0; text-wrap: balance;
   font-family: var(--theme-font-display); font-weight: 800; font-size: var(--a-plate-long);
   line-height: 1; text-transform: uppercase;
 }
@@ -123,7 +123,7 @@ body {
 .fs-emergency[data-kind='shelter'] span + span { --ink-x: -0.0143em; }
 /* These two tell people where to go, so their message is larger. */
 .fs-emergency:is([data-kind='evacuate'], [data-kind='shelter']) .fs-emergency-message:not(.long) { font-size: var(--d-title); line-height: 1.15; }
-.fs-emergency[data-kind='custom'] .fs-emergency-kind { font-size: var(--a-plate-text); line-height: 1.1; text-transform: none; }
+.fs-emergency[data-kind='custom'] .fs-emergency-kind { font-size: var(--a-plate-text); line-height: 1.1; text-transform: none; overflow-wrap: anywhere; }
 .fs-emergency-message { grid-row: 3; align-self: end; min-width: 0; overflow-wrap: anywhere; font-size: var(--d-primary); font-weight: 700; line-height: 1.2; text-wrap: balance; }
 
 /* Shown while the socket is down; the last picture stays up behind it. */
@@ -131,8 +131,8 @@ body {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
   padding: calc(12 * var(--px)) var(--d-margin);
   background: var(--plate-warn); color: var(--plate-warn-ink);
-  font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label);
-  letter-spacing: 0.15em; text-transform: uppercase;
+  font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-label);
+  letter-spacing: 0.04em; text-transform: uppercase;
 }
 /* The gap is a margin, not spaces: a flex band (the display's) trims trailing spaces, and the glyph ran into the word. */
 .fs-reconnect::before { content: '\27F2'; margin-right: 0.6em; }

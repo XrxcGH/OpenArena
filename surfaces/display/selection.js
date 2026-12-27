@@ -74,7 +74,7 @@ function side(p, width) {
   grid.style.gridTemplate = `repeat(${p.lines}, 1fr) / repeat(${p.cols}, minmax(0, 1fr))`;
   grid.style.setProperty('--f', `${z.font}px`);
   grid.style.setProperty('--r', `${z.rank}px`);
-  return h('section', { class: `as-card as-list ${p.kind}` }, h('div', { class: 'hl' }, h('span', {}, p.head), ...p.keys.map((k) => h('span', { class: `key key-${k}` }, KEYS[k]))), grid);
+  return h('section', { class: `as-card as-list ${p.kind}` }, h('div', { class: 'hl', 'data-tight': p.size > 3 }, h('span', {}, p.head), ...p.keys.map((k) => h('span', { class: `key key-${k}` }, KEYS[k]))), grid);
 }
 
 /** @param {SelectionPage['plate']} p */

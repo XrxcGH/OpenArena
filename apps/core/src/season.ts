@@ -29,7 +29,7 @@ export interface PublicSeason {
     /** The rule for goals that take turns, or null when every goal always counts. */
     goalShifts: GoalShifts | null;
   } | null;
-  profile: { programId: string; displayName: string; sides: Array<{ id: string; label: string }> } | null;
+  profile: { programId: string; displayName: string; sides: Array<{ id: string; label: string }>; cardOn: 'number' | null } | null;
 }
 
 const PROFILES: ProgramProfile[] = Object.values(BUILTIN.profiles);
@@ -79,6 +79,6 @@ export function publicSeason(programId: string, packId?: string | null, packs: S
           goalShifts: pack.goalShifts ?? null,
         }
       : null,
-    profile: profile ? { programId: profile.programId, displayName: profile.displayName, sides: sidesOf(profile) } : null,
+    profile: profile ? { programId: profile.programId, displayName: profile.displayName, sides: sidesOf(profile), cardOn: profile.cardOn ?? null } : null,
   };
 }

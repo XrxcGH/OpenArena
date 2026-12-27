@@ -16,8 +16,8 @@
  * stays up after the desk posts it.
  */
 
-import { boardCredit, cardMark, cardWord, ink, leftToRight, lineCells, outBox, renderAlarm, renderBar, renderHalves, renderHead, renderPlate, same, scoreText, sideName } from '../shared/board.js';
-import { afterMatch, cardFrame, finalsLine } from '../shared/board-view.js';
+import { boardCredit, cardWord, ink, leftToRight, lineCells, outBox, renderAlarm, renderBar, renderHalves, renderHead, renderPlate, same, scoreText, sideName, teamNumber } from '../shared/board.js';
+import { AGAIN, afterMatch, cardFrame, finalsLine } from '../shared/board-view.js';
 import { bracketBoard } from '../shared/bracket-view.js';
 import { creditOn, h, setText, STARTUP_CREDIT, syncCredit } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
@@ -110,7 +110,7 @@ function render(live) {
       renderNote(byId('result-note'), card, now);
     } else if (card) {
       // A delay beats a match that is only loaded: its start time would be wrong.
-      renderCard(card, { code: f.code, time: '', sides: f.sides.map((s) => ({ id: s.id, word: s.word, alliance: s.alliance, teams: s.teams.map((t) => t.number), from: '' })) }, delayPart(state, now, fieldId, record), event, now);
+      renderCard(card, { code: f.code, time: '', sides: f.sides.map((s) => ({ id: s.id, word: s.word, alliance: s.alliance, teams: s.teams.map((t) => t.number), from: '', card: s.card, cards: s.teams.filter((t) => t.card).map((t) => t.number) })) }, delayPart(state, now, fieldId, record), event, now);
     } else {
       show('next', 'field', f.head, event);
       renderNext(f);
@@ -220,8 +220,10 @@ function renderBoard(f, card, event, now) {
   const playoff = f.sides.some((s) => s.alliance !== null);
   if (OVER_VIDEO) {
     show('strip', 'field', null, event);
-    setText(byId('strip-title'), f.head.title);
-    setText(byId('strip-round'), f.head.round);
+    // A match played again has a longer line: its short code, so the line ends before the clock.
+    const again = f.head.round.endsWith(AGAIN);
+    setText(byId('strip-title'), again ? f.code : f.head.title);
+    setText(byId('strip-round'), again ? AGAIN : f.head.round);
     setText(byId('strip-tag'), f.head.tag?.word ?? '');
     renderHalves(byId('strip-halves'), f.sides, { outWord: 'OUT', stale: link });
     renderPlate(byId('strip-plate'), f.plate, { w: 400, h: 188, p: 26 });
@@ -258,7 +260,7 @@ function renderNext(f) {
           h(
             'div',
             { class: 'ts n', 'data-four': four },
-            ...side.teams.map((t, n) => h('div', { class: 't' }, side.hidden ? null : h('div', { class: 'pos', 'aria-label': `${side.word} ${n + 1}` }, String(n + 1)), h('span', { class: 'tn' }, t.number, t.card ? cardMark(t.card) : null))),
+            ...side.teams.map((t, n) => h('div', { class: 't' }, side.hidden ? null : h('div', { class: 'pos', 'aria-label': `${side.word} ${n + 1}` }, String(n + 1)), teamNumber(t.number, t.card))),
             side.out ? h('div', { class: 't o' }, h('small', {}, 'SITS OUT'), h('span', {}, side.out)) : null,
           ),
         );
@@ -301,7 +303,7 @@ function renderResult(v) {
       const out = side.out ? outBox(side.out, 'SAT OUT') : null;
       const cells = side.teams.map((t) =>
         // A card from this match turns the whole place into a card, in words. A card from an earlier match stays a small mark.
-        h('div', { 'data-given': (t.given && t.card) || undefined }, t.given && t.card ? cardWord(t.card) : null, h('span', { class: 'tn' }, t.number, t.card && !t.given ? cardMark(t.card) : null), ranked || (!side.dq && side.dqTeams.includes(t.number)) ? h('small', {}, ...(side.dqTeams.includes(t.number) ? ['0 RP'] : t.rank === null ? [] : [h('span', {}, `#${t.rank}`), t.move ? moveMark(t.move) : null])) : null),
+        h('div', { 'data-given': (t.given && t.card) || undefined }, t.given && t.card ? cardWord(t.card) : null, teamNumber(t.number, t.given ? null : t.card), ranked || (!side.dq && side.dqTeams.includes(t.number)) ? h('small', {}, ...(side.dqTeams.includes(t.number) ? ['0 RP'] : t.rank === null ? [] : [h('span', {}, `#${t.rank}`), t.move ? moveMark(t.move) : null])) : null),
       );
       const row = h('div', { class: 'tm n', 'data-ranked': ranked, 'data-tall': v.sides.some((s) => s.teams.some((t) => t.given)), 'data-out': Boolean(out) }, ...(i && out ? [out] : []), ...cells, ...(!i && out ? [out] : []));
       const each = `repeat(${cells.length}, minmax(0, 1fr))`;

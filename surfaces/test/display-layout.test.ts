@@ -34,6 +34,8 @@ const CLEAR = `(() => {
     const [p, q] = [box(t), box(b)];
     if (p.left < q.right && p.right > q.left && p.top < q.bottom + gap && p.bottom > q.top - gap) out.push(t.textContent + ' touches a box');
   }
+  const line = document.querySelector('#bracket .stem');
+  if (line) for (const t of document.querySelectorAll('#bracket [data-champion] .tt > *')) if (box(t).left < box(line).right + gap && box(t).right > box(line).left - gap) out.push(t.textContent + ' is under the line to the champion');
   return out;
 })()`;
 
@@ -148,6 +150,17 @@ describe.skipIf(!browser)('the audience display in a browser', () => {
         expect(await display.run(CLEAR), `${format.id} ${i}`).toEqual([]);
       }
     }
+  });
+
+  it('keeps the line to the champion clear of the count of ties', { timeout: 60_000 }, async () => {
+    const { format, teams } = [...formats.values()].find(({ format: f }) => f.matches.filter((m: any) => bracketColumn(f, m.id) === 'finals').length >= 3)!;
+    const shown = bracket(format, format.matches.length, teams) as any;
+    const tied = shown.state.playoffs.bracket.series.filter((s: any) => s.column === 'finals').slice(0, 2);
+    for (const s of tied) Object.assign(s, { status: 'tied', winner: null, decidedBy: null });
+    await display.open(shown, HD, '&hold=0');
+    await showBracket();
+    expect(await display.run("document.querySelector('#bracket [data-champion] .drop')?.textContent")).toBe('2 TIES');
+    expect(await display.run(CLEAR)).toEqual([]);
   });
 
   for (const { format, teams } of formats.values()) {

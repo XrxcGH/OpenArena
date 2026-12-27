@@ -278,7 +278,7 @@ describe('the posted result', () => {
     // First to two: the wins so far.
     expect(goLine(at(null, f1, series('F2', 'finals', 1, 2, null), series('F3', 'finals', 1, 2, null)), f1, 2)).toMatchObject({ word: 'LEADS', what: '1 - 0' });
     // Double elimination with one loss each: a second final.
-    expect(goLine(at(null, f1, series('F2', 'finals', 1, 2, null)), f1, 1)).toMatchObject({ word: 'PLAY AGAIN', what: 'FINAL 2' });
+    expect(goLine(at(null, f1, series('F2', 'finals', 1, 2, null)), f1, 1)).toEqual({ icon: 'to', word: 'NEXT', what: 'FINAL 2' });
   });
 });
 
