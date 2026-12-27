@@ -1,6 +1,6 @@
 # Event simulator
 
-`npm run simulate` plays a whole made-up event, from the empty folder to the champion, so every screen can be seen in use. It starts a core of its own in a new folder and works through the core's own routes, as the crew would. It does not start while another event is open on this computer, and it never opens a folder that has anything in it. Every simulated event has SIMULATION in its name, and only test team numbers.
+The simulator plays a whole made-up event, from the empty folder to the champion, so every screen can be seen in use. It starts a core of its own in a new folder and works through the core's own routes, as the crew would. It does not start while another event is open on this computer, and it never opens a folder that has anything in it. Every simulated event has SIMULATION in its name, and only test team numbers.
 
 ```
 npm run simulate                                    FRC in real time
@@ -10,7 +10,9 @@ npm run simulate -- --from selection                goes straight to alliance se
 npm run simulate -- --help                          every choice
 ```
 
-It prints two addresses. The control page shows where the event is, with the speed, Pause, Next step, Jump here, STOP MATCH and a link to every screen. The wall shows all screens in one window.
+In the installed app, **Simulate an event** on the Events page starts the same simulator, with no Node.js and no command. Its core and the simulator each run in a process of the app (`apps/desktop/src/simulation.ts` and `app.mjs` here), on free ports, and the control page opens in a window of its own. It starts only while no real event is open, ends when one opens, and deletes its folder when it ends. The command keeps its folder. `apps/desktop/build.mjs` bundles `app.mjs`, the pages and the profiles, so nothing here may read another file of the source at run time.
+
+The command prints two addresses. The control page shows where the event is, with the speed, Pause, Next step, Jump here, STOP SIMULATED MATCH and a link to every screen. The wall shows all screens in one window.
 
 ## The match clock
 
@@ -20,6 +22,8 @@ A jump goes forward only, and plays everything on the way. Start again to go bac
 
 ## Adding a part
 
+- `programs.mjs` has the programs it plays, with their usual size.
+- `run.mjs` puts the crew, the control page and its buttons together, for the command and for the app.
 - `steps.mjs` is the day, one row for each step. A row names the route it needs. While the core does not have that route, the control page says NOT IN THIS CORE and the day goes on without it. A row that has a route but no `run` yet shows as TO DO.
 - `incidents.mjs` is what goes wrong in the qualification matches, one row each.
 - `screens.mjs` is the wall. A new folder in `surfaces` with an `index.html` shows up by itself.

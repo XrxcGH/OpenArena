@@ -1,14 +1,15 @@
 // Keeps the simulator away from real events. It runs its own core in a folder
 // of its own, and it does not start while another event is open here.
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { DEFAULT_PORT } from '@openarena/domain';
 
 /** Every simulated event's name starts with this word. */
 export const MARK = 'SIMULATION';
 const NOTE = 'SIMULATION.txt';
+const TEMP_NAME = 'openarena-simulation-';
 
 /** The ports a real OpenArena on this computer may use: the usual one, and the one its window saved. */
 export function realPorts(env = process.env) {
@@ -54,7 +55,7 @@ export async function openEventProblem(ports, waitMs = 10_000) {
 
 /** Makes the folder of a simulated event. A folder that has anything in it is refused, so no event is ever written over. */
 export function makeFolder(wanted) {
-  const dir = wanted ? resolve(wanted) : mkdtempSync(join(tmpdir(), 'openarena-simulation-'));
+  const dir = wanted ? resolve(wanted) : mkdtempSync(join(tmpdir(), TEMP_NAME));
   if (existsSync(dir) && readdirSync(dir).length > 0) throw new Error(`The folder ${dir} is not empty. Give the simulator a new folder.`);
   mkdirSync(dir, { recursive: true });
   return dir;
@@ -62,4 +63,20 @@ export function makeFolder(wanted) {
 
 export function writeNote(dir, lines) {
   writeFileSync(join(dir, NOTE), [`${MARK}. This folder holds a made-up test event. Nothing in it is real. It may be deleted.`, ...lines, ''].join('\n'));
+}
+
+/**
+ * Deletes the folder of a simulation that is over. Only one that makeFolder made: a real folder with our name, right in
+ * the temporary folder, with the note in it. Anything else stays, and so does one that cannot be deleted. True when it is gone.
+ */
+export function removeFolder(dir) {
+  try {
+    if (!basename(dir).startsWith(TEMP_NAME) || !lstatSync(dir).isDirectory()) return false;
+    if (realpathSync(dirname(dir)) !== realpathSync(tmpdir())) return false;
+    if (!readFileSync(join(dir, NOTE), 'utf8').startsWith(`${MARK}.`)) return false;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    return true;
+  } catch {
+    return false;
+  }
 }

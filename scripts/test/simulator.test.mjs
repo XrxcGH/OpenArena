@@ -1,17 +1,19 @@
 // The event simulator: its clock, its scores, that it stays away from real
 // events, the doors to the core, and one small event from start to end.
 
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { allPaths, bracketView, defaultStations, entryProblems } from '@openarena/domain';
 import { startCore } from '../../apps/core/src/core.ts';
 import { ROUTES } from '../../apps/core/src/routes.ts';
-import { MARK, makeFolder, openEventProblem } from '../simulator/guard.mjs';
+import { drive } from '../simulator/app.mjs';
+import { MARK, makeFolder, openEventProblem, removeFolder, writeNote } from '../simulator/guard.mjs';
 import { INCIDENTS } from '../simulator/incidents.mjs';
 import { Pace } from '../simulator/pace.mjs';
+import { USUAL } from '../simulator/programs.mjs';
 import { has, routesIn } from '../simulator/routes.mjs';
 import { planMatch, stationValues, strengths } from '../simulator/scores.mjs';
 import { createControl } from '../simulator/server.mjs';
@@ -119,6 +121,35 @@ describe('staying away from real events', () => {
     expect(() => makeFolder(dir)).toThrow(/not empty/);
   });
 
+  it('deletes only a folder it made itself, in the temporary folder, with its note', () => {
+    const made = () => {
+      const dir = makeFolder();
+      cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+      writeNote(dir, []);
+      return dir;
+    };
+    const own = made();
+    mkdirSync(join(own, 'event'));
+    writeFileSync(join(own, 'event', 'log'), 'x');
+    expect(removeFolder(own)).toBe(true);
+    expect(existsSync(own)).toBe(false);
+    expect(removeFolder(own)).toBe(false);
+
+    const noNote = makeFolder();
+    cleanup.push(() => rmSync(noNote, { recursive: true, force: true }));
+    const otherNote = made();
+    writeFileSync(join(otherNote, 'SIMULATION.txt'), 'A real event.');
+    const elsewhere = join(folder(), basename(made()));
+    mkdirSync(elsewhere);
+    writeNote(elsewhere, []);
+    const otherName = folder();
+    writeNote(otherName, []);
+    for (const dir of [noNote, otherNote, elsewhere, otherName]) {
+      expect(removeFolder(dir), dir).toBe(false);
+      expect(existsSync(dir), dir).toBe(true);
+    }
+  });
+
   it('refuses while another event is open here, and not for a simulation, an empty OpenArena, or another program', async () => {
     let event = { name: 'A real event' };
     const openarena = await listen(createServer((req, res) => res.end(JSON.stringify(req.url === '/api/health' ? { ok: true, stream: 's' } : { event }))));
@@ -146,6 +177,41 @@ describe('staying away from real events', () => {
     const sim = new Simulation({ base: 'http://127.0.0.1:9', code: 'x', profile: data('profiles/ftc'), routes: [], teamCount: 8, matchesPerTeam: 4, speed: 0, steps: [step], onFail: true });
     await expect(sim.play()).rejects.toThrow('no');
     expect([tries, sim.errors.length]).toEqual([2, 2]);
+  });
+});
+
+describe('inside the desktop app', () => {
+  it('gives its core a new folder, a free port and no network, and deletes the folder once the core is gone', async () => {
+    const said = [];
+    let gone = false;
+    const app = drive({ send: (m) => said.push(m), quit: () => (gone = true) });
+    await app({ t: 'start', program: 'nothing' });
+    expect(said.pop()).toMatchObject({ t: 'fatal' });
+    const [program] = Object.keys(USUAL);
+    await app({ t: 'start', program, speed: 0, surfacesDir: 's', uiDir: 'u' });
+    const { env } = said.pop();
+    const dir = dirname(env.OPENARENA_DATA_DIR);
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    expect(env).toMatchObject({ OPENARENA_LAN: '0', OPENARENA_SETTINGS_DIR: join(dir, 'machine'), OPENARENA_PROGRAM: program });
+    // Pinned to its own folder, so the simulated desk can open no other event.
+    expect(env).not.toHaveProperty('OPENARENA_EVENTS_DIR');
+    expect(Number(env.OPENARENA_PORT)).toBeGreaterThan(1023);
+    expect(readdirSync(dir)).toEqual(['SIMULATION.txt']);
+    await app({ t: 'stop' });
+    expect(existsSync(dir)).toBe(true);
+    await app({ t: 'remove' });
+    expect([existsSync(dir), gone]).toEqual([false, true]);
+  });
+
+  it('has a profile with enough test team numbers for each program it plays', () => {
+    for (const [id, usual] of Object.entries(USUAL)) {
+      const { fixtureTeamRange: range } = data(`profiles/${id}`);
+      expect(range.max - range.min, id).toBeGreaterThanOrEqual(usual.teams);
+    }
+  });
+
+  it.each(['control.html', 'wall.html'])('%s names its stop button after the simulation', (page) => {
+    expect(readFileSync(new URL(`../simulator/page/${page}`, import.meta.url), 'utf8')).toContain('data-action="stop">STOP SIMULATED MATCH<');
   });
 });
 

@@ -36,12 +36,14 @@
     },
     "files": [
       "dist/**",
+      "!dist/simulator/**",
       "package.json"
     ],
     "extraResources": [
       { "from": "../core/dist", "to": "core", "filter": ["**/*"] },
       { "from": "../ui/dist", "to": "ui", "filter": ["**/*"] },
       { "from": "../../surfaces", "to": "surfaces", "filter": ["**/*", "!**/*.test.*", "!test/**", "!package.json", "!tsconfig.json", "!node_modules/**"] },
+      { "from": "dist/simulator", "to": "simulator", "filter": ["**/*"] },
       { "from": "../../LICENSE", "to": "LICENSE" },
       { "from": "../../NOTICE", "to": "NOTICE" },
       { "from": "../../TRADEMARKS.md", "to": "TRADEMARKS.md" },
