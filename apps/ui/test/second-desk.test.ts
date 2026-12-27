@@ -272,12 +272,32 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
     await until("document.body.innerText.toUpperCase().includes('NOT SAVED YET')", 9000);
     await shot('second-desk-answer-lost');
     await page.run(`${rest}.click()`);
-    for (const from = performance.now(); core.state().schedule.day!.rev < before.rev + 2 && performance.now() - from < 8000; ) await new Promise((r) => setTimeout(r, 20));
+    for (const from = performance.now(); core.state().schedule.day!.rev < before.rev + 2 && performance.now() - from < 30_000; ) await new Promise((r) => setTimeout(r, 20));
+    // Checked first: a change that never came is not a wrong step.
+    expect(core.state().schedule.day!.rev).toBe(before.rev + 2);
     const step = core.state().schedule.day!.previous!.restMin - before.plan.restMin;
     expect(step).toBeGreaterThan(0);
     expect(core.state().schedule.day!.plan.restMin).toBe(before.plan.restMin + 2 * step);
     expect(await page.run('document.body.innerText')).not.toContain('changed in another window');
     await until(button('Undo'));
+  });
+
+  it('sends a change of the day again when it went out on a dead connection', { timeout: 90_000 }, async () => {
+    await open();
+    await press('Day plan');
+    await press('Questions');
+    await press('More');
+    const rest = 'document.querySelector(\'[aria-label="Rest between matches: more"]\')';
+    await until(rest);
+    const before = core.state().schedule.day!.rev;
+    // Only this connection is dead: the page still reaches the core.
+    relay.swallow = 'POST /api/day/save';
+    await page.run(`${rest}.click()`);
+    for (const from = performance.now(); core.state().schedule.day!.rev === before && performance.now() - from < 25_000; ) await new Promise((r) => setTimeout(r, 20));
+    expect(relay.swallow).toBeNull();
+    expect(core.state().schedule.day!.rev).toBe(before + 1);
+    await until(button('Undo'));
+    expect((await page.run<string>('document.body.innerText')).toUpperCase()).not.toContain('NOT SAVED YET');
   });
 
   it('says on the questions where a lunch and a block went when the days change', { timeout: 60_000 }, async () => {

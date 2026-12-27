@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { coreNow } from '../../lib/coreClock.js';
-import { linkBack, linkDown, pollSignal, readSignal, saveSignal } from '../../lib/link.js';
+import { endAfter, linkBack, linkDown, pollSignal, readSignal, saveSignal } from '../../lib/link.js';
 import { withLossAsk } from '../../lib/lossAsk.js';
 import { withSignIn } from '../../lib/signInAsk.js';
 
@@ -32,10 +32,11 @@ async function read(res: Response): Promise<Reply> {
 
 const NO_ANSWER = (): Reply => ({ status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' });
 
-export async function post(path: string, body: unknown = {}): Promise<Reply> {
+/** `limitMs`: for a save that may go twice. No answer by then counts as none: the browser can have used a dead connection. */
+export async function post(path: string, body: unknown = {}, limitMs?: number): Promise<Reply> {
   try {
     if (linkDown.get()) return NO_ANSWER();
-    const send = (to: string, what: unknown) => withSignIn(async () => read(await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what), signal: saveSignal() })));
+    const send = (to: string, what: unknown) => withSignIn(async () => read(await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what), signal: limitMs ? endAfter(limitMs, saveSignal()) : saveSignal() })));
     return await withLossAsk(() => send(path, body), () => send('/api/log/loss', { action: 'goOn' }));
   } catch {
     return NO_ANSWER();

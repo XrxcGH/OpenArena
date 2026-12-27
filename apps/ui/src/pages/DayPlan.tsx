@@ -3,6 +3,7 @@ import { LATE_FROM_MIN, answersNow, dayFacts, dayFixes, daySeason, emptyPlayoffs
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { useKept } from '../lib/kept.js';
+import { linkDown } from '../lib/link.js';
 import { eventNow } from '../lib/time.js';
 import { daySheet, dayPrintUrl, printPage, type DaySheet } from '../lib/printTab.js';
 import { PageHeader } from '../shell/AdminGate.js';
@@ -49,6 +50,10 @@ function useSame<T>(value: T): T {
   return kept.current.value;
 }
 
+/** A change with no answer by then goes again, this many times in all. */
+const SAVE_MS = 10_000;
+const SAVE_TRIES = 3;
+
 interface DayJob {
   plan: DayPlan;
   change: string;
@@ -76,12 +81,15 @@ function useSavedPlan(saved: SavedDay | undefined, tell: (text: string) => void,
   const send = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
+    let tries = 0;
     while (waiting.current) {
       const again = doubt.current;
       const job = again ?? waiting.current;
-      const r = await post('/api/day/save', job);
+      const r = await post('/api/day/save', job, SAVE_MS);
+      tries += 1;
       doubt.current = r.status === 0 ? job : null;
       if (r.ok) {
+        tries = 0;
         const next = r.day as SavedDay;
         rev.current = next.rev;
         setReply(next);
@@ -92,6 +100,8 @@ function useSavedPlan(saved: SavedDay | undefined, tell: (text: string) => void,
           waiting.current = null;
           setLocal(null);
         } else if (waiting.current) waiting.current.rev = next.rev;
+      } else if (r.status === 0 && tries < SAVE_TRIES && !linkDown.get()) {
+        continue;
       } else if (r.status === 0 || r.status === 401 || r.status === 403) {
         setUnsent(true);
         break;
