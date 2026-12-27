@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { TWICE_MS, ask, band, bar, btn, climbs, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, shut, some, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
+import { ask, band, bar, btn, climbs, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, some, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
 import { tabletNow, tabletState } from '../shared/tablet.js';
 import { robotPaths } from '../score/entry.js';
 import { callId, unsent, unsure, withCalls, withTaps } from './calls.js';
@@ -131,7 +131,6 @@ export function startReferee(app, o) {
   /** @param {any} f @param {boolean} removed */
   const remove = (f, removed) => {
     calls.add('/api/foul/remove', { foulId: f.foulId, matchKey: key(), version: f.version, removed }, `${words(f)}, ${removed ? 'removed' : 'put back'}`);
-    shut(TWICE_MS);
   };
   /** @param {any} f */
   const openFoul = (f) => {

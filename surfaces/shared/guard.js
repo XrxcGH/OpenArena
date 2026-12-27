@@ -115,14 +115,14 @@ export function repeats(b, id) {
 
 /**
  * A button by its place and its words, and the words beside it: a list that moved up has the same button in the same place,
- * but not beside the same words. What stood under the first tap may change by it, and numbers may too.
+ * but not beside the same words. What stood under the first tap may change by it, and numbers may too, and UNDO names the last tap.
  * @param {Element} b @param {{ x: number, y: number }} at the first tap
  */
 function looksOf(b, at) {
   const under = (/** @type {DOMRect} */ r) => at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom;
   const r = b.getBoundingClientRect();
   if (under(r)) return null;
-  const beside = [...(b.parentElement?.children ?? [])].filter((x) => x !== b && !under(x.getBoundingClientRect())).map((x) => x.textContent);
+  const beside = [...(b.parentElement?.children ?? [])].filter((x) => x !== b && !under(x.getBoundingClientRect())).map((x) => x.textContent?.replace(/^UNDO .*/, 'UNDO'));
   return JSON.stringify([...[r.left, r.top, r.width, r.height].map(Math.round), b.getAttribute('aria-label'), b.textContent?.replace(/\d+/g, '#'), beside]);
 }
 

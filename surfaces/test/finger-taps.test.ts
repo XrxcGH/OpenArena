@@ -348,6 +348,33 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     expect(await b.run('window.hit')).toEqual(['other', 'yes']);
   }, 30_000);
 
+  it('count right after an UNDO, and on DONE right after the counter beside it', async () => {
+    const d = await open('04-referee-teleop');
+    await finger(await spot('UNDO'));
+    await wait(250);
+    await finger(await spot('MAJOR', 1));
+    await wait(500);
+    expect(d.posts.filter((p) => p.path.startsWith('/api/foul/')).map((p) => [p.path, p.body.side, p.body.kind])).toEqual([['/api/foul/remove', undefined, undefined], ['/api/foul/add', 'blue', 'major']]);
+    // A double tap on UNDO still takes one back.
+    const undo = await spot('UNDO');
+    await wait(700);
+    await finger(undo);
+    await wait(150);
+    await finger(undo);
+    await wait(500);
+    expect(d.posts.filter((p) => p.path === '/api/foul/remove')).toHaveLength(2);
+
+    // On a phone DONE is just under the counters, and UNDO beside it says what was tapped last.
+    const s = await open('01g-scorer-frc-after', PHONE);
+    const [plus, done] = await b.run<At[]>(`['+10', 'DONE'].map((w) => { const r = [...document.querySelectorAll('.stage button')].find((x) => x.textContent === w).getBoundingClientRect(); return { x: r.left + r.width / 2, y: w === 'DONE' ? r.top + 4 : r.bottom - 4 }; })`);
+    expect(Math.hypot(plus!.x - done!.x, plus!.y - done!.y)).toBeLessThan(40);
+    await finger(plus!);
+    await wait(250);
+    await finger(done!);
+    await wait(900);
+    expect(entries(s).at(-1)!.body).toMatchObject({ final: true, values: { 's.red.teleopFuel': 128 } });
+  }, 30_000);
+
   it('never make the count of a referee jump', async () => {
     const d = await open('04c-referee-count-only');
     const api = d.api!;
