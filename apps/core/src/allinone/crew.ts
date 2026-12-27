@@ -390,9 +390,16 @@ export class Crew {
     return this.setup?.fields.find((f) => this.isHead(actor, f.fieldId))?.fieldId ?? null;
   }
 
+  /** The review moved from this tablet to the desk. One that signs in as the desk is the desk. */
+  movedFrom(actor: Actor): boolean {
+    const ref = this.#ref(actor);
+    return ref !== null && !has(actor, 'desk') && this.slice?.movedFrom?.includes(ref) === true;
+  }
+
   /** Why this device may not act as the head referee of a field, or null. */
   headRefusal(actor: Actor, fieldId: string): Refusal | null {
     if (!has(actor, 'official', 'desk')) return no('notHead');
+    if (this.movedFrom(actor)) return no('headAtDesk');
     if (this.setup?.headReferee === 'desk') return null;
     if (this.isHead(actor, fieldId)) {
       this.#headSeen.set(fieldId, this.#ms());
@@ -414,7 +421,7 @@ export class Crew {
   }
 
   #headJob(actor: Actor, fieldId: string): HeadJob {
-    if (this.setup?.headReferee === 'desk') return { mode: 'desk', holder: has(actor, 'official', 'desk') ? 'you' : 'other', link: 'here', lastSeenMsAgo: null };
+    if (this.setup?.headReferee === 'desk') return { mode: 'desk', holder: has(actor, 'official', 'desk') && !this.movedFrom(actor) ? 'you' : 'other', link: 'here', lastSeenMsAgo: null };
     const at = this.#headSeen.get(fieldId);
     const held = this.slice?.heads[fieldId];
     return { mode: 'tablet', holder: this.isHead(actor, fieldId) ? 'you' : !held || this.#hadHead(actor, fieldId) ? 'nobody' : 'other', link: held ? this.#link(at) : 'never', lastSeenMsAgo: held && at !== undefined ? this.#ms() - at : null };
@@ -511,9 +518,10 @@ export class Crew {
     if (moved || renamed) return { ...no('crewChanged'), body: { setup: before, names: this.#names } };
     const events: AnyEnvelope[] = [];
     if (!before || canonicalize(before) !== canonicalize(setup)) {
-      const open = s.fields.map((f) => this.#openOn(f.fieldId)).find((r) => r !== null);
-      if (open) return no('matchOpen', { match: matchName(open.match) });
-      events.push(this.#write('desk.crew.set', { setup, byRole: 'admin' }, 'admin'));
+      const open = s.fields.map((f) => this.#openOn(f.fieldId)).filter((r) => r !== null);
+      const waits = this.#reviewMoves(before, setup, open);
+      if (open.length > 0 && !waits) return no('matchOpen', { match: matchName(open[0]!.match) });
+      events.push(this.#write('desk.crew.set', { setup, byRole: 'admin', ...(waits ? { moved: waits } : {}) }, 'admin'));
     }
     for (const f of setup.fields) {
       if (placesProblem(f, this.#now(f.fieldId)) === null && (f.places.length === 0 || this.slice!.placed[f.fieldId])) continue;
@@ -528,6 +536,18 @@ export class Crew {
       this.#names = names;
     }
     return done(events, undefined, 'The crew is saved.');
+  }
+
+  /**
+   * The one change while a match is open: only the review goes from the tablet to the desk. Every open match is over,
+   * and one still waits for its Submit. Gives the matches that wait, or null.
+   */
+  #reviewMoves(before: CrewSetup | null, setup: CrewSetup, open: readonly MatchRecord[]): string[] | null {
+    if (before?.headReferee !== 'tablet' || !same({ ...before, headReferee: 'desk' }, setup)) return null;
+    const found = open.map((r) => this.#find(r.match.matchKey));
+    if (!found.every((m): m is Found => !('ok' in m) && this.#over(m))) return null;
+    const waits = found.filter((m) => this.#submitState(m) !== 'submitted').map((m) => m.record.match.matchKey);
+    return waits.length > 0 ? waits : null;
   }
 
   setPlaces(actor: Actor, input: Input): CommandResult {

@@ -38,7 +38,8 @@ function withCrew(d: ApiDeps, run: (crew: Crew) => Reply | Promise<Reply>): Repl
 
 /** With the head referee at the desk, the PIN goes with each of these. The tablet typed it when it took the job. */
 async function pinRefusal(d: ApiDeps, c: Ctx): Promise<Reply | null> {
-  if (d.engine.crew?.setup?.headReferee !== 'desk') return null;
+  // A tablet that lost the job gets its own answer from the crew, not a wrong PIN.
+  if (d.engine.crew?.setup?.headReferee !== 'desk' || d.engine.crew.movedFrom(c.actor)) return null;
   const r = await d.crewAccess!.pinRefusal(codeDevice(c.req), c.body.pin, source(c));
   return r && no(r);
 }

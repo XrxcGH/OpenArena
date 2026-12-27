@@ -325,6 +325,23 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
     expect((await ok(on('desk').get(`/api/match/console?match=${first}`))).crew.submit.state).toBe('changed');
     await press('READY');
     await says('Sent to the head referee');
+
+    // The head referee's tablet loses its link with a foul on it, and the review moves to the desk. Back again, it says so.
+    await be('head', '/s/ref/');
+    await says('ADD FOUL');
+    await b.run("window.realFetch = window.fetch; window.fetch = () => Promise.reject(new TypeError('no link'))");
+    await press('ADD FOUL');
+    await press('BLUE');
+    await press('MAJOR');
+    await press('SAVE');
+    const { setup } = await ok(on('admin').get('/api/crew'));
+    await ok(on('admin').post('/api/crew/setup', { setup: { ...setup, headReferee: 'desk' }, from: setup }));
+    await b.run('window.fetch = window.realFetch');
+    await says('The head referee works at the desk');
+    await says('Not saved, tell the desk: Q1 BLUE');
+    await shot('head-moved');
+    expect(core.state().crew!.matches[first]!.fouls).toHaveLength(1);
+    expect(await b.run("document.querySelector('.cs-call') !== null")).toBe(true);
   }, 120_000);
 
   it('plays an FTC match with the shared FLOWERS on the red scorer', async () => {

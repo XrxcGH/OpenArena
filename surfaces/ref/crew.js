@@ -13,7 +13,7 @@ import { followSeason, restartOnError } from '../shared/client.js';
 import { matchTitle } from '../shared/model.js';
 import { onTabletState, tabletState } from '../shared/tablet.js';
 import { save, startEntry } from '../score/entry.js';
-import { startCalls } from './calls.js';
+import { startCalls, unsent } from './calls.js';
 import { startHead } from './head-tablet.js';
 import { startReferee } from './referee-tablet.js';
 
@@ -138,7 +138,14 @@ async function head(crew) {
     if (!first.ok) return first.status === 0 ? soon() : signIn();
     return show(() => startHead(app, { first, fieldId: field.fieldId, season: () => season, calls, lost: () => void find() }));
   }
-  if (crew.setup.headReferee === 'desk') return plain({ who: 'HEAD REFEREE', title: 'The head referee works at the desk', says: () => 'The desk can change that on the Crew page.' });
+  if (crew.setup.headReferee === 'desk') {
+    emergency.show(true);
+    void calls.flush();
+    // Calls made with no link never reached the desk: the person reads them out there.
+    const left = () => [...calls.refused.map((x) => x.call), ...unsent(calls.calls)].map((c) => c.says);
+    plain({ who: 'HEAD REFEREE', title: 'The head referee works at the desk', says: () => (left().length ? `Not saved, tell the desk: ${left().join('. ')}.` : 'The desk can change that on the Crew page.') });
+    return void soon();
+  }
   /** @type {string | null} */
   let on = field?.fieldId ?? null;
   let line = crew.pinSet ? '' : 'No head referee PIN is set. An admin sets it on the Crew page.';
