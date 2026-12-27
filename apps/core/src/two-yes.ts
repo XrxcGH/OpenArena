@@ -281,7 +281,7 @@ export class TwoYes {
     // The code check takes a moment, and a match may have started or the other person answered since.
     const q = this.#asked(c);
     if ('status' in q) return q;
-    if (who === 'headReferee' && this.#setPinHere(device, c.loopback)) return no('The head referee PIN was changed on this device. For 30 minutes after that, the head referee says yes on their own tablet, or types the PIN on another device.', 409, { code: 'pinChanged' });
+    if (who === 'headReferee' && this.#setPinHere(device, c.loopback || c.req.socket.remoteAddress === c.req.socket.localAddress)) return no('The head referee PIN was changed on this device. For 30 minutes after that, the head referee says yes on their own tablet, or types the PIN on another device.', 409, { code: 'pinChanged' });
     if (q.id !== first.id) return no('This changed in the meantime. Read it again.', 409, { code: 'changed' });
     const yes = this.#yes(q);
     const other = who === 'eventLead' ? yes.headReferee : yes.eventLead;
@@ -294,7 +294,7 @@ export class TwoYes {
     return q.kind === 'recount' ? this.#countAgain(d, q, both) : this.#confirmLost(both);
   }
 
-  /** This device replaced the PIN a short time ago, so whoever holds it may not be the head referee. */
+  /** This device replaced the PIN a short time ago, so whoever holds it may not be the head referee. `here`: this computer, also when its browser opened the network address. */
   #setPinHere(device: string, here: boolean): boolean {
     const { pin } = this.#asks();
     return pin !== undefined && Math.abs(this.d.now() - Date.parse(pin.at)) < YES_LIVE_MS && (pin.device === device || (pin.here && here));

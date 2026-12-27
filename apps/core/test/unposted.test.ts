@@ -238,6 +238,8 @@ describe('a committed result that is not posted yet', () => {
     const add = (type: string, visibility: string, data: object) => core.append({ program: 'ftc', eventKey: 'shop-unposted', source: 'openarena', confidence: 'authoritative', visibility, type, data } as never);
     for (let i = 0; i < 100; i += 1) add('score.realtime', 'public', { matchKey: 'qm3', sides: [{ id: 'red', score: i }, { id: 'blue', score: 0 }] });
     for (let i = 0; i < 250; i += 1) add('desk.mode.changed', 'private', { byRole: 'admin', afterMatch: null });
+    // A link that comes while they are still being saved gets them live instead.
+    await core.saved();
     const lots: any[] = [];
     const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws?surface=pit`);
     ws.on('message', (raw) => {

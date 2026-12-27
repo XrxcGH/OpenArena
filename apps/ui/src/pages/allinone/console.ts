@@ -35,6 +35,7 @@ import {
   type StatusCardKind,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
+import { startMs } from '../../lib/coreClock.js';
 import { timeOf } from '../../lib/time.js';
 
 /** A tablet as the console sees it. */
@@ -260,7 +261,7 @@ export function miniRail(pack: Pick<SeasonPack, 'periods' | 'clockAxis'> | null,
   const skips = new Set(pack.clockAxis.skipsPeriods ?? []);
   const periods = [...pack.periods].sort((a, b) => a.startSec - b.startSec);
   const length = periods.reduce((max, p) => Math.max(max, p.endSec), 0);
-  const started = record?.startedAt ? Date.parse(record.startedAt) : Number.NaN;
+  const started = record?.startedAt ? startMs(record.startedAt) : Number.NaN;
   const state = record?.state ?? 'scheduled';
   let t: number | null = null;
   if (state === 'running' && Number.isFinite(started)) t = Math.max(0, (nowMs - started) / 1000);
@@ -287,7 +288,7 @@ export function consoleClock(pack: Pick<SeasonPack, 'periods' | 'clockAxis'> | n
   if (!pack || !record) return null;
   if (record.state === 'loaded' || record.state === 'replayPending') return { word: 'Ready', time: formatClock(readClock(pack, 0).displaySec) };
   if (record.state === 'running' && record.startedAt) {
-    const c = readClock(pack, nowMs - Date.parse(record.startedAt));
+    const c = readClock(pack, nowMs - startMs(record.startedAt));
     return { word: c.period?.label ?? (c.ended ? 'Match over' : ''), time: formatClock(c.displaySec) };
   }
   return null;

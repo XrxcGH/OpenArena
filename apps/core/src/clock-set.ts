@@ -43,4 +43,9 @@ export class ClockSet {
   moved(): Record<string, number> {
     return Object.fromEntries([...this.#runs.values()].map((r) => [r.startedAt, Math.round(r.stopped ?? this.#apart() - r.apart)] as const).filter(([, ms]) => Math.abs(ms) >= LEAST_MS));
   }
+
+  /** When a match started by the clock as it is now, as the screens count it. */
+  startMs(startedAt: string): number {
+    return Date.parse(startedAt) + (this.moved()[startedAt] ?? 0);
+  }
 }

@@ -342,12 +342,40 @@ describe('an address that is turned away for too many requests', () => {
     expect(await answer(new Away('127.0.0.6'), 'POST', '/api/robot/stop-all', {})).toBe('dropped');
   }, 30_000);
 
+  it('gets a stop through while the pages open there keep asking', async () => {
+    const d = await deskAway('127.0.0.11');
+    await pile('127.0.0.11');
+    let on = true;
+    const pages = Array.from({ length: 5 }, async () => {
+      while (on) {
+        await answer(d, 'GET', '/api/state');
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    });
+    await new Promise((r) => setTimeout(r, 4000));
+    const got = [];
+    for (let i = 0; i < 4; i += 1) got.push(await answer(d, 'POST', '/api/robot/stop-all', {}));
+    on = false;
+    await Promise.all(pages);
+    expect(got).toEqual([200, 200, 200, 200]);
+  }, 30_000);
+
   it('gets only so many connections for its stops, so a flood of them costs the core no more than before', async () => {
     const d = await deskAway('127.0.0.10');
     await pile('127.0.0.10');
-    const all = await Promise.all(Array.from({ length: 120 }, () => answer(d, 'GET', '/api/health')));
-    expect(new Set(all)).toEqual(new Set(['dropped']));
-    expect(await answer(d, 'POST', '/api/robot/stop-all', {})).toBe('dropped');
+    const from = performance.now();
+    let open = 0;
+    await Promise.all(
+      Array.from({ length: 200 }, () => new Promise<void>((done) => {
+        const s = tlsConnect({ host: AWAY, port, ca, localAddress: '127.0.0.10', checkServerIdentity: () => undefined } as object, () => {
+          open += 1;
+          s.write(`GET /api/health HTTP/1.1\r\nHost: ${AWAY}:${port}\r\n\r\n`);
+        });
+        s.on('error', () => undefined).on('close', () => done()).resume();
+      })),
+    );
+    // 20, then 20 a second.
+    expect(open).toBeLessThanOrEqual(21 + ((performance.now() - from) / 1000) * 20);
     // The allowance fills up again while the address stays away.
     await new Promise((r) => setTimeout(r, 1000));
     expect(await answer(d, 'POST', '/api/robot/stop-all', {})).toBe(200);

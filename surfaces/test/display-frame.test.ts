@@ -239,8 +239,9 @@ describe('the posted result', () => {
     const again = record(2, 'scheduled', red, blue);
     const finals = (matchKeys: string[]) => ({ playoffs: { bracket: { champion: null, series: ['F1', 'F2', 'F3'].map((seriesId, i) => ({ seriesId, short: seriesId, column: 'finals', red: 1, blue: 2, winner: null, status: 'scheduled', matchKeys: i ? [] : matchKeys })) }, byMatch: Object.fromEntries(matchKeys.map((k) => [k, 'F1'])) } }) as never;
     const rec = { ...posted, match: { ...posted.match, level: 'final', set: 1, number: 1 } } as MatchRecord;
-    const band = (keys: string[]) => (matchFrame(stateWith([rec, again], { results: { 'demo:qm1': tie }, ...(finals(keys) as object) }), rec, { pack, nowMs: start }) as ResultFrame).view.band;
+    const band = (keys: string[], next = again) => (matchFrame(stateWith([rec, next], { results: { 'demo:qm1': tie }, ...(finals(keys) as object) }), rec, { pack, nowMs: start }) as ResultFrame).view.band;
     expect(band(['demo:qm1', 'demo:qm2'])).toMatchObject({ word: 'TIE', icon: 'redo', note: `PLAY AGAIN AT ${clockTime(Date.parse(again.match.scheduledStart))}` });
+    expect(band(['demo:qm1', 'demo:qm2'], { ...again, state: 'loaded' })).toMatchObject({ word: 'TIE', icon: 'redo' });
     expect(band(['demo:qm1'])).toMatchObject({ word: 'TIE', icon: null, note: 'SERIES 0 - 0' });
   });
 

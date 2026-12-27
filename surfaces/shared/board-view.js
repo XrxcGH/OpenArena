@@ -391,7 +391,7 @@ export function resultView(state, record, result, view, opts) {
   let band = null;
   if (tie) {
     band = { word: 'TIE', icon: null, note: '', small: false };
-    const again = state.matches.order.map((k) => state.matches.byKey[k]).find((r) => r && r.match.matchKey !== record.match.matchKey && r.state === 'scheduled' && series?.matchKeys?.includes(r.match.matchKey));
+    const again = state.matches.order.map((k) => state.matches.byKey[k]).find((r) => r && r.match.matchKey !== record.match.matchKey && (r.state === 'scheduled' || r.state === 'loaded') && series?.matchKeys?.includes(r.match.matchKey));
     // A tied final counts for nobody where the next one is another final. Else it is played again, like every tie.
     if (!again && series?.column === 'finals' && countsWins(state)) {
       const finals = /** @type {any[]} */ (state.playoffs.bracket.series).filter((s) => s.column === 'finals');

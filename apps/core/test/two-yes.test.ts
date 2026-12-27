@@ -4,6 +4,7 @@
  */
 
 import { request } from 'node:http';
+import { request as secure } from 'node:https';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,10 +43,10 @@ describe('results that are lost for good', () => {
   let core: RunningCore | null = null;
   let skew = 0;
   let desk: Device;
-  const boot = async () => {
+  const boot = async (lan = false) => {
     core = await openCore(
-      { dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false },
-      { robotManualLoop: true, now: () => new Date(Date.now() + skew) },
+      { dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan },
+      { robotManualLoop: true, now: () => new Date(Date.now() + skew), lanHooks: { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] } },
     );
   };
   const stop = async () => {
@@ -132,12 +133,12 @@ describe('results that are lost for good', () => {
   }, 60_000);
 
   /** A tablet: a browser with an address of its own. */
-  const tablet = (localAddress: string) => {
+  const tablet = (localAddress: string, lanPort?: number) => {
     let cookie = '';
     return (path: string, data: object) =>
       new Promise<{ status: number; body: any }>((done, no) => {
         const text = JSON.stringify(data);
-        const req = request({ host: '127.0.0.1', port: core!.port, path, method: 'POST', localAddress, headers: { cookie, 'content-type': 'application/json', 'content-length': text.length } }, (res) => {
+        const req = (lanPort ? secure : request)({ host: lanPort ? '127.0.0.2' : '127.0.0.1', port: lanPort ?? core!.port, rejectUnauthorized: false, path, method: 'POST', localAddress, headers: { cookie, 'content-type': 'application/json', 'content-length': text.length } }, (res) => {
           cookie = (res.headers['set-cookie'] ?? []).map((c) => c.split(';')[0]).join('; ') || cookie;
           let got = '';
           res.on('data', (x) => (got += x)).on('end', () => done({ status: res.statusCode!, body: JSON.parse(got) }));
@@ -165,6 +166,22 @@ describe('results that are lost for good', () => {
     const post = tablet('127.0.0.2');
     ok(await post('/api/session/sign-in', { role: 'official', code: CODE }));
     expect(ok(await post('/api/agree/yes', { ...q, who: 'headReferee', pin: '75924' }))).toMatchObject({ decided: true });
+  }, 60_000);
+
+  it('the browser of this computer stays barred when it opens the network address', async () => {
+    ok(await desk.post('/api/settings/network', { bindings: [{ address: '127.0.0.2', category: 'production' }] }));
+    await stop();
+    await boot(true);
+    const lanPort = Number(new URL(core!.lan().endpoints[0]!.url).port);
+    const q = await question();
+    ok(await newPin('75924'));
+    ok(await lead(desk, q));
+    const here = tablet('127.0.0.2', lanPort);
+    ok(await here('/api/session/sign-in', { role: 'official', code: CODE }));
+    no(await here('/api/agree/yes', { ...q, who: 'headReferee', pin: '75924' }), 'pinChanged');
+    const away = tablet('127.0.0.3', lanPort);
+    ok(await away('/api/session/sign-in', { role: 'official', code: CODE }));
+    expect(ok(await away('/api/agree/yes', { ...q, who: 'headReferee', pin: '75924' }))).toMatchObject({ decided: true });
   }, 60_000);
 
   it('a PIN set before the first yes bars the device as long, and no longer than a yes lives', async () => {

@@ -527,12 +527,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const packs = options.packs ?? new PackRegistry();
   let playoffs: Playoffs | null = null;
   let liveScores: LiveScoreFeed | null = null;
+  const clockSet = new ClockSet(() => nowFn().getTime(), options.steady ?? (options.now ? () => nowFn().getTime() : () => performance.now()));
   const engine = new Engine({
     append,
     appendSafety,
     state: readable,
     saved: () => log.settled(),
     now: nowFn,
+    startMs: (at) => clockSet.startMs(at),
     packs,
     program,
     eventKey,
@@ -753,7 +755,6 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   undo.push(() => timer.stopAll());
   bus.subscribe(timer.onEvent);
   timer.resume(state);
-  const clockSet = new ClockSet(() => nowFn().getTime(), options.steady ?? (options.now ? () => nowFn().getTime() : () => performance.now()));
   bus.subscribe(clockSet.onEvent);
   clockSet.resume(state);
   const feed = (liveScores = new LiveScoreFeed({ totals: (k) => engine.liveTotals(k), write: (k, s) => void engine.writeLiveScore(k, s), now: () => nowFn().getTime(), ...(options.liveScoreGapMs !== undefined ? { gapMs: options.liveScoreGapMs } : {}) }));

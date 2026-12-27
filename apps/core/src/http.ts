@@ -83,9 +83,9 @@ const WAITING_READS = 3;
 const TURNED_AWAY_MS = 10_000;
 const LONGEST_AWAY_MS = 120_000;
 const FORGIVEN_MS = 600_000;
-/** Connections an address with a second desk may still open for its stops while it is turned away, and per second after that. */
+/** Connections an address with a second desk may still open for its stops while it is turned away, and per second after that. Its open pages ask about twice a second each, and must not use them all up. */
 const STOP_CONNECTIONS = 20;
-const STOP_CONNECTIONS_PER_S = 5;
+const STOP_CONNECTIONS_PER_S = 20;
 /** What arrives on a connection is read this much at a time, so a pile of requests is dropped before most of it is read. */
 const SIP_BYTES = 512;
 /** A browser sends about 20. */

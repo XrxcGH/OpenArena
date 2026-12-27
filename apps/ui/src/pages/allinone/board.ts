@@ -2,6 +2,7 @@
 
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { waitingFor, type DeskCrewView, type HoldState, type MatchRecord, type ScorerStationDefinition, type Waiting, type WaitTablet } from '@openarena/domain';
+import { startMs } from '../../lib/coreClock.js';
 
 export interface BoardStation {
   stationId: string;
@@ -19,7 +20,7 @@ export function waitTablets(stations: readonly BoardStation[], sentFinal: readon
 /** When the match clock reached 0:00: the length of the match, or the moment this page first saw it over when it was ended early. */
 export function overAt(pack: SeasonPack | null, record: Pick<MatchRecord, 'state' | 'startedAt'> | undefined, firstSeen: number | null): number | null {
   if (!record?.startedAt || !['scoring', 'underReview', 'committed'].includes(record.state)) return null;
-  const full = pack ? Date.parse(record.startedAt) + matchLengthSec(pack) * 1000 : null;
+  const full = pack ? startMs(record.startedAt) + matchLengthSec(pack) * 1000 : null;
   if (full === null) return firstSeen;
   return firstSeen === null ? full : Math.min(full, firstSeen);
 }
