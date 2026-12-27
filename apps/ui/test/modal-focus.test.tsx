@@ -1,5 +1,7 @@
 // Dialogs in a small stand-in DOM, with effects and focus: the operator UI draws again every second, and a sign-in can
 // open over another dialog. The keyboard stays where the person is typing.
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { act, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +25,7 @@ class El {
   get type() { return this.attrs.get('type'); }
   set type(t: string | undefined) { if (t) this.attrs.set('type', t); }
   get ownerDocument() { return doc; }
+  get parentElement() { return this.parentNode; }
   get firstChild(): El | null { return this.childNodes[0] ?? null; }
   get lastChild(): El | null { return this.childNodes.at(-1) ?? null; }
   get nextSibling(): El | null { return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null; }
@@ -59,7 +62,9 @@ class El {
     return this.all().find((e) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.nodeName) || (e.nodeName === 'BUTTON' && !cls(e).includes('modal-x') && !cls(e).includes('stop') && !e.attrs.has('data-ack'))) ?? null;
   }
   focus() {
-    if (doc.documentElement.contains(this) && !this.attrs.has('disabled')) focused = this;
+    if (!doc.documentElement.contains(this) || this.attrs.has('disabled')) return;
+    for (let e: El | null = this; e; e = e.parentNode) if (e.attrs.has('inert')) return;
+    focused = this;
   }
 }
 const text = (t: string) => Object.assign(new El('#text'), { nodeType: 3, nodeValue: t });
@@ -71,6 +76,8 @@ const doc = {
   nodeName: '#document',
   documentElement: html,
   body,
+  /** Only the dialogs, for the ones Emergency covers. */
+  querySelectorAll: () => body.all().filter((e) => (e.attrs.get('class') ?? '').startsWith('modal-backdrop')),
   addEventListener() {},
   removeEventListener() {},
   createElement: (n: string) => new El(n.toUpperCase()),
@@ -88,7 +95,7 @@ const win = {
 
 let root: Root;
 let createRoot: typeof import('react-dom/client').createRoot;
-let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SchedulePage: typeof import('../src/pages/Schedule.js').SchedulePage; ScheduleChanges: typeof import('../src/pages/ScheduleChanges.js').ScheduleChanges; SelectionStage: typeof import('../src/pages/playoffs/SelectionStage.js').SelectionStage; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
+let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SchedulePage: typeof import('../src/pages/Schedule.js').SchedulePage; ScheduleChanges: typeof import('../src/pages/ScheduleChanges.js').ScheduleChanges; SelectionStage: typeof import('../src/pages/playoffs/SelectionStage.js').SelectionStage; EmergencyDialog: typeof import('../src/shell/alerts.js').EmergencyDialog; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
 let signedIn = false;
 const sent: Array<[string, Record<string, unknown>]> = [];
 const kept = new Map<string, string>();
@@ -109,7 +116,7 @@ beforeAll(async () => {
   });
   // react-dom looks for the DOM when it loads.
   ({ createRoot } = await import('react-dom/client'));
-  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/pages/Schedule.js')), ...(await import('../src/pages/ScheduleChanges.js')), ...(await import('../src/pages/playoffs/SelectionStage.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/Modal.js')) };
+  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/pages/Schedule.js')), ...(await import('../src/pages/ScheduleChanges.js')), ...(await import('../src/pages/playoffs/SelectionStage.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/alerts.js')), ...(await import('../src/shell/Modal.js')) };
   // Loading the pages is slow while the computer is busy.
 }, 60_000);
 afterAll(() => vi.unstubAllGlobals());
@@ -343,6 +350,93 @@ describe('one dialog', () => {
     expect(at()).toBe('over');
     await press('Escape');
     expect(closed).toEqual(['over']);
+  });
+});
+
+describe('Emergency and another dialog', () => {
+  const closed: string[] = [];
+  const Emergency = () => <ui.EmergencyDialog mode="raise" state={initialState()} onClose={() => closed.push('Emergency')} />;
+  const other = () => (
+    <ui.Modal title="Other" onClose={() => closed.push('Other')} actions={null}>
+      <input id="first" />
+      <input id="second" />
+    </ui.Modal>
+  );
+  const backOf = (title: string) => find(title, (e) => e.attrs.get('role') === 'dialog' && e.attrs.get('aria-label') === title).parentNode!;
+  const inert = (title: string) => backOf(title).attrs.has('inert');
+  const RAISE = 'Raise the emergency banner';
+  beforeEach(() => void (closed.length = 0));
+  // The desk draws Emergency before the dialogs of its keys and before the hold, so the place in the page says nothing.
+  const page = (emergency: boolean, under: boolean) => () => [emergency ? <Emergency key="e" /> : null, under ? <div key="o">{other()}</div> : null];
+
+  it('opens on top, takes the keyboard and keeps it; after it the dialog under it goes on where it was', async () => {
+    await draw(desk(), page(false, true));
+    field('second').focus();
+    act(() => props(backOf('Other')).onFocusCapture!({ target: field('second') }));
+    // The press on Emergency takes the keyboard to its button.
+    focused = body;
+    await draw(desk(), page(true, true));
+    expect(backOf(RAISE).attrs.get('class')).toBe('modal-backdrop first');
+    expect([inert(RAISE), inert('Other')]).toEqual([false, true]);
+    expect(backOf(RAISE).contains(doc.activeElement)).toBe(true);
+    field('first').focus();
+    await draw(desk(), page(true, true));
+    expect(backOf(RAISE).contains(doc.activeElement)).toBe(true);
+    await draw(desk(), page(false, true));
+    expect(inert('Other')).toBe(false);
+    expect(at()).toBe('second');
+  });
+
+  it('stays on top of a dialog that opens later', async () => {
+    await draw(desk(), page(true, false));
+    await draw(desk(), page(true, true));
+    expect([inert(RAISE), inert('Other')]).toEqual([false, true]);
+    expect(backOf(RAISE).contains(doc.activeElement)).toBe(true);
+    await press('Escape');
+    expect(closed).toEqual(['Emergency']);
+    await draw(desk(), page(false, true));
+    expect(at()).toBe('first');
+  });
+
+  it('one Esc closes one dialog, also when the page draws again before the next listener, and a held Esc closes no more', async () => {
+    let open = true;
+    const both = () => page(open, true)();
+    await draw(desk(), page(true, false));
+    await draw(desk(), both);
+    const esc = { key: 'Escape' };
+    for (const f of [...keys]) {
+      await act(async () => f(esc));
+      if (closed.length) open = false;
+      await draw(desk(), both);
+    }
+    await act(async () => [...keys].forEach((f) => f({ key: 'Escape', repeat: true } as never)));
+    expect(closed).toEqual(['Emergency']);
+    await press('Escape');
+    expect(closed).toEqual(['Emergency', 'Other']);
+  });
+});
+
+describe('every layer of the desk', () => {
+  const src = fileURLToPath(new URL('../src', import.meta.url));
+  const files = (readdirSync(src, { recursive: true }) as string[]).map((f) => f.replace(/\\/g, '/')).map((f) => [f, /\.(tsx?|css)$/.test(f) ? readFileSync(`${src}/${f}`, 'utf8') : ''] as const);
+  const having = (what: RegExp) => files.filter(([, t]) => what.test(t)).map(([f]) => f);
+
+  it('every dialog is a Modal, and only Emergency stands over the others', () => {
+    expect(having(/role="(alert)?dialog"|aria-modal="true" /)).toEqual(['shell/Modal.tsx']);
+    expect(having(/showModal\(|<dialog/)).toEqual([]);
+    expect(having(/<Modal[^>]*\sfirst\s/)).toEqual(['shell/alerts.tsx']);
+  });
+
+  it('only the bar with Stop All, the calls, the toasts and the menus stand over Emergency', () => {
+    const z = files.filter(([f]) => f.endsWith('.css')).flatMap(([, t]) => [...t.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1]!.trim(), Number(/z-index:\s*(\d+)/.exec(m[2]!)?.[1] ?? 0)] as const));
+    expect(z.filter(([, n]) => n >= 100).sort((a, b) => a[1] - b[1])).toEqual([
+      ['.modal-backdrop', 100],
+      ['.modal-backdrop.first', 101],
+      ['.connbar-stop-slot', 102],
+      ['.desk-calls', 102],
+      ['.toast-lane', 120],
+      ['.menu', 150],
+    ]);
   });
 });
 
