@@ -195,7 +195,8 @@ describe('a trustworthy committed result', () => {
       const twice = await d.desk.post('/api/review/return', { matchKey: 'qm1', reason });
       expect([twice.status, twice.body.says]).toEqual([200, 'Qualification 1 is with the scorers.']);
     }
-    expect(core.state().meta.lastSeq).toBe(seq);
+    // The live score follows on its own timer and writes a line of its own.
+    expect(core.log.events.filter((ev) => ev.seq > seq && ev.type !== 'score.realtime').map((ev) => ev.type)).toEqual([]);
     expect(core.state().scoring.returns?.qm1).toBe(1);
     for (const st of STATIONS) await good(send('qm1', st));
   });

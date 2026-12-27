@@ -40,7 +40,7 @@ beforeAll(async () => {
   await ok('/api/wizard/admin-code', { code: CODE, confirm: CODE });
   await ok('/api/event/settings', { settings: { eventKey: 'publish-check', name: 'Publish check', shortName: 'Publish', startDate: '2027-03-13', endDate: '2027-03-14', timeZone: 'America/Los_Angeles', programId: 'frc', seasonPackId: 'frc-2026-rebuilt', eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }] } });
   await ok('/api/wizard/finish');
-  await ok('/api/teams/import', { csv: csv(99901, 24) });
+  await ok('/api/teams/import', { csv: csv(25501, 24) });
   await ok('/api/session/sign-in', { role: 'desk', code: CODE });
   await ok('/api/session/sign-in', { role: 'admin', code: CODE });
 }, 60_000);
@@ -105,17 +105,17 @@ describe('what stops a schedule on its way out', () => {
     const draft = await fit();
     await ok('/api/day/schedule');
     const ofDay = day().draftId!;
-    await ok('/api/teams/import', { csv: csv(99925, 1) });
+    await ok('/api/teams/import', { csv: csv(25525, 1) });
     const onDay = await admin.post('/api/day/publish', { rev: day().rev, acceptFailedChecks: true });
-    expect([onDay.status, onDay.body.says]).toEqual([409, 'Team 99925 is on the team list but not in this schedule. Go to Questions on Day plan, press "Use the 25 in the team list", then press "Make the schedule".']);
+    expect([onDay.status, onDay.body.says]).toEqual([409, 'Team 25525 is on the team list but not in this schedule. Go to Questions on Day plan, press "Use the 25 in the team list", then press "Make the schedule".']);
     expect((await publish(ofDay, true)).body.says).toBe(onDay.body.says);
     const again = await fit();
-    expect(again.request.teams).toContain('99925');
-    await ok('/api/teams/import', { csv: csv(99926, 2) });
+    expect(again.request.teams).toContain('25525');
+    await ok('/api/teams/import', { csv: csv(25526, 2) });
     const r = await publish(again.draftId, true);
-    expect([r.status, r.body.says]).toEqual([409, 'Teams 99926, 99927 are on the team list but not in this schedule. Press "Make the schedule" again, then publish the new one.']);
+    expect([r.status, r.body.says]).toEqual([409, 'Teams 25526, 25527 are on the team list but not in this schedule. Press "Make the schedule" again, then publish the new one.']);
     expect(core.state().schedule.publishedLevels).toEqual([]);
-    expect(draft.request.teams).not.toContain('99925');
+    expect(draft.request.teams).not.toContain('25525');
   }, 60_000);
 
   it('asks before the event dates leave published matches behind', async () => {
