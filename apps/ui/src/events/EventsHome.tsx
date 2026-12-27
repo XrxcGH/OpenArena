@@ -8,6 +8,7 @@ import { Problems } from '../shell/Modal.js';
 import { Callout, Card, EmptyState, TableBox } from '../shell/pageKit.js';
 import { fetchEvents, type EventsList } from './eventsApi.js';
 import type { EventRequest } from './EventDialogs.js';
+import { SimulateButton } from './SimulateDialog.js';
 
 const LIST_FAILED = 'OpenArena could not read the events folder. Try again in a moment.';
 
@@ -175,6 +176,7 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
   return (
     <>
       <PageHeader title="Events" sub="Events on this computer. Open one to run it, or set up a new one.">
+        <SimulateButton />
         {/* An empty list has its own button. */}
         {list !== null && events.length === 0 && (!adminSet || desk.session?.role === 'admin') ? null : (
           <button type="button" className="btn primary" onClick={() => onRequest({ kind: 'new' })} disabled={adminSet && desk.session?.role !== 'admin'}>

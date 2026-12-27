@@ -4,6 +4,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## Unreleased
 
+- **Simulate an event**: a new button on the Events page of the desktop app plays a whole made-up event, from the empty folder to the champion, so you can see every screen in use. Choose FRC or FTC and the speed. It runs in its own windows, marked SIMULATION, on a core of its own. It does not start while a real event is open, it ends when one opens, and it is deleted when it ends. Stop All, Emergency and the Stop All key always go to the real system, never to the simulation.
 - **No answer at the desk**: when OpenArena does not answer a press, the button comes back after about 10 seconds. It takes 15 for a press that also writes a backup, and 65 for one with a PIN or a code, which can wait for its turn. The desk says that it is not known whether it worked and to look first. It never sends the press again by itself. Slow work, such as making a schedule or a backup, still takes the time it needs.
 - **All fouls on an upright tablet**: CLOSE no longer lies over MINOR, MAJOR and CARD, so a late second tap enters no foul.
 - **A tablet whose page fails while it loads** tries again after 3, 10, 30 and then every 60 seconds, and no longer every 3 seconds for ever. A page that only did not arrive still comes back quickly.
