@@ -115,6 +115,7 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
     return (
       <Modal
         title="Clear the emergency banner"
+        first
         onClose={onClose}
         busy={busy}
         actions={
@@ -141,6 +142,7 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
   return (
     <Modal
       title="Raise the emergency banner"
+      first
       onClose={onClose}
       busy={busy}
       actions={

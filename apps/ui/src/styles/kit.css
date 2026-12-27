@@ -1408,6 +1408,10 @@ input[type='range']:focus-visible {
   backdrop-filter: blur(6px);
   animation: kf-fade-in var(--dur) var(--ease) both;
 }
+/* Emergency: over every other dialog, wherever that one stands in the page, and under the bar with Stop All (z 102). */
+.modal-backdrop.first {
+  z-index: 101;
+}
 .modal-backdrop::before,
 .modal-backdrop::after {
   content: '';
@@ -1608,7 +1612,7 @@ input[type='range']:focus-visible {
    A lone toast is as wide as its text (up to 520 px).  Two or more share a row and an even width (320 to 520 px each),
    so the lane is one toast tall instead of a stack of wide toasts; they wrap to a second row only when the page area
    is too narrow for two (under about 700 px).  Reduced motion: the durations collapse, so the lane just opens.
-   The lane is layered above a dialog's backdrop (z 100) and below menus (z 150): a toast raised from a dialog stays
+   The lane is layered above a dialog's backdrop (z 100, Emergency 101) and below menus (z 150): a toast raised from a dialog stays
    sharp and clickable instead of blurred under the scrim.  Only the toasts take the pointer, so a click on the empty
    part of the lane still reaches the backdrop. */
 .toast-lane {

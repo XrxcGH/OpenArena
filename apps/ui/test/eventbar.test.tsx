@@ -108,7 +108,7 @@ describe('event bar', () => {
     expect(off).toContain('data-slot="stop-all"');
     const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
     expect(cssRule(css, '.connbar-stop-slot')).toMatch(/flex:\s*none/);
-    expect(cssRule(css, '.connbar-stop-slot')).toMatch(/z-index:\s*101/);
+    expect(cssRule(css, '.connbar-stop-slot')).toMatch(/z-index:\s*102/);
     expect(cssRule(css, '.connbar-stop-slot .btn')).toMatch(/min-width:\s*152px/);
   });
 

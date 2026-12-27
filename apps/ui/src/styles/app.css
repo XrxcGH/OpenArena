@@ -120,10 +120,10 @@
 .connbar-stop-slot {
   flex: none;
   gap: 12px;
-  /* Above every dialog's backdrop (.modal-backdrop, z 100) and below menus and toasts, so Stop All stays visible and
+  /* Above every dialog's backdrop (.modal-backdrop, z 100, and 101 for Emergency) and below menus and toasts, so Stop All stays visible and
      clickable while any dialog is open. */
   position: relative;
-  z-index: 101;
+  z-index: 102;
 }
 /* Around a question that is not a dialog (shell/Settle.tsx): no box of its own. */
 .settle {
@@ -266,7 +266,7 @@
 .desk-calls {
   /* Over a dialog's backdrop, like Stop All: a call has to be seen at once. */
   position: relative;
-  z-index: 101;
+  z-index: 102;
 }
 .desk-call-at {
   font-weight: 500;
