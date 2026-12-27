@@ -221,7 +221,7 @@ describe('the desk commit sheet', () => {
 
   it('asks when the fouls are not checked, and still offers the commit', () => {
     const w = commitWords('Qualification 14', { ...view, foulsChecked: null }, sides, name, sideLabel);
-    expect(w.ask).toBe('The fouls for this match are not marked as checked. Ask the head referee to press Fouls checked, or commit anyway.');
+    expect(w.ask).toBe('The fouls for this match are not marked as checked. Ask the head referee to mark them, or commit anyway.');
     expect(w.yes).toBe('Commit anyway');
     const html = renderToString(<CommitDialog words={w} busy={false} blockers={[]} set={[]} onDrop={() => {}} reply={null} onClose={() => {}} onCommit={() => {}} />);
     expect(html).toContain('Commit anyway');

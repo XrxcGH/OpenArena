@@ -16,6 +16,8 @@
   background: var(--panel-2); color: var(--text);
 }
 .fs-work input, .fs-signin input, .fs-work select, .fs-signin select { border-color: var(--border-input); background: var(--bg-2); font-weight: 400; }
+/* The arrow stands 16 px in, like the text at the left. */
+.fs-work select, .fs-signin select { appearance: none; padding-right: 44px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23808080' stroke-width='2.5'%3E%3Cpath d='M2 5l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 16px center; background-size: 16px; }
 .fs-work button:hover, .fs-signin button:hover { background: var(--panel-hover); }
 .fs-work button.primary, .fs-signin button { background: var(--btn-primary-bg); color: var(--btn-primary-text); border-color: var(--btn-primary-border); }
 .fs-signin .fs-roles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
@@ -47,6 +49,10 @@
 .fs-muted { color: var(--muted); }
 .fs-big { font: 700 32px/1.1 var(--font-mono); font-variant-numeric: tabular-nums; }
 /* Disqualify buttons: a disqualified team shows in the soft stop look with the stop glyph. The solid red fill is Stop All's alone. */
+.fs-work .fs-dq { display: inline-grid; gap: 2px; align-content: center; min-width: 96px; font-family: var(--font-mono); }
+.fs-work .fs-dq small { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px/1.2 var(--font-ui); }
+.fs-work .fs-dq[data-side='red'] { border-left: 8px solid var(--alliance-red); }
+.fs-work .fs-dq[data-side='blue'] { border-left: 8px solid var(--alliance-blue); }
 .fs-work .fs-dq[aria-pressed='true'] { background: var(--stop-soft); color: var(--stop); border-color: var(--stop); }
 /* The head referee's commit sheet: inline under the actions, never covering the emergency band. */
 .fs-confirm { display: grid; gap: var(--space-3); padding: var(--space-4); background: var(--panel); border: 2px solid var(--btn-primary-border); border-radius: var(--radius); }

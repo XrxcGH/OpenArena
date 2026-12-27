@@ -245,8 +245,11 @@ export function stoppedMatchesLine(aborted: readonly string[], overrides: readon
     return p ? matchName({ ...p, matchKey: k }) : k;
   });
   const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]!}`;
-  return overrides.length > 0 ? ` ${list} stopped. An Official decides on Matches: Set for replay, Score what was played, or Unload.` : ` ${list} stopped.`;
+  return `${list} ${names.length === 1 ? 'is' : 'are'} stopped.${overrides.length > 0 ? ' The head referee decides what happens next: replay it, score what was played, or unload it.' : ''}`;
 }
+
+/** OpenArena has no link to the robots, so a stop here never stopped one. */
+export const ROBOTS_BY_HAND = 'OpenArena does not control the robots. Tell every drive team to stop its robot now.';
 
 export async function stopAll(): Promise<StopAllOutcome> {
   try {
@@ -254,11 +257,13 @@ export async function stopAll(): Promise<StopAllOutcome> {
     if (!json.ok) return { refused: [json.says ?? 'OpenArena refused Stop All.'], says: '' };
     const stops = json.stops ?? [];
     const refused = stops.filter((s) => !s.queued).map((s) => s.says);
-    const stopped = `${stoppedMatchesLine(json.aborted ?? [], json.overrides ?? [])}${json.note ? ` ${json.note}` : ''}`;
+    const line = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);
+    const stopped = `${line ? ` ${line}` : ''}${json.note ? ` ${json.note}` : ''}`;
     if (json.later) return { refused: [`Stop All arrived late, after a restart.${stopped} What runs now started after you pressed it, so it was not stopped. To stop it, press Stop All again.`], says: '' };
     // The Events home, while an event with a running match waits to open.
     if (stops.length === 0 && json.waits?.saved === false) return { refused: [json.waits.says], says: '' };
-    if (stops.length === 0) return { refused, says: `Stop All ${json.saved === false ? 'sent, but not saved to the event log yet' : 'logged'}. ${json.waits?.says ?? `No robot is connected to OpenArena, so drivers stop their own robots at their Driver Stations.${stopped}`}` };
+    const unsaved = json.saved === false ? ' The stop is not saved to the event log yet.' : '';
+    if (stops.length === 0) return { refused, says: `${json.waits?.says ?? `${line || 'No match was running.'}${json.note ? ` ${json.note}` : ''} ${ROBOTS_BY_HAND}`}${unsaved}` };
     return { refused, says: `Stop All sent. Watch each tile for STOP received and OpMode ended.${stopped}` };
   } catch {
     return { refused: [CORE_UNREACHABLE], says: '' };

@@ -122,7 +122,7 @@ async function panel(first: unknown, season: unknown = { pack: null, profile: nu
     ids.get('commit')!.click();
     await vi.advanceTimersByTimeAsync(10);
     const sheet = app.textContent;
-    await press('Commit score');
+    await press(COMMIT);
     return sheet;
   };
   const signIn = async () => {
@@ -132,6 +132,9 @@ async function panel(first: unknown, season: unknown = { pack: null, profile: nu
   };
   return { core, app, sendBack: ids.get('return')!, poll, press, disqualify, commit, signIn, text: () => app.textContent, field: () => ids.get('tb-field')!.textContent, match: () => ids.get('tb-match')!.textContent };
 }
+
+/** The answer on the commit sheet. */
+const COMMIT = 'Yes, commit it';
 
 // The first import of the page and everything it uses is slow on a busy computer.
 vi.setConfig({ testTimeout: 60_000 });
@@ -190,12 +193,12 @@ describe('a send back on the head referee panel', () => {
     p.sendBack.click();
     reason(p).value = 'Recount Red gears.';
     for (const fn of reason(p).listeners.get('input') ?? []) fn({});
-    await p.press('Send back');
+    await p.press('Yes, send it back');
     expect(p.text()).toContain('The desk is busy.');
     p.sendBack.click();
     expect(reason(p).value).toBe('Recount Red gears.');
     p.core.refuse = null;
-    await p.press('Send back');
+    await p.press('Yes, send it back');
     expect(p.core.returns.at(-1)).toEqual({ matchKey: 'demo:qm4', reason: 'Recount Red gears.' });
     p.sendBack.click();
     expect(reason(p).value).toBe('');
@@ -234,6 +237,14 @@ describe('what the head referee panel keeps from the last match', () => {
 });
 
 describe('the head referee panel after a restore', () => {
+  it('says that a stopped match waits for the desk, never that no match waits', async () => {
+    const p = await panel({ ...nothingWaiting, candidates: [{ matchKey: 'demo:qm5', state: 'aborted', title: 'Qualification 5' }] });
+    expect(p.text()).toContain('Qualification 5 was stopped.');
+    expect(p.text()).toContain('Tell the desk: replay it, score what was played, or unload it.');
+    expect(p.text()).toContain('Choose a match');
+    expect(p.text()).not.toContain('waiting for review');
+  });
+
   it('names the next match, never its key', async () => {
     const p = await panel({ ...nothingWaiting, restoredAwaitingConfirm: true, nextUnplayed: 'sf2m1', nextUnplayedTitle: 'Playoff match 2' });
     expect(p.text()).toContain('Confirm the next match is Playoff match 2');
@@ -270,7 +281,7 @@ describe('the head referee panel when the desk moves on', () => {
     const p = await panel(review(4));
     p.sendBack.click();
     p.core.answer = review(4, undefined, { state: 'scoring' });
-    await p.press('Send back');
+    await p.press('Yes, send it back');
     await p.poll();
     expect(p.text()).toContain('Sent back to the scorers.');
     const sent = review(4, undefined, { state: 'scoring' });
@@ -413,6 +424,17 @@ describe('the marks and the fouls check the core keeps', () => {
     expect(p.text()).not.toContain('99901 disqualified');
   });
 
+  it('stops asking about a team once another screen marked it', async () => {
+    const p = await panel(review(4));
+    await p.press('Disqualify a team');
+    await p.press('99901');
+    expect(p.text()).toContain('Disqualify 99901?');
+    p.core.marks['demo:qm4'] = ['99901'];
+    await p.poll();
+    expect(p.text()).toContain('99901 disqualified');
+    expect(p.text()).not.toContain('Disqualify 99901?');
+  });
+
   it('closes the commit sheet when the marks change on another screen', async () => {
     const p = await panel(review(4));
     p.press('Commit score').catch(() => undefined);
@@ -427,7 +449,7 @@ describe('the marks and the fouls check the core keeps', () => {
   it('has a Fouls checked tap, then says when, with a way back', async () => {
     const p = await panel(review(4));
     expect(p.text()).toContain('Fouls are not checked yet.');
-    await p.press('Fouls checked');
+    await p.press('Mark fouls as checked');
     expect(p.core.posts.at(-1)).toEqual(['/api/review/fouls-checked', { matchKey: 'demo:qm4', checked: true }]);
     const done = review(4);
     p.core.answer = { ...done, view: { ...done.view, foulsChecked: { byRole: 'official', at: '2027-02-06T18:41:07Z' } } };
@@ -476,7 +498,7 @@ describe('a value the head referee set', () => {
     expect(p.text()).toContain('One value differs between the head referee and Red scorer.');
     expect(p.text()).toContain('Head referee set 4 \u00b7 Red scorer says 6');
     await p.press('6');
-    expect(p.core.posts.at(-1)).toEqual(['/api/review/adjust', { matchKey: 'demo:qm4', values: { [GEARS]: 6 }, saw: { [GEARS]: { red: 6 } }, reason: 'Settled a difference on Red: Gears: Head referee said 4, Red scorer said 6. Set to 6.' }]);
+    expect(p.core.posts.at(-1)).toEqual(['/api/review/adjust', { matchKey: 'demo:qm4', values: { [GEARS]: 6 }, saw: { [GEARS]: { headReferee: 4, red: 6 } }, reason: 'Settled a difference on Red: Gears: Head referee said 4, Red scorer said 6. Set to 6.' }]);
   });
 
   it('lists it on the panel and on the commit sheet, each with a way to drop it', async () => {
@@ -541,7 +563,7 @@ describe('a value the head referee set', () => {
     later.view.entries.red.flat = { [GEARS]: 7 };
     p.core.answer = later;
     await p.poll();
-    expect(p.text()).toContain('Set by the head referee \u00b7 Red scorer 7 \u00b7 Not saved');
+    expect(p.text()).toContain('Head referee 4 \u00b7 Red scorer 7 \u00b7 Not saved');
     await p.press('Save changes');
     expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { values: { [GEARS]: 5 }, saw: { [GEARS]: { red: 6 } } }]);
   });
@@ -559,7 +581,7 @@ describe('a value the head referee set', () => {
     // Refused for another reason: what the panel had shown when it was typed still stands.
     p.core.refuse = { ok: false, http: 422, says: 'Type a reason.' };
     await p.press('Save changes');
-    p.core.refuse = { ok: false, http: 409, code: 'newerValue', says: 'A scorer sent a newer value for Red: Gears.' };
+    p.core.refuse = { ok: false, http: 409, code: 'newerValue', says: 'There is a newer value for Red: Gears.' };
     await p.press('Save changes');
     expect(p.core.posts.at(-1)).toMatchObject(['/api/review/adjust', { saw: { [GEARS]: { red: 6 } } }]);
     expect(p.text()).toContain('Red scorer 7 \u00b7 Not saved');
@@ -665,7 +687,7 @@ describe('values nobody entered on the head referee panel', () => {
       view: { ...a.view, paths: { 'r.red.red1.park': { label: 'Red team 99901: Parked', kind: 'boolean', side: 'red', entry: 'endOfMatch', team: '99901' } }, entries: { red: { rev: 2, final: true, enteredAt: '' } }, sentFinal: ['red'], entered: [{ stationId: 'red', entered: 5, total: 6, untouched: ['r.red.red1.park'] }] },
     });
     expect(p.text()).toContain('Red scorer, 5 of 6 entered');
-    expect(p.text()).toContain('Revision 2, 5 of 6 entered');
+    expect(p.text()).toContain('Sent, 5 of 6 entered');
     expect(p.app.all().find((el) => el.tagName === 'LI')!.textContent).toBe('Red team 99901: Parked');
   });
 

@@ -742,7 +742,7 @@ describe('a part that fails', () => {
     expect(body.textContent).toContain('raise Emergency');
     await act(async () => answer());
     expect(asked).toEqual(['/api/robot/stop-all']);
-    expect(body.textContent).toContain('Stop All logged.');
+    expect(body.textContent).toContain('No match was running. OpenArena does not control the robots.');
     quiet.mockRestore();
   });
 });

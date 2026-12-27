@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, climbs, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, newPress, note, other, periodStart, plate, pointsWord, scrollList, shut, some, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
+import { TWICE_MS, ask, band, bar, btn, climbs, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, shut, some, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
 import { tabletNow, tabletState } from '../shared/tablet.js';
 import { robotPaths } from '../score/entry.js';
 import { callId, unsent, withCalls, withTaps } from './calls.js';
@@ -123,7 +123,7 @@ export function startReferee(app, o) {
   /** @param {any} f @param {boolean} removed */
   const remove = (f, removed) => {
     calls.add('/api/foul/remove', { foulId: f.foulId, matchKey: key(), version: f.version, removed }, `${words(f)}, ${removed ? 'removed' : 'put back'}`);
-    shut(300);
+    shut(TWICE_MS);
   };
   /** @param {any} f */
   const openFoul = (f) => {
@@ -325,7 +325,7 @@ export function startReferee(app, o) {
         'section',
         { class: 'my' },
         only()
-          ? h('section', { class: 'tl2', style: 'position:static;height:auto;flex:none' }, ...v.match.sides.map((/** @type {any} */ s) => h('div', { class: tone(s.id) }, h('h2', { class: 'num' }, h('span', {}, `FOULS BY ${s.id.toUpperCase()}`)), ...['minor', 'major'].map((k) => h('div', { class: 'k4' }, h('span', { class: 'lab' }, k.toUpperCase()), btn('gh', () => { tap(s.id, k, -1); page.draw(); }, icon('minus')), h('b', { class: 'num' }, String(c[s.id]?.[/** @type {'minor'} */ (k)] ?? 0)), btn('act', () => { tap(s.id, k, 1); page.draw(); }, icon('plus')))))))
+          ? h('section', { class: 'tl2', style: 'position:static;height:auto;flex:none' }, ...v.match.sides.map((/** @type {any} */ s) => h('div', { class: tone(s.id) }, h('h2', { class: 'num' }, h('span', {}, `FOULS BY ${s.id.toUpperCase()}`)), ...['minor', 'major'].map((k) => h('div', { class: 'k4' }, h('span', { class: 'lab' }, k.toUpperCase()), repeats(named('One less', btn('gh', () => { tap(s.id, k, -1); page.draw(); }, icon('minus'))), `${s.id} ${k} -1`), h('b', { class: 'num' }, String(c[s.id]?.[/** @type {'minor'} */ (k)] ?? 0)), repeats(named('One more', btn('act', () => { tap(s.id, k, 1); page.draw(); }, icon('plus'))), `${s.id} ${k} +1`))))))
           : box.el,
         ...own().map(climbLine),
         v.submit === 'submitted' ? h('div', { class: 'th one' }, h('p', {}, 'The desk has this score. A change takes it back.'), btn('gh', () => { ui.late = false; page.draw(); }, icon('back'), 'GO BACK')) : h('div', { class: `th${list.length > 2 || own().length > 1 ? ' lo' : ''}` }, btn('upb', busy ? null : () => go('ready'), icon('up'), busy ? 'SENDING' : 'READY'), btn('dnb', busy ? null : () => go('talk'), icon('down'), 'TALK FIRST')),
@@ -366,7 +366,7 @@ export function startReferee(app, o) {
       page.draw();
     };
     if (b.kind === 'unseen') {
-      return ask(`${some(ui.below, 'call')} not seen`, '', h('div', { class: 'da half2' }, btn('gh', () => { close(); app.querySelector?.('.mlist')?.scrollBy({ top: 240, behavior: 'smooth' }); }, icon('dnar'), 'SEE THEM'), btn('upb', () => void answer('ready'), icon('up'), 'READY')));
+      return ask(`${some(ui.below, 'call')} not seen`, '', h('div', { class: 'da half2' }, btn('gh', () => { close(); app.querySelector?.('.mlist')?.scrollBy({ top: 240, behavior: 'smooth' }); }, icon('dnar'), 'SEE THEM'), btn('upb', () => void answer('ready'), icon('up'), 'READY ANYWAY')));
     }
     if (b.kind === 'climb') return ask('Change the climbs', b.side.toUpperCase(), h('div', { class: 'cbx' }, h('span', { class: 'lab' }, 'AUTO'), climbRow(b.side, true), h('span', { class: 'lab' }, 'TELEOP'), climbRow(b.side, false)), h('div', { class: 'da' }, btn('go', close, 'DONE')));
     return foulBox({

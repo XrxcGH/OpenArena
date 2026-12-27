@@ -7,3 +7,5 @@
 /* The older tablet look has its own foot; it moves up. */
 .has-call-strip body.tablet { padding-bottom: 56px }
 .has-call-strip .tb-actions { bottom: 56px }
+/* On a phone the whole sentence fits. */
+@media (max-width: 500px) { .call-strip .cs-says { font-size: 14px; line-height: 1.1 } }

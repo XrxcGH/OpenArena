@@ -53,6 +53,8 @@ export interface Display {
   drop(): Promise<void>;
   /** Presses the middle of an element with the mouse, as a person does. */
   press(selector: string): Promise<void>;
+  /** A tap of a finger at this point of the page. */
+  tap(x: number, y: number): Promise<void>;
   /** Runs an expression in the page. */
   run<T>(expression: string): Promise<T>;
   screenshot(): Promise<Buffer>;
@@ -145,7 +147,7 @@ export async function startDisplay(browser: string): Promise<Display> {
         if (${ready}) {
           await document.fonts.ready;
           requestAnimationFrame(() => requestAnimationFrame(done));
-        } else if (Date.now() - from > 10000) fail(new Error('The page never drew.'));
+        } else if (Date.now() - from > 10000) fail(new Error('The page never drew: ' + location.href + ' ' + document.body?.innerText));
         else setTimeout(look, 20);
       };
       look();
@@ -158,7 +160,7 @@ export async function startDisplay(browser: string): Promise<Display> {
       cut = false;
       await setSize(size);
       await send('Page.navigate', { url: `${base}/s/${page}/?motion=none${query}` });
-      const ready = page === 'ref' || page === 'score' ? '.stage .tb' : '.arena, #selection';
+      const ready = page === 'ref' || page === 'score' ? '.stage .tb, .fs-work .totals, .fs-work .sc-match, .fs-work .empty-sub, .fs-signin' : '.arena, #selection';
       await until(`location.pathname === '/s/${page}/' && (location.search.includes('over=video') ? document.getElementById('standby')?.classList.contains('fs-hidden') : [...document.querySelectorAll('${ready}')].some((el) => !el.classList.contains('fs-hidden')))`);
     },
     async visit(url, size, ready, cookies) {
@@ -199,6 +201,10 @@ export async function startDisplay(browser: string): Promise<Display> {
       const at = await run(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+      },
+    async tap(x, y) {
+      // Both at once: a finger does not wait for a busy page before it lifts.
+      await Promise.all(['mousePressed', 'mouseReleased'].map((type) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })));
     },
     async screenshot() {
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');

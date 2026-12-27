@@ -158,7 +158,7 @@ export function stopAllOutcome(accelerator: string | null, status: number, body:
   // The Events home, while an event with a running match waits to open.
   if (stops.length === 0 && typeof b.waits?.says === 'string') return b.waits.saved === false ? { ok: false, says: b.waits.says } : { ok: true, says: `Stop All sent ${from}. ${b.waits.says}` };
   // No robot linked (always so on an FRC event): never point anyone at robot tiles.
-  if (stops.length === 0) return { ok: true, says: `Stop All sent ${from}. ${matches || 'Any running match is stopped.'} No robot is connected to OpenArena, so drivers stop their own robots at their Driver Stations.` };
+  if (stops.length === 0) return { ok: true, says: `Stop All sent ${from}. ${matches || 'Any running match is stopped.'} OpenArena does not control the robots. Tell every drive team to stop its robot now.` };
   if (refused.length > 0) return { ok: false, says: `Stop All sent ${from}, but OpenArena could not send STOP to every robot: ${refused.join(' ')} Call for the team STOP.${matches ? ` ${matches}` : ''}` };
   return { ok: true, says: `Stop All sent ${from}. Watch each robot tile.${matches ? ` ${matches}` : ''}` };
 }

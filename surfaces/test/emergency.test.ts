@@ -52,7 +52,7 @@ async function open(shell: (typeof SHELLS)[number]) {
   vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', search: '' });
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('window', { addEventListener: () => undefined });
-  vi.stubGlobal('document', { documentElement: new El('html'), createElement: (t: string) => new El(t), getElementById: (id: string) => (id === 'emergency' ? plate : null), body: new El('body') });
+  vi.stubGlobal('document', { documentElement: new El('html'), createElement: (t: string) => new El(t), getElementById: (id: string) => (id === 'emergency' ? plate : null), body: new El('body'), addEventListener: () => undefined });
   vi.stubGlobal('fetch', (url: string) => new Promise((done) => url === '/api/public-state' && waiting.push((s) => done({ ok: true, json: async () => structuredClone(s) }))));
   const drawn: any[] = [];
   const scores: any[] = [];

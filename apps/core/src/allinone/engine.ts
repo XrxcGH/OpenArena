@@ -1533,6 +1533,12 @@ export class Engine {
     if (why) return refuse(why);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length > 200) return refuse('Keep the reason to 200 characters.', 422);
+    // Pressed twice: it went back already, and no scorer sent a final since. A new reason still goes to the scorers.
+    const key = record.match.matchKey;
+    const back = this.state.scoring.returned?.[key];
+    if (record.state === 'scoring' && back !== undefined && (reason === '' || reason === back) && !Object.values(this.state.scoring.entries[key] ?? {}).some((e) => e.final)) {
+      return { ok: true, events: [], says: `${matchName(record.match)} is with the scorers.` };
+    }
     const started = record.state === 'scoring' ? this.startReview(actor, { matchKey: record.match.matchKey }) : null;
     if (started && !started.ok) return started;
     return {

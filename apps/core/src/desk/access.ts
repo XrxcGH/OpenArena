@@ -440,6 +440,11 @@ export class AccessStore {
     }
   }
 
+  /** The end of a lock, on the event's clock as every other time here. */
+  #timeLabel(t: number | Date): string {
+    return new Date(t).toLocaleTimeString('en-US', { timeZone: this.opts.timeZone?.() ?? undefined });
+  }
+
   /** The refusal for an address with too many wrong codes, counting the ones being checked now, or null. */
   #addressLocked(address: string, t: number): CheckResult | null {
     const recent = this.#recent(address, t);

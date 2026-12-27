@@ -49,6 +49,7 @@ body.tablet .fs-emergency-kind { font-family: var(--font-head); font-size: 20px;
 body.tablet .fs-emergency-kind::before { content: '! '; }
 body.tablet .fs-emergency-message { font-size: 16px; font-weight: 700; }
 /* Clock strip: the match clock, the period, and the side totals, under the bar. The emergency band covers it. */
+.tb-clock:empty { display: none; }
 .tb-strip { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); background: var(--bg-2); position: sticky; top: var(--tb-bar-h); z-index: 1; }
 .tb-clock { font: 700 32px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
 .tb-period { font-weight: 600; }
@@ -74,7 +75,7 @@ body.tablet .fs-crash p { margin: 0; color: var(--muted); }
 .empty-icon { width: 52px; height: 52px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); border-radius: var(--radius); font-size: 26px; }
 .empty-icon .ic { width: 26px; height: 26px; }
 .empty-title { font-family: var(--font-head); font-weight: 700; font-size: 20px; margin: 0; }
-.empty-sub { color: var(--muted); margin: 0; max-width: 40ch; }
+.empty-sub { color: var(--muted); margin: 0; max-width: 60ch; }
 
 /* Label: mono caps. */
 .label { font-family: var(--font-mono); font-weight: 500; font-size: 12px; letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); }
