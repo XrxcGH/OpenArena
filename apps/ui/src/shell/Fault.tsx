@@ -1,4 +1,5 @@
 import { Component, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { stopAll } from '../pages/robotApi.js';
 
 /**
@@ -44,6 +45,28 @@ export function DialogFault({ onClose }: { onClose: () => void }) {
         Close
       </button>
     </div>
+  );
+}
+
+/** Around a dialog: one that fails takes nothing else away, and `onClose` closes it. */
+export function OwnFault({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  return (
+    <Fault
+      fallback={(again) =>
+        // At the end of the window, also for a dialog that a button in a bar opened.
+        createPortal(
+          <DialogFault
+            onClose={() => {
+              onClose();
+              again();
+            }}
+          />,
+          document.querySelector('.shell') ?? document.body,
+        )
+      }
+    >
+      {children}
+    </Fault>
   );
 }
 

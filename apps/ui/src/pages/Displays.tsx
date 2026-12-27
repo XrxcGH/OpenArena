@@ -7,6 +7,7 @@ import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { MainOnly } from '../shell/MainOnly.js';
 import { Callout, Card, Segmented, Switch, UrlText } from '../shell/pageKit.js';
 import { Problems } from '../shell/Modal.js';
+import { Settle } from '../shell/Settle.js';
 import { certificateNote, dayOf } from '../shell/status.js';
 import { notify } from '../shell/toast.js';
 import type { PageProps } from './index.js';
@@ -113,7 +114,10 @@ function ScreenCredit() {
   };
   return (
     <>
-      <Switch checked={on} label="Software credit on screens" disabled={busy} onChange={(v) => void set(v)} />
+      {/* The other desk may turn it just before a press here. */}
+      <Settle on={on}>
+        <Switch checked={on} label="Software credit on screens" disabled={busy} onChange={(v) => void set(v)} />
+      </Settle>
       <p className="hint">
         A small OpenArena line with the Groundwork mark at the bottom right, away from sponsors. It never shows on emergency screens or the field timer.
       </p>

@@ -75,7 +75,7 @@ export function Recount({ state }: { state: OpenArenaState }) {
       {view.behind ? (
         <Callout kind="warn" role="alert">
           <p>The ranking points are counted again, but the new ranking is not saved yet.</p>
-          <Settle on="ranking">
+          <Settle on={act.busy}>
             <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/recount/finish')}>
               Save the ranking
             </button>
@@ -87,7 +87,7 @@ export function Recount({ state }: { state: OpenArenaState }) {
           <p>
             <b>Tell the teams.</b> {toldWords(last.says, last.moves)}
           </p>
-          <Settle on={`${last.eventId} ${view.behind}`}>
+          <Settle on={`${last.eventId} ${view.behind} ${act.busy}`}>
             <div className="aio-actions">
               <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run('/api/recount/told', { screens: true })}>
                 Show it on the screens

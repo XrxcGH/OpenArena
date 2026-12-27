@@ -292,7 +292,8 @@ export function Wizard() {
             Step {index + 1} of {WIZARD_STEPS.length}: {WIZARD_STEP_LABELS[step]}
           </div>
           {step !== 'teams' ? <Problems items={problems} /> : null}
-          {content}
+          {/* The way on of the next step comes up where the one of this step stood. */}
+          <Settle on={step}>{content}</Settle>
         </section>
       </div>
     </>

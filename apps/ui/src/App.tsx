@@ -16,12 +16,12 @@ import { useStore } from './lib/store.js';
 import { setUiScale, stepUiScale, useUiScale } from './lib/uiScale.js';
 import { HOME_PAGE, PAGES } from './pages/index.js';
 import { SignInAsk } from './shell/AdminGate.js';
-import { EmergencyDialog, EmergencyStrip, NotAnswering, StatusCardDialog } from './shell/alerts.js';
+import { BannerWaiting, EmergencyDialog, EmergencyStrip, NotAnswering, StatusCardDialog, useBannerGoesOn } from './shell/alerts.js';
 import { setMode, syncDesktopAppearance, useAppearance } from './shell/appearance.js';
 import { CallStrip } from './shell/Calls.js';
 import { ClockBackNotice } from './shell/ClockBack.js';
 import { EventBar } from './shell/EventBar.js';
-import { DialogFault, Fault, PageFault } from './shell/Fault.js';
+import { Fault, OwnFault, PageFault } from './shell/Fault.js';
 import { LogLossAsk, LogLossNotice } from './shell/LogLoss.js';
 import { MainOnly } from './shell/MainOnly.js';
 import { FieldKeys } from './shell/FieldKeys.js';
@@ -79,6 +79,8 @@ export function App() {
   useEffect(() => {
     if (!narrow) setNarrowOpen(false);
   }, [narrow]);
+
+  useBannerGoesOn();
 
   const refresh = useCallback(async () => {
     try {
@@ -273,16 +275,14 @@ export function App() {
   const modeWord = live?.mode.fieldMode === 'linked' ? 'Linked' : live?.mode.fieldMode === 'allInOne' ? 'All-in-one' : '';
   const segments = inShell ? [page.label, desk?.event?.shortName || desk?.event?.name || '', modeWord] : [desk?.library?.home ? 'Events' : desk?.wizard.needed ? 'Setup' : ''];
 
-  // Stop All is on every screen. With no state yet (connecting, or the core unreachable) the event bar cannot draw, so this bar carries Stop All alone.
+  // Stop All is on every screen. With no state yet (connecting, or the core unreachable) the event bar cannot draw, so this bar carries Stop All and Emergency alone.
   const standbyStopAll = (
     <div className="connbar" aria-label="Event bar">
       <div className="connbar-fit" />
       <div className="connbar-group connbar-stop-slot" data-slot="stop-all">
-        {shut ? (
-          <button type="button" className="btn connbar-emergency" aria-haspopup="dialog" onClick={() => setEmergencyOpen('raise')}>
-            Emergency
-          </button>
-        ) : null}
+        <button type="button" className="btn connbar-emergency" aria-haspopup="dialog" onClick={() => setEmergencyOpen('raise')}>
+          <Icon name="about" size={18} /> Emergency
+        </button>
         <button type="button" className="btn stop connbar-stop-all" onClick={() => pressStopAll()}>
           <Icon name="stop" size={18} /> Stop All
         </button>
@@ -291,7 +291,7 @@ export function App() {
   );
 
   const eventBar =
-    state && desk ? <EventBar state={state} desk={desk} now={now} theme={theme} onTheme={() => setMode(theme === 'dark' ? 'light' : 'dark')} onEmergency={() => setEmergencyOpen(state.alerts.emergency ? 'clear' : 'raise')} /> : null;
+    state && desk ? <EventBar state={state} desk={desk} now={now} theme={theme} onTheme={() => setMode(theme === 'dark' ? 'light' : 'dark')} onEmergency={() => setEmergencyOpen('raise')} /> : null;
 
   const silent = status.kind === 'up' && status.waitingSince !== undefined ? <NotAnswering since={status.waitingSince} timeZone={desk?.event?.timeZone} /> : null;
 
@@ -301,6 +301,7 @@ export function App() {
     body = lost ? null : (
       <>
         {standbyStopAll}
+        <BannerWaiting />
         <div className="standby" role="status">
           <h1>{message('surface.connecting').what}</h1>
           <div className="spinner lg show" aria-hidden="true" />
@@ -312,6 +313,7 @@ export function App() {
     body = (
       <>
         {eventBar}
+        <BannerWaiting />
         <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
         {silent}
         <CallStrip state={state} />
@@ -330,6 +332,7 @@ export function App() {
     body = (
       <>
         {eventBar}
+        <BannerWaiting />
         <div className="page-wrap">
           <main className="page page-anim" tabIndex={-1} aria-label="Set up OpenArena">
             <Fault fallback={(again) => <PageFault again={again} />}>
@@ -356,6 +359,7 @@ export function App() {
         />
         <div className="main">
           {eventBar}
+          <BannerWaiting />
           <EmergencyStrip state={state} onClear={() => setEmergencyOpen('clear')} />
           {silent}
           <CallStrip state={state} />
@@ -394,6 +398,7 @@ export function App() {
       {lost ? (
         <>
           {shut && !shut.mayStop ? null : standbyStopAll}
+          <BannerWaiting />
           {shut ? (
             <SecondDoor why={shut.why} mayStop={shut.mayStop} kept={Boolean(state && desk)} />
           ) : (
@@ -412,9 +417,10 @@ export function App() {
     </>
   );
 
+  // It stays while the core is silent: a banner is sent until the core has it. Only the door of a second desk can shut it.
   const emergencyDialog = (
     <div className="link-door">
-      {emergencyOpen && (live || (emergencyOpen === 'raise' && shut?.mayStop)) ? <EmergencyDialog mode={emergencyOpen} state={live} onClose={() => setEmergencyOpen(null)} /> : null}
+      {emergencyOpen && (!shut || (emergencyOpen === 'raise' && shut.mayStop)) ? <EmergencyDialog mode={emergencyOpen} state={state} onClose={() => setEmergencyOpen(null)} {...(live ? { onClear: () => setEmergencyOpen('clear') } : {})} /> : null}
     </div>
   );
 
@@ -425,43 +431,26 @@ export function App() {
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}
-          {/* On its own: another dialog that fails must not take Emergency away. */}
-          <Fault
-            fallback={(again) => (
-              <DialogFault
-                onClose={() => {
-                  setEmergencyOpen(null);
-                  again();
-                }}
-              />
-            )}
-          >
-            {emergencyDialog}
-          </Fault>
-          <Fault
-            fallback={(again) => (
-              <DialogFault
-                onClose={() => {
-                  setCardOpen(false);
-                  closeEventFlow();
-                  again();
-                }}
-              />
-            )}
+          <OwnFault
+            onClose={() => {
+              setCardOpen(false);
+              closeEventFlow();
+            }}
           >
             {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
             {eventRequest && live && desk ? <EventFlow request={eventRequest} state={live} desk={desk} onClose={closeEventFlow} /> : null}
             <LogLossAsk />
             <SignInAsk />
-          </Fault>
+          </OwnFault>
           {inShell && live ? <FieldKeys state={live} /> : null}
         </DeskContext.Provider>
       ) : (
-        <>
-          {body}
-          {emergencyDialog}
-        </>
+        body
       )}
+      {/* On its own: another dialog that fails must not take Emergency away, and the first answer of the core never empties it. */}
+      <DeskContext.Provider value={ctx}>
+        <OwnFault onClose={() => setEmergencyOpen(null)}>{emergencyDialog}</OwnFault>
+      </DeskContext.Provider>
       {inShell ? null : (
         <>
           <ToastHost />

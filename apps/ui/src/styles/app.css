@@ -758,6 +758,19 @@ html[data-link-lost] .modal-backdrop:not(.link-door *) {
   right: 0;
   z-index: 1;
 }
+.sources-table :is(th, td):is(:nth-child(1), :nth-child(3)) {
+  white-space: nowrap;
+}
+/* Why a source is down is the last column: the others make room for it in a narrow window. */
+@media (max-width: 1100px) {
+  .sources-table :is(th, td):is(:nth-child(n)) {
+    padding-inline: 8px;
+    white-space: normal;
+  }
+  .sources-table th {
+    letter-spacing: 0;
+  }
+}
 /* A role with nobody signed in has no button, and is as tall as the others. */
 .roles-table td {
   height: 49px;

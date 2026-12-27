@@ -85,7 +85,7 @@ describe('the match board', () => {
   });
 
   it('offers NOT NOW only for a long wait, and never a clock beside a person', () => {
-    const line = (tone: 'normal' | 'yellow', tell: boolean, code: 'count' | 'held' = 'count') => renderToString(<WaitingLine wait={{ code, text: 'BLUE SCORER: DONE', more: 1, tone, since: '2027-02-06T10:43:00.000-08:00', tell }} now={Date.parse('2027-02-06T10:46:10.000-08:00')} />);
+    const line = (tone: 'normal' | 'yellow', tell: boolean, code: 'count' | 'held' = 'count') => renderToString(<WaitingLine wait={{ code, text: 'BLUE SCORER TO SEND THE COUNT', more: 1, tone, since: '2027-02-06T10:43:00.000-08:00', tell }} now={Date.parse('2027-02-06T10:46:10.000-08:00')} />);
     expect(line('normal', false)).not.toContain('Not now');
     expect(line('yellow', true)).toContain('Not now');
     expect(line('yellow', true)).not.toContain('3:10');

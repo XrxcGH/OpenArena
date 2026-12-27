@@ -114,8 +114,8 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
     await type('#ev-host', 'Fixture host');
     relay.cut();
     await until("document.querySelector('.standby')?.checkVisibility()", 9000);
-    // Only Stop All is left to press.
-    expect(await page.run("[...document.querySelectorAll('.page button, .page input, .side-nav button, .connbar button')].filter((b) => b.checkVisibility()).map((b) => b.textContent.trim())")).toEqual([expect.stringContaining('Stop All')]);
+    // Only Emergency and Stop All are left to press.
+    expect(await page.run("[...document.querySelectorAll('.page button, .page input, .side-nav button, .connbar button')].filter((b) => b.checkVisibility()).map((b) => b.textContent.trim())")).toEqual([expect.stringContaining('Emergency'), expect.stringContaining('Stop All')]);
     await shot('second-desk-lost');
     await page.run("document.querySelector('.connbar-stop-all:not([hidden] *)').click()");
     await until("document.querySelector('.desk-emergency')");

@@ -4,11 +4,12 @@
  * after. It never stops a match, so it never stands in the way of a stop.
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HOLD_REASONS, HOLD_WORDS, type HoldState } from '@openarena/domain';
 import { useAction } from '../pages/allinone/client.js';
 import { ReplyLine } from '../pages/allinone/parts.js';
+import { OwnFault } from './Fault.js';
 import { Icon } from './icons.js';
 import { Modal } from './Modal.js';
 import { notify } from './toast.js';
@@ -62,6 +63,11 @@ export function HoldButton({ hold }: { hold: HoldState | null | undefined }) {
   const act = useAction();
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
+  // Another desk ended it. The next hold must not open the dialog here by itself.
+  const held = Boolean(hold);
+  useEffect(() => {
+    if (!held) setOpen(false);
+  }, [held]);
   const press = async () => {
     if (!hold) {
       const r = await act.run('/api/hold/start');
@@ -75,7 +81,7 @@ export function HoldButton({ hold }: { hold: HoldState | null | undefined }) {
         <Icon name="hold" size={16} /> {hold ? 'Event is held' : 'Hold event'}
       </button>
       {/* On the body, not in this bar: the bar stands above every dialog, and a dialog inside it would cover Stop All. */}
-      {open && hold ? createPortal(<HoldDialog hold={hold} onClose={close} />, document.body) : null}
+      <OwnFault onClose={close}>{open && hold ? createPortal(<HoldDialog hold={hold} onClose={close} />, document.body) : null}</OwnFault>
     </>
   );
 }

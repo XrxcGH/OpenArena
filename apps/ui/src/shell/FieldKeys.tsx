@@ -16,6 +16,7 @@ import { KEY_ROWS, ROBOT_ON_ABORT, actionForKey, blocked, isTypingTarget, keyFie
 import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
 import { useStore } from '../lib/store.js';
 import { post } from '../pages/allinone/client.js';
+import { OwnFault } from './Fault.js';
 import { Modal } from './Modal.js';
 import { pressStopAll } from './stopPress.js';
 import { notify } from './toast.js';
@@ -254,8 +255,8 @@ export function FieldKeys({ state }: { state: OpenArenaState }) {
           </span>
         </div>
       ) : null}
-      {help ? <HelpDialog state={state} onClose={() => setHelp(false)} /> : null}
-      {ask ? <AbortDialog ask={ask} state={state} onClose={() => setAsk(null)} /> : null}
+      <OwnFault onClose={() => setHelp(false)}>{help ? <HelpDialog state={state} onClose={() => setHelp(false)} /> : null}</OwnFault>
+      <OwnFault onClose={() => setAsk(null)}>{ask ? <AbortDialog ask={ask} state={state} onClose={() => setAsk(null)} /> : null}</OwnFault>
     </>
   );
 }

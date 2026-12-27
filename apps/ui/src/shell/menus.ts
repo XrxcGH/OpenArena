@@ -113,9 +113,8 @@ export function buildMenus(c: {
         { label: 'Start a practice match', shortcut: 'Ctrl+Shift+P', onSelect: () => { c.go('matches'); requestPractice(); }, disabled: !c.inShell },
         page('Results and rankings', 'results'),
         { kind: 'sep' },
-        c.emergencyUp
-          ? { label: 'Clear the emergency banner', onSelect: () => c.openEmergency('clear'), disabled: !c.inShell }
-          : { label: 'Emergency…', onSelect: () => c.openEmergency('raise'), disabled: !c.inShell },
+        { label: 'Emergency…', onSelect: () => c.openEmergency('raise'), disabled: !c.inShell },
+        ...(c.emergencyUp ? [{ label: 'Clear the emergency banner', onSelect: () => c.openEmergency('clear'), disabled: !c.inShell }] : []),
         { label: 'Show a status card…', onSelect: () => c.openStatusCard(), disabled: !c.inShell },
       ],
     },

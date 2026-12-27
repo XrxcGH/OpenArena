@@ -44,6 +44,16 @@
   white-space: nowrap;
   min-width: 0;
 }
+/* Every pick stays in the window: a long name goes under its number, and shortens. */
+.po-alliances {
+  table-layout: fixed;
+}
+.po-alliances th:first-child {
+  width: 124px;
+}
+.po-alliances .po-team {
+  flex-wrap: wrap;
+}
 .po-invite {
   margin-left: var(--space-2);
 }

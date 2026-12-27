@@ -299,6 +299,8 @@ export interface EmergencyRaised {
   /** One line, at most 100 characters (200 in logs from before beta 8). */
   message: string;
   raisedBy: string;
+  /** The id the desk sent it with, so a copy that comes after a restart raises nothing. */
+  press?: string;
 }
 
 export interface EmergencyCleared {

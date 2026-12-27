@@ -607,6 +607,17 @@
 .table.rank-table th.team {
   min-width: 220px;
 }
+@media (max-width: 1100px) {
+  .table.rank-table :is(th, td) {
+    padding-inline: 8px;
+  }
+  .table.rank-table th {
+    letter-spacing: 0;
+  }
+  .table.rank-table th.team {
+    min-width: 130px;
+  }
+}
 /* Correcting a score: a column for each side. */
 .fix-table :is(.input, .select) {
   width: 96px;
