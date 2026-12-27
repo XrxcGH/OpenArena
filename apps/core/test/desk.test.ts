@@ -339,7 +339,7 @@ describe('emergency banner', () => {
     const before = count();
     for (let i = 0; i < 3; i += 1) expect((await raise('a')).json).toMatchObject({ ok: true });
     expect(count()).toBe(before + 1);
-    await call('/api/emergency/clear', { confirm: true });
+    await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId });
     expect((await raise('a')).json).toMatchObject({ ok: true, over: true });
     expect(core.state().alerts.emergency).toBeNull();
     // Taken back before a copy arrives, and after it.
@@ -366,7 +366,7 @@ describe('emergency banner', () => {
     expect((await call('/api/emergency/raise', { takeBack: ['h', 'g'] })).json).toMatchObject({ ok: true, up: true });
     expect(core.state().alerts.emergency?.kind).toBe('shelter');
     expect(clears()).toBe(cleared);
-    await call('/api/emergency/clear', { confirm: true });
+    await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId });
   });
   it('brings no banner back that was itself taken back', async () => {
     const raise = (press: string, kind: string) => call('/api/emergency/raise', { kind, confirm: true, press });
@@ -395,7 +395,7 @@ describe('emergency banner', () => {
     await send({ ...evacuate, press: 'before-2' });
     await core.close();
     core = await startCore(config());
-    await call('/api/emergency/clear', { confirm: true });
+    await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId });
     expect((await send({ ...evacuate, press: 'before-2' })).json).toMatchObject({ ok: true, over: true });
     expect(core.state().alerts.emergency).toBeNull();
   });

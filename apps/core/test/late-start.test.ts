@@ -50,7 +50,7 @@ describe('a start that arrives after a stop', () => {
   it('is refused after an emergency that is over again', async () => {
     const old = await shown();
     await e.ok('/api/emergency/raise', { kind: 'medical', confirm: true });
-    await e.ok('/api/emergency/clear', { confirm: true });
+    await e.ok('/api/emergency/clear', { confirm: true, id: e.core.state().alerts.emergency?.eventId });
     await refused(old, 'The emergency banner went up after this start. Start again if the field is clear.');
     expect((await start(await shown())).status).toBe(200);
   });

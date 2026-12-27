@@ -209,7 +209,7 @@ describe('a running core', () => {
       expect(looked).toEqual([]);
       expect((await desk.post('/api/emergency/raise', { kind: 'hold', confirm: true })).status).toBe(200);
       expect((await desk.post('/api/robot/stop-all', {})).status).toBe(200);
-      expect((await desk.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+      expect((await desk.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
       expect(looked).toEqual([]);
     } finally {
       Object.assign(fs, real);
