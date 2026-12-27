@@ -84,6 +84,44 @@ describe('the day as it goes', () => {
     clean(r, f.live.now);
   });
 
+  it('matches carried to the next day wait for its first match time', () => {
+    const plan = fern();
+    const f = facts(plan, 40, 0);
+    f.live.now = Date.parse('2026-11-15T07:30:00-08:00');
+    const r = good(runDay(plan, FRC, { ...f, matches: f.matches.map((m) => (m.started ? { ...m, over: true } : m)) }));
+    expect(say(r.starts[40])).toBe('9:00');
+    clean(r, f.live.now);
+  });
+
+  it('a day later than planned is late by its matches, not by years', () => {
+    const plan = setPlayoffs(fern(), FRC, 'double-8', 0, 0);
+    const f = facts(plan, 0, 0);
+    const shift = 24 * 60 * MIN;
+    f.matches.forEach((m) => Object.assign(m, { started: m.given + shift, over: true }));
+    f.live.now = f.matches.at(-1)!.started! + 10 * MIN;
+    expect(good(runDay(plan, FRC, f)).lateMin).toBeLessThanOrEqual(24 * 60);
+  });
+
+  it('once selection has begun, what stood before it is over, and a lunch still to come waits for its end', () => {
+    const plan = fern((p) => ({ ...p, blocks: [...p.blocks.map((b) => (b.id === 'lunch2' ? { ...b, place: { at: 'time' as const, day: 1, time: '12:00' } } : b)), { id: 'talk', kind: 'own', title: 'Talk', min: 60, place: { at: 'qualEnd' } }] }));
+    const f = facts(plan, 0, 0);
+    f.matches.forEach((m) => Object.assign(m, { started: m.given, over: true }));
+    const end = f.matches.at(-1)!.started! + 10 * MIN;
+    const run = (selection: 'open' | 'final', now: number) => good(runDay(plan, FRC, { ...f, live: { ...f.live, now, selection, ...(selection === 'final' ? { selectionEnd: now } : {}) } }));
+    for (const r of [run('final', end), run('open', end), run('open', Date.parse('2026-11-15T11:55:00-08:00')), run('open', Date.parse('2026-11-15T12:10:00-08:00'))]) clean(r);
+    expect(run('final', end).playoffs[0]!.start).toBeLessThanOrEqual(end + plan.selection!.gapMin * MIN);
+  });
+
+  it('selection a day early takes the playoffs along', () => {
+    const plan = setPlayoffs(fern(), FRC, 'double-8', 1, 1);
+    const f = facts(plan, 0, 0);
+    f.matches.forEach((m, i) => Object.assign(m, { started: f.matches[0]!.given + i * 5 * MIN, over: true }));
+    const now = f.matches.at(-1)!.started! + 30 * MIN;
+    const r = good(runDay(plan, FRC, { ...f, live: { ...f.live, now, selection: 'final', selectionEnd: now } }));
+    expect(r.blocks.filter((b) => b.id === 'selection' || b.id === 'playoffs').map((b) => b.day)).toEqual([0, 0]);
+    clean(r, now);
+  });
+
   it('breaks and awards get shorter only after the fun matches, never under the least, and the rest is a later end', () => {
     const plan = fern((p) => ({ ...p, days: [{ ...p.days[0]!, stop: '17:45' }, p.days[1]!], blocks: [...p.blocks, { id: 'pause', kind: 'break', title: 'Break', min: 15, place: { at: 'time', day: 0, time: '16:00' } }] }));
     const f = facts(plan, 31, 50);
@@ -273,7 +311,8 @@ describe('the day as it goes', () => {
     const f = facts(plan, 31, 50);
     const asked = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
     try {
-      runDay(plan, FRC, f);
+      // A zone that nothing asked for before: known answers are kept.
+      runDay(plan, { ...FRC, timeZone: 'America/Tijuana' }, f);
       expect(asked.mock.calls.length).toBeGreaterThan(0);
       expect(asked.mock.calls.length).toBeLessThan(f.matches.length);
     } finally {

@@ -376,7 +376,7 @@ function blockDay(plan: DayPlan, b: DayBlock, solved: Solved): number | undefine
   return b.place.at === 'selection' ? plan.selection?.day : solved.find((x) => x.id === b.id)?.day;
 }
 
-/** Another day for the playoffs. Selection keeps its distance to them, so there and back changes nothing. */
+/** Another day for the playoffs. Selection keeps its distance to them, as far as there are days before. */
 export function movePlayoffs(plan: DayPlan, s: DaySeason, formatId: string, day: number): DayPlan {
   const apart = plan.playoffs && plan.selection ? plan.playoffs.day - plan.selection.day : 0;
   return moveSelection(plan, s, formatId, day, Math.max(0, day - apart));

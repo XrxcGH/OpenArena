@@ -330,6 +330,40 @@ describe('every day of the event has qualification matches', () => {
     expect(r.days[0]!.roomMin).toBeGreaterThanOrEqual(0);
   });
 
+  it('blocks after a match cost no more matches than their own time', () => {
+    // A break after Q49 would end day 1 late, so Q49 opens day 2.
+    const base = firstDayPlan(FTC, { startDate: '2026-11-14', endDate: '2026-11-15', teams: 33 });
+    const plan = { ...setPlayoffs(base, FTC, null, 0, 0), restMin: 5, days: [{ ...base.days[0]!, first: '08:00', stop: '15:30' }, { ...base.days[1]!, first: '09:00', stop: '18:00' }], blocks: [{ ...base.blocks[0]!, place: { at: 'time' as const, day: 0, time: '12:00' } }, own('Early', 60, { at: 'match', number: 14 }), own('Close', 25, { at: 'qualEnd' }), own('Photo', 30, { at: 'match', number: 43 }), own('Talk', 20, { at: 'match', number: 49 }), own('Pause', 25, { at: 'match', number: 51 })] };
+    const r = solveDay(plan, FTC);
+    expect(r.each).toBe(14);
+    expect(r.days.every((d) => d.matches > 0 && d.roomMin >= 0)).toBe(true);
+    // Two blocks close together: the second goes by the matches that the first one moved.
+    const two = event({ teams: 36, days: [['08:00', '16:00']], lunches: [null], awards: 21, s: FTC, cycle: 360, formatId: 'double-6' });
+    const blocks = [own('Lunch', 60, { at: 'time', day: 0, time: '12:00' }), own('Photo', 25, { at: 'match', number: 17 }), own('Talk', 15, { at: 'match', number: 14 }), own('Clean', 20, { at: 'qualEnd' }), own('Food', 60, { at: 'selection' }), own('Party', 45, { at: 'dayEnd', day: 0 })];
+    expect(solveDay({ ...two, restMin: 20, keepFreeMin: 5, blocks }, FTC).each).toBe(2);
+  });
+
+  it('selection waits for a block that ends after the last match', () => {
+    // It is too long to end before lunch, so it goes after lunch, and so do selection and the playoffs.
+    const base = event({ teams: 50, days: [['08:00', '17:00']], s: FTC, cycle: 360 });
+    for (const number of [30, 33, 35]) {
+      const r = solveDay({ ...base, mostEach: 3, days: [{ ...base.days[0]!, stop: '18:00' }], blocks: [...base.blocks, own('Photo', 55, { at: 'match', number })] }, FTC);
+      const [photo, sel] = ['Photo', 'selection'].map((id) => r.blocks.find((b) => b.id === id)!);
+      expect([r.each, sel!.start >= photo!.end], `after Q${number}`).toEqual([3, true]);
+    }
+  });
+
+  it('shows every block: fun in a lunch after a match, and the end of a day after selection', () => {
+    const base = event({ teams: 48, days: [['09:00', '17:00'], ['09:00', '17:00'], ['09:00', '17:00']] });
+    const blocks = [...base.blocks.map((b, i) => (i === 0 ? { ...b, place: { at: 'match' as const, number: 20 } } : b)), own('Party', 20, { at: 'dayEnd', day: 1 }), own('Clean', 20, { at: 'dayEnd', day: 2 })];
+    const plan = fun({ ...base, blocks }, 'robots', 1, { at: 'lunch', block: base.blocks[0]!.id }, 'mentors');
+    for (const [playoffs, selection] of [[2, 2], [2, 0], [1, 0], [0, 0]] as const) {
+      const p = setPlayoffs(plan, FRC, 'double-8', playoffs, selection);
+      const ids = solveDay(p, FRC).blocks.map((b) => b.id);
+      for (const b of p.blocks) expect(ids.filter((id) => id === b.id), `${b.id}, selection ${selection}, playoffs ${playoffs}`).toHaveLength(1);
+    }
+  });
+
   it('puts the opening before a fixed block that stands there, and names a block after the stop', () => {
     const base = event({ teams: 24, days: [['09:00', '17:00']] });
     const plan = { ...base, blocks: [...base.blocks, own('Doors', 15, { at: 'time', day: 0, time: '08:40' }), own('Opening', 10, { at: 'start', day: 0 }), own('Party', 30, { at: 'time', day: 0, time: '18:00' })] };

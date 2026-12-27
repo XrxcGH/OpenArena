@@ -10,7 +10,7 @@
 import { ulidTime } from '@openarena/event-log';
 import type { OpenArenaState } from '../state.js';
 import { emptyPlayoffs } from '../state.js';
-import { blockSec, cutFun, dayFormat, playoffName, type DayBlock, type DayPlan, type DaySeason } from './day-plan.js';
+import { blockSec, cutFun, dayFormat, playoffName, selectionSec, type DayBlock, type DayPlan, type DaySeason } from './day-plan.js';
 import { byTime, dayAt, dayContext, dayEnds, endBlocks, finishTimes, openingBlocks, putInside, qualificationBlocks, runAfter, type AfterLive, type DayResult, type Span, type TimedBlock } from './day-solve.js';
 import { bracketView } from './playoffs.js';
 
@@ -93,6 +93,8 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
     const given = facts.matches.find((m) => m.number === number)?.given;
     return [b, Math.max(number, ...facts.matches.filter((m) => m.given === given).map((m) => m.number))];
   }));
+  const last = facts.matches[facts.matches.length - 1];
+  const gone = afterMatch.filter((b) => b.place.at === 'match' && b.place.number >= (last?.number ?? 0));
   const around: TimedBlock[] = [];
   const fieldFree = new Map<string, number>();
   const rested = new Map<string, number>();
@@ -102,6 +104,8 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
   const clear = new Map<number, number>();
   /** The same for matches alone. */
   const played = new Map<number, number>();
+  /** The end of the last block after a match, by day. */
+  const behind = new Map<number, number>();
   /** Where the blocks went, by day. */
   const placed: Span[][] = plan.days.map(() => []);
   let prev: { start: number; given: number } | null = null;
@@ -118,6 +122,7 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
     if (o.block.kind === 'lunch') putInside(c, around, o.block, start, o.day);
     todo.splice(todo.indexOf(o), 1);
     placed[o.day]!.push({ from: start, to: end });
+    if (!o.fixed) behind.set(o.day, end);
     clear.set(o.day, end);
     return end;
   };
@@ -148,6 +153,8 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
     } else {
       t = Math.max(m.given, now, fieldFree.get(m.fieldId) ?? -Infinity, ...m.teams.map((x) => rested.get(x) ?? -Infinity));
       if (prev) t = Math.max(t, prev.start + Math.min(spacingMs, Math.max(0, m.given - prev.given)));
+      // Carried to another day, it waits for the first match time there, unless play runs on past midnight.
+      if (dayAt(c, m.given) < dayAt(c, t) && !(prev && t - prev.start < 60 * MIN)) t = Math.max(t, c.first[dayAt(c, t)]!);
       for (;;) {
         const day = dayAt(c, t);
         const o = todo.find((x) => x.day < day || (x.day === day && x.from < t + c.busyMs - 1));
@@ -173,7 +180,7 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
     starts[i] = t;
     prev = { start: t, given: m.given };
     // Blocks that follow a match hold the next one. They go after a block at a clock time that is in the way, as in the plan.
-    for (const b of afterMatch.filter((x) => follows.get(x) === m.number && i < facts.matches.length - 1)) {
+    for (const b of afterMatch.filter((x) => follows.get(x) === m.number && !gone.includes(x))) {
       const ms = blockSec(plan, b, s) * 1000;
       let from = clear.get(day)!;
       for (const o of todo) if (o.day === day && from + ms > o.from && from < o.to) from = o.to;
@@ -181,15 +188,19 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
       todo.splice(before < 0 ? todo.length : before, 0, { block: b, day, fixed: false, from, to: from + ms });
     }
   }
-  const last = facts.matches[facts.matches.length - 1];
-  const gone = afterMatch.filter((b) => b.place.at === 'match' && b.place.number >= (last?.number ?? 0));
-  // Matches carried to a later day, or a selection still to come there, take everything after them along.
+  // Matches carried to a later day, or a selection still to come there, take everything after them along. A selection that has begun is on its own day.
   const { live } = facts;
-  const selecting = !plan.selection ? 0 : live.selection !== 'final' ? dayAt(c, now) : live.selectionEnd ? dayAt(c, live.selectionEnd) : 0;
-  const qDay = Math.max(plan.selection?.day ?? plan.days.length - 1, selecting, ...played.keys());
+  const selecting = !plan.selection ? 0 : dayAt(c, live.selectionEnd ?? now);
+  const qDay = Math.max(plan.selection && live.selection !== 'none' ? 0 : (plan.selection?.day ?? plan.days.length - 1), selecting, ...played.keys());
   const hasMatches = played.has(qDay);
-  // A day whose matches ran on past its own end carries the rest with it.
-  const from = played.get(qDay) ?? Math.max(c.first[qDay]!, dayAt(c, now) >= qDay ? now : -Infinity);
+  // Selection has begun: the blocks after a match are over, and one at a clock time is over once it was held.
+  if (live.selection !== 'none') {
+    const t = live.selectionEnd ?? now;
+    for (const o of todo.filter((x) => !x.fixed)) place(o, Math.max(startOf(o), t));
+    begun(t, t);
+    const format = live.selection === 'open' && dayFormat(plan, s);
+    if (format) clear.set(qDay, Math.max(clear.get(qDay) ?? -Infinity, now + selectionSec(format.alliances, plan.selection!.pickSec, s.event?.breakSec) * 1000));
+  }
   // A playoff match can start in a block too.
   for (const t of Object.values(facts.live.played).sort((a, b) => a - b)) {
     begun(t, t);
@@ -197,12 +208,15 @@ export function runDay(plan: DayPlan, s: DaySeason, facts: DayFacts): DayRun | {
     clear.set(day, Math.max(clear.get(day) ?? -Infinity, t + c.busyMs));
   }
   while (todo.length > 0) place(todo[0]!);
+  // A day whose matches ran on past its own end carries the rest with it.
+  const from = Math.max(played.get(qDay) ?? Math.max(c.first[qDay]!, dayAt(c, now) >= qDay ? now : -Infinity), behind.get(qDay) ?? -Infinity);
   const after = runAfter(c, from, hasMatches, placed, gone, live, qDay);
   const today = dayAt(c, now);
   // With every qualification match played, the day's end against the same day on time says how late it is.
   if (next && last && today >= qDay) {
-    const onTime = runAfter(c, last.given + c.busyMs, true, c.fixed, gone);
-    late = (after.ends.get(today) ?? 0) - (onTime.ends.get(today) ?? 0);
+    const onTime = runAfter(c, last.given + c.busyMs, true, c.fixed, gone).ends.get(today);
+    // On a day where nothing was to end, the last match says it.
+    if (onTime !== undefined) late = (after.ends.get(today) ?? 0) - onTime;
   }
   around.push(...openingBlocks(c), ...after.blocks);
   for (let day = 0; day < qDay; day += 1) {

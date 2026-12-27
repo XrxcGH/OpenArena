@@ -572,10 +572,11 @@ export class Engine {
     const left = level === 'qualification' ? this.state.teams.order.filter((t) => !plays.has(t) && !gone.includes(t)) : [];
     if (left.length > 0) {
       const named = left.length > 8 ? `${left.slice(0, 8).join(', ')} and ${left.length - 8} more` : left.join(', ');
-      return refuse(`${left.length === 1 ? `Team ${named} is` : `Teams ${named} are`} on the team list but not in this schedule. ${draft.dayPlan ? `Go to Questions on Day plan, press "Use the ${this.state.teams.order.length} in the team list", then press "Make the schedule".` : 'Press "Make the schedule" again, then publish the new one.'}`);
+      return refuse(`${left.length === 1 ? `Team ${named} is` : `Teams ${named} are`} on the team list but not in this schedule. ${draft.dayPlan || this.state.schedule.day?.draftId === input.draftId ? `Go to Questions on Day plan, press "Use the ${this.state.teams.order.length} in the team list", then press "Make the schedule".` : 'Press "Make the schedule" again, then publish the new one.'}`);
     }
     const failed = quality.filter((q) => !q.passed);
-    const differs = draft.differs ?? [];
+    // A draft of an older version did not note where it goes another way.
+    const differs = draft.differs ?? (level === 'qualification' && !was ? draftDiffers(draft, now) : []);
     if (failed.length + differs.length > 0 && input.acceptFailedChecks !== true) {
       return refuse(failed.length > 0 ? 'Some quality checks did not pass. Read them, then publish anyway or generate again with a new seed.' : 'This schedule does not follow the Event page. Read why, then publish anyway or make it again.', 409, [...differs, ...failed.map((q) => q.says)]);
     }

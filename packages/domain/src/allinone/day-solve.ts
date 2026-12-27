@@ -10,7 +10,7 @@
  * spare time, and would use the time the playoffs need.
  */
 
-import type { FitSplit, ScheduleDay } from '../schedule.js';
+import type { FitSplit, ScheduleDay, ScheduleFitInput } from '../schedule.js';
 import { blockSec, breakContentSec, dayFormat, funCount, funInLunchSec, officialBreaks, playoffName, playoffTimes, playoffsLongerSec, plannedPlayoffs, selectionSec, setFunCount, cutFun, type DayBlock, type DayPlace, type DayPlan, type DaySeason, type FunWho, type PlayoffLive, type PlayoffTime } from './day-plan.js';
 import { Clock, MOST_MATCHES_PER_TEAM, planScheduleFit } from './schedule-fit.js';
 
@@ -160,7 +160,7 @@ export interface After {
  * Runs everything after the last qualification match forward from when its
  * field is clear. `spans` are the blocks at clock times that are still to
  * come. `extra` are blocks whose match is gone, which go first. `onDay`: the
- * day it is, when qualification ran on into a later one than planned.
+ * day it is, when it all goes on another one than planned.
  */
 export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans: ReadonlyArray<readonly Span[]>, extra: readonly DayBlock[] = [], live?: AfterLive, onDay = qualDay(c.plan)): After {
   const { plan, s } = c;
@@ -198,17 +198,22 @@ export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans
     const last = blocks[blocks.length - 1]!;
     if (live && live.selection !== 'none') {
       // It started earlier than worked out, or it runs on.
+      const ms = last.end - last.start;
       last.start = Math.min(last.start, live.selectionEnd ?? live.now);
-      last.end = t = live.selection === 'open' ? Math.max(t, live.now) : (live.selectionEnd ?? Math.min(t, live.now));
+      last.end = t = live.selection === 'open' ? Math.max(last.start + ms, live.now) : (live.selectionEnd ?? Math.min(t, live.now));
       ends.set(day, t);
+      // What stood before it is over.
+      for (const b of blocks) if (b !== last) [b.start, b.end] = [Math.min(b.start, last.start), Math.min(b.end, last.start)];
     }
     const between = at(plan, 'selection');
     for (const b of between) putBlock(b);
-    const sameDay = plan.playoffs.day <= day;
+    // Selection a day early takes the playoffs along.
+    const playoffDay = plan.playoffs.day - Math.max(0, sel.day - day);
+    const sameDay = playoffDay <= day;
     if (sameDay && between.length === 0) t += sel.gapMin * MIN;
     for (const b of at(plan, 'dayEnd', day)) if (!sameDay) putBlock(b);
     if (!sameDay) {
-      day = plan.playoffs.day;
+      day = playoffDay;
       t = c.first[day]!;
     }
     playoffs = playoffTimes(plan, s, Math.max(t, day === plan.playoffs.day ? time(day, plan.playoffs.at) : -Infinity), spans[day], live);
@@ -234,6 +239,8 @@ export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans
   const closing = plan.awards.filter((a) => a.before === null || !playoffs.some((m) => m.id === a.before));
   if (closing.length > 0) put('awards', 'awards', plan.playoffs ? 'Closing awards' : 'Awards', closing.reduce((sum, a) => sum + a.min * MIN, 0), plan.awardsAt ? { fixed: true } : {}, time(day, plan.awardsAt));
   for (const b of last) if (b.kind === 'packUp') putBlock(b);
+  // The days between selection and the playoffs, and the ones after them, have end blocks of their own.
+  for (let d = onDay + 1; d < plan.days.length; d += 1) if (d !== day) blocks.push(...endBlocks(c, d, c.first[d]!, spans[d] ?? []));
   return { blocks, playoffs, ends };
 }
 
@@ -325,8 +332,8 @@ function solveKeeping(c: DayContext, keepMin: number): { each: number; layout: L
       return { firstMatchAt: c.clock.write(c.first[day]!), endBy: c.clock.write(end), breaks: spans.map((b) => ({ kind: b.lunch ? 'lunch' : 'break', label: b.label, startsAt: c.clock.write(b.from), endsAt: c.clock.write(b.to) })) };
     });
   const teams = Array.from({ length: plan.teams }, (_, i) => String(i + 1));
-  const fit = (list: ScheduleDay[], most: number, split?: FitSplit) =>
-    planScheduleFit({ ...(split ? { split } : {}), level: 'qualification', teams, days: list, fieldIds: s.fieldIds, cycleTimeSec: plan.cycleSec, matchSec: s.matchSec, resetSec: s.resetSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: most, timeZone: s.timeZone, seed: 'plan' }, s.shape);
+  const fit = (list: ScheduleDay[], most: number, keep: Pick<ScheduleFitInput, 'split' | 'upTo'> = {}) =>
+    planScheduleFit({ ...keep, level: 'qualification', teams, days: list, fieldIds: s.fieldIds, cycleTimeSec: plan.cycleSec, matchSec: s.matchSec, resetSec: s.resetSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: most, timeZone: s.timeZone, seed: 'plan' }, s.shape);
   /** The blocks after a match, right behind it, around what stands there. */
   const behind = (starts: readonly number[]): TimedBlock[] => {
     const added: TimedBlock[] = [];
@@ -340,36 +347,64 @@ function solveKeeping(c: DayContext, keepMin: number): { each: number; layout: L
     return added;
   };
 
+  /** The days before the last one end in time too, with the blocks after their matches. Pack up may run past the stop. */
+  const earlyInTime = (starts: readonly number[], added: readonly TimedBlock[]): boolean =>
+    early.every(({ day }) => {
+      const own = added.filter((b) => b.day === day);
+      if (own.length === 0) return true;
+      const off = Math.max(...starts.filter((t) => dayAt(c, t) === day).map((t) => t + c.busyMs));
+      const spans = [...c.fixed[day]!, ...own.map((b) => ({ from: b.start, to: b.end }))];
+      return [...own, ...endBlocks(c, day, off, spans)].every((b) => b.kind === 'packUp' || roomMin(c.stop[day]!, b.end) >= keepMin);
+    });
+
   const layout = (each: number, lastEnd: number | null, gone: readonly DayBlock[]): Layout | null => {
     const splits = new Map<string, FitSplit>();
     /** Each block moves the matches behind it, and with them the match the next block follows. So again until all stand still. */
-    const settle = (split?: FitSplit): Layout | null => {
+    const settle = (keep: Pick<ScheduleFitInput, 'split' | 'upTo'> = {}): Layout | null => {
       let added: TimedBlock[] = [];
-      for (let round = 0; round < atEnd.length + 5; round += 1) {
+      for (let round = 0; round < 2 * atEnd.length + 5; round += 1) {
         const list = fitDays(lastEnd, added);
-        const r = fit(list, each, split);
+        const r = fit(list, each, keep);
         if (!r.ok || r.plan.facts.matchesPerTeam < each) return null;
         const starts = r.plan.timing.starts.map((t) => Date.parse(t));
         const next = behind(starts);
-        if (next.length !== added.length || next.some((b, i) => b.start !== added[i]!.start)) {
+        const moved = next.findIndex((b, i) => b.start !== added[i]?.start);
+        if (moved >= 0) {
+          // The blocks behind that one wait: they go by the matches it moves.
           splits.set(JSON.stringify(r.plan.split), r.plan.split);
-          added = next;
+          added = next.slice(0, moved + 1);
           continue;
         }
         const off = Math.max(...starts) + c.busyMs;
         const today = dayAt(c, off) === last;
-        const after = runAfter(c, today ? off : c.first[last]!, today, c.fixed, gone);
-        return onTime(after) ? { starts, surrogates: r.plan.facts.surrogates, after, added, fitDays: list, ...(split ? { split } : {}) } : null;
+        // A block behind the last match but one can end after the last.
+        const over = Math.max(off, ...added.filter((b) => b.day === last).map((b) => b.end));
+        const after = runAfter(c, today ? over : c.first[last]!, today, c.fixed, gone);
+        return onTime(after) && earlyInTime(starts, added) ? { starts, surrogates: r.plan.facts.surrogates, after, added, fitDays: list, ...(keep.split || keep.upTo ? { split: r.plan.split } : {}) } : null;
       }
       return null;
     };
     const found = settle();
     if (found) return found;
     // A block can move the share of each day too, and that the block, for ever. Then one of those shares stays.
-    for (const split of [...splits.values()]) {
-      const kept = settle(split);
+    for (const split of splits.values()) {
+      const kept = settle({ split });
       if (kept) return kept;
     }
+    // Or a day ends right before the match of a block, or right after it: then the block takes no time from the matches there.
+    const matches = Math.ceil((plan.teams * each) / s.perMatch);
+    for (let days = 1; days < daysTo(lastEnd).length; days += 1)
+      for (const upTo of new Set(atEnd.flatMap((b) => [numberOf(b) - 1, numberOf(b)]))) {
+        const kept = upTo > 0 && upTo < matches ? settle({ upTo: { days, matches: upTo } }) : null;
+        if (kept) return kept;
+      }
+    // Or the waits that mix the teams took the time a block needs: then fewer of them, and at last none.
+    for (const { perDay, pauseEvery } of splits.values())
+      for (let every = pauseEvery; every > 0; ) {
+        every = 2 * every < matches ? 2 * every : 0;
+        const kept = settle({ split: { perDay, pauseEvery: every } });
+        if (kept) return kept;
+      }
     return null;
   };
   const most = fit(fitDays(endBy, []), plan.mostEach ?? MOST_MATCHES_PER_TEAM);
@@ -524,6 +559,7 @@ export function solveDay(plan: DayPlan, s: DaySeason, extraMin: readonly number[
   });
   if (layout) {
     around.push(...layout.added, ...layout.after.blocks);
+    for (const b of layout.added) if (b.kind === 'lunch') putInside(c, around, plan.blocks.find((x) => x.id === b.id)!, b.start, b.day);
     for (let day = 0; day < qualDay(plan); day += 1) {
       const from = Math.max(c.first[day]!, ...layout.starts.filter((x) => dayAt(c, x) === day).map((x) => x + c.busyMs));
       around.push(...endBlocks(c, day, from, [...c.fixed[day]!, ...layout.added.filter((x) => x.day === day).map((x) => ({ from: x.start, to: x.end }))]));

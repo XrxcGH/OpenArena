@@ -415,11 +415,10 @@ export function* searchSlots(L: Layout, remaining: Int32Array, rand: () => numbe
   const search = new Search(L, L.strict && sides === 2 ? evenSides(L, dealt) : dealt);
   const steps = iterations ?? Math.min(3_000_000, 50_000 + matchCount * perMatch * 6_000);
   const best = yield* improve(search, steps, rand);
-  // A strict search already keeps sides even; turning whole matches around could undo that.
-  if (L.strict && sides === 2) return best;
-  const turned = balanceSides(L, best);
+  // A strict search all but always has the sides even by now.
+  const turned = L.strict && sides === 2 ? best : balanceSides(L, best);
   if (sides !== 2 || !lopsided(L, turned)) return turned;
-  // Turning whole matches was not enough. Even sides are always possible, so the search goes on from there and keeps them.
+  // That was not enough. Even sides are always possible, so the search goes on from there and keeps them.
   const even: Layout = { ...L, strict: true, evenSides: true };
   const had = tooOften(new Search(even, turned.slice()));
   let least = had === 0 ? turned : null;

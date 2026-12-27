@@ -158,7 +158,8 @@ export class Day {
     const { drafts, day: saved } = this.d.state().schedule;
     const draft = typeof draftId === 'string' ? drafts[draftId] : undefined;
     const season = this.#season();
-    if (!draft?.dayPlan || !saved || this.#published() || 'ok' in season) return null;
+    // A draft of an older version does not say it came from the plan, but the plan still names it.
+    if (!draft || !saved || !(draft.dayPlan || saved.draftId === draftId) || this.#published() || 'ok' in season) return null;
     const { starts } = solveDay(followSettings(saved.plan, season), season);
     const same = starts.length === draft.matches.length && draft.matches.every((m, i) => Date.parse(m.scheduledStart) === starts[i]);
     return same ? null : refuse('The day plan gives other match times now than when this schedule was made. Look at Day plan, then press "Make the schedule" again.');

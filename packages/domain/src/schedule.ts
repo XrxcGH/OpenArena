@@ -74,6 +74,8 @@ export interface ScheduleFitInput {
   takeTurns?: boolean;
   /** The split to keep. Without it each day gets its share. */
   split?: FitSplit;
+  /** The first so many days hold just so many matches; the shares go by time on both sides of that. */
+  upTo?: { days: number; matches: number };
   /** IANA zone for local times and for the times written out. */
   timeZone?: string;
   seed: string;

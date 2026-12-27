@@ -60,6 +60,10 @@ describe('what stops a schedule on its way out', () => {
     expect(typed.differs).toEqual(lines);
     const first = await publish(typed.draftId, false);
     expect([first.status, first.body.problems.slice(0, 2)]).toEqual([409, lines]);
+    // A draft of an older version did not note either.
+    delete typed.differs;
+    delete typed.madeWith;
+    expect((await publish(typed.draftId, false)).body.problems?.slice(0, 2)).toEqual(lines);
   }, 60_000);
 
   it('gives the day plan new matches for each team and rest from the Event page', async () => {
@@ -88,8 +92,12 @@ describe('what stops a schedule on its way out', () => {
     await rules({ 'selection.pickSec1': 180, 'selection.pickSec2': 180 });
     expect(day().draftId).toBe(draftId);
     expect(solveDay(followSettings(day().plan, season()), season()).starts).not.toEqual(before);
-    for (const r of [await admin.post('/api/day/publish', { rev: day().rev, acceptFailedChecks: true }), await publish(draftId!, true)]) {
-      expect([r.status, r.body.says]).toEqual([409, 'The day plan gives other match times now than when this schedule was made. Look at Day plan, then press "Make the schedule" again.']);
+    const draft = core.state().schedule.drafts[draftId!]!;
+    for (const from of ['this version', 'an older one, which did not note where a draft came from']) {
+      if (from !== 'this version') delete draft.dayPlan;
+      for (const r of [await admin.post('/api/day/publish', { rev: day().rev, acceptFailedChecks: true }), await publish(draftId!, true)]) {
+        expect([r.status, r.body.says], from).toEqual([409, 'The day plan gives other match times now than when this schedule was made. Look at Day plan, then press "Make the schedule" again.']);
+      }
     }
   });
 

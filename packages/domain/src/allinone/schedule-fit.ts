@@ -58,28 +58,47 @@ interface DayPlan {
 // Times
 // ---------------------------------------------------------------------------
 
+interface Zone {
+  format: Intl.DateTimeFormat;
+  /** Offsets asked before, by quarter of an hour: clocks change on one. A plan asks for the same times hundreds of times. */
+  known: Map<number, number>;
+}
+const zones = new Map<string, Zone>();
+
 /** Minutes a zone is ahead of UTC at an instant. */
-function offsetIn(format: Intl.DateTimeFormat, ms: number): number {
+function offsetIn(zone: Zone, ms: number): number {
+  const quarter = Math.floor(ms / 900_000);
+  const known = zone.known.get(quarter);
+  if (known !== undefined) return known;
+  if (zone.known.size > 5000) zone.known.clear();
+  const offset = readOffset(zone.format, ms);
+  zone.known.set(quarter, offset);
+  return offset;
+}
+
+function readOffset(format: Intl.DateTimeFormat, ms: number): number {
   const p = Object.fromEntries(format.formatToParts(new Date(ms)).map((x) => [x.type, Number(x.value)]));
   const wall = Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!);
   return Math.round((wall - Math.floor(ms / 1000) * 1000) / 60_000);
 }
 
-function zoneFormat(timeZone: string): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+function zoneOf(timeZone: string): Zone {
+  let zone = zones.get(timeZone);
+  if (!zone) zones.set(timeZone, (zone = { format: new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }), known: new Map() }));
+  return zone;
 }
 
 /** Reads and writes times in the event's zone (this computer's when none is set), across clock changes. */
 export class Clock {
-  readonly #format: Intl.DateTimeFormat;
+  readonly #zone: Zone;
 
   constructor(timeZone: string | undefined) {
-    this.#format = zoneFormat(timeZone && isValidTimeZone(timeZone) ? timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone);
+    this.#zone = zoneOf(timeZone && isValidTimeZone(timeZone) ? timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone);
   }
 
   write(ms: number): string {
     const whole = Math.round(ms);
-    return formatAt(new Date(whole), offsetIn(this.#format, whole));
+    return formatAt(new Date(whole), offsetIn(this.#zone, whole));
   }
 
   /** "9:05 AM", in the event's zone. */
@@ -101,8 +120,8 @@ export class Clock {
     }
     // The offset the day before and the day after: when a clock change falls between, only the right one fits.
     for (const near of [wall - DAY_MS, wall + DAY_MS]) {
-      const ms = wall - offsetIn(this.#format, near) * 60_000;
-      if (ms + offsetIn(this.#format, ms) * 60_000 === wall) return { ms };
+      const ms = wall - offsetIn(this.#zone, near) * 60_000;
+      if (ms + offsetIn(this.#zone, ms) * 60_000 === wall) return { ms };
     }
     return { problem: `${what} does not exist that day, because the clocks change. Pick another time.` };
   }
@@ -419,6 +438,8 @@ export function offeredCycleSec(input: ScheduleFitInput, shape: ScheduleShape): 
   return Math.max(input.cycleTimeSec, Math.floor(longest / 60) * 60);
 }
 
+const NO_SPLIT = 'The matches do not fit in the days as they are split.';
+
 /** Works out the start times and the matches per team. Quick: it deals no teams. */
 export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): FitPlanResult {
   const clock = new Clock(input.timeZone);
@@ -471,9 +492,12 @@ export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): 
   }
 
   const holds = plans.map((_, day) => all.day.filter((d) => d === day).length);
-  const share = input.split?.perDay ?? shareOut(holds, matches);
+  const { upTo } = input;
+  const parts: Array<[number[], number]> = upTo ? [[holds.slice(0, upTo.days), upTo.matches], [holds.slice(upTo.days), matches - upTo.matches]] : [[holds, matches]];
+  if (parts.some(([hold, n]) => n < 0 || n > hold.reduce((sum, h) => sum + h, 0))) return { ok: false, problems: [NO_SPLIT] };
+  const share = input.split?.perDay ?? parts.flatMap(([hold, n]) => shareOut(hold, n));
   const early = startTimes(stretches, pace, matches, input.split?.pauseEvery, share);
-  if (early.at.length < matches) return { ok: false, problems: ['The matches do not fit in the days as they are split.'] };
+  if (early.at.length < matches) return { ok: false, problems: [NO_SPLIT] };
   const mixed = input.split ? { starts: early, every: input.split.pauseEvery, tight: false } : mixTeams(stretches, pace, early, share);
   const at = mixed.starts.at;
   const fieldBusySec = pace.busyMs / 1000;
@@ -557,9 +581,10 @@ export function draftDiffers(draft: Pick<ScheduleDraft, 'request' | 'fit' | 'qua
   const out: string[] = [];
   // Fewer because the time ran out is no choice of anybody.
   if (each !== set.matchesPerTeam && !(each < set.matchesPerTeam && fit && draft.fit?.stoppedBy !== 'limit')) out.push(differsWords.matches(each, set.matchesPerTeam));
-  const rest = fit ? fit.turnaroundMin : draft.quality.find((q) => q.rule === 'minTurnaround')?.worst;
-  // With no rest typed for a hand-made schedule, more rest than asked for is no difference.
-  if (rest !== undefined && (fit ? rest !== set.restMin : rest < set.restMin)) out.push(differsWords.rest(rest, set.restMin));
+  const typed = fit?.turnaroundMin;
+  const rest = typed ?? draft.quality.find((q) => q.rule === 'minTurnaround')?.worst;
+  // With no minutes of rest typed, more rest than asked for is no difference.
+  if (rest !== undefined && (typed !== undefined ? rest !== set.restMin : rest < set.restMin)) out.push(differsWords.rest(rest, set.restMin));
   return out;
 }
 
