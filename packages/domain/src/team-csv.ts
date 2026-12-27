@@ -23,14 +23,21 @@ function separatorOf(csv: string): string {
 
 /**
  * Whether a comma in a name may have moved the rest of a row one column on, which a spare column would hide. The row
- * then has another number of values than the first line, or a value behind the name has a space before it and the name
- * has none. A name in quotes is whole.
+ * then has another number of values than the first line and than `usual`, or a value behind the name has a space before
+ * it and the name has none. A name in quotes is whole.
  */
-function mayBeCut(raw: readonly string[], inQuotes: readonly boolean[], header: ReadonlyArray<keyof Team | undefined>): boolean {
+function mayBeCut(raw: readonly string[], inQuotes: readonly boolean[], header: ReadonlyArray<keyof Team | undefined>, usual: number): boolean {
   const name = header.indexOf('displayName');
   const behind = raw.slice(name + 1).filter((c) => c.trim() !== '');
   if (name < 0 || inQuotes[name] || behind.length === 0) return false;
-  return raw.length !== header.length || (/^\s/.test(behind[0]!) && /^\S/.test(raw[name]!));
+  return (raw.length !== header.length && raw.length !== usual) || (/^\s/.test(behind[0]!) && /^\S/.test(raw[name]!));
+}
+
+/** How many values most lines have, at least three of them: a program may leave the last empty columns out of every line. */
+function usualLength(lengths: readonly number[]): number {
+  const most = [...lengths].sort((a, b) => a - b)[Math.floor(lengths.length / 2)] ?? 0;
+  const same = lengths.filter((n) => n === most).length;
+  return same >= 3 && same > lengths.length / 2 ? most : 0;
 }
 
 /**
@@ -58,12 +65,13 @@ export function parseTeamsCsv(csv: string, programId: string, numberPattern: str
   if (rest.length === 0) return none('The file names the columns and has no teams, so nothing was imported.');
   const teams: Team[] = [];
   const problems: string[] = [];
+  const usual = usualLength(rest.map((r) => r.raw.length));
   for (const { line, raw, inQuotes, cells } of rest) {
     if (cells.slice(header.length).some((c) => c !== '')) {
       problems.push(`Line ${line} has more values than columns: ${cells.map((c) => `"${c}"`).join(', ')}. Put a name with a comma in quotes, such as "Smith, Jones and Co".`);
       continue;
     }
-    if (separator === ',' && mayBeCut(raw, inQuotes, header)) {
+    if (separator === ',' && mayBeCut(raw, inQuotes, header, usual)) {
       problems.push(`Line ${line} may have a comma inside a name: ${cells.map((c) => `"${c}"`).join(', ')}. Put a name with a comma in quotes, such as "Smith, Jones and Co". If these are separate values, use as many commas as the first line and no space after them.`);
       continue;
     }

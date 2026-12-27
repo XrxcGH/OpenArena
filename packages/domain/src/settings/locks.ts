@@ -159,8 +159,8 @@ export function datesSay(state: OpenArenaState, was: When, next: When): string |
   if (out.length > 0) {
     const last = out[out.length - 1]!;
     says.push(`${out.length === 1 ? '1 published match is' : `${out.length} published matches are`} on ${out[0]}${last === out[0] ? '' : ` to ${last}`}, outside the new dates. ${out.length === 1 ? 'It keeps its time' : 'They keep their times'}.`);
-  } else if (!zone) says.push(one ? 'The published match keeps its date and time.' : `All ${matches.length} published matches keep their dates and times.`);
-  return says.join(' ');
+  }
+  return says.length > 0 ? says.join(' ') : null;
 }
 
 /** The starts that keep every match at its time on the clock, and so on paper, when the event gets another time zone. Practice matches have no printed time. */

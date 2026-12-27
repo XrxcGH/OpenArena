@@ -61,6 +61,8 @@ interface Question {
   id: string;
   change?: RecountChange;
   reason?: string;
+  /** The rank changes a yes to a recount was for. */
+  ranks?: string;
 }
 interface AgreeLine extends Question {
   section: typeof AGREE;
@@ -117,7 +119,7 @@ function follow(asked: Asked, ev: AnyEnvelope): void {
   }
   if (data.section === LOSS_SECTION && data.action === 'lost') return close('lostResults');
   if (data.section !== AGREE) return;
-  const { action, kind, id, who, how, device, change, reason } = data as unknown as AgreeLine;
+  const { action, kind, id, who, how, device, change, reason, ranks } = data as unknown as AgreeLine;
   if (action === 'no') {
     open.delete(kind);
     noes.set(kind, { at: ev.at, who });
@@ -125,7 +127,7 @@ function follow(asked: Asked, ev: AnyEnvelope): void {
   }
   const before = open.get(kind);
   noes.delete(kind);
-  open.set(kind, { kind, id, ...(change ? { change } : {}), ...(reason ? { reason } : {}), yes: { ...(before?.id === id ? before.yes : {}), [who]: { at: ev.at, how, device } } });
+  open.set(kind, { kind, id, ...(change ? { change } : {}), ...(reason ? { reason } : {}), ...(ranks ? { ranks } : {}), yes: { ...(before?.id === id ? before.yes : {}), [who]: { at: ev.at, how, device } } });
 }
 
 export class TwoYes {
@@ -158,6 +160,8 @@ export class TwoYes {
   #yes(q: Question): Yeses {
     const open = this.#asks().open.get(q.kind);
     if (open?.id !== q.id) return {};
+    // A result since then may move other teams than the ones that were read.
+    if (open.ranks !== undefined && open.ranks !== this.#ranks(open)) return {};
     return Object.fromEntries(Object.entries(open.yes).filter(([, y]) => yesLives(y, this.d.now())));
   }
 
@@ -195,6 +199,11 @@ export class TwoYes {
     const after = qualificationStandings(engine.state, plan.results, packWithRules(engine.seasonPack()!, plan.rules, plan.tier), engine.eventKey());
     const rank = new Map(after.rows.map((r) => [r.team, r.rank]));
     return now.filter((r) => rank.get(r.team) !== r.rank).map((r) => ({ team: r.team, from: r.rank, to: rank.get(r.team)! }));
+  }
+
+  #ranks(q: Question): string | undefined {
+    const plan = q.change && this.#plan(q.change);
+    return plan ? idOf(this.#moves(plan)) : undefined;
   }
 
   choices(): RecountChoice[] {
@@ -286,7 +295,8 @@ export class TwoYes {
     const yes = this.#yes(q);
     const other = who === 'eventLead' ? yes.headReferee : yes.eventLead;
     if (!other) {
-      this.#write({ action: 'yes', ...q, who, how: mine.how, device }, who === 'eventLead' ? 'admin' : 'headReferee');
+      const ranks = this.#ranks(q);
+      this.#write({ action: 'yes', ...q, ...(ranks ? { ranks } : {}), who, how: mine.how, device }, who === 'eventLead' ? 'admin' : 'headReferee');
       return done({ decided: false, says: `The ${WHO[who]} said yes. Now the ${WHO[who === 'eventLead' ? 'headReferee' : 'eventLead']}.` });
     }
     const both = who === 'eventLead' ? { eventLead: mine, headReferee: other } : { eventLead: other, headReferee: mine };

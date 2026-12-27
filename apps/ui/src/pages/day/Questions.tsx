@@ -1,6 +1,6 @@
 /** The six questions. The result shows from the first answer. */
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { MOST_MATCHES_PER_TEAM, awardPlaces, eventFormat, formatForTeams, funCount, lunchOf, movePlayoffs, moveSelection, placeAwards, placeFunAgain, setDayCount, setFunCount, setPlayoffs, type DayPlan, type DaySeason, type TimedBlock } from '@openarena/domain';
 import { Choices, OnOff, Step, TimeBox } from './parts.js';
 
@@ -25,6 +25,16 @@ const Box = ({ name, children }: { name: string; children: ReactNode }) => (
 
 export function Questions({ plan, season: s, solved, each, listed, empty, badDay, locked, change, onEvent }: { plan: DayPlan; season: DaySeason; /** Where the blocks fall, and how many matches each team gets. */ solved: readonly TimedBlock[]; each: number; listed: number; empty: boolean; badDay: number | null; locked: boolean; change: Change; onEvent: () => void }) {
   const [more, setMore] = useState(false);
+  /** What "None" took out, so choosing a day again brings it back. */
+  const without = useRef<Pick<DayPlan, 'selection' | 'playoffs'> | null>(null);
+  const playoffs = (d: number) => {
+    if (d < 0) {
+      if (plan.playoffs) without.current = { selection: plan.selection, playoffs: plan.playoffs };
+      return change('Playoffs', setPlayoffs(plan, s, null, 0, 0));
+    }
+    const from = plan.playoffs ? plan : { ...plan, ...without.current };
+    change('Playoffs', movePlayoffs(from, s, from.playoffs?.formatId ?? eventFormat(plan.teams, s)?.id ?? s.formats[0]!.id, d));
+  };
   const days = plan.days.length;
   const official = formatForTeams(plan.teams, s);
   const format = s.formats.find((f) => f.id === plan.playoffs?.formatId);
@@ -146,7 +156,7 @@ export function Questions({ plan, season: s, solved, each, listed, empty, badDay
           items={[...plan.days.map((_, i): [number, string] => [i, days === 1 ? 'Yes' : i === days - 1 ? 'Last day' : `Day ${i + 1}`]).reverse(), [-1, 'None']]}
           value={empty ? null : (plan.playoffs?.day ?? -1)}
           disabled={off || s.formats.length === 0}
-          onChange={(d) => change('Playoffs', d < 0 ? setPlayoffs(plan, s, null, 0, 0) : movePlayoffs(plan, s, plan.playoffs?.formatId ?? eventFormat(plan.teams, s)?.id ?? s.formats[0]!.id, d))}
+          onChange={playoffs}
         />
         {plan.playoffs && plan.selection && !empty ? (
           <>
