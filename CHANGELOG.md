@@ -2,6 +2,10 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## Unreleased
+
+- **No answer at the desk**: when OpenArena does not answer a press, the button comes back after about 10 seconds, or 15 for a press that also writes a backup. The desk says that it is not known whether it worked and to look first. It never sends the press again by itself. Slow work, such as making a schedule or a backup, still takes the time it needs.
+
 ## 0.1.0-beta.12
 
 Released 2026-12-27. A large release: a day plan, tablets for the referee crew, alliance selection step by step, new screens, a second desk, and updates that install by themselves.

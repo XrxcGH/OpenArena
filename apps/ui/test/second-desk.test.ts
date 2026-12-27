@@ -334,6 +334,29 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
     expect(await page.run('document.body.innerText')).not.toContain('Team 25501 plays twice in a row.');
   });
 
+  it('gives Start back when its connection is dead, says that nobody knows, and never sends it again', { timeout: 90_000 }, async () => {
+    await good(first, '/api/practice/open', { sides: [{ id: 'red', teams: ['25501', '25502', '25503'] }, { id: 'blue', teams: ['25504', '25505', '25506'] }] });
+    const matchKey = core.state().matches.onField['1']!;
+    const match = () => core.state().matches.byKey[matchKey]!.state;
+    await open();
+    await press('Matches');
+    await until(button('Start match'));
+    // Only this connection is dead: the page still reaches the core.
+    relay.swallow = 'POST /api/match/start';
+    await press('Start match');
+    await until(`${button('Start match')}.disabled`);
+    expect(relay.swallow).toBeNull();
+    await until("document.body.innerText.includes('It is not known whether this worked. Look at the match first')", 25_000);
+    expect(await page.run(`${button('Start match')}.disabled`)).toBe(false);
+    await shot('second-desk-no-answer');
+    await new Promise((r) => setTimeout(r, 4000));
+    expect(match()).toBe('loaded');
+    await press('Start match');
+    for (const from = performance.now(); match() === 'loaded' && performance.now() - from < 15_000; ) await new Promise((r) => setTimeout(r, 20));
+    expect(match()).toBe('running');
+    await good(first, '/api/match/abort', { matchKey });
+    await good(first, '/api/practice/discard', { matchKey });
+  });
   it('sends the pit areas just as the core has them', async () => {
     const labels = { style: 'letters', startRow: 'A', startNumber: 1, skipClosed: false };
     const cells = [{ row: 2, column: 3, use: 'blocked', label: '' }, { row: 1, column: 2, use: 'reserved', label: 'Machine shop' }];
