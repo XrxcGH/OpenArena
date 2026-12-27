@@ -262,10 +262,13 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
     // The core saves this one, and its answer never comes.
     relay.swallow = '{"ok":true,"seq":';
     await page.run(`${rest}.click()`);
+    const sent = performance.now();
     for (const from = performance.now(); core.state().schedule.day!.rev === before.rev && performance.now() - from < 5000; ) await new Promise((r) => setTimeout(r, 20));
     expect(core.state().schedule.day!.rev).toBe(before.rev + 1);
     relay.cut();
     await until("document.querySelector('.standby')?.checkVisibility()", 9000);
+    // The save gives up after 10 s. With the link back by then, the page would send it again by itself.
+    await new Promise((r) => setTimeout(r, Math.max(0, sent + 12_000 - performance.now())));
     relay.mend();
     // The browser first tries its other old connections, which this relay never brings back.
     await until(`${rest}?.checkVisibility()`, 30_000);
