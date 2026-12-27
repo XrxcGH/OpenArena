@@ -61,8 +61,8 @@ export interface Display {
   touch(type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', fingers: Array<{ x: number; y: number; id: number }>): Promise<void>;
   /** A tap of a pen at this point of the page. */
   pen(x: number, y: number): Promise<void>;
-  /** Presses Enter on what has the focus. */
-  enter(): Promise<void>;
+  /** Presses Enter on what has the focus. `again`: how many times the key repeats while it is held. */
+  enter(again?: number): Promise<void>;
   /** Loads the open page again, and waits until `ready` is true in it. */
   reload(ready: string): Promise<void>;
   /** Runs an expression in the page. */
@@ -231,8 +231,14 @@ export async function startDisplay(browser: string): Promise<Display> {
     async pen(x, y) {
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, pointerType: 'pen' });
     },
-    async enter() {
-      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    async enter(again = 0) {
+      const key = (type: string, autoRepeat = false) => send('Input.dispatchKeyEvent', { type, autoRepeat, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+      await key('keyDown');
+      for (let i = 0; i < again; i += 1) {
+        await new Promise((done) => setTimeout(done, 33));
+        await key('keyDown', true);
+      }
+      await key('keyUp');
     },
     async reload(ready) {
       await run('window.old = true');

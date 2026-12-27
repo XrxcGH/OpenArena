@@ -66,6 +66,7 @@ Released 2026-12-27. A large release: a day plan, tablets for the referee crew, 
 - **Over video**: add `?over=video` to the address of the audience display for a strip at the bottom of a camera picture.
 - **Lost link**: an audience display or field timer that loses its link during a match shows dashes and SCREEN OFFLINE, not a clock that could be wrong.
 - **A screen or tablet that could not load all its files**, such as while the network changed, now loads again by itself. Before, it could stay on Connecting to OpenArena.
+- **Counting with a keyboard**: Enter now counts every time on the scorer tablet. Before, the page could take the keyboard off the button after a count, and the next Enter did nothing. Fingers and the mouse always counted.
 - **Late day**: the screens say ABOUT with the expected time, and the pit screen also shows the time that was given.
 
 **Second desk**

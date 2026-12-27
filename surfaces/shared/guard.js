@@ -218,6 +218,10 @@ export function guardPresses(doc) {
     for (const type of ['pointerup', 'pointercancel']) e.target?.addEventListener(type, lift, { once: true });
   }, true);
   for (const type of ['pointerup', 'pointercancel']) doc.addEventListener(type, lift, true);
+  // A key that is held down is one press.
+  doc.addEventListener('keydown', (e) => {
+    if (e.repeat && e.key === 'Enter' && /** @type {Element | null} */ (e.target)?.closest?.('button')) e.preventDefault();
+  }, true);
   doc.addEventListener('click', (e) => {
     if (sent === null && counted(e)) {
       e.stopImmediatePropagation();

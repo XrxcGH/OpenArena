@@ -99,9 +99,12 @@ export function mountStage(app, view) {
       if (!asks && guard.busy()) return paint();
       const kept = scrolls(el);
       const could = el.querySelectorAll('button:not(:disabled)').length > 0;
+      // The counter that the keyboard is on.
+      const on = el.querySelector('[data-repeat]:focus-visible')?.getAttribute('data-repeat');
       ticks = [];
       el.replaceChildren(h('main', { class: `tab c1 ${v.cls}` }, ...v.body()));
       restore(el, kept);
+      if (on) /** @type {HTMLElement | null} */ (el.querySelector(`[data-repeat="${CSS.escape(on)}"]`))?.focus({ preventScroll: true });
       drawn = key;
       if (v.name !== name) {
         // Nobody was on the way to a page with nothing to tap.

@@ -512,6 +512,23 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     expect(await lead()).toBe(want);
   }, 30_000);
 
+  it('count every Enter, though the page is drawn again after each', async () => {
+    await open('01-scorer-frc');
+    await b.run(`[...document.querySelectorAll('.cnt button')].find((x) => x.textContent === '+1').focus()`);
+    for (let i = 1; i <= 8; i += 1) {
+      await b.enter();
+      await wait(i % 2 ? 400 : 1300);
+      expect(await lead()).toBe(118 + i);
+    }
+    // Held down, it is one press.
+    await b.enter(40);
+    await wait(400);
+    expect(await lead()).toBe(127);
+    await b.enter();
+    await wait(400);
+    expect(await lead()).toBe(128);
+  }, 30_000);
+
   it('never answer a question that just came up, also with two fingers', async () => {
     const d = await open('20c-panel-commit');
     const sent = () => d.posts.filter((p) => p.path === '/api/review/commit').length;
