@@ -28,6 +28,8 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     sent.set(id, what);
     if (sent.size > SENT_KEPT) sent.delete(sent.keys().next().value!);
   };
+  /** Banners that were taken back, by event, and what was up before each. */
+  const gone = new Map<string, Banner | null>();
   const idsIn = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string' && x.length <= 100).slice(0, SENT_KEPT / 2);
   // Also those from before a restart.
   let was: Banner | null = null;
@@ -47,11 +49,19 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
       const ids = idsIn(ctx.body.takeBack);
       const up = deps.state().alerts.emergency;
       const role = ctx.session?.role ?? 'desk';
-      // A change that is taken back leaves the banner it changed.
+      for (const id of ids) {
+        const own = sent.get(id);
+        if (own) gone.set(own.eventId, own.before);
+      }
+      // A change that is taken back leaves the banner it changed, unless that one was taken back too.
       let left: Banner | null = up;
-      for (let own; (own = ids.map((id) => sent.get(id)).find((s) => s && s.eventId === left?.eventId)); ) left = own.before;
+      while (left && gone.has(left.eventId)) left = gone.get(left.eventId) ?? null;
       if (up && !left) write('emergency.cleared', { kind: up.kind, clearedBy: role }, 'public', role, deps.appendSafety);
-      else if (left && left.eventId !== up?.eventId) write('emergency.raised', { kind: left.kind, message: left.message, raisedBy: left.raisedBy }, 'public', role, deps.appendSafety);
+      else if (left && left.eventId !== up?.eventId) {
+        const again = write('emergency.raised', { kind: left.kind, message: left.message, raisedBy: left.raisedBy }, 'public', role, deps.appendSafety);
+        // It is a new event now, and whoever sent it can still take it back.
+        for (const own of sent.values()) if (own?.eventId === left.eventId) own.eventId = again.id;
+      }
       for (const id of ids) note(id, null);
       await deps.safetySaved();
       return json(ctx, 200, { ok: true, up: deps.state().alerts.emergency !== null, ...notSaved('emergency.clearedNotSaved') });

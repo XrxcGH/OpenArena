@@ -368,6 +368,22 @@ describe('emergency banner', () => {
     expect(clears()).toBe(cleared);
     await call('/api/emergency/clear', { confirm: true });
   });
+  it('brings no banner back that was itself taken back', async () => {
+    const raise = (press: string, kind: string) => call('/api/emergency/raise', { kind, confirm: true, press });
+    const takeBack = async (id: string) => (await call('/api/emergency/raise', { takeBack: [id] })).json;
+    await raise('two-1', 'evacuate');
+    await raise('two-2', 'medical');
+    expect(await takeBack('two-1')).toMatchObject({ ok: true, up: true });
+    expect(await takeBack('two-2')).toMatchObject({ ok: true, up: false });
+    expect(core.state().alerts.emergency).toBeNull();
+    // Also the other way round, where the first one came up again before it was taken back.
+    await raise('two-3', 'evacuate');
+    await raise('two-4', 'medical');
+    await takeBack('two-4');
+    expect(core.state().alerts.emergency?.kind).toBe('evacuate');
+    expect(await takeBack('two-3')).toMatchObject({ ok: true, up: false });
+    expect(core.state().alerts.emergency).toBeNull();
+  });
   it('knows a banner that was sent before a restart', async () => {
     const send = (body: object) => call('/api/emergency/raise', body);
     const evacuate = { kind: 'evacuate', confirm: true };
