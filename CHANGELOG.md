@@ -5,6 +5,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 ## Unreleased
 
 - **No answer at the desk**: when OpenArena does not answer a press, the button comes back after about 10 seconds, or 15 for a press that also writes a backup. The desk says that it is not known whether it worked and to look first. It never sends the press again by itself. Slow work, such as making a schedule or a backup, still takes the time it needs.
+- **All fouls on an upright tablet**: CLOSE no longer lies over MINOR, MAJOR and CARD, so a late second tap enters no foul.
 
 ## 0.1.0-beta.12
 

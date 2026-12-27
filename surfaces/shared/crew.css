@@ -733,6 +733,8 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .c1 .cdl { top: calc(36px + var(--xh) / 2) }
 .dlg { left: 50%; right: auto; width: 1000px; margin-left: -500px }
 .c1 .dlg.sm { top: 50%; transform: translateY(-50%); max-height: calc(100% - 24px); overflow-y: auto }
+/* On a taller screen MINOR and MAJOR reach lower, and CLOSE stays below them. */
+.c1 .dlg.sm:has([data-scroll="all"]) { top: calc(50% + var(--xh) / 2) }
 .dlg h2 span { color: var(--mute) }
 .r button, .c1 .my :is(.r, .cl) button { height: 52px }
 .tg2 { height: 52px }
