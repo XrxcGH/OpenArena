@@ -185,10 +185,13 @@ describe('a running core', () => {
     }
   });
 
-  it('holds up no Stop All with a look at the disk: not for the heartbeat, and not for a backup', async () => {
+  it('holds up no Stop All with a look at the disk: not for the heartbeat, a backup, or the banner', async () => {
     const real = { existsSync: fs.existsSync, readFileSync: fs.readFileSync, readdirSync: fs.readdirSync, statSync: fs.statSync } as Record<string, (...args: any[]) => any>;
     const looked: string[] = [];
-    const folders = [join(dir, 'events'), join(dir, 'machine', 'library.json')];
+    const folders = [join(dir, 'events'), join(dir, 'machine')];
+    const desk = device();
+    const backups = new BackupStore(join(dir, 'machine'), { defaultPath: join(dir, 'backups') });
+    backups.target();
     for (const [name, call] of Object.entries(real)) Object.assign(fs, { [name]: (path: unknown, ...rest: unknown[]) => (folders.some((f) => String(path).startsWith(f)) && looked.push(`${name} ${String(path).slice(dir.length)}`), call(path, ...rest)) });
     syncBuiltinESMExports();
     try {
@@ -202,7 +205,11 @@ describe('a running core', () => {
       expect(looked).toEqual([]);
       vi.restoreAllMocks();
       await until(() => core.updateHold().event === 'inProgress');
-      expect(await new BackupStore(join(dir, 'machine'), { defaultPath: join(dir, 'backups') }).write(join(root, 'shop-a'), 'shop-a')).toMatchObject({ ok: true });
+      expect(await backups.write(join(root, 'shop-a'), 'shop-a')).toMatchObject({ ok: true });
+      expect(looked).toEqual([]);
+      expect((await desk.post('/api/emergency/raise', { kind: 'hold', confirm: true })).status).toBe(200);
+      expect((await desk.post('/api/robot/stop-all', {})).status).toBe(200);
+      expect((await desk.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
       expect(looked).toEqual([]);
     } finally {
       Object.assign(fs, real);

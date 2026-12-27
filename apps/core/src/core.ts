@@ -654,11 +654,13 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.cleared', data: { kind: own.kind, clearedBy: 'desk' } } as EnvelopeInput);
   }
   if (library && !home) {
+    // Read once: only this core writes it while the event is open, and a Stop All must not wait for the disk behind a banner.
+    let there = machine.readJson<HomeBanner>(HOME_BANNER);
     const endCopy = (): void => {
-      const there = machine.readJson<HomeBanner>(HOME_BANNER);
       if (!there || there.over || there.of === state.alerts.emergency?.eventId) return;
+      const over = { ...there, over: true } satisfies HomeBanner;
       try {
-        void machine.writeLater(HOME_BANNER, { ...there, over: true } satisfies HomeBanner);
+        void machine.writeLater(HOME_BANNER, over).then(() => (there = over), () => undefined);
       } catch {
         // Tried again at the next banner change and the next start.
       }
@@ -677,6 +679,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     const stops = machine.readJson<{ stops?: unknown }>(HOME_STOPS)?.stops;
     return Array.isArray(stops) ? (stops as HomeStop[]).filter((s) => typeof s?.at === 'string' && typeof s.byRole === 'string' && typeof s.event === 'string' && typeof s.matches === 'object') : [];
   };
+  /** Those in the file. Read once, so that no Stop All waits for the disk: only this core writes it while the Events home is open. */
+  let keptStops = home ? homeStops() : [];
   let keeping: Promise<void> | null = null;
   const keepStops = (): Promise<void> => {
     if (keeping) return keeping.then(keepStops);
@@ -684,7 +688,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     const stops = [...stopsToKeep];
     keeping = (async () => {
       try {
-        await machine.writeLater(HOME_STOPS, { stops: [...homeStops(), ...stops].slice(-HOME_STOPS_MOST) });
+        const all = [...keptStops, ...stops].slice(-HOME_STOPS_MOST);
+        await machine.writeLater(HOME_STOPS, { stops: all });
+        keptStops = all;
         stopsToKeep = stopsToKeep.filter((s) => !stops.includes(s));
       } catch {
         // Tried again with the save timer. The answer to the Stop All says it is not saved.
