@@ -35,7 +35,7 @@ async function read(res: Response): Promise<Reply> {
 const NO_ANSWER = (): Reply => ({ status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' });
 
 /** No answer after `limitMs` counts as none: the browser can have used a dead connection. Nothing is sent again from here. */
-export async function post(path: string, body: unknown = {}, limitMs = saveLimit(path)): Promise<Reply> {
+export async function post(path: string, body: unknown = {}, limitMs = saveLimit(path, body)): Promise<Reply> {
   try {
     if (linkDown.get()) return NO_ANSWER();
     const send = (to: string, what: unknown) => withSignIn(async () => read(await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what), signal: limitMs ? endAfter(limitMs, saveSignal()) : saveSignal() })));

@@ -46,6 +46,15 @@ for (const [name, post] of [['the event desk', deskPost], ['the field desk', act
     expect(await after(post('/api/match/load', {}), 10_500)).toMatchObject({ ok: false, status: 0 });
   });
 
+  it(`${name} waits while a PIN or a code waits for its turn`, async () => {
+    // The core keeps it up to 50 s, and then writes a backup.
+    for (const [path, typed] of [['head-referee/claim', { pin: '4711' }], ['correction', { pin: '4711' }], ['agree/yes', { adminCode: 'x' }], ['crew/pin', { code: 'x' }]] as const) {
+      const press = post(`/api/${path}`, typed);
+      expect(await after(press, 61_000), path).toBeNull();
+      expect(await after(press, 5000), path).toMatchObject({ ok: false, status: 0 });
+    }
+  });
+
   it(`${name} waits for what may take long`, async () => {
     for (const path of ['schedule/generate', 'schedule/fit', 'schedule/edit', 'day/schedule', 'backup/now', 'backup/restore', 'export/write', 'events/open', 'update/check', 'core/restart', 'session']) expect(await after(post(`/api/${path}`, {}), 60_000), path).toBeNull();
     // The core itself gives the backup of a result 10 s.

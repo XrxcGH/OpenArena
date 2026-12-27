@@ -21,7 +21,7 @@ export type PostResult<T = Record<string, unknown>> = ({ ok: true } & T) | { ok:
 export async function post<T = Record<string, unknown>>(path: string, body: unknown): Promise<PostResult<T>> {
   try {
     if (linkDown.get() && !deskShut.get()) throw new Error('no link');
-    const limitMs = saveLimit(path);
+    const limitMs = saveLimit(path, body);
     const send = async () => {
       const res = await fetch(path, {
         method: 'POST',
