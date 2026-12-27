@@ -654,11 +654,13 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.cleared', data: { kind: own.kind, clearedBy: 'desk' } } as EnvelopeInput);
   }
   if (library && !home) {
+    // Read once: only this core writes it while the event is open, and a Stop All must not wait for the disk behind a banner.
+    let there = machine.readJson<HomeBanner>(HOME_BANNER);
     const endCopy = (): void => {
-      const there = machine.readJson<HomeBanner>(HOME_BANNER);
       if (!there || there.over || there.of === state.alerts.emergency?.eventId) return;
+      const over = { ...there, over: true } satisfies HomeBanner;
       try {
-        void machine.writeLater(HOME_BANNER, { ...there, over: true } satisfies HomeBanner);
+        void machine.writeLater(HOME_BANNER, over).then(() => (there = over), () => undefined);
       } catch {
         // Tried again at the next banner change and the next start.
       }
@@ -677,6 +679,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     const stops = machine.readJson<{ stops?: unknown }>(HOME_STOPS)?.stops;
     return Array.isArray(stops) ? (stops as HomeStop[]).filter((s) => typeof s?.at === 'string' && typeof s.byRole === 'string' && typeof s.event === 'string' && typeof s.matches === 'object') : [];
   };
+  /** Those in the file. Read once, so that no Stop All waits for the disk: only this core writes it while the Events home is open. */
+  let keptStops = home ? homeStops() : [];
   let keeping: Promise<void> | null = null;
   const keepStops = (): Promise<void> => {
     if (keeping) return keeping.then(keepStops);
@@ -684,7 +688,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     const stops = [...stopsToKeep];
     keeping = (async () => {
       try {
-        await machine.writeLater(HOME_STOPS, { stops: [...homeStops(), ...stops].slice(-HOME_STOPS_MOST) });
+        const all = [...keptStops, ...stops].slice(-HOME_STOPS_MOST);
+        await machine.writeLater(HOME_STOPS, { stops: all });
+        keptStops = all;
         stopsToKeep = stopsToKeep.filter((s) => !stops.includes(s));
       } catch {
         // Tried again with the save timer. The answer to the Stop All says it is not saved.
@@ -829,21 +835,24 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   };
   /** The other events on this computer, read again after a minute: every heartbeat asks. */
   let others: { at: number; days: readonly OtherEvent[] | null } | null = null;
-  const otherEvents = (fresh: boolean): readonly OtherEvent[] | null => {
-    if (!library) return [];
+  const readOthers = async (): Promise<void> => {
+    if (!library) return;
     const at = performance.now();
-    // Not while a match is on the field: it holds an update by itself, and a disk that hangs must not hold up a match.
-    const due = !others || at - others.at > 60_000;
-    if (!others || fresh || (due && !Object.values(state.matches.byKey).some((r) => r.state === 'loaded' || r.state === 'running'))) {
-      try {
-        others = { at, days: library.otherDays(options.openFailed ? null : currentId) };
-      } catch {
-        others = { at, days: null };
-      }
-    }
-    return others.days;
+    const days = await library.otherDays(options.openFailed ? null : currentId).catch(() => null);
+    if (!others || others.at <= at) others = { at, days };
   };
-  const holdNow = (fresh = false): UpdateHold =>
+  let readingOthers = false;
+  /** As last read. The heartbeat and a Stop All never wait for the disk here. */
+  const otherEvents = (): readonly OtherEvent[] | null => {
+    if (!library) return [];
+    // Not while a match is on the field: it holds an update by itself.
+    if (!readingOthers && (!others || performance.now() - others.at > 60_000) && !Object.values(state.matches.byKey).some((r) => r.state === 'loaded' || r.state === 'running')) {
+      readingOthers = true;
+      void readOthers().finally(() => (readingOthers = false));
+    }
+    return others?.days ?? null;
+  };
+  const holdNow = (): UpdateHold =>
     updateHold(state, {
       home: home && !options.openFailed,
       event: events.setupComplete ? events.event : null,
@@ -852,7 +861,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       tablets: engine.tabletsHere(),
       backedUp: backedThroughSeq === state.meta.lastSeq,
       backsUp: canBackUp(),
-      others: otherEvents(fresh),
+      others: otherEvents(),
       now: nowFn(),
     });
   const deskTrust = createDeskTrust({ loopbackIsDesk, windowKey: options.deskWindowKey ?? null, trustBrowsers: () => machine.settings.trustBrowsersOnThisComputer });
@@ -1112,6 +1121,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     ...(options.now ? { now: options.now } : {}),
   };
   const server = trackConnections(createOpenArenaServer(serverDeps));
+  // The first heartbeat has them.
+  await readOthers();
   // An explicit port (the environment, or 0 in tests) wins over machine settings.
   const wantPort = config.portExplicit || config.port !== DEFAULT_PORT ? config.port : machine.settings.port;
 
@@ -1192,14 +1203,21 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     restartLoses: () => !unsavedFile.holds(log.held) || eventSwitch.undoPending() || stopsToKeep.length > 0,
     updateHold: () => holdNow(),
     prepareUpdate: async (asked) => {
-      const refusal = () => updateRefusal(holdNow(true), asked) ?? (log.held.length > 0 || stopsToKeep.length > 0 || eventSwitch.undoPending() ? says('update.notSaved') : null);
-      const first = refusal();
-      if (first) return first;
-      try {
-        const going = backupNow('manual');
-        if (!(await endsWithin(going, PREPARE_UPDATE_MS))) return says('update.noBackup');
-        const r = await going;
+      const refusal = () => updateRefusal(holdNow(), asked) ?? (log.held.length > 0 || stopsToKeep.length > 0 || eventSwitch.undoPending() ? says('update.notSaved') : null);
+      const ready = async (): Promise<string | null> => {
+        await readOthers();
+        const first = refusal();
+        if (first) return first;
+        const r = await backupNow('manual');
         if (r ? !r.ok : !home && backups.unread && !backups.target()) return says('update.noBackup');
+        await readOthers();
+        return null;
+      };
+      try {
+        const going = ready();
+        if (!(await endsWithin(going, PREPARE_UPDATE_MS))) return says('update.noBackup');
+        const no = await going;
+        if (no) return no;
       } catch {
         return says('update.noBackup');
       }

@@ -9,13 +9,13 @@
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync } from 'node:fs';
-import { mkdtemp, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { blankEvent, type EventLibraryInfo, type EventSummary, type StoredEvent } from '@openarena/domain';
 import { keepRestorePlace } from '../allinone/backup.js';
 import type { CoreConfig } from '../config.js';
-import { EventFolder, FOLDER_PARTS, Line, atomicWrite, atomicWriteLater, jsonText, renameLater } from '../folder.js';
+import { EventFolder, FOLDER_PARTS, Line, atomicWrite, atomicWriteLater, existsLater, jsonText, renameLater } from '../folder.js';
 import { firstEntryId, streamFileName } from '../log.js';
 import { HOUSEKEEPING_TYPES, addsNothing, scoredMatches } from '../log-compare.js';
 import type { OtherEvent } from '../update-hold.js';
@@ -147,12 +147,14 @@ function eventKeyOf(dir: string): string | null {
 
 /** A folder's event.json. `damaged`: it is not settings. `unreadable`: it could not be read at all, such as while another program holds it. */
 function readSettings(dir: string): Partial<StoredEvent> | 'damaged' | 'unreadable' {
-  let text: string;
   try {
-    text = readFileSync(join(dir, 'event.json'), 'utf8');
+    return settingsIn(readFileSync(join(dir, 'event.json'), 'utf8'));
   } catch {
     return 'unreadable';
   }
+}
+
+function settingsIn(text: string): Partial<StoredEvent> | 'damaged' {
   try {
     const read: unknown = JSON.parse(text);
     return isSettings(read) ? read : 'damaged';
@@ -189,6 +191,18 @@ function lastLogChange(dir: string): string | null {
     return null;
   }
   return newest > 0 ? new Date(newest).toISOString() : null;
+}
+
+/** lastLogChange in ms, or 0, without holding up the core's thread. */
+async function lastLogChangeLater(dir: string): Promise<number> {
+  const logs = join(dir, 'logs');
+  let newest = 0;
+  try {
+    for (const f of await readdir(logs)) newest = Math.max(newest, (await stat(join(logs, f))).mtimeMs);
+  } catch {
+    return 0;
+  }
+  return newest;
 }
 
 /** How many bytes of log a folder has. */
@@ -235,6 +249,8 @@ export class EventLibrary {
   /** The event library.json names, when this start could not open it: it is not open, and the next start tries it again. */
   notOpen: string | null = null;
   private readonly now: () => Date;
+  /** For otherDays: whether the log of a folder with no event.json names an event. A whole log is read once, not every minute. */
+  private readonly logged = new Map<string, { changed: number; event: boolean }>();
   /** The changes of library.json, one after another. */
   private readonly line = new Line();
 
@@ -251,7 +267,15 @@ export class EventLibrary {
   /** The whole file: one entry per events root, so a dev run (another root) never changes what the installed app opens. */
   private readAll(): Record<string, Partial<LibraryFile>> {
     try {
-      const raw = JSON.parse(readFileSync(this.file, 'utf8')) as { version?: unknown; roots?: unknown };
+      return this.roots(readFileSync(this.file, 'utf8'));
+    } catch {
+      return {};
+    }
+  }
+
+  private roots(text: string): Record<string, Partial<LibraryFile>> {
+    try {
+      const raw = JSON.parse(text) as { version?: unknown; roots?: unknown };
       return raw.roots && typeof raw.roots === 'object' ? (raw.roots as Record<string, Partial<LibraryFile>>) : {};
     } catch {
       return {};
@@ -259,7 +283,14 @@ export class EventLibrary {
   }
 
   private read(): LibraryFile | null {
-    const raw = this.readAll()[this.root];
+    return this.entry(this.readAll()[this.root]);
+  }
+
+  private parse(text: string): LibraryFile | null {
+    return this.entry(this.roots(text)[this.root]);
+  }
+
+  private entry(raw: Partial<LibraryFile> | undefined): LibraryFile | null {
     if (!raw || typeof raw !== 'object') return null;
     return {
       version: 1,
@@ -663,21 +694,28 @@ export class EventLibrary {
 
   /**
    * The days of every event that finished setup, but one: what an update of OpenArena waits for. An event whose
-   * settings are lost counts for a week after its log last changed. Throws when the folder cannot be read.
+   * settings are lost counts for a week after its log last changed. Rejects when the folder cannot be read. A running
+   * core asks again and again, so this never holds up its thread, however long the disk takes.
    */
-  otherDays(exceptId: string | null): OtherEvent[] {
-    const { openedAt } = this.load();
-    if (!existsSync(this.root)) return [];
+  async otherDays(exceptId: string | null): Promise<OtherEvent[]> {
+    const openedAt = this.parse(await readFile(this.file, 'utf8').catch(() => ''))?.openedAt ?? {};
+    if (!(await existsLater(this.root))) return [];
     const out: OtherEvent[] = [];
-    for (const id of readdirSync(this.root)) {
+    for (const id of await readdir(this.root)) {
       const dir = join(this.root, id);
       // A folder a restore moved aside counts once a person opened it.
-      if (id === exceptId || !EVENT_ID_PATTERN.test(id) || !isDir(dir) || (RESTORE_COPY.test(id) && !openedAt[id])) continue;
-      const read = existsSync(join(dir, 'event.json')) ? readSettings(dir) : null;
+      if (id === exceptId || !EVENT_ID_PATTERN.test(id) || (RESTORE_COPY.test(id) && !openedAt[id]) || !(await stat(dir).then((s) => s.isDirectory(), () => false))) continue;
+      const file = join(dir, 'event.json');
+      const read = (await existsLater(file)) ? await readFile(file, 'utf8').then(settingsIn, () => 'unreadable' as const) : null;
       if (read !== null && typeof read !== 'string') {
         const e = { ...blankEvent(), ...read };
         if (e.wizardCompletedAt) out.push({ startDate: e.startDate, endDate: e.endDate, timeZone: e.timeZone });
-      } else if (this.now().getTime() - Date.parse(lastLogChange(dir) ?? '1970-01-01') < 7 * 86_400_000 && (read !== null || loggedEvent(dir))) out.push('unknown');
+        continue;
+      }
+      const changed = await lastLogChangeLater(dir);
+      if (this.now().getTime() - changed >= 7 * 86_400_000) continue;
+      if (read === null && this.logged.get(id)?.changed !== changed) this.logged.set(id, { changed, event: loggedEvent(dir) !== null });
+      if (read !== null || this.logged.get(id)!.event) out.push('unknown');
     }
     return out;
   }
