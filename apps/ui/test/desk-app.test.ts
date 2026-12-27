@@ -169,6 +169,38 @@ describe.skipIf(!browser)('the desk window', () => {
     expect(await page.run(`${covers('[role=dialog]')}(${JSON.stringify(yes)})`)).toEqual([]);
   });
 
+  it('marks a made-up event on every page, over a dialog too, with Stop All in view, and never a real one', { timeout: 120_000 }, async () => {
+    const real = given('running');
+    (real.desk.event as { name: string }).name = 'SIMULATION day';
+    await open(real);
+    expect(await page.run(`document.querySelectorAll('.sim-band').length`)).toBe(0);
+    const g = given('running');
+    await open({ ...g, desk: { ...g.desk, simulation: true } });
+    /** The band is on top across the whole width, and Stop All is all in the window with nothing over it. */
+    const seen = () => page.run(`(() => { const on = (el, x, y) => { const t = document.elementFromPoint(x, y); return t === el || el.contains(t); }; const b = document.querySelector('.sim-band'); const r = b.getBoundingClientRect(); const s = [...document.querySelectorAll('.connbar-stop-all')].find((e) => e.checkVisibility()); const q = s.getBoundingClientRect(); return { band: r.top === 0 && r.left === 0 && r.width === innerWidth && b.scrollWidth <= b.clientWidth && [5, innerWidth / 2, innerWidth - 5].every((x) => on(b, x, r.height / 2)), under: q.top >= r.bottom, stop: q.left >= 0 && q.right <= innerWidth && q.bottom <= innerHeight && (document.querySelector('[role=dialog]') !== null || on(s, q.left + q.width / 2, q.top + q.height / 2)) }; })()`);
+    const good = { band: true, under: true, stop: true };
+    const names = await page.run<string[]>(`[...document.querySelectorAll('.nav-item')].map((e) => e.textContent.trim())`);
+    expect(names.length).toBeGreaterThan(5);
+    for (const size of [{ width: 1024, height: 680 }, SIZE, { width: 1600, height: 960 }]) {
+      await page.resize(size);
+      await wait(200);
+      for (let i = 0; i < names.length; i += 1) {
+        await page.run(`document.querySelectorAll('.nav-item')[${i}].click()`);
+        await wait(60);
+        expect(await seen(), `${names[i]} at ${size.width}`).toEqual(good);
+      }
+      await page.run(`document.querySelector('.connbar-emergency').click()`);
+      await until("document.querySelector('[role=dialog]')");
+      await wait(400);
+      expect(await seen(), `dialog at ${size.width}`).toEqual(good);
+      expect(await page.run(`[...document.querySelectorAll('[role=dialog]')].every((d) => d.getBoundingClientRect().top >= document.querySelector('.sim-band').getBoundingClientRect().bottom)`)).toBe(true);
+      await shot(`simulation-${size.width}`);
+      await page.run(`[...document.querySelectorAll('[role=dialog] button')].find((b) => /^(cancel|go back|close)/i.test(b.textContent.trim())).click()`);
+      await until("!document.querySelector('[role=dialog]')");
+    }
+    await page.resize(SIZE);
+  });
+
   it('never delays a stop', { timeout: 60_000 }, async () => {
     await open(given('running'));
     const p = await spot('Stop All');
