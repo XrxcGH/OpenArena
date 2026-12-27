@@ -1,4 +1,4 @@
-import { act, byId, clock, el, follow, nowLine } from './shared.js';
+import { act, byId, clock, el, follow, nowLine, timeAt } from './shared.js';
 
 const STATUS = { done: 'DONE', now: 'NOW', later: '', missing: 'NOT IN THIS CORE', todo: 'TO DO IN THE SIMULATOR' };
 let drawnDay = '';
@@ -49,7 +49,7 @@ function drawLines(s) {
   if (key === drawnLines) return;
   drawnLines = key;
   byId('lines').replaceChildren(
-    ...[...s.lines].reverse().map((l) => el('li', { className: l.who === 'ERROR' ? 'error' : '' }, el('time', {}, new Date(l.at).toTimeString().slice(0, 8)), el('b', {}, l.who), el('span', {}, l.text))),
+    ...[...s.lines].reverse().map((l) => el('li', { className: l.who === 'ERROR' ? 'error' : '' }, el('time', {}, timeAt(l.at, s.timeZone, 8)), el('b', {}, l.who), el('span', {}, l.text))),
   );
 }
 
@@ -71,7 +71,7 @@ follow((s) => {
   pause.textContent = s.pace.paused ? 'Go on' : 'Pause';
   pause.setAttribute('aria-pressed', String(s.pace.paused));
   const facts = [
-    ['Event clock', new Date(s.pace.eventTime).toTimeString().slice(0, 5)],
+    ['Event clock', timeAt(s.pace.eventTime, s.timeZone, 5)],
     ['Matches played', s.counts.matches],
     ['Stops', s.counts.stops],
     ['Replays', s.counts.replays],

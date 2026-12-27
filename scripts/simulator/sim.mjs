@@ -313,6 +313,7 @@ export class Simulation {
       program: this.program,
       seed: this.seed,
       pace: this.pace.view(),
+      timeZone: this.timeZone,
       part: this.part,
       step: this.step ? { id: this.step.id, title: this.step.title } : null,
       parts: PARTS,
