@@ -11,7 +11,7 @@ OpenArena runs on one laptop at the event. It keeps an append-only event log, se
 ## What works in this beta
 
 - **Desktop app.** Starts the OpenArena core, restarts it if it stops (at most 3 times in 10 minutes), keeps the screen awake, and asks before it stops.
-- **Event log.** Every change is validated, written, and flushed to disk before it takes effect. Sequence numbers survive restarts. A damaged log is never rewritten; OpenArena starts a new one that names the old one. State is rebuilt from the log, byte for byte.
+- **Event log.** Every change is validated, written, and flushed to disk before OpenArena confirms it. Only a stop, the end of a match, and an emergency act first and are saved right after. Sequence numbers survive restarts. A damaged log is never rewritten; OpenArena starts a new one that names the old one. State is rebuilt from the log, byte for byte.
 - **LAN server.** Serves the front page, audience surfaces, the operator UI, and a live feed with resume. It answers only the routes it lists, binds to this computer until an operator picks a network, and loads nothing from the internet.
 - **Domain model.** Events, teams, matches, alliances, score breakdowns, results, corrections, rankings, roles, and the match state machine, shared by every part of the app.
 - **Programs as data.** Program profiles (FTC, FRC, table play, and a fictional test program) and season packs with validators. A fictional demo game is included.
@@ -20,7 +20,9 @@ OpenArena runs on one laptop at the event. It keeps an append-only event log, se
 - **One admin code.** Every device signs in with the same code, and the role it signs in as decides what it may do. Setup fills in 2027, and the operator keeps it or types another. Wrong codes are counted together across every sign-in.
 - **Displays.** OpenArena serves the event network over HTTPS on the networks an admin picks, never on every network at once, and shows each address with a QR code. It makes its own local certificate; each device installs it about once a season, after checking the fingerprint on screen. The Displays page also has the host's switch for the software credit on the audience and pit screens (on by default).
 - **All-in-one scoring.** Schedule generation with quality checks, the match timer and sounds, scorer pages, head referee review and commit, audited corrections, rankings with tiebreakers, result exports, and backup and restore, for events with no field system.
-- **Season pack.** The 2026-27 FTC season pack.
+- **Referee crew, day plan, and alliance selection.** Tablets for referees, scorers, and the head referee, a planner for the whole event day, and selection with roll call and a pick clock.
+- **Second desk.** The desk can be open on another computer on the event network. It is off by default.
+- **Season packs.** FTC 2026-27 and FRC 2026.
 
 Not in this beta:
 
@@ -59,7 +61,7 @@ OpenArena asks GitHub for a new release a little after it starts and every 6 hou
 
 - **Loading.** A new version loads in the background, and never while a match is loaded or running.
 - **Installing.** It installs by itself when you close OpenArena, or at a start with no event in progress. OpenArena then opens again. That takes about a minute, so leave the computer on. It needs the internet for a moment: OpenArena first asks GitHub whether that release is still there, so a bad one that was taken back never installs.
-- **During an event** it waits. The open event is in progress from its published schedule, or from its first day, until the playoffs have a winner, or a whole day has passed after its last day with every match posted. With matches left over, that takes a week. An event you closed for the night counts too, from its first day until a whole day after its last. So keep the dates of your events right. An admin can still press **Update now** on the Settings page, but never with a match loaded or running, or with the emergency banner up.
+- **During an event** it waits. The open event is in progress from its published schedule, or from its first day, until its last day is over and the playoffs have a winner, or until a whole day has passed after its last day with every match posted. With matches left over, that takes a week. An event you closed for the night counts too, from its first day until a whole day after its last. So keep the dates of your events right. An admin can still press **Update now** on the Settings page, but never with a match loaded or running, or with the emergency banner up.
 - **Your events stay as they are.** OpenArena backs up the open event before it closes for an update. It never installs an older version.
 - **Who can change this.** The switches and **Update now** need the admin code.
 - **Betas.** A beta follows betas and full releases. A full release follows full releases only, until you turn on **Also take betas**.
