@@ -187,6 +187,8 @@ export interface ScheduleSettings {
   matchSec: number;
   /** The ids of the event's fields. Missing on a draft of an earlier version. */
   fields?: string[];
+  /** Missing on a draft of an earlier version. */
+  timeZone?: string;
 }
 
 export interface ScheduleDraft {

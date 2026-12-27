@@ -11,7 +11,7 @@
  */
 
 import type { FitSplit, ScheduleDay, ScheduleFitInput } from '../schedule.js';
-import { blockSec, breakContentSec, dayFormat, funCount, funInLunchSec, officialBreaks, playoffName, playoffTimes, playoffsLongerSec, plannedPlayoffs, selectionSec, setFunCount, cutFun, type DayBlock, type DayPlace, type DayPlan, type DaySeason, type FunWho, type PlayoffLive, type PlayoffTime } from './day-plan.js';
+import { blockSec, breakContentSec, dayFormat, funCount, funInLunchSec, lunchesOnTheirDays, officialBreaks, playoffName, playoffTimes, playoffsLongerSec, plannedPlayoffs, selectionSec, setFunCount, cutFun, type DayBlock, type DayPlace, type DayPlan, type DaySeason, type FunWho, type PlayoffLive, type PlayoffTime } from './day-plan.js';
 import { Clock, MOST_MATCHES_PER_TEAM, planScheduleFit } from './schedule-fit.js';
 
 const MIN = 60_000;
@@ -51,6 +51,8 @@ export interface DayEnd {
 export interface DayProblem {
   level: 'red' | 'amber';
   says: string;
+  /** It says where a block went that could not stay where it was put. */
+  moved?: true;
 }
 
 export interface DayResult {
@@ -71,6 +73,8 @@ export interface DayResult {
   fitDays: ScheduleDay[];
   /** Given to the schedule maker with them, when the plan had to keep one. */
   split?: FitSplit;
+  /** The plan as worked out, when a lunch could not stay after its match, or its day was not in the plan yet. */
+  settled?: DayPlan;
 }
 
 /** The plan with its clock read once. */
@@ -484,9 +488,13 @@ const lineNumber = (n: number, one: string, many: string): string => `${n} ${n =
 function problemsOf(c: DayContext, r: Omit<DayResult, 'problems'>): DayProblem[] {
   const { plan, s } = c;
   const out: DayProblem[] = [];
-  const say = (level: DayProblem['level'], says: string) => out.push({ level, says });
+  const say = (level: DayProblem['level'], says: string, moved?: true) => out.push({ level, says, ...(moved ? { moved } : {}) });
   const oClock = (ms: number) => c.clock.say(ms).replace(/ [AP]M$/, '');
   if (r.each === 0) say('red', 'Not one match each fits');
+  const [start, end] = s.event?.dates ?? [];
+  plan.days.forEach((d, day) => {
+    if (start && end && (d.date < start || d.date > end)) say('amber', `Day ${day + 1} is ${d.date}, outside the event dates. Change them on the Event page`);
+  });
   const openings = openingBlocks(c);
   c.plan.days.forEach((_, day) => {
     const start = openings.find((b) => b.day === day && b.kind !== 'doors');
@@ -533,12 +541,25 @@ function problemsOf(c: DayContext, r: Omit<DayResult, 'problems'>): DayProblem[]
     r.days.forEach((d, day) => {
       if (d.ends !== null && d.roomMin >= 0 && d.roomMin < 5) say('amber', `Only ${lineNumber(d.roomMin, 'minute', 'minutes')} for delays on day ${day + 1}`);
     });
-  for (const b of r.blocks) if (b.moved) say('amber', `${b.title}: that match is gone, so it goes after the last one`);
+  for (const b of r.blocks) if (b.moved) say('amber', `${b.title}: that match is gone, so it goes after the last one`, true);
   return out;
 }
 
-/** The plan worked out. Quick enough to run on every change: it deals no teams. */
+/** The plan worked out, with every lunch on its own day. Quick enough to run on every change: it deals no teams. */
 export function solveDay(plan: DayPlan, s: DaySeason, extraMin: readonly number[] = []): DayResult {
+  let now = plan;
+  const says: DayProblem[] = [];
+  for (;;) {
+    const r = solvePlaced(now, s, extraMin);
+    const on = r.each > 0 ? lunchesOnTheirDays(now, r.blocks) : { plan: now, moved: [] };
+    now = on.plan;
+    // Each round takes a lunch away from its match for good, so this ends.
+    if (on.moved.length === 0) return { ...r, problems: [...says, ...r.problems], ...(now === plan ? {} : { settled: now }) };
+    for (const m of on.moved) says.push({ level: 'amber', moved: true, says: `${m.title} on day ${m.day + 1} is ${m.place.at === 'time' ? `at ${sayTime(m.place.time)}` : 'after selection'} now: match ${m.number} is not on that day` });
+  }
+}
+
+function solvePlaced(plan: DayPlan, s: DaySeason, extraMin: readonly number[]): DayResult {
   const c = dayContext(plan, s, extraMin);
   if ('problem' in c) return { each: 0, matches: 0, surrogates: 0, starts: [], blocks: [], playoffs: [], days: plan.days.map(() => ({ ends: null, stop: NaN, matches: 0, roomMin: 0 })), finish: null, keepFreeMin: 0, problems: [{ level: 'red', says: c.problem }], fitDays: [] };
   // Ten minutes a day held back, when that costs nobody a match and no day its last one.
@@ -680,7 +701,7 @@ export function placesFor(plan: DayPlan, s: DaySeason, id: string): PlaceChoice[
   const places: Array<[DayPlace, string]> = [];
   const dayWord = (day: number) => (plan.days.length > 1 ? `, day ${day + 1}` : '');
   const solved = plan.blocks.some((b) => b.kind === 'lunch' && b.place.at === 'match') ? solveDay(plan, s).blocks : [];
-  const dayOf = (b: DayBlock): number => ('day' in b.place ? b.place.day : (solved.find((x) => x.id === b.id)?.day ?? qualDay(plan)));
+  const dayOf = (b: DayBlock): number => ('day' in b.place && b.place.day !== undefined ? b.place.day : (solved.find((x) => x.id === b.id)?.day ?? qualDay(plan)));
   if (block.fun && plan.funInLunch) for (const l of plan.blocks.filter((b) => b.kind === 'lunch')) places.push([{ at: 'lunch', block: l.id }, `Lunch${dayWord(dayOf(l))}`]);
   if (block.kind !== 'lunch' && !block.fun) plan.days.forEach((_, day) => places.push([{ at: 'start', day }, `Before the first match${dayWord(day)}`]));
   const lunchDay = dayOf(block);

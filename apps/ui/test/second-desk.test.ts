@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { setDayCount } from '@openarena/domain';
 import { startCore, type RunningCore } from '../../core/src/core.js';
 import { Device } from '../../core/test/device.js';
 import { Relay } from '../../core/test/relay.js';
@@ -255,6 +256,22 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
     expect(core.state().schedule.day!.plan.restMin).toBe(before.plan.restMin + 2 * step);
     expect(await page.run('document.body.innerText')).not.toContain('changed in another window');
     await until(button('Undo'));
+  });
+
+  it('says on the questions where a lunch and a block went when the days change', { timeout: 60_000 }, async () => {
+    const { plan } = core.state().schedule.day!;
+    const save = (next: object, change: string) => good(first, '/api/day/save', { plan: next, rev: core.state().schedule.day!.rev, change });
+    const two = setDayCount(plan, 2);
+    const photo = { id: 'photo1', kind: 'own', title: 'Photo', min: 10, place: { at: 'time', day: 1, time: '15:00' } };
+    await save({ ...two, blocks: [...two.blocks.map((b) => (b.kind === 'lunch' && b.place.at === 'time' && b.place.day === 0 ? { ...b, place: { at: 'match', number: 200, day: 0 } } : b)), photo] }, 'By hand');
+    await open();
+    await press('Day plan');
+    await press('Questions');
+    await until("document.querySelector('.day-warnings')?.textContent.includes('Lunch on day 1 is at 12:00 now: match 200 is not on that day')");
+    await shot('second-desk-lunch-moved');
+    await page.run("[...document.querySelectorAll('[aria-label=\"Days\"] button')].find((b) => b.textContent.trim() === '1').click()");
+    await until("document.body.innerText.toLowerCase().includes('photo is on day 1 now.')");
+    await save(plan, 'As it was');
   });
 
   it('publishes a schedule in spite of its checks only while it is the one that was checked', { timeout: 60_000 }, async () => {

@@ -62,7 +62,8 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       const byKey = { ...slice.byKey };
       for (const { matchKey, scheduledStart } of (ev.data as unknown as DeskDayTimes).changes) {
         const r = byKey[matchKey];
-        if (r?.state === 'scheduled' || r?.state === 'replayPending') byKey[matchKey] = { ...r, match: { ...r.match, scheduledStart } };
+        // Played matches are only in it after another time zone, which every match on paper follows.
+        if (r) byKey[matchKey] = { ...r, match: { ...r.match, scheduledStart } };
       }
       return { ...slice, byKey };
     }

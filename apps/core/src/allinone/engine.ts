@@ -9,7 +9,9 @@
 
 import { formatAt, formatMatchKey, type AnyEnvelope, type EventType, type StoppedBy, type StopVia, type Confidence, type EnvelopeInput, type MatchOutcome, type Visibility } from '@openarena/event-log';
 import {
+  Clock,
   clockWords,
+  matchDates,
   STATE_WORDS,
   buildCommit,
   checkScheduleQuality,
@@ -422,7 +424,7 @@ export class Engine {
   /** The event settings that a schedule follows, as they are now. */
   #scheduleSettings(): ScheduleSettings {
     const pack = this.pack()!;
-    return { matchesPerTeam: pack.schedule.matchesPerTeamDefault, restMin: pack.schedule.minTurnaroundMin, matchSec: matchLengthSec(pack), fields: this.settings()!.fields.map((f) => f.fieldId).sort() };
+    return { matchesPerTeam: pack.schedule.matchesPerTeamDefault, restMin: pack.schedule.minTurnaroundMin, matchSec: matchLengthSec(pack), fields: this.settings()!.fields.map((f) => f.fieldId).sort(), timeZone: this.settings()!.timeZone };
   }
 
   /**
@@ -566,9 +568,16 @@ export class Engine {
         was.restMin === now.restMin ? '' : `rest from ${was.restMin} to ${now.restMin} minutes`,
         was.matchSec === now.matchSec ? '' : `match length from ${clockWords(was.matchSec)} to ${clockWords(now.matchSec)}`,
         !was.fields || was.fields.join() === now.fields!.join() ? '' : 'the fields of the event',
+        !was.timeZone || was.timeZone === now.timeZone ? '' : `the time zone from ${was.timeZone} to ${now.timeZone}`,
       ].filter(Boolean);
       if (changed.length > 0) return refuse(`The settings changed after this schedule was made: ${changed.join(', ')}. Make the schedule again.`);
     }
+    const { startDate, endDate, timeZone } = this.settings()!;
+    const clock = new Clock(timeZone);
+    // A last match after midnight belongs to the day before. A fitted draft knows its days.
+    const dates = draft.request.fit?.days.filter((_, i) => draft.fit?.days[i]?.matches !== 0).map((d) => clock.write(Date.parse(d.firstMatchAt)).slice(0, 10)) ?? matchDates(draft.matches.map((m) => Date.parse(m.scheduledStart)), clock);
+    const outside = [...new Set(dates)].filter((d) => d < startDate || d > endDate).sort();
+    if (outside.length > 0) return refuse(`This schedule has matches on ${outside.join(', ')}, and the event is ${startDate === endDate ? `on ${startDate}` : `from ${startDate} to ${endDate}`}. Check the dates on the Event page, then make the schedule again.`);
     const away = [...new Set(draft.matches.map((m) => m.fieldId))].filter((id) => !this.settings()!.fields.some((f) => f.fieldId === id));
     if (away.length > 0) return refuse(`Field ${away.join(', ')} is no longer part of the event. Make the schedule again.`);
     // Check again against the team list now, in case it changed since the draft.

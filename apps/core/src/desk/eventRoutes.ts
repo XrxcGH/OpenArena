@@ -110,12 +110,13 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     const locked = () => (current.wizardCompletedAt ? setupLocked(deps.state(), current, next) : null);
     const why = locked();
     if (why) return refuse(ctx, 409, why);
-    if (ctx.body.keepTimes !== true && (['startDate', 'endDate', 'timeZone'] as const).some((k) => next[k] !== current[k])) {
-      const outside = datesSay(deps.state(), next);
-      if (outside) return refuse(ctx, 409, outside, { ask: 'keepTimes' });
+    if (ctx.body.keepTimes !== true) {
+      const times = datesSay(deps.state(), current, next);
+      if (times) return refuse(ctx, 409, times, { ask: 'keepTimes' });
     }
     const engineProblems = deps.settingsProblems(next);
     if (engineProblems.length > 0) return refuse(ctx, 400, engineProblems[0]!, { problems: engineProblems });
+    const follow = deps.watchRules();
     const since = await deps.events.saveEvent(next, () => {
       const now = locked();
       return now ? [now] : deps.settingsProblems(next);
@@ -123,6 +124,7 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
     configChanged('event', 'admin');
     setupChanged();
+    follow('admin');
     json(ctx, 200, { ok: true, event: next });
   });
 

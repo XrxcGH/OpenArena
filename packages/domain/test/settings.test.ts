@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matchLengthSec, validatePack, type SeasonPack } from '@openarena/schemas';
-import { initialState, packWithRules, planChanges, settingDefs, settingRows, tightSays, type EventSettings, type OpenArenaState } from '../src/index.js';
+import { datesSay, initialState, packWithRules, planChanges, settingDefs, settingRows, tightSays, type EventSettings, type OpenArenaState } from '../src/index.js';
 import { loadPack } from './data.js';
 
 const frc = loadPack('frc-2026-rebuilt');
@@ -142,5 +142,27 @@ describe('what the desk is told', () => {
     // On two fields each has twice the time.
     s.matches.byKey.qm2!.match.fieldId = '2';
     expect(tightSays(s, frc, longer)).toBeNull();
+  });
+});
+
+describe('another time zone after publishing', () => {
+  it('keeps the clock times of OpenArena\'s own matches, and says how those of a field system read then', () => {
+    const s = stateWith([['qm1', 'qualification', 'scheduled'], ['qm2', 'qualification', 'scheduled']]);
+    s.matches.byKey.qm1!.match.scheduledStart = '2027-03-13T09:00:00.000-08:00';
+    s.matches.byKey.qm2!.match.scheduledStart = '2027-03-13T09:07:00.000-08:00';
+    const was = { startDate: '2027-03-13', endDate: '2027-03-13', timeZone: 'America/Los_Angeles' };
+    const next = { ...was, timeZone: 'America/New_York' };
+    expect(datesSay(s, was, was)).toBeNull();
+    expect(datesSay(initialState(), was, next)).toBeNull();
+    expect(datesSay(s, was, next)).toBe('All 2 published matches keep their time on the clock, as printed: Q1 stays 9:00 AM, now by the clock of America/New_York.');
+    // A match after midnight belongs to the evening before, so it is not outside the dates.
+    s.matches.byKey.qm1!.match.scheduledStart = '2027-03-13T23:55:00.000-08:00';
+    s.matches.byKey.qm2!.match.scheduledStart = '2027-03-14T00:02:00.000-08:00';
+    expect(datesSay(s, was, next)).not.toContain('outside');
+    expect(datesSay(s, was, { ...was, startDate: '2027-03-14', endDate: '2027-03-14' })).toBe('2 published matches are on 2027-03-13, outside the new dates. They keep their times.');
+    s.matches.byKey.qm1!.match.scheduledStart = '2027-03-13T09:00:00.000-08:00';
+    s.matches.byKey.qm2!.match.scheduledStart = '2027-03-13T09:07:00.000-08:00';
+    s.mode.fieldMode = 'linked';
+    expect(datesSay(s, was, next)).toBe('All 2 published matches will read another time: Q1 is 12:00 PM instead of 9:00 AM. The field system sets when they start.');
   });
 });

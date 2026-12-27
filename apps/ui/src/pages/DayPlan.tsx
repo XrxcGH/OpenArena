@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LATE_FROM_MIN, dayFacts, dayFixes, daySeason, emptyPlayoffs, firstDayPlan, followSettings, lateWays, newTimes, runDay, solveDay, type DayFix, type DayPlan, type DayResult, type DayRun, type DaySeason, type DayWay, type OpenArenaState, type SavedDay } from '@openarena/domain';
+import { LATE_FROM_MIN, dayFacts, dayFixes, daySeason, emptyPlayoffs, firstDayPlan, followSettings, lateWays, movedWords, newTimes, runDay, solveDay, type DayFix, type DayPlan, type DayResult, type DayRun, type DaySeason, type DayWay, type OpenArenaState, type SavedDay } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { useKept } from '../lib/kept.js';
@@ -31,7 +31,7 @@ function useSeason(state: OpenArenaState): { season: DaySeason | null; problem: 
   const timeZone = desk.event?.timeZone;
   const { selection, bracket } = state.playoffs ?? emptyPlayoffs();
   // Only what the planner reads of the state, so a new copy of it does not plan the day again.
-  const from = useSame({ event: { rules: state.event.rules, settings: state.event.settings }, playoffs: { selection: { run: selection.run && { count: selection.run.count }, formatId: selection.formatId }, bracket: { format: bracket.format } } } as Pick<OpenArenaState, 'event' | 'playoffs'>);
+  const from = useSame({ event: { rules: state.event.rules, settings: state.event.settings }, playoffs: { selection: { run: selection.run && { count: selection.run.count }, formatId: selection.formatId }, bracket: { format: bracket.format } }, schedule: { publishedLevels: state.schedule.publishedLevels } } as Pick<OpenArenaState, 'event' | 'playoffs' | 'schedule'>);
   return useMemo(() => {
     const pack = got?.pack as SeasonPack | null | undefined;
     if (!got || !timeZone) return { season: null, problem: null };
@@ -132,13 +132,15 @@ export function DayPlanPage({ state }: PageProps) {
   const [first, setFirst] = useKept<DayPlan | null>(event ? `day|${event.eventKey}` : null, () => null);
   const start = useMemo(() => (season && event ? firstDayPlan(season, { startDate: event.startDate, endDate: event.endDate, teams: listed }) : null), [season, event?.startDate, event?.endDate, listed]);
   const answers = savedPlan ?? first ?? start;
-  const plan = useMemo(() => (answers && season ? followSettings(answers, season) : null), [answers, season]);
+  const followed = useMemo(() => (answers && season ? followSettings(answers, season) : null), [answers, season]);
   const empty = !savedPlan && !first && listed === 0;
   const change = useCallback((what: string, next: DayPlan) => (savedPlan ? save(what, next) : setFirst(next)), [savedPlan !== null, save]);
 
   // To the minute: the day is worked out again only when that can change it.
   const now = Math.floor(useNow(1000) / 60_000) * 60_000;
-  const result = useMemo<DayResult | null>(() => (plan && season && !empty ? solveDay(plan, season) : null), [plan, season, empty]);
+  const result = useMemo<DayResult | null>(() => (followed && season && !empty ? solveDay(followed, season) : null), [followed, season, empty]);
+  // A lunch that could not stay after its match shows where it went. The published plan stays as it is.
+  const plan = (!published && result?.settled) || followed;
   const facts = useSame(useMemo(() => dayFacts(state, now), [state.matches, state.playoffs, now]));
   const run = useMemo<DayRun | null>(() => {
     if (!published || !plan || !season) return null;
@@ -227,6 +229,12 @@ export function DayPlanPage({ state }: PageProps) {
     toast(r.says ?? 'The schedule is published.');
     done?.(r);
   };
+  /** An answer to a question. One that takes the place of a block away says where the block went. */
+  const answer = (what: string, next: DayPlan) => {
+    const words = what === 'Fun matches' ? [] : movedWords(plan, followSettings(next, season));
+    if (words.length > 0) toast(words.join(' '), 'warn');
+    change(what, next);
+  };
   const makeDay = () => {
     save('First plan', plan);
     show(0);
@@ -259,7 +267,9 @@ export function DayPlanPage({ state }: PageProps) {
     </button>
   );
 
-  const quiet = view === 'ask' ? amber[0]?.says : undefined;
+  // The questions show the first warning below. A block that had to move is said above them too.
+  const told = view === 'print' ? [] : view === 'ask' ? amber.filter((p) => p.moved) : amber;
+  const quiet = view === 'ask' ? amber.find((p) => !p.moved)?.says : undefined;
   const status: [string, string, string] = empty
     ? ['', 'Start with the number of teams', '']
     : none
@@ -302,9 +312,9 @@ export function DayPlanPage({ state }: PageProps) {
           </button>
         </Callout>
       ) : null}
-      {amber.length > 0 && view !== 'print' && view !== 'ask' ? (
+      {told.length > 0 ? (
         <ul className="day-warnings">
-          {amber.map((p) => (
+          {told.map((p) => (
             <li key={p.says}>
               <DayIcon name="warn" size={18} /> {p.says}
             </li>
@@ -328,7 +338,7 @@ export function DayPlanPage({ state }: PageProps) {
       ) : view === 'today' && run ? (
         <Today plan={plan} season={season} run={run} ways={ways} waiting={late && matchRunning} times={times} now={now} onChoose={setWay} />
       ) : view === 'ask' ? (
-        <Questions plan={plan} season={season} solved={shown?.blocks ?? []} each={result?.each ?? 0} listed={listed} empty={empty} badDay={none ? plan.days.length - 1 : null} locked={published} change={change} onEvent={() => go('event')} />
+        <Questions plan={plan} season={season} solved={shown?.blocks ?? []} each={result?.each ?? 0} listed={listed} empty={empty} badDay={none ? plan.days.length - 1 : null} locked={published} change={answer} onEvent={() => go('event')} />
       ) : view === 'awards' && shown ? (
         <Awards plan={plan} season={season} result={shown} times={times} now={run ? now : null} change={change} />
       ) : view === 'print' && shown ? (

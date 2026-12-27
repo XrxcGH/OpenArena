@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, PLAN_REST_MIN, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, newTimes, playoffBreaks, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, PLAN_REST_MIN, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, playoffBreaks, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
 export interface DayDeps {
@@ -108,6 +108,12 @@ export class Day {
       if (!('problem' in run)) {
         const begun = new Set(run.blocks.filter((b) => b.start <= facts.live.now).map((b) => b.id));
         for (const b of before.blocks) if (begun.has(b.id) && !same(b, after.blocks.find((x) => x.id === b.id))) return `${b.title} has started. It can no longer change.`;
+        // The matches stay, so a lunch after one of another day would leave its own day without.
+        for (const b of after.blocks) {
+          if (b.kind !== 'lunch' || b.place.at !== 'match' || same(b.place, before.blocks.find((x) => x.id === b.id)?.place)) continue;
+          const day = b.place.day ?? run.blocks.find((x) => x.id === b.id)?.day;
+          if (day !== undefined && matchDay(before, season, facts, b.place.number) !== day) return `${b.title} stays on day ${day + 1}, and match ${b.place.number} is not on that day. Choose another match or a time.`;
+        }
       }
     }
     const status = this.d.state().playoffs?.selection.status ?? 'none';
@@ -115,11 +121,11 @@ export class Day {
     return null;
   }
 
-  /** Called before settings are saved. The answer is called after, and gives the saved plan what changed: playoff breaks, matches for each team, and rest. */
+  /** Called before settings are saved. The answer is called after, and gives the saved plan what changed: playoff breaks, matches for each team, rest, and dates. */
   watchSettings(): (actor: Actor) => void {
     const read = () => {
       const s = seasonOf(this.e);
-      return { breaks: playoffBreaks(s?.formats ?? [], this.d.state().schedule.day?.plan.playoffs?.formatId), each: s?.event?.matchesPerTeam ?? null, rest: s?.event?.restMin ?? null };
+      return { breaks: playoffBreaks(s?.formats ?? [], this.d.state().schedule.day?.plan.playoffs?.formatId), each: s?.event?.matchesPerTeam ?? null, rest: s?.event?.restMin ?? null, zone: s?.timeZone, season: s };
     };
     const was = read();
     return (actor) => {
@@ -130,15 +136,19 @@ export class Day {
       const changed = playoffs ? [...new Set([...Object.keys(was.breaks), ...Object.keys(now.breaks)])].filter((id) => was.breaks[id] !== now.breaks[id]) : [];
       const open = !this.#published();
       const [each, rest] = [open && was.each !== now.each, open && was.rest !== now.rest];
-      if (changed.length === 0 && !each && !rest) return;
+      const dated = now.season ? followSettings(saved.plan, now.season) : saved.plan;
+      // A draft made for other dates or another clock is old.
+      const moved = open && (dated.days !== saved.plan.days || (was.zone !== now.zone && saved.draftId !== undefined));
+      if (changed.length === 0 && !each && !rest && !moved) return;
       const plan: DayPlan = {
         ...saved.plan,
+        ...(moved ? { days: dated.days } : {}),
         ...(each ? { mostEach: now.each } : {}),
         ...(rest ? { restMin: now.rest ?? PLAN_REST_MIN } : {}),
         ...(playoffs && changed.length > 0 ? { playoffs: { ...playoffs, breaks: { ...playoffs.breaks, ...Object.fromEntries(changed.map((id) => [id, (now.breaks[id] ?? 0) / 60_000])) } } } : {}),
       };
       const byRole = byOf(actor, ['admin', 'desk']);
-      this.#write('desk.day.saved', { rev: saved.rev + 1, plan, change: each || rest ? 'Event settings' : 'Playoff break', ...(saved.draftId && !each && !rest ? { draftId: saved.draftId } : {}), byRole }, byRole);
+      this.#write('desk.day.saved', { rev: saved.rev + 1, plan, change: each || rest || moved ? 'Event settings' : 'Playoff break', ...(saved.draftId && !each && !rest && !moved ? { draftId: saved.draftId } : {}), byRole }, byRole);
     };
   }
 
@@ -172,10 +182,12 @@ export class Day {
     if (!saved) return refuse('Make the day plan first.');
     if (this.#published()) return refuse('The schedule is already published.');
     const { rev } = saved;
-    const plan = followSettings(saved.plan, season);
+    const asked = followSettings(saved.plan, season);
     const teams = this.d.state().teams.order.length;
-    if (teams !== plan.teams) return refuse(`The plan is for ${plan.teams} teams and the team list has ${teams}. Set the plan to ${teams} teams first.`);
-    const day = solveDay(plan, season);
+    if (teams !== asked.teams) return refuse(`The plan is for ${asked.teams} teams and the team list has ${teams}. Set the plan to ${teams} teams first.`);
+    const day = solveDay(asked, season);
+    // The matches are made around the lunches where they stand now, so the plan keeps them there.
+    const plan = day.settled ?? asked;
     if (day.each === 0) return refuse('Not one match each fits.', 422, day.problems.filter((p) => p.level === 'red').map((p) => p.says));
     const made = await this.e.fitSchedule(actor, { days: day.fitDays, fieldIds: season.fieldIds, cycleTimeSec: plan.cycleSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: day.each }, gone, { differs: this.#differs(plan, day.each, season), ...(day.split ? { split: day.split } : {}) });
     if (!made.ok) return made;

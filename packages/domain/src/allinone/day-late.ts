@@ -60,6 +60,13 @@ export function dayFacts(state: OpenArenaState, now: number): DayFacts {
   return { matches, live: { now, selection: playoffs.selection.status, ...(playoffs.selection.finalEventId ? { selectionEnd: ulidTime(playoffs.selection.finalEventId) } : {}), played, given, decided: bracketView(state)?.champion != null } };
 }
 
+/** The day of a published match by the time its teams were told, or null when there is no such match. */
+export function matchDay(plan: DayPlan, s: DaySeason, facts: DayFacts, number: number): number | null {
+  const c = dayContext(plan, s);
+  const m = facts.matches.find((x) => x.number === number);
+  return m && !('problem' in c) ? dayAt(c, m.given) : null;
+}
+
 export interface DayRun extends DayResult {
   /** When each match that waits will start, by match key. Never before the time its teams were told. */
   expected: Record<string, number>;
