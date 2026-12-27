@@ -20,6 +20,7 @@ import {
   crewRefusal,
   computeStandings,
   draftDiffers,
+  emptyDays,
   qualificationStandings,
   defaultStations,
   droppedUnseen,
@@ -577,7 +578,12 @@ export class Engine {
     // A last match after midnight belongs to the day before. A fitted draft knows its days.
     const dates = draft.request.fit?.days.filter((_, i) => draft.fit?.days[i]?.matches !== 0).map((d) => clock.write(Date.parse(d.firstMatchAt)).slice(0, 10)) ?? matchDates(draft.matches.map((m) => Date.parse(m.scheduledStart)), clock);
     const outside = [...new Set(dates)].filter((d) => d < startDate || d > endDate).sort();
-    if (outside.length > 0) return refuse(`This schedule has matches on ${outside.join(', ')}, and the event is ${startDate === endDate ? `on ${startDate}` : `from ${startDate} to ${endDate}`}. Check the dates on the Event page, then make the schedule again.`);
+    if (outside.length > 0) {
+      const { day } = this.state.schedule;
+      const ofPlan = draft.dayPlan || day?.draftId === input.draftId;
+      const more = ofPlan && day && day.plan.days.length > (Date.parse(endDate) - Date.parse(startDate)) / 86_400_000 + 1;
+      return refuse(`This schedule has matches on ${outside.join(', ')}, and the event is ${startDate === endDate ? `on ${startDate}` : `from ${startDate} to ${endDate}`}. Check the dates on the Event page${more ? `, or the number of days in Questions on Day plan, which has ${day.plan.days.length}` : ''}, then make the schedule again.`);
+    }
     const away = [...new Set(draft.matches.map((m) => m.fieldId))].filter((id) => !this.settings()!.fields.some((f) => f.fieldId === id));
     if (away.length > 0) return refuse(`Field ${away.join(', ')} is no longer part of the event. Make the schedule again.`);
     // Check again against the team list now, in case it changed since the draft.
@@ -596,7 +602,7 @@ export class Engine {
     }
     const failed = quality.filter((q) => !q.passed);
     // A draft of an older version did not note where it goes another way.
-    const differs = draft.differs ?? (level === 'qualification' && !was ? draftDiffers(draft, now) : []);
+    const differs = [...new Set([...(draft.differs ?? (level === 'qualification' && !was ? draftDiffers(draft, now) : [])), ...emptyDays(draft)])];
     if (failed.length + differs.length > 0 && input.acceptFailedChecks !== true) {
       return refuse(failed.length > 0 ? 'Some quality checks did not pass. Read them, then publish anyway or generate again with a new seed.' : 'This schedule does not follow the Event page. Read why, then publish anyway or make it again.', 409, [...differs, ...failed.map((q) => q.says)]);
     }

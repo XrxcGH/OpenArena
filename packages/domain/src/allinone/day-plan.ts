@@ -7,6 +7,7 @@
 import { matchLengthSec, type SlotRef, type PlayoffFormat, type SeasonPack } from '@openarena/schemas';
 import type { OpenArenaState } from '../state.js';
 import { withByes } from './bracket-byes.js';
+import { playoffBreaks } from './playoff-times.js';
 import type { ScheduleShape } from './schedule-gen.js';
 import { selectionSettings } from './selection-run.js';
 
@@ -70,7 +71,8 @@ export interface DayPlan {
   keepFreeMin: number | null;
   mostEach: number | null;
   blocks: DayBlock[];
-  selection: { day: number; at: string | null; beforeMin: number; pickSec: number[]; gapMin: number } | null;
+  /** `apart`: the days before the playoffs that the host chose, while there are fewer than that. */
+  selection: { day: number; at: string | null; beforeMin: number; pickSec: number[]; gapMin: number; apart?: number } | null;
   playoffs: { day: number; at: string | null; formatId: string; cycleSec: number; breaks: Record<string, number> } | null;
   awards: DayAward[];
   /** The closing awards do not start before this. */
@@ -364,6 +366,45 @@ export function firstDayPlan(s: DaySeason, event: { startDate: string; endDate: 
   return withLunches(withPlayoffs, 60);
 }
 
+/** The event settings that a plan has its own copy of. */
+export interface PlanSettings {
+  each: number | null;
+  rest: number | null;
+  /** Minutes before each playoff match, by bracket. */
+  breaks: Record<string, Record<string, number>>;
+  /** Days from the first event date to the last. Null once the schedule is published. */
+  days: number | null;
+}
+
+export function planSettings(s: DaySeason | null): PlanSettings {
+  const [start, end] = s?.event?.dates ?? [];
+  return {
+    each: s?.event?.matchesPerTeam ?? null,
+    rest: s?.event?.restMin ?? null,
+    breaks: Object.fromEntries((s?.formats ?? []).map((f) => [f.id, Object.fromEntries(Object.entries(playoffBreaks([f], f.id)).map(([id, ms]) => [id, ms / 60_000]))])),
+    days: start && end ? Math.min(MOST_DAYS, Math.round((Date.parse(end) - Date.parse(start)) / DAY_MS) + 1) : null,
+  };
+}
+
+/** The plan with each setting that changed from `was` to `now`. Every other answer stays. The same object when nothing did. */
+export function takeSettings(plan: DayPlan, was: PlanSettings, now: PlanSettings): DayPlan {
+  const [before, after] = [was, now].map((x) => x.breaks[plan.playoffs?.formatId ?? ''] ?? {}) as [Record<string, number>, Record<string, number>];
+  const breaks = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((id) => before[id] !== after[id]);
+  if (was.each === now.each && was.rest === now.rest && breaks.length === 0) return plan;
+  return {
+    ...plan,
+    ...(was.each === now.each ? {} : { mostEach: now.each }),
+    ...(was.rest === now.rest ? {} : { restMin: now.rest ?? PLAN_REST_MIN }),
+    ...(plan.playoffs && breaks.length > 0 ? { playoffs: { ...plan.playoffs, breaks: { ...plan.playoffs.breaks, ...Object.fromEntries(breaks.map((id) => [id, after[id] ?? 0])) } } } : {}),
+  };
+}
+
+/** Answers given before the plan is saved, with every setting that changed since, the number of event days too. */
+export function answersNow(plan: DayPlan, was: PlanSettings, now: PlanSettings): DayPlan {
+  const next = takeSettings(plan, was, now);
+  return now.days === null || now.days === was.days || now.days === next.days.length ? next : setDayCount(next, now.days);
+}
+
 /** The blocks of a worked out plan, which say on what day one after a match falls. */
 type Solved = ReadonlyArray<{ id: string; day: number }>;
 
@@ -432,13 +473,23 @@ export function movedWords(before: DayPlan, after: DayPlan): string[] {
 
 /** Another day for the playoffs. Selection keeps its distance to them, as far as there are days before. */
 export function movePlayoffs(plan: DayPlan, s: DaySeason, formatId: string, day: number): DayPlan {
-  const apart = plan.playoffs && plan.selection ? plan.playoffs.day - plan.selection.day : 0;
-  return moveSelection(plan, s, formatId, day, Math.max(0, day - apart));
+  const apart = apartOf(plan);
+  return withApart(moveSelection(plan, s, formatId, day, Math.max(0, day - apart)), apart);
+}
+
+/** How many days before the playoffs the host wants selection. */
+const apartOf = (plan: DayPlan): number => (plan.playoffs && plan.selection ? (plan.selection.apart ?? plan.playoffs.day - plan.selection.day) : 0);
+
+/** Remembers that distance while the playoffs come too early for it, so it is back once they move again. */
+function withApart(plan: DayPlan, apart: number): DayPlan {
+  if (!plan.playoffs || !plan.selection) return plan;
+  const { apart: _was, ...selection } = plan.selection;
+  return { ...plan, selection: { ...selection, ...(plan.playoffs.day - selection.day < apart ? { apart } : {}) } };
 }
 
 /** Selection and the playoffs on their days. A lunch after selection trades places with the lunch of the day that selection goes to. */
 export function moveSelection(plan: DayPlan, s: DaySeason, formatId: string, playoffDay: number, day: number): DayPlan {
-  const next = setPlayoffs(plan, s, formatId, playoffDay, day);
+  const next = withApart(setPlayoffs(plan, s, formatId, playoffDay, day), 0);
   const from = plan.selection?.day;
   const old = plan.blocks.find((b) => b.kind === 'lunch' && b.place.at === 'selection');
   if (!old || from === undefined || from === day) return next;
@@ -473,7 +524,7 @@ export function setDayCount(was: DayPlan, count: number, solved: Solved = []): D
   const last = count - 1;
   const wasLast = plan.days.length - 1;
   const move = (day: number): number => (day === wasLast ? last : Math.min(day, last));
-  const apart = plan.playoffs && plan.selection ? plan.playoffs.day - plan.selection.day : 0;
+  const apart = apartOf(plan);
   const selectionDay = plan.selection && Math.max(0, move(plan.playoffs?.day ?? plan.selection.day) - apart);
   const lunchDay = (b: DayBlock): number => (b.place.at === 'selection' ? (selectionDay ?? last) : Math.min(blockDay(plan, b, solved) ?? last, last));
   const next: DayPlan = {
@@ -489,7 +540,7 @@ export function setDayCount(was: DayPlan, count: number, solved: Solved = []): D
   const kept = new Set(next.blocks.map((b) => b.id));
   const lunch = next.blocks.find((b) => b.kind === 'lunch');
   const blocks = next.blocks.map((b): DayBlock => (b.place.at === 'lunch' && !kept.has(b.place.block) ? { ...b, place: lunch ? { at: 'lunch', block: lunch.id } : { at: 'end' } } : b));
-  return withLunches({ ...next, blocks }, lunch?.min ?? 60, solved);
+  return withLunches(withApart({ ...next, blocks }, apart), lunch?.min ?? 60, solved);
 }
 
 export function funCount(plan: DayPlan, who: FunWho): number {
@@ -727,6 +778,7 @@ export function readDayPlan(value: unknown, s: DaySeason): { ok: true; plan: Day
     beforeMin: r.number(sel.beforeMin, 'The minutes before selection', 0, 120),
     pickSec: (Array.isArray(sel.pickSec) && sel.pickSec.length <= 4 ? sel.pickSec : []).map((n) => r.number(n, 'The seconds for a pick', 5, 600)),
     gapMin: r.number(sel.gapMin, 'The minutes after selection', 0, 240),
+    ...(sel.apart === undefined ? {} : { apart: r.number(sel.apart, 'The days between selection and the playoffs', 0, MOST_DAYS) }),
   };
   const breaks: Record<string, number> = {};
   for (const [id, min] of Object.entries(po && isObject(po.breaks) ? po.breaks : {})) if (known.has(id)) breaks[id] = r.number(min, 'The minutes of a playoff break', 0, 240);

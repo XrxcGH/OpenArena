@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { firstDayPlan, followSettings, solveDay, type DayPlan } from '@openarena/domain';
+import { firstDayPlan, followSettings, setDayCount, solveDay, type DayPlan } from '@openarena/domain';
 import { canonicalize } from '@openarena/event-log';
 import { seasonOf } from '../src/allinone/day.js';
 import { startCore, type RunningCore } from '../src/core.js';
@@ -84,6 +84,20 @@ describe('what stops a schedule on its way out', () => {
     expect(r.body.problems).toContain('This schedule has 9 matches for each team. The Event page says 7.');
   }, 60_000);
 
+  it('asks before a schedule is published that leaves a day empty, also for a draft of an older version', async () => {
+    const draft = await fit({ days: [DAYS[0], { firstMatchAt: '2027-03-14T09:00', endBy: '2027-03-14T09:03' }] });
+    expect(draft.fit!.days[1]!.matches).toBe(0);
+    const line = 'This schedule has no qualification match on 2027-03-14.';
+    expect(draft.differs).toEqual([line]);
+    delete draft.differs;
+    draft.quality = draft.quality.map((q) => ({ ...q, passed: true }));
+    const r = await publish(draft.draftId, false);
+    expect([r.status, r.body.problems]).toEqual([409, expect.arrayContaining([line])]);
+    delete draft.madeWith;
+    expect((await publish(draft.draftId, false)).body.problems).toContain(line);
+    expect(core.state().schedule.publishedLevels).toEqual([]);
+  }, 60_000);
+
   it('refuses a draft whose times the settings have moved since, on both pages', async () => {
     await save({ ...day().plan, mostEach: null });
     await ok('/api/day/schedule');
@@ -138,6 +152,12 @@ describe('what stops a schedule on its way out', () => {
     const r = await publish(old.draftId, true);
     expect([r.status, r.body.says]).toEqual([409, 'This schedule has matches on 2027-03-13, 2027-03-14, and the event is from 2027-03-20 to 2027-03-21. Check the dates on the Event page, then make the schedule again.']);
     await set({ startDate: '2027-03-13', endDate: '2027-03-14' });
+    // More days in the plan than the event has: fewer of them is a way out too.
+    const { plan } = day();
+    await save(setDayCount(plan, 3));
+    await ok('/api/day/schedule');
+    expect((await admin.post('/api/day/publish', { rev: day().rev, acceptFailedChecks: true })).body.says).toBe('This schedule has matches on 2027-03-15, and the event is from 2027-03-13 to 2027-03-14. Check the dates on the Event page, or the number of days in Questions on Day plan, which has 3, then make the schedule again.');
+    await save(plan);
     await ok('/api/day/schedule');
     await set({ timeZone: 'America/New_York' });
     expect(day().draftId).toBeUndefined();
@@ -199,13 +219,40 @@ describe('what stops a schedule on its way out', () => {
     expect([asked.status, asked.body.ask]).toEqual([409, 'keepTimes']);
     expect(asked.body.says).toContain(`All ${order.length} published matches keep their time on the clock, as printed: Q1 stays 9:00 AM, now by the clock of America/New_York.`);
     expect([starts(), core.state().event.settings!.timeZone]).toEqual([before, 'America/Los_Angeles']);
+    const { lastSeq } = core.log;
     expect((await zone('America/New_York', { keepTimes: true })).status).toBe(200);
     // By the same clock, also the match on the field, and the sheets keep their number.
     expect(before[0]).toContain('T09:00:00.000-08:00');
     expect(starts()).toEqual(before.map((t) => t.replace('-08:00', '-05:00')));
     expect(day().rev).toBe(rev);
     expect(canonicalize(replay(core.log.events).matches)).toBe(canonicalize(core.state().matches));
+    // The zone and the times are one line, so a stop in between leaves neither without the other.
+    const added = core.log.events.filter((e) => e.seq > lastSeq && ['desk.event.set', 'desk.day.times'].includes(e.type));
+    expect(added.map((e) => e.type)).toEqual(['desk.event.set']);
+    // An older log has them as two lines, and reads the same.
+    const [line] = added as [(typeof added)[number]];
+    const { starts: changes, ...settings } = line.data as { starts: object[] };
+    const older = core.log.events.flatMap((e) => (e === line ? [{ ...line, data: settings }, { ...line, type: 'desk.day.times', data: { rev, changes } }] : [e])) as typeof core.log.events;
+    for (const key of ['matches', 'schedule', 'event'] as const) expect(canonicalize(replay(older)[key])).toBe(canonicalize(core.state()[key]));
     expect((await zone('America/Los_Angeles', { keepTimes: true })).status).toBe(200);
     expect(starts()).toEqual(before);
+  }, 60_000);
+
+  it('goes to another time zone while a match clock runs, and the match goes on', async () => {
+    const matchKey = core.state().matches.order[0]!;
+    const match = () => core.state().matches.byKey[matchKey]!;
+    await ok('/api/session/sign-in', { role: 'official', code: CODE });
+    await ok('/api/match/start', { matchKey, override: true });
+    const { startedAt } = match();
+    const zone = await admin.post('/api/event/settings', { settings: { timeZone: 'America/New_York' }, keepTimes: true });
+    expect(zone.status, JSON.stringify(zone.body)).toBe(200);
+    expect(match()).toMatchObject({ state: 'running', startedAt, match: { scheduledStart: expect.stringContaining('T09:00:00.000-05:00') } });
+    // The clock still changes the period, and the stop still ends the match.
+    const { period } = match();
+    await expect.poll(() => match().period, { timeout: 30_000 }).not.toBe(period);
+    expect(match().state).toBe('running');
+    await ok('/api/robot/stop-all');
+    expect(match().state).not.toBe('running');
+    expect(canonicalize(replay(core.log.events).matches)).toBe(canonicalize(core.state().matches));
   }, 60_000);
 });

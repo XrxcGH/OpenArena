@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, PLAN_REST_MIN, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, playoffBreaks, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, readDayPlan, runDay, says, shapeFromProfile, solveDay, takeSettings, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
 export interface DayDeps {
@@ -107,7 +107,9 @@ export class Day {
       const run = runDay(before, season, facts);
       if (!('problem' in run)) {
         const begun = new Set(run.blocks.filter((b) => b.start <= facts.live.now).map((b) => b.id));
-        for (const b of before.blocks) if (begun.has(b.id) && !same(b, after.blocks.find((x) => x.id === b.id))) return `${b.title} has started. It can no longer change.`;
+        // The desk shows a lunch that left its match where it went, and sends it back like that.
+        const shown = run.settled ?? before;
+        for (const b of before.blocks) if (begun.has(b.id) && ![b, shown.blocks.find((x) => x.id === b.id)].some((x) => same(x, after.blocks.find((y) => y.id === b.id)))) return `${b.title} has started. It can no longer change.`;
         // The matches stay, so a lunch after one of another day would leave its own day without.
         for (const b of after.blocks) {
           if (b.kind !== 'lunch' || b.place.at !== 'match' || same(b.place, before.blocks.find((x) => x.id === b.id)?.place)) continue;
@@ -125,30 +127,23 @@ export class Day {
   watchSettings(): (actor: Actor) => void {
     const read = () => {
       const s = seasonOf(this.e);
-      return { breaks: playoffBreaks(s?.formats ?? [], this.d.state().schedule.day?.plan.playoffs?.formatId), each: s?.event?.matchesPerTeam ?? null, rest: s?.event?.restMin ?? null, zone: s?.timeZone, season: s };
+      return { set: planSettings(s), zone: s?.timeZone, season: s };
     };
     const was = read();
     return (actor) => {
       const saved = this.d.state().schedule.day;
       if (!saved) return;
       const now = read();
-      const { playoffs } = saved.plan;
-      const changed = playoffs ? [...new Set([...Object.keys(was.breaks), ...Object.keys(now.breaks)])].filter((id) => was.breaks[id] !== now.breaks[id]) : [];
       const open = !this.#published();
-      const [each, rest] = [open && was.each !== now.each, open && was.rest !== now.rest];
+      const asked = open && (was.set.each !== now.set.each || was.set.rest !== now.set.rest);
+      const taken = takeSettings(saved.plan, open ? was.set : { ...now.set, breaks: was.set.breaks }, now.set);
       const dated = now.season ? followSettings(saved.plan, now.season) : saved.plan;
       // A draft made for other dates or another clock is old.
       const moved = open && (dated.days !== saved.plan.days || (was.zone !== now.zone && saved.draftId !== undefined));
-      if (changed.length === 0 && !each && !rest && !moved) return;
-      const plan: DayPlan = {
-        ...saved.plan,
-        ...(moved ? { days: dated.days } : {}),
-        ...(each ? { mostEach: now.each } : {}),
-        ...(rest ? { restMin: now.rest ?? PLAN_REST_MIN } : {}),
-        ...(playoffs && changed.length > 0 ? { playoffs: { ...playoffs, breaks: { ...playoffs.breaks, ...Object.fromEntries(changed.map((id) => [id, (now.breaks[id] ?? 0) / 60_000])) } } } : {}),
-      };
+      if (taken === saved.plan && !moved) return;
+      const plan: DayPlan = moved ? { ...taken, days: dated.days } : taken;
       const byRole = byOf(actor, ['admin', 'desk']);
-      this.#write('desk.day.saved', { rev: saved.rev + 1, plan, change: each || rest || moved ? 'Event settings' : 'Playoff break', ...(saved.draftId && !each && !rest && !moved ? { draftId: saved.draftId } : {}), byRole }, byRole);
+      this.#write('desk.day.saved', { rev: saved.rev + 1, plan, change: asked || moved ? 'Event settings' : 'Playoff break', ...(saved.draftId && !asked && !moved ? { draftId: saved.draftId } : {}), byRole }, byRole);
     };
   }
 

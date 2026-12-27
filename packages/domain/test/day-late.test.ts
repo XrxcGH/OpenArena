@@ -294,6 +294,40 @@ describe('the day as it goes', () => {
     }
   }, 60_000);
 
+  it('an evening that runs on past midnight keeps blocks and matches apart', () => {
+    for (const [late, end] of [[135, 'dayEnd'], [135, 'time'], [150, 'dayEnd'], [165, 'time']] as const) {
+      const plan = fern((p) => ({
+        ...p,
+        days: [{ ...p.days[0]!, first: '14:30', stop: '23:30' }, p.days[1]!],
+        blocks: [...p.blocks, { id: 'photo', kind: 'own', title: 'Group photo', min: 30, place: end === 'dayEnd' ? { at: 'dayEnd', day: 0 } : { at: 'time', day: 0, time: '23:50' } }],
+      }));
+      const f = facts(plan, 0, 0);
+      const day1 = f.matches.filter((m) => m.given < Date.parse('2026-11-15T00:00:00-08:00')).length;
+      f.matches.slice(0, day1 - 12).forEach((m, i) => Object.assign(m, { started: m.given + late * MIN, over: i < day1 - 13 }));
+      f.live.now = f.matches[day1 - 13]!.started!;
+      const r = good(runDay(plan, FRC, f));
+      expect(r.starts[day1 - 1]!).toBeGreaterThan(Date.parse('2026-11-15T00:00:00-08:00'));
+      clean(r, f.live.now, `${late} minutes late, ${end}`);
+      expect(r.starts).toHaveLength(f.matches.length);
+    }
+  });
+
+  it('with another schedule published, a lunch after a match of another day goes to its own day, and that is said', () => {
+    const base = firstDayPlan(FRC, { startDate: '2026-11-14', endDate: '2026-11-15', teams: 24 });
+    const plan: DayPlan = { ...base, blocks: base.blocks.map((b) => (b.id === 'lunch1' ? { ...b, place: { at: 'match', number: 35, day: 0 } } : b)) };
+    expect(good(runDay(plan, FRC, facts(plan, 0, 0)))).toMatchObject({ problems: [] });
+    // With 40 matches number 35 is on day 2, and with 16 there is none.
+    for (const mostEach of [10, 4]) {
+      const f = facts({ ...base, mostEach }, 0, 0);
+      const r = good(runDay(plan, FRC, f));
+      expect(r.blocks.filter((b) => b.kind === 'lunch').map((b) => [b.id, b.day]), String(mostEach)).toEqual([['lunch1', 0], ['lunch2', 1]]);
+      expect(r.problems.map((p) => p.says)).toEqual(['Lunch on day 1 is at 12:00 now: match 35 is not on that day']);
+      expect(r.settled!.blocks[0]!.place).toEqual({ at: 'time', day: 0, time: '12:00' });
+      expect(good(runDay(r.settled!, FRC, f)).blocks).toEqual(r.blocks);
+      expect(lateWays(plan, FRC, f)[0]!.run.blocks).toEqual(r.blocks);
+    }
+  });
+
   it('a move of less than a minute is not a new time', () => {
     const plan = fern();
     const f = facts(plan, 0, 0);
