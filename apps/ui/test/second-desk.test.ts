@@ -206,6 +206,28 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
     expect(core.state().schedule.day!.plan.crewLunchMin).toBe(60);
   });
 
+  it('brings the day of selection back when None for the playoffs is undone by choosing a day again', { timeout: 60_000 }, async () => {
+    const day = core.state().schedule.day!;
+    await good(first, '/api/day/save', { plan: setDayCount(day.plan, 2), rev: day.rev, change: '2 days' });
+    const plan = () => core.state().schedule.day!.plan;
+    const saved = async (what: () => boolean) => {
+      for (const from = performance.now(); !what(); await new Promise((r) => setTimeout(r, 20))) if (performance.now() - from > 8000) throw new Error(`Never saved: ${what}`);
+    };
+    await open();
+    await press('Day plan');
+    await press('Questions');
+    const select = "[...document.querySelectorAll('select')].find((e) => [...e.options].some((o) => o.text === 'The day before'))";
+    await until(select);
+    await page.run(`(() => { const e = ${select}; e.value = '0'; e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await saved(() => plan().selection?.day === 0 && plan().playoffs?.day === 1);
+    const { selection, playoffs } = plan();
+    await press('None');
+    await saved(() => plan().playoffs === null);
+    await press('Last day');
+    await saved(() => plan().playoffs !== null);
+    expect([plan().selection, plan().playoffs]).toEqual([selection, playoffs]);
+    await good(first, '/api/day/save', { plan: day.plan, rev: core.state().schedule.day!.rev, change: '1 day' });
+  });
   it('has no undo for what another desk had just set to the same', { timeout: 60_000 }, async () => {
     const crew = (await first.get('/api/crew')).body;
     const setup = crew.setup ?? crew.starting;

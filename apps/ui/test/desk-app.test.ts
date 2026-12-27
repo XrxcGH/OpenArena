@@ -438,6 +438,23 @@ describe.skipIf(!browser)('the desk window', () => {
     expect(await seen()).not.toContain('Tell people by voice now.');
   });
 
+  it('a press meant for one banner never clears the one that took its place', { timeout: 60_000 }, async () => {
+    const data = given('running');
+    (data.state as { alerts: { emergency: unknown } }).alerts.emergency = raised;
+    await open(data);
+    await press('Clear banner');
+    await wait(700);
+    // The other desk changes the banner, and the finger comes down right after the new words are drawn.
+    await page.run(`window.given.state.alerts.emergency = ${JSON.stringify({ ...raised, kind: 'evacuate', message: 'Leave the building now.', eventId: 'e2' })}`);
+    await until("document.querySelector('[role=dialog]').innerText.includes('Leave the building now.')");
+    await press('Yes, clear it');
+    await wait(700);
+    const clears = async () => (await posts()).filter((x) => x.path === '/api/emergency/clear').map((x) => x.body.id);
+    expect(await clears()).toEqual([]);
+    await press('Yes, clear it');
+    await wait(200);
+    expect(await clears()).toEqual(['e2']);
+  });
   it('goes on with a banner after the page loads again, as when the core restarts', { timeout: 60_000 }, async () => {
     await open(given('running'));
     await page.run('window.given.hang = true');
