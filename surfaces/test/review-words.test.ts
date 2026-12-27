@@ -141,6 +141,8 @@ describe('the review band', () => {
     expect(reviewBand({ ...base, foulsOpen: true, notEntered: 24 })).toEqual({ tone: 'warn', icon: 'bang', what: 'All four stations sent final. Fouls are not checked. 24 values were not entered.', todo: '' });
     expect(reviewBand({ ...base, notEntered: 1 }).what).toBe('All four stations sent final. 1 value was not entered.');
     expect(reviewBand({ ...base, foulsOpen: false, notEntered: 0 }).what).toBe('All four stations sent final. Ready to commit.');
+    // Also when a station was marked lost.
+    expect(reviewBand({ ...base, counts: { sentFinal: 2, stations: 3 }, lost: [{ station: 'Field scorer', part: false }], foulsOpen: true })).toEqual({ tone: 'warn', icon: 'bang', what: '2 of 3 stations sent final. Fouls are not checked.', todo: 'Field scorer was marked lost.' });
     // Practice is no record, so nobody checks its fouls.
     expect(reviewBand({ ...base, foulsOpen: true, practice: true }).tone).toBe('go');
   });

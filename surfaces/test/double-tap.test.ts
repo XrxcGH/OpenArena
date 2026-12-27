@@ -114,7 +114,11 @@ describe.skipIf(!browser)('a double tap on a tablet', () => {
         }
         const { x, y } = spot;
         const rooted = await b.run<boolean>('T.root() !== document');
-        const posts = () => d.posts.length;
+        // The scorer sends its HUB answer again by itself until this desk has it, which is never: the same answer once more is no press.
+        const posts = () => {
+          const hubs = d.posts.filter((p) => p.path === '/api/match/goal-first');
+          return d.posts.length - hubs.filter((p, i) => p.body.first === hubs[i - 1]?.body.first).length;
+        };
         let was = '';
         let once = '';
         let before = 0;

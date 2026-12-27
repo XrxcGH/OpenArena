@@ -158,6 +158,9 @@ export async function startDisplay(browser: string): Promise<Display> {
   return {
     run,
     async open(next, size, query = '', page = 'display') {
+      // The page before goes first: on the answers of the next desk it could move on by itself.
+      await send('Page.navigate', { url: 'about:blank' });
+      await until("location.href === 'about:blank'");
       shown = next;
       cut = false;
       await setSize(size);

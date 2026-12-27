@@ -204,10 +204,10 @@ export function startHand() {
   const first = () => record(match())?.goalFirst?.side ?? mem.first;
   const hub = () => (phase() === 'auto' ? null : goalAt(season.pack?.goalShifts, season.pack?.periods ?? [], clock().elapsed, shape().side ?? '', first()));
   const inShift = () => /^shift/.test(clock().periodId ?? '');
+  /** Also sent again by itself, so it leaves every open box alone: somebody may be typing in it. */
   const say = async (/** @type {string} */ side) => {
     const m = match();
     mem.first = side;
-    ui.box = null;
     keep();
     redraw();
     const r = await post('/api/match/goal-first', { matchKey: m.matchKey, startedAt: record(m)?.startedAt ?? null, first: side });
@@ -230,7 +230,7 @@ export function startHand() {
       const odd = Number(clock().periodId?.slice(5)) % 2 === 1;
       return strip(h('b', { class: 'num whb' }, 'WHICH HUB IS ON?'), h('span', { class: 'hbs' }, ...['red', 'blue'].map((s) => btn(s, () => void say(odd ? s : s === 'red' ? 'blue' : 'red'), s.toUpperCase()))));
     }
-    if (ui.box?.kind === 'switch') return strip(h('b', { class: 'num whb' }, x?.on ? `${side.toUpperCase()} OFF, ${off.toUpperCase()} ON?` : `${side.toUpperCase()} ON, ${off.toUpperCase()} OFF?`), h('span', { class: 'hbs' }, btn('go', () => void say(first() === 'red' ? 'blue' : 'red'), icon('swap'), 'SWITCH'), btn('gh', () => { ui.box = null; redraw(); }, 'CANCEL')));
+    if (ui.box?.kind === 'switch') return strip(h('b', { class: 'num whb' }, x?.on ? `${side.toUpperCase()} OFF, ${off.toUpperCase()} ON?` : `${side.toUpperCase()} ON, ${off.toUpperCase()} OFF?`), h('span', { class: 'hbs' }, btn('go', () => { ui.box = null; void say(first() === 'red' ? 'blue' : 'red'); }, icon('swap'), 'SWITCH'), btn('gh', () => { ui.box = null; redraw(); }, 'CANCEL')));
     const sec = live(() => `:${String(hub()?.sec ?? 0).padStart(2, '0')}`);
     const pill = !x ? null : x.late ? h('span', { class: 'pill yes' }, icon('clock'), 'STILL COUNT ', sec) : x.on ? h('span', { class: 'pill yes' }, icon('check'), 'HUB ACTIVE ', sec) : h('span', { class: 'pill no' }, icon('x'), 'HUB OFF ', sec);
     return strip(pill, inShift() ? btn('swh', () => { ui.box = { kind: 'switch' }; redraw(); }, icon('swap'), 'SWITCH HUB...') : null);

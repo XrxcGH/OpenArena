@@ -105,4 +105,38 @@ describe.skipIf(!browser)('quick taps on a tablet', () => {
       expect(taps()).toBe(i);
     }
   }, 30_000);
+
+  it('never answer a question of the panel that just came up, wherever the second one lands', async () => {
+    for (const [ask, yes, path] of [
+      ['Commit score', 'Yes, commit it', '/api/review/commit'],
+      ['Send back to scorers', 'Yes, send it back', '/api/review/return'],
+      ['25502', 'Disqualify 25502', '/api/review/disqualify'],
+    ] as const) {
+      const d = await open('20c-panel-commit');
+      const sent = () => d.posts.filter((p) => p.path === path).length;
+      if (ask === '25502') await tap('Disqualify a team');
+      await tap(ask, 0);
+      for (const second of [yes, 'Go back']) {
+        await tap(second, 50);
+        expect(sent(), `${second} after ${ask}`).toBe(0);
+        expect(await b.run(`document.querySelector('.fs-confirm') !== null`), `${second} after ${ask}`).toBe(true);
+      }
+      await wait(900);
+      await tap(yes, 200);
+      expect(sent(), yes).toBe(1);
+    }
+  }, 60_000);
+
+  it('stay in the number box while the tablet sends its HUB answer again', async () => {
+    // This desk never says that it has the answer, as after a lost link.
+    const d = await open('01b-scorer-frc-hub-off');
+    await tap('BLUE');
+    await tap('Type the number', 900);
+    await tap('1', 0);
+    const sent = () => d.posts.filter((p) => p.path === '/api/match/goal-first').length;
+    const before = sent();
+    for (let k = 0; k < 100 && sent() < before + 2; k += 1) await wait(100);
+    expect(sent()).toBeGreaterThanOrEqual(before + 2);
+    expect(await b.run(`document.querySelector('.nump .show b')?.textContent`)).toBe('1');
+  }, 30_000);
 });
