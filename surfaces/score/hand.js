@@ -442,7 +442,8 @@ export function startHand() {
     const back = m?.sentBack && m.myEntry?.final !== true;
     return {
       name: `${p === 'flowers' || p === 'tips' ? 'tips' : p}|${m?.matchKey ?? ''}`,
-      box: ui.box?.kind ?? '',
+      // The HUB question covers nothing: the count goes on under it.
+      box: ui.box && ui.box.kind !== 'switch' ? ui.box.kind : '',
       cls: p === 'fuel' || p === 'tips' ? `side ${side} scr${off ? ' off' : ''}${p === 'fuel' && !shape().climbs ? ' nob' : ''}` : side,
       key: [entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, stoppedNow(), m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
       body: () => [

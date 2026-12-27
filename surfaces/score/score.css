@@ -36,10 +36,10 @@
 .scorer .mstrip .who .tlabel { font-size: 15px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scorer .mstrip .who b { font-family: var(--font-head); font-weight: 800; font-size: 22px; letter-spacing: -0.01em; }
 .scorer .mstrip .who > span:last-child { font-family: var(--font-mono); font-size: 15px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.scorer .mstrip .right { display: flex; align-items: center; gap: var(--space-5); }
+.scorer .mstrip .right { display: flex; align-items: stretch; gap: var(--space-5); }
 .scorer .mstrip .when { display: grid; justify-items: end; gap: 2px; }
 .scorer .mstrip .when .tlabel[data-live='true'] { color: var(--accent); }
-.scorer .mstrip .when .mono { font-weight: 700; font-size: 34px; line-height: 1; }
+.scorer .mstrip .when .mono { font-weight: 700; font-size: 34px; line-height: 44px; }
 .scorer .mstrip .total { display: grid; justify-items: end; gap: 2px; padding-left: var(--space-5); border-left: 1px solid var(--border); }
 .scorer .mstrip .total .mono { font-weight: 700; font-size: 44px; line-height: 1; }
 
@@ -65,6 +65,11 @@
 .scorer .frow .v { flex: none; min-width: 3ch; font: 700 22px/1 var(--font-mono); font-variant-numeric: tabular-nums; text-align: right; }
 .scorer .frow .cell { flex: none; display: grid; justify-items: end; align-items: center; }
 .scorer .frow .cell > * { grid-area: 1 / 1; }
+/* Every control in a card is as wide as the widest one. */
+.scorer .frow .cell { min-width: 230px; }
+.scorer .frow .ctl { justify-self: stretch; }
+.scorer .frow .ctl > * { flex: 1; }
+.scorer .frow .seg button, .scorer .frow .fs-count output, .scorer .frow .fs-count .fs-count-input { flex: 1; }
 .scorer .frow .miss { flex: none; visibility: hidden; font-size: 14px; font-weight: 600; color: var(--warn); }
 .scorer .frow[data-missing] .miss { visibility: visible; }
 .scorer .frow[data-mode='edit'] .v, .scorer .frow[data-mode='lock'] .ctl { visibility: hidden; }
@@ -114,8 +119,7 @@
 .scorer .progress span[data-now] { color: var(--text); border-color: var(--accent); font-weight: 600; }
 .scorer .progress span[data-now] b { border-color: var(--accent); color: var(--accent); }
 
-.scorer .note { margin: 0; font-size: 14px; color: var(--text-2); display: flex; gap: var(--space-2); align-items: center; padding: 0 var(--space-1); }
-.scorer .note .ic { width: 16px; height: 16px; color: var(--accent); }
+.scorer .note { margin: 0; font-size: 14px; color: var(--text-2); display: flex; gap: var(--space-2); align-items: center; padding: 0 17px; }
 
 /* Bottom bar: the status, and Send final. */
 .scorer .tb-actions { padding: 14px var(--space-5); gap: 14px; }
@@ -141,9 +145,16 @@
 .scorer .sc-missing li b { font-family: var(--font-mono); }
 .scorer .sc-missing-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); }
 
+/* With room beside them, long names take two lines before they are cut. */
+@media (min-width: 901px) {
+  .scorer .frow .side-tag { flex-basis: 200px; }
+  .scorer .frow .side-tag span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+}
+
 /* A phone: the side strip and each row take two lines, and the bottom bar stacks. */
 @media (max-width: 640px) {
   .scorer .tb-product, .scorer .tb-sep, .scorer .tb-bar .label { display: none; }
+  .scorer .tb-bar { padding: 0 var(--space-3); }
   .scorer .tb-page { padding: var(--space-3) var(--space-3) 190px; }
   .scorer .mstrip { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding-left: 26px; }
   .scorer .mstrip .right { justify-content: space-between; }
@@ -157,6 +168,7 @@
   .scorer .frow:not(.sided) .fl { flex-basis: 100%; }
   .scorer .frow .cell { margin-left: auto; }
   .scorer .progress span { flex-direction: column; align-items: flex-start; gap: var(--space-1); padding: var(--space-2); line-height: 1.3; }
+  .scorer .tb-actions { padding-left: var(--space-3); padding-right: var(--space-3); }
   .scorer .tb-actions .tb-hint { flex-basis: 100%; min-height: 46px; }
   .scorer .tb-actions .btn.big { flex: 1 1 auto; padding: 0 var(--space-3); }
 }

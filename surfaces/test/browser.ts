@@ -145,7 +145,7 @@ export async function startDisplay(browser: string): Promise<Display> {
         if (${ready}) {
           await document.fonts.ready;
           requestAnimationFrame(() => requestAnimationFrame(done));
-        } else if (Date.now() - from > 10000) fail(new Error('The page never drew.'));
+        } else if (Date.now() - from > 10000) fail(new Error('The page never drew: ' + location.href + ' ' + document.body?.innerText));
         else setTimeout(look, 20);
       };
       look();
@@ -194,7 +194,8 @@ export async function startDisplay(browser: string): Promise<Display> {
       await until("!document.getElementById('reconnect').classList.contains('fs-hidden')");
     },
     async tap(x, y) {
-      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+      // Both at once: a finger does not wait for a busy page before it lifts.
+      await Promise.all(['mousePressed', 'mouseReleased'].map((type) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })));
     },
     async screenshot() {
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');

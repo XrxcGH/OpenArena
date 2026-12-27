@@ -424,6 +424,17 @@ describe('the marks and the fouls check the core keeps', () => {
     expect(p.text()).not.toContain('99901 disqualified');
   });
 
+  it('stops asking about a team once another screen marked it', async () => {
+    const p = await panel(review(4));
+    await p.press('Disqualify a team');
+    await p.press('99901');
+    expect(p.text()).toContain('Disqualify 99901?');
+    p.core.marks['demo:qm4'] = ['99901'];
+    await p.poll();
+    expect(p.text()).toContain('99901 disqualified');
+    expect(p.text()).not.toContain('Disqualify 99901?');
+  });
+
   it('closes the commit sheet when the marks change on another screen', async () => {
     const p = await panel(review(4));
     p.press('Commit score').catch(() => undefined);

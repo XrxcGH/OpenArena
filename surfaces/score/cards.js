@@ -335,7 +335,7 @@ export function unfinalStale(queue, o, nextSeq) {
  * @returns {Array<{ label: string, state: 'done' | 'now' | 'next' }>}
  */
 export function sentSteps(phase, score = '') {
-  const now = phase === 'committed' ? 2 : 1;
+  const now = phase === 'committed' ? 3 : 1;
   const [a = '', b = '', c = ''] = SCORER_WORDS.steps;
   return [a, b, phase === 'committed' ? finalScoreStep(score) : c].map((label, i) => ({ label, state: i < now ? 'done' : i === now ? 'now' : 'next' }));
 }

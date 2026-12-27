@@ -6,7 +6,8 @@
    tablet keeps its look. */
 
 body.tablet { line-height: 1.45; }
-.tb-bar { gap: var(--space-3); }
+.tb-bar { gap: var(--space-3); padding: 0 20px; }
+.tb-strip { min-height: 49px; padding-left: 20px; padding-right: 20px; }
 .tb-mark { width: 28px; height: 28px; color: var(--text); flex: none; forced-color-adjust: none; }
 .tb-mark .tb-mark-square { fill: var(--mark-square); }
 .tb-product { font-size: 19px; }
@@ -28,7 +29,7 @@ body.tablet { line-height: 1.45; }
 
 /* Score tiles: the alliance bar is an empty edge; the side word carries the meaning. */
 .totals { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
-.tside { position: relative; display: grid; gap: 2px; padding: 14px 18px 14px 30px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.tside { position: relative; display: grid; grid-row: span 3; grid-template-rows: subgrid; gap: 2px; padding: 14px 18px 14px 30px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 .tside::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 10px; }
 .tside[data-side='red']::before { content: ''; background: var(--alliance-red); }
 .tside[data-side='blue']::before { content: ''; background: var(--alliance-blue); }
@@ -49,7 +50,7 @@ body.tablet { line-height: 1.45; }
 .band .band-act { margin-top: var(--space-2); }
 
 /* Cards: the head carries a sum at its right. */
-.card-head { min-height: 46px; font-size: 16px; }
+.card-head { min-height: 46px; padding: 0 var(--space-4); font-size: 16px; }
 .card-head .sum { margin-left: auto; font: 700 16px/1 var(--font-mono); }
 .card .card-body { padding: 4px var(--space-4); gap: 0; }
 .card .card-body.fgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
@@ -71,7 +72,7 @@ body.tablet { line-height: 1.45; }
 .checked b { display: block; }
 .checked.done b { color: var(--go); }
 /* Values nobody touched, by station. */
-.open-list { margin: var(--space-1) 0 var(--space-3); padding-left: 20px; columns: 2; column-gap: 28px; font-size: 15px; }
+.open-list { margin: var(--space-1) 0 var(--space-3); padding-left: 20px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; font-size: 15px; }
 .open-list li { break-inside: avoid; padding: 2px 0; }
 .open-head { margin: var(--space-2) 0 0; font-weight: 600; }
 .frow .fl { font-size: 17px; font-weight: 500; }
@@ -98,14 +99,17 @@ body.tablet { line-height: 1.45; }
 .fs-work .diff .seg button { min-width: 78px; min-height: 50px; }
 .rcpt { display: flex; align-items: center; gap: var(--space-2); padding: 10px 0; font-size: 14px; font-weight: 600; color: var(--go); }
 .rcpt .ic, .st-ok .ic, .st-warn .ic { width: 16px; height: 16px; flex: none; }
+.st-ok .ic, .st-warn .ic { vertical-align: -3px; }
 
 /* Tables: the breakdown and the stations, mono caps heads, numbers right. */
 .ttable { width: 100%; border-collapse: separate; border-spacing: 0; }
-.ttable th { font: 500 14px/1.4 var(--font-mono); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); background: var(--panel-2); text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--border); }
-.ttable td { padding: 0 14px; height: 50px; border-bottom: 1px solid var(--border); font-size: 16px; }
+.ttable th { font: 500 14px/1.4 var(--font-mono); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted); background: var(--panel-2); text-align: left; padding: 10px var(--space-4); border-bottom: 1px solid var(--border); }
+.ttable td { padding: 0 var(--space-4); height: 50px; border-bottom: 1px solid var(--border); font-size: 16px; }
 .ttable.tight td { height: 42px; }
 .ttable tr:last-child td { border-bottom: 0; }
 .ttable .r { text-align: right; }
+/* The space after the last letter is not part of the word. */
+.ttable th.r { padding-right: calc(var(--space-4) - var(--track-label)); }
 .ttable td.m { font: 700 20px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
 .ttable tr.tot td { background: var(--panel-2); font-weight: 700; }
 .ttable tr.tot td.m { font-size: 24px; }
@@ -132,13 +136,16 @@ body.tablet { line-height: 1.45; }
   .tb-actions { flex-wrap: wrap; }
   .tb-actions .btn.big, .tb-actions .btn.primary.big { flex: 1 1 auto; min-width: 0; padding: 0 var(--space-3); }
   .ttable th, .ttable td { padding: 8px; }
+  .ttable th.r { padding-right: calc(8px - var(--track-label)); }
+  .open-list { grid-template-columns: 1fr; }
+  .tb-strip, .tb-actions { padding-left: var(--space-3); padding-right: var(--space-3); }
   .st-ok, .ttable td .sent { white-space: nowrap; }
 }
 
 /* The commit sheet rises from the bottom over a scrim. Both sit under the bar
    and the emergency band (tablet.css), so an emergency always shows above it. */
 .scrim { position: fixed; inset: 0; z-index: 17; background: var(--overlay); }
-.fs-work .fs-confirm { position: fixed; left: 0; right: 0; bottom: 0; z-index: 18; display: grid; gap: 14px; padding: 22px 24px 20px; background: var(--panel); border: 0; border-top: 1px solid var(--border-strong); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.fs-work .fs-confirm { position: fixed; left: 0; right: 0; bottom: 0; z-index: 18; display: grid; gap: 14px; padding: 22px 20px 20px; background: var(--panel); border: 0; border-top: 1px solid var(--border-strong); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
 .fs-work .fs-confirm h2 { margin: 0; font-family: var(--font-head); font-weight: 800; font-size: 24px; letter-spacing: -0.01em; text-transform: none; color: var(--text); }
 /* The heading takes focus only so a screen reader announces the sheet; it is not a control, so no ring. */
 .fs-work .fs-confirm h2:focus { outline: none; box-shadow: none; }
@@ -150,5 +157,6 @@ body.tablet { line-height: 1.45; }
 .fs-work .fs-confirm button.big { min-height: 60px; font-size: 18px; padding: 0 26px; }
 /* On a phone the answer has the line that the tapped button did not have. */
 @media (max-width: 700px) {
+  .fs-work .fs-confirm { padding-left: var(--space-3); padding-right: var(--space-3); }
   .fs-work .fs-confirm .fs-confirm-actions { flex-direction: column; }
 }

@@ -79,7 +79,7 @@ let editing = false;
 let marking = {};
 /** @type {string | null} The match the page last drew. */
 let drawn = null;
-/** What decides where the page's rows are, as last drawn. */
+/** Where the page's buttons stand, as last drawn. */
 let rows = '';
 /** @type {HTMLElement | null} The band over the last review while the desk does not answer. */
 let lostBand = null;
@@ -114,7 +114,7 @@ const sideWord = (id) => sideLabel(id, season.profile?.sides ?? []);
 /** A time of day with seconds, such as 10:41:07. @param {string} iso */
 const timeOf = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : timeText(d.getTime(), true);
+  return Number.isNaN(d.getTime()) ? '' : timeText(d.getTime());
 };
 
 /** Where a review stands, for the line that says what was done. @param {any} r */
@@ -148,6 +148,7 @@ async function refresh() {
       if (!lostBand?.isConnected) {
         lostBand = band({ tone: 'warn', icon: 'bang', ...SAYS.reconnecting });
         app.prepend(lostBand);
+        moved();
       }
       return;
     }
@@ -321,6 +322,15 @@ function render() {
     return;
   }
   if (!redraw(document, app, draw)) lastShape = '';
+  else moved();
+}
+
+/** A row that went away moves the next one up, and a line on top moves everything down: no tap counts just then. */
+function moved() {
+  const top = app.getBoundingClientRect?.().top ?? 0;
+  const now = [...(app.querySelectorAll?.('button') ?? [])].map((b) => (b.closest('.fs-confirm') ? 'sheet' : Math.round(b.getBoundingClientRect().top - top))).join();
+  if (rows && now !== rows) shut(TWICE_MS);
+  rows = now;
 }
 
 /** A card with its head, and a sum at the head's right. @param {string} title @param {string | null} sum @param {...Node} body */
@@ -442,15 +452,13 @@ function draw() {
   }
   const state = v.record.state;
   const committed = v.result;
-  // A row that went away moves the next one up, and a line on top moves everything down: no tap counts just then.
-  const rowsNow = JSON.stringify([line, v.blockers, v.refereeValues?.map((/** @type {any} */ x) => x.path), v.zeroed?.length, v.differences.map((/** @type {any} */ d) => [d.path, d.settled]), v.lostUnset?.length, v.dqMarks, marking, dqStep, editing, confirming !== null, returning !== null]);
-  if (rows && rowsNow !== rows) shut(TWICE_MS);
-  rows = rowsNow;
   const open = state === 'scoring' || state === 'underReview';
   const running = state === 'running';
   // The core's marks, with the ones on their way.
   const dq = new Set(v.dqMarks ?? []);
   for (const [team, on] of Object.entries(marking)) on ? dq.add(team) : dq.delete(team);
+  // Another screen marked the team this one was asking about.
+  if (dqStep?.step === 'confirm' && dq.has(dqStep.team)) dqStep = null;
   /** @type {Array<{ team: string, counts: string }>} */
   const noShows = v.noShows ?? [];
   // A commit that stopped partway: it can only be committed again, with its disqualified teams while no score is saved.
@@ -506,6 +514,8 @@ function draw() {
     );
   }
 
+  /** @type {Node[]} What goes under the values the head referee acts on. */
+  const below = [];
   // Differences: settle each with one tap on the value that counts.
   if (v.differences.length > 0) {
     const rows = [];
@@ -541,7 +551,10 @@ function draw() {
       const w = pathWords(d.path, { fields, periods, labels, fallback: d.label, team: info.team });
       rows.push(h('div', { class: 'rcpt' }, [icon('check'), ' ', settledLine(w, valueWord(v.flat[d.path], info.kind, labels), '')]));
     }
-    app.append(card('Differences', `${unsettled.length} to settle`, h('div', { class: 'card-body' }, rows)));
+    const differ = card('Differences', `${unsettled.length} to settle`, h('div', { class: 'card-body' }, rows));
+    // While the match runs nobody can settle them, and they come and go: under the fouls, which stand still.
+    if (running) below.push(differ);
+    else app.append(differ);
   }
 
   // Every value the head referee set, fouls aside, with a way back to the scorer's. The commit sheet lists them too.
@@ -577,8 +590,6 @@ function draw() {
   if (open && refereeCount > 0) app.append(card('Set by the head referee', String(refereeCount), h('div', { class: 'card-body' }, [h('p', { class: 'ask' }, [refereeSays]), ...refereeRows()])));
 
   // Breakdown by part, then the total. It goes under what the head referee acts on.
-  /** @type {Node[]} */
-  const below = [];
   const bd = refBreakdown(v.parts ?? {}, totals, season.pack);
   if (bd) {
     below.push(

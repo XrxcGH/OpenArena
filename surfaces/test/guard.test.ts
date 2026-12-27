@@ -96,5 +96,8 @@ describe('a double tap', () => {
     expect(isDouble(tap(0, 100, 'red+'), tap(100, 100, 'red+'))).toBe(false);
     expect(isDouble(tap(0, 100, 'red+'), tap(100, 100, 'blue+'))).toBe(true);
     expect(isDouble(tap(0, 100, 'red+'), tap(100))).toBe(true);
+    // Small keys side by side: the first one still stands where it was, so the second tap was meant for its neighbor.
+    expect(isDouble(tap(0, 100, 'key1'), tap(100, 130, 'key4'), true)).toBe(false);
+    expect(isDouble(tap(0, 100, 'key1'), tap(100), true)).toBe(true);
   });
 });

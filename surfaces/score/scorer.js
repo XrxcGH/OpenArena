@@ -19,7 +19,7 @@ import { icon } from '../shared/icons.js';
 import { clockView } from '../shared/clock.js';
 import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
 import { cardGate, cardTotal, committedScore, confirmShown, endClockText, entryTotal, isEntered, missingRows, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
-import { CHECK_BAND, CLOSED_BAND, HELD_BAND, LIVE_BAND, REVIEW_BAND, SCORER_WORDS, TAKEN_BAND, checkMissingBand, missingAsk, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
+import { CHECK_BAND, CLOSED_BAND, DONE_BAND, HELD_BAND, LIVE_BAND, REVIEW_BAND, SCORER_WORDS, TAKEN_BAND, checkMissingBand, missingAsk, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
 import { DISCARD, DISCARD_CONFIRM, DISCARD_KEEP, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, seenBy, sentDraft, valueLines } from './queue.js';
 
@@ -789,16 +789,16 @@ const LONG_REASON = 'Red 1 did not park. '.repeat(10);
 function slotSizes() {
   const words = (/** @type {'b' | 'span'} */ tag, /** @type {string} */ text) => h(tag, { 'data-text': text }, []);
   const size = (/** @type {{ what: string, todo: string }} */ line) => h('div', { class: 'band' }, [h('span', { class: 'g' }, [icon('clock')]), h('div', {}, [words('b', line.what), ...(line.todo ? [words('span', line.todo)] : [])])]);
-  const lines = [CLOSED_BAND, LIVE_BAND, CHECK_BAND, checkMissingBand(99), sentBackBand(), REVIEW_BAND, HELD_BAND, TAKEN_BAND, offlineBand(false), offlineBand(true)];
+  const lines = [CLOSED_BAND, LIVE_BAND, CHECK_BAND, checkMissingBand(99), sentBackBand(), REVIEW_BAND, DONE_BAND, HELD_BAND, TAKEN_BAND, offlineBand(false), offlineBand(true)];
   const sent = h('div', { class: 'sc-now' }, [h('div', { class: 'progress' }, sentSteps('sent').map((s) => h('span', {}, [h('b', {}, []), words('span', s.label)]))), size({ what: sentBand(sentTime('2026-01-01T12:00:00'), 0).what, todo: '' })]);
   const hold = (/** @type {HTMLElement} */ el, cls = 'sc-size') => h('div', { class: cls, 'aria-hidden': 'true' }, [el]);
   return [...lines.map((line) => hold(size(line))), hold(sent), hold(size(sentBackBand(LONG_REASON)), 'sc-size long')];
 }
 
-/** The wall time with seconds, for when a final was sent. @param {string} iso */
+/** The wall time, for when a final was sent. @param {string} iso */
 function sentTime(iso) {
   const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? timeText(ms, true) : '';
+  return Number.isFinite(ms) ? timeText(ms) : '';
 }
 
 /** Which cards' periods have not started, as a key, so the tick redraws only when one opens. @param {View} v */
@@ -887,6 +887,7 @@ function updateView(v, m) {
   else if (phase === 'check') band = reasonShown ? { tone: 'warn', icon: 'bang', line: sentBackBand(m.sentBack?.reason ?? '') } : { tone: 'info', icon: 'arrow', line: v.missing.length > 0 ? checkMissingBand(v.missing.length) : CHECK_BAND };
   else if (phase === 'sent') band = finalQueued ? { tone: 'info', icon: 'clock', line: sendingBand('') } : { tone: 'go', icon: 'check', line: { what: sent.what, todo: '' } };
   else if (phase === 'review') band = { tone: 'info', icon: 'clock', line: REVIEW_BAND };
+  else if (phase === 'committed') band = { tone: 'info', icon: 'clock', line: DONE_BAND };
   // What the scorer must know now takes the band's place, never the head referee's reason; the same words never push the rows down.
   if (phase !== 'sent' && phase !== 'committed' && !reasonShown) {
     if (offline) band = { tone: 'warn', icon: 'bang', line: offlineBand(phase === 'check'), alert: true };
@@ -900,7 +901,7 @@ function updateView(v, m) {
   // Once sent, the band has only its first line; the rest is here, under the rows.
   const note = phase === 'sent' && !finalQueued ? sent.todo : fouls && phase === 'check' ? SCORER_WORDS.foulsNote : '';
   v.note.classList.toggle('fs-hidden', note === '');
-  patch(v.note, note, () => (note ? [icon('bang'), note] : []));
+  patch(v.note, note, () => (note ? [note] : []));
 
   // Cards: a period not yet started is dimmed with the time it opens; once sent, every card is locked.
   const locked = phase === 'sent' || phase === 'review' || phase === 'committed';

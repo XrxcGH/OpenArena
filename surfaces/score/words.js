@@ -29,7 +29,7 @@ export const SCORER_WORDS = {
   reviewing: 'The head referee is reviewing.',
   committedHint: 'The final score is committed.',
   foulsNote: 'Fouls are set by the head referee, not on this tablet.',
-  steps: ['Sent final', 'Head referee reviewing', 'Final score'],
+  steps: ['Sent final', 'Head referee review', 'Final score'],
 };
 
 /**
@@ -78,6 +78,9 @@ export function sentBackBand(reason = '') {
 
 /** Under review, and this tablet never sent final. @type {Line} */
 export const REVIEW_BAND = PANEL_SAYS['scorer.review'];
+
+/** The score is final: nothing is left to do for this match. @type {Line} */
+export const DONE_BAND = { what: 'This match is finished. Wait for the next match.', todo: '' };
 
 /** A loaded match: entry waits for the start. @type {Line} */
 export const CLOSED_BAND = PANEL_SAYS['scorer.closedStation'];

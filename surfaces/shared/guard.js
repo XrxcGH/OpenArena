@@ -82,12 +82,13 @@ export const openTaps = () => {
 /** @typedef {{ x: number, y: number, at: number, again: string }} Tap `again`: the counter it was on, or '' for every other button */
 
 /**
- * Whether a tap is the second half of a double tap: on the same spot, soon after the last one. Only the same counter may count again.
- * @param {Tap | null} last @param {Tap} now
+ * Whether a tap is the second half of a double tap: on the same spot, soon after the last one. The same counter may count again,
+ * and so may the counter beside it while the last one still stands where it was: the number keys on a phone are small.
+ * @param {Tap | null} last @param {Tap} now @param {boolean} [stands]
  */
-export function isDouble(last, now) {
+export function isDouble(last, now, stands = false) {
   if (!last || now.at - last.at >= TWICE_MS || Math.hypot(now.x - last.x, now.y - last.y) >= NEAR_PX) return false;
-  return !(now.again && now.again === last.again);
+  return !(now.again && (now.again === last.again || (last.again && stands)));
 }
 
 /** Marks a button that counts, so quick taps on it all count. @template {HTMLElement} T @param {T} b @param {string} id the same after each drawing, and no other button's */
@@ -108,7 +109,8 @@ export function guardPresses(doc) {
   doc.addEventListener('click', (e) => {
     const el = /** @type {Element | null} */ (/** @type {Element} */ (e.target)?.closest?.('button, .scrim'));
     if (!el) return;
-    const at = performance.now();
+    // When the finger tapped, not when a slow tablet got to it.
+    const at = e.timeStamp || performance.now();
     let { clientX: x, clientY: y } = e;
     // A key on the keyboard has no spot: the middle of its button.
     if (e.detail === 0) {
@@ -117,9 +119,12 @@ export function guardPresses(doc) {
       y = r.top + r.height / 2;
     }
     const now = { x, y, at, again: el.getAttribute('data-repeat') ?? '' };
-    const double = isDouble(last, now);
-    last = now;
-    if (el.matches('.stm, .cs-call') || (!double && tapOk())) return;
+    const stands = Boolean(last?.again) && doc.elementFromPoint(last?.x ?? 0, last?.y ?? 0)?.closest('[data-repeat]')?.getAttribute('data-repeat') === last?.again;
+    const double = isDouble(last, now, stands);
+    const ok = at >= shutUntil;
+    // A tap that came too soon after the page moved did nothing, so the next one is no second half.
+    if (double || ok) last = now;
+    if (el.matches('.stm, .cs-call') || (!double && ok)) return;
     e.stopImmediatePropagation();
     e.preventDefault();
   }, true);

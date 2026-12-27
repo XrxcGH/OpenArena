@@ -44,7 +44,7 @@ const PAGE = `window.T = {
 };
 T.clicks = 0;
 T.taps = [];
-window.addEventListener('pointerdown', () => T.taps.push(performance.now()), true);
+window.addEventListener('pointerdown', (e) => T.taps.push(e.timeStamp), true);
 // Runs after the guard: a press that was held back never gets here.
 document.addEventListener('click', () => { T.clicks += 1; }); true`;
 
@@ -121,6 +121,7 @@ describe.skipIf(!browser)('a double tap on a tablet', () => {
         let sent = 0;
         for (let k = 0; ; k += 1) {
           was = await b.run<string>('T.look()');
+          const heard = await b.run<number>('T.clicks');
           before = posts();
           await b.tap(x, y);
           await wait(250);
@@ -130,10 +131,11 @@ describe.skipIf(!browser)('a double tap on a tablet', () => {
           await b.tap(x, y);
           await wait(250);
           const now = await b.run<{ look: string; clicks: number; gap: number }>('({ look: T.look(), clicks: T.clicks, gap: T.taps.at(-1) - T.taps.at(-2) })');
-          // A busy computer was too slow for a double tap: once more.
-          if (now.gap >= 590 && k < 5) {
+          // A busy computer was too slow for a double tap, or the page was too new for the first one: once more.
+          if ((now.gap >= 590 || then.clicks === heard) && k < 5) {
             d = await open(s, size);
             await again();
+            await wait(500 * k);
             continue;
           }
           if (now.gap >= 590) throw new Error(`${s.name}: this computer is too slow for a double tap on "${one.name}"`);
