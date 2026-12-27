@@ -98,6 +98,20 @@ describe('what stops a schedule on its way out', () => {
     expect(core.state().schedule.publishedLevels).toEqual([]);
   }, 60_000);
 
+  it('asks too when the day plan has no room for a match on a day', async () => {
+    const { plan } = day();
+    await save({ ...plan, days: plan.days.map((d, i) => (i === 0 ? { ...d, first: '16:58', stop: '17:00' } : d)) });
+    await ok('/api/day/schedule');
+    const line = 'This schedule has no qualification match on 2027-03-13.';
+    const { drafts } = core.state().schedule;
+    expect(drafts[day().draftId!]!.fit!.days).toHaveLength(1);
+    expect(drafts[day().draftId!]!.differs).toContain(line);
+    const r = await admin.post('/api/day/publish', { rev: day().rev });
+    expect([r.status, r.body.problems]).toEqual([409, expect.arrayContaining([line])]);
+    expect(core.state().schedule.publishedLevels).toEqual([]);
+    await save(plan);
+  }, 60_000);
+
   it('refuses a draft whose times the settings have moved since, on both pages', async () => {
     await save({ ...day().plan, mostEach: null });
     await ok('/api/day/schedule');

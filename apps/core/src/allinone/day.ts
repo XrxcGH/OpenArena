@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, readDayPlan, runDay, says, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readDayPlan, runDay, says, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 import { runInSlices } from './slices.js';
 
@@ -149,13 +149,15 @@ export class Day {
   }
 
   /** What of the plan goes another way than what the host set on the Event page. */
-  #differs(plan: DayPlan, each: number, season: DaySeason): string[] {
+  #differs(plan: DayPlan, { each, days }: DayResult, season: DaySeason): string[] {
     const set = season.event;
     const most = plan.mostEach ?? MOST_MATCHES_PER_TEAM;
     return [
       // Fewer because the time ran out is no choice of anybody.
       ...(set?.matchesPerTeam != null && each !== set.matchesPerTeam && (each > set.matchesPerTeam || most < set.matchesPerTeam) ? [differsWords.matches(each, set.matchesPerTeam)] : []),
       ...(set?.restMin != null && plan.restMin !== set.restMin ? [differsWords.rest(plan.restMin, set.restMin)] : []),
+      // A day without room for one is not in the draft at all. After selection there are none by design.
+      ...plan.days.slice(0, qualDay(plan) + 1).flatMap((d, i) => (days[i]!.matches > 0 ? [] : [differsWords.empty(d.date)])),
     ];
   }
 
@@ -187,7 +189,7 @@ export class Day {
     // The matches are made around the lunches where they stand now, so the plan keeps them there.
     const plan = day.settled ?? asked;
     if (day.each === 0) return refuse('Not one match each fits.', 422, day.problems.filter((p) => p.level === 'red').map((p) => p.says));
-    const made = await this.e.fitSchedule(actor, { days: day.fitDays, fieldIds: season.fieldIds, cycleTimeSec: plan.cycleSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: day.each }, gone, { differs: this.#differs(plan, day.each, season), ...(day.split ? { split: day.split } : {}) });
+    const made = await this.e.fitSchedule(actor, { days: day.fitDays, fieldIds: season.fieldIds, cycleTimeSec: plan.cycleSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: day.each }, gone, { differs: this.#differs(plan, day, season), ...(day.split ? { split: day.split } : {}) });
     if (!made.ok) return made;
     // Somebody may have changed the plan while the teams were dealt.
     if (this.d.state().schedule.day?.rev !== rev) return refuse('The plan changed while the schedule was made. Make it again.');

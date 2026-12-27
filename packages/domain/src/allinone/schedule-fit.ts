@@ -585,7 +585,7 @@ export function generateScheduleFit(input: ScheduleFitInput, shape: ScheduleShap
 
 /** The days a qualification draft was made for and leaves empty. Qualification is played on every day, so somebody must say yes to that. */
 export const emptyDays = ({ request, fit }: Pick<ScheduleDraft, 'request' | 'fit'>): string[] =>
-  request.level !== 'qualification' ? [] : (fit?.days ?? []).flatMap((d, i) => (d.matches > 0 ? [] : [`This schedule has no qualification match on ${request.fit?.days[i]?.firstMatchAt.slice(0, 10) ?? `day ${i + 1}`}.`]));
+  request.level !== 'qualification' ? [] : (fit?.days ?? []).flatMap((d, i) => (d.matches > 0 ? [] : [differsWords.empty(request.fit?.days[i]?.firstMatchAt.slice(0, 10) ?? `day ${i + 1}`)]));
 
 /** Where a draft goes another way than the event's settings, because somebody typed other numbers for it. */
 export function draftDiffers(draft: Pick<ScheduleDraft, 'request' | 'fit' | 'quality'>, set: Pick<ScheduleSettings, 'matchesPerTeam' | 'restMin'>): string[] {
@@ -601,6 +601,7 @@ export function draftDiffers(draft: Pick<ScheduleDraft, 'request' | 'fit' | 'qua
 }
 
 export const differsWords = {
+  empty: (date: string): string => `This schedule has no qualification match on ${date}.`,
   matches: (each: number, set: number): string => `This schedule has ${count(each, 'match', 'matches')} for each team. The Event page says ${set}.`,
   rest: (min: number, set: number): string => `This schedule gives teams ${count(min, 'minute', 'minutes')} of rest. The Event page says ${set}.`,
 };

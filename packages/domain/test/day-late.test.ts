@@ -312,6 +312,25 @@ describe('the day as it goes', () => {
     }
   });
 
+  it('the end of a day waits for matches that go on behind a block that runs past midnight', () => {
+    const own = (id: string, min: number, place: DayPlan['blocks'][number]['place']) => ({ id, kind: 'own' as const, title: id, min, place });
+    const plan = fern((p) => ({
+      ...p,
+      days: [{ ...p.days[0]!, first: '14:30', stop: '23:30' }, p.days[1]!],
+      blocks: [...p.blocks, own('Toast', 35, { at: 'time', day: 0, time: '23:20' }), own('Raffle', 40, { at: 'time', day: 0, time: '23:30' }), own('Photo', 30, { at: 'dayEnd', day: 0 })],
+    }));
+    const f = facts(plan, 0, 0);
+    const day1 = f.matches.filter((m) => m.given < Date.parse('2026-11-15T00:00:00-08:00')).length;
+    f.matches.slice(0, day1 - 12).forEach((m, i) => Object.assign(m, { started: m.given + 135 * MIN, over: i < day1 - 13 }));
+    f.live.now = f.matches[day1 - 13]!.started!;
+    const r = good(runDay(plan, FRC, f));
+    const at = (id: string) => r.blocks.find((b) => b.id === id)!;
+    expect(at('Raffle').end).toBeGreaterThan(Date.parse('2026-11-15T00:00:00-08:00'));
+    expect(r.starts[day1 - 1]!).toBeGreaterThanOrEqual(at('Raffle').end);
+    expect(at('Photo').start).toBeGreaterThan(r.starts[day1 - 1]!);
+    clean(r, f.live.now);
+  });
+
   it('with another schedule published, a lunch after a match of another day goes to its own day, and that is said', () => {
     const base = firstDayPlan(FRC, { startDate: '2026-11-14', endDate: '2026-11-15', teams: 24 });
     const plan: DayPlan = { ...base, blocks: base.blocks.map((b) => (b.id === 'lunch1' ? { ...b, place: { at: 'match', number: 35, day: 0 } } : b)) };
