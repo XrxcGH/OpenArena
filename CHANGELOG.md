@@ -4,7 +4,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## 0.1.0-beta.12
 
-Released 2026-12-26. A large release: a day plan, tablets for the referee crew, alliance selection step by step, new screens, a second desk, and updates that install by themselves.
+Released 2026-12-27. A large release: a day plan, tablets for the referee crew, alliance selection step by step, new screens, a second desk, and updates that install by themselves.
 
 **Before you update**
 
@@ -24,7 +24,7 @@ Released 2026-12-26. A large release: a day plan, tablets for the referee crew, 
 - **Event page**: every setting stands beside its official value. An event can set its own match times, points, ranking bonus goals, rests, playoff breaks, and alliance size. Points lock when the first qualification match is loaded. **Fix a mistake** can still change them until the first result is saved, with the admin code, a reason, and the head referee's yes.
 - **Fields**: add, rename, and remove fields on the Event page until the schedule is published. After that, the fields and the season are locked.
 - **Safer publishing**: a schedule cannot be published while a listed team is missing from it. OpenArena asks first when a draft differs from the Event page or has times that have passed.
-- **Team import**: a file changes only the columns it has, so pits and notes stay. Semicolon and tab files work. A file with no teams is refused and no longer empties the list. FRC team numbers above 25599 are refused.
+- **Team import**: a file changes only the columns it has, so pits and notes stay. Semicolon and tab files work. A file with no teams is refused and no longer empties the list. A line where a comma may have cut a team name in two is refused with the reason. FRC team numbers above 25599 are refused.
 
 **Run matches**
 
@@ -56,7 +56,7 @@ Released 2026-12-26. A large release: a day plan, tablets for the referee crew, 
 **Results**
 
 - **Count the ranking again**: if a ranking bonus or the event level was wrong, OpenArena can count all qualification matches again with the official number. The page first shows every rank that changes. Scores and winners stay.
-- **Two people decide**: a recount, and saying that damaged results are lost, need a yes from the event lead and from the head referee.
+- **Two people decide**: a recount, and saying that damaged results are lost, need a yes from the event lead and from the head referee. A yes to a recount no longer counts when a score is corrected or other teams would change rank. After the head referee PIN is replaced, that device cannot give the head referee's yes for 30 minutes.
 
 **Screens**
 

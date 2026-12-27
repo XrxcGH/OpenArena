@@ -88,7 +88,7 @@ To change a tablet, press **Free** on its place, then give the new tablet a **Jo
 During the day:
 
 - **Lunch or a delay:** **Event** menu, then **Show a status card…**. Pick the kind, add a line and a return time if you like, and press **Show card**. Press **Clear card** at the top of the window when you resume.
-- **Emergency:** press **Emergency** on the top bar. The banner stays on the audience display, field timer, pit display, and tablets until someone clears it. The front page and the test card do not show it, so do not leave a public screen on those.
+- **Emergency:** press **Emergency** on the top bar. The banner stays on the audience display, field timer, pit display, and tablets until someone clears it. To change it, press **Emergency** again, choose the new one, and press **Change banner**. If OpenArena does not answer, tell people by voice: the desk keeps sending the banner, and **Take it back** ends that. The front page and the test card do not show it, so do not leave a public screen on those.
 
 ## When the day runs late
 
@@ -111,7 +111,7 @@ A second computer on the event network can open the desk too, such as a laptop a
 **Displays** lists every second desk by its name. Press **Sign out** to end one. Turning the switch off ends all of them at once.
 
 - Where a second desk says **Do this on the OpenArena computer.**, go there. That is so for networks and the port, the admin code and the PIN, certificates, restores and the backup folder, opening or deleting an event, a restart, updates, and starting robots.
-- **Stop All** and **Emergency** work on the second desk. When its sign-in ends, they go on working on that page for 10 minutes, unless the core restarts in that time. After that, use the OpenArena computer.
+- **Stop All** and **Emergency** work on the second desk. When its sign-in ends, they go on working on that page for 10 minutes. After that, use the OpenArena computer.
 - Turn the switch off when nobody uses the second desk any more. It stays on after a restart.
 
 ## Stop a match
