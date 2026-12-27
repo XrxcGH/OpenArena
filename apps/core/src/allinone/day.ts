@@ -5,8 +5,9 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, PLAN_REST_MIN, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, newTimes, playoffBreaks, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, PLAN_REST_MIN, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, newTimes, playoffBreaks, readDayPlan, runDay, says, shapeFromProfile, solveDaySteps, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
+import { runInSlices } from './slices.js';
 
 export interface DayDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
@@ -154,13 +155,14 @@ export class Day {
   }
 
   /** Why a draft made from the plan is old: a setting or the plan moved its times since. Null when it is not, or was made another way. */
-  oldDraft(draftId: unknown): CommandResult<never> | null {
+  async oldDraft(draftId: unknown): Promise<CommandResult<never> | null> {
     const { drafts, day: saved } = this.d.state().schedule;
     const draft = typeof draftId === 'string' ? drafts[draftId] : undefined;
     const season = this.#season();
     // A draft of an older version does not say it came from the plan, but the plan still names it.
     if (!draft || !saved || !(draft.dayPlan || saved.draftId === draftId) || this.#published() || 'ok' in season) return null;
-    const { starts } = solveDay(followSettings(saved.plan, season), season);
+    const { starts } = (await runInSlices(solveDaySteps(followSettings(saved.plan, season), season)))!;
+    if (this.d.state().schedule.day !== saved || canonicalize(this.#season()) !== canonicalize(season)) return refuse('The plan or the event settings changed just now. Look at Day plan, then publish again.');
     const same = starts.length === draft.matches.length && draft.matches.every((m, i) => Date.parse(m.scheduledStart) === starts[i]);
     return same ? null : refuse('The day plan gives other match times now than when this schedule was made. Look at Day plan, then press "Make the schedule" again.');
   }
@@ -175,7 +177,8 @@ export class Day {
     const plan = followSettings(saved.plan, season);
     const teams = this.d.state().teams.order.length;
     if (teams !== plan.teams) return refuse(`The plan is for ${plan.teams} teams and the team list has ${teams}. Set the plan to ${teams} teams first.`);
-    const day = solveDay(plan, season);
+    const day = await runInSlices(solveDaySteps(plan, season), gone);
+    if (!day) return refuse('The page closed before the schedule was made.');
     if (day.each === 0) return refuse('Not one match each fits.', 422, day.problems.filter((p) => p.level === 'red').map((p) => p.says));
     const made = await this.e.fitSchedule(actor, { days: day.fitDays, fieldIds: season.fieldIds, cycleTimeSec: plan.cycleSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: day.each }, gone, { differs: this.#differs(plan, day.each, season), ...(day.split ? { split: day.split } : {}) });
     if (!made.ok) return made;
@@ -186,13 +189,13 @@ export class Day {
     return { ok: true, events: [...made.events, ev], says: `The schedule is made: ${day.each} matches each.` };
   }
 
-  publish(actor: Actor, input: Input): CommandResult {
+  async publish(actor: Actor, input: Input): Promise<CommandResult> {
     const saved = this.d.state().schedule.day;
     if (!saved) return refuse('Make the day plan first.');
     const old = this.#old(input.rev);
     if (old) return old;
     if (!saved.draftId) return refuse('The schedule is old. Make it again.');
-    return this.oldDraft(saved.draftId) ?? this.e.publishSchedule(actor, { draftId: saved.draftId, acceptFailedChecks: input.acceptFailedChecks });
+    return (await this.oldDraft(saved.draftId)) ?? this.e.publishSchedule(actor, { draftId: saved.draftId, acceptFailedChecks: input.acceptFailedChecks });
   }
 
   /** Publishes the times of one way through a late day, or of the plan as it is now. */

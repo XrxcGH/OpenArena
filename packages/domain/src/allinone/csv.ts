@@ -4,25 +4,28 @@ export type CsvCell = string | number | boolean | null | undefined;
 
 export const parseCsv = (text: string): string[][] => readCsv(text).rows.map((r) => r.cells);
 
-/** The rows with the line of the file each starts on. `open`: the line of a quote that never closes, or null. */
-export function readCsv(text: string, separator = ','): { rows: Array<{ line: number; cells: string[] }>; open: number | null } {
+/** The rows with the line of the file each starts on, and which cells stood in quotes. `open`: the line of a quote that never closes, or null. */
+export function readCsv(text: string, separator = ','): { rows: Array<{ line: number; cells: string[]; inQuotes: boolean[] }>; open: number | null } {
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  const rows: Array<{ line: number; cells: string[] }> = [];
+  const rows: Array<{ line: number; cells: string[]; inQuotes: boolean[] }> = [];
   let line = 1;
   let rowLine = 1;
   let quoteLine = 1;
   let row: string[] = [];
+  let inQuotes: boolean[] = [];
   let cell = '';
   let quoted = false;
   let i = 0;
   const endCell = () => {
     row.push(cell);
+    inQuotes[row.length - 1] ??= false;
     cell = '';
   };
   const endRow = () => {
     endCell();
-    if (!(row.length === 1 && row[0] === '')) rows.push({ line: rowLine, cells: row });
+    if (!(row.length === 1 && row[0] === '')) rows.push({ line: rowLine, cells: row, inQuotes });
     row = [];
+    inQuotes = [];
   };
   while (i < src.length) {
     const ch = src[i]!;
@@ -45,6 +48,7 @@ export function readCsv(text: string, separator = ','): { rows: Array<{ line: nu
     if (ch === '"' && cell.trim() === '') {
       cell = '';
       quoted = true;
+      inQuotes[row.length] = true;
       quoteLine = line;
       i += 1;
     } else if (ch === separator) {

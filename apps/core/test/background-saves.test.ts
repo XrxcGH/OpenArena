@@ -54,7 +54,7 @@ describe('a screen that was away while the log changed behind its last entry', (
     await x.core.saved().catch(() => undefined);
     await until(() => x.core.log.held.length === 0);
     disk.refuse = null;
-    await x.ok('/api/emergency/clear', { confirm: true });
+    await x.ok('/api/emergency/clear', { confirm: true, id: x.core.state().alerts.emergency?.eventId });
     expect(x.core.state().meta.lastSeq).toBe(lastSeq);
     await until(() => tv.state.alerts.emergency === null, 8000);
   });

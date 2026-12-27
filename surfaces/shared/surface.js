@@ -7,6 +7,7 @@
  */
 
 import { SAYS, connect, fetchSeason, restartOnError, showEmergency, showStandby } from './client.js';
+import { startMs } from './clock.js';
 import { coreClock } from './core-clock.js';
 import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
 import { showReconnecting } from './model.js';
@@ -193,7 +194,7 @@ export function startSurface(options) {
     let ms = TICK_MS;
     for (const key of Object.values(state?.matches?.onField ?? {})) {
       const record = key ? state?.matches.byKey[key] : undefined;
-      const start = record?.state === 'running' ? Date.parse(record.startedAt ?? '') : NaN;
+      const start = record?.state === 'running' ? startMs(record.startedAt) : NaN;
       if (Number.isFinite(start)) ms = Math.min(ms, 1000 - ((((now() - start) % 1000) + 1000) % 1000) + 5);
     }
     return ms;

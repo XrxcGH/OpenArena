@@ -9,7 +9,7 @@
  * person.
  */
 
-import { formatClock } from './clock.js';
+import { formatClock, startMs } from './clock.js';
 import { laterDay, timeText } from './event-time.js';
 import {
   ARENA_WORDS,
@@ -801,7 +801,7 @@ export function railView(timing, record, nowMs, stoppedAt) {
   const skips = new Set(timing.clockAxis.skipsPeriods ?? []);
   const periods = [...timing.periods].sort((a, b) => a.startSec - b.startSec);
   const length = periods.reduce((max, p) => Math.max(max, p.endSec), 0);
-  const started = record?.startedAt ? Date.parse(record.startedAt) : NaN;
+  const started = startMs(record?.startedAt);
   const state = record?.state ?? 'scheduled';
   const stopped = state === 'aborted';
   /** Seconds into the match, or null when the rail shows no position. */
@@ -841,7 +841,7 @@ export function railView(timing, record, nowMs, stoppedAt) {
  */
 export function nextPeriodLine(timing, record, nowMs) {
   if (!timing || record.state !== 'running' || !record.startedAt) return '';
-  const started = Date.parse(record.startedAt);
+  const started = startMs(record.startedAt);
   if (!Number.isFinite(started)) return '';
   const t = Math.max(0, (nowMs - started) / 1000);
   const skips = new Set(timing.clockAxis.skipsPeriods ?? []);

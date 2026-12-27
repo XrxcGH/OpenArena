@@ -228,7 +228,7 @@ describe('a refused yes that the disk also does not let go of', () => {
   });
 
   it('is taken out as soon as the disk works, with no other save', async () => {
-    ok(await e.on('desk').post('/api/emergency/clear', { confirm: true }));
+    ok(await e.on('desk').post('/api/emergency/clear', { confirm: true, id: e.state.alerts.emergency?.eventId }));
     await e.core.saved();
     const size = readFileSync(file(e, `logs/${logName}`), 'utf8').length;
     disk.stuck = true;

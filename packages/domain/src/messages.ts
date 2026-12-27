@@ -291,6 +291,7 @@ export const MESSAGES = {
   'emergency.blocksRobot': m('emergency.blocksRobot', 'The emergency banner is up, so no robot can start.', 'Clear the banner when it is safe, then try again.'),
   'match.neverStarted': m('match.neverStarted', 'This match was stopped before it started, so there is nothing to score.', 'Set it for a replay, or unload it to put it back in the schedule.'),
   'match.neverStartedPractice': m('match.neverStartedPractice', 'This practice match was stopped before it started, so there is nothing to score.', 'Run it again, or discard it.'),
+  'emergency.otherUp': m('emergency.otherUp', 'Another emergency banner is up now, so nothing was cleared.', 'Read the banner, then clear it if it is safe.'),
   'emergency.noneUp': m('emergency.noneUp', 'No emergency banner is up.', ''),
 
   // Status cards on the desk.

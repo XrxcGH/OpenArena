@@ -63,7 +63,7 @@ export interface ApiDeps {
   /** Stages a restore for the next start. */
   stageRestore: (path: string) => Promise<string[]>;
   /** Logs that a setting section changed (never values). */
-  configChanged: (section: string, byRole: string) => void;
+  configChanged: (section: string, byRole: string, more?: object) => void;
   now: () => number;
   /** Alliance selection and playoffs; absent where the core runs none. */
   playoffs?: Playoffs;
@@ -159,7 +159,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     says: 'Drafts as many equal matches as the days hold. A dry run only says how many fit.',
     handle: async (d, c) => fromCommand(await d.engine.fitSchedule(c.actor, c.body, left(c))),
   },
-  { method: 'POST', path: '/api/schedule/publish', roles: ADMIN, loopbackOnly: false, says: 'Publishes a draft schedule.', handle: (d, c) => fromCommand(d.day?.oldDraft(c.body.draftId) ?? d.engine.publishSchedule(c.actor, c.body)) },
+  { method: 'POST', path: '/api/schedule/publish', roles: ADMIN, loopbackOnly: false, says: 'Publishes a draft schedule.', handle: async (d, c) => fromCommand((await d.day?.oldDraft(c.body.draftId)) ?? d.engine.publishSchedule(c.actor, c.body)) },
   {
     method: 'POST',
     path: '/api/schedule/edit',
@@ -516,7 +516,7 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
     let device = cookies.fs_device;
     if (!device || !/^[A-Za-z0-9_-]{16,64}$/.test(device)) {
       device = (await import('node:crypto')).randomBytes(18).toString('base64url');
-      setCookies.push(`fs_device=${device}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`);
+      setCookies.push(`fs_device=${device}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${(req.socket as TLSSocket).encrypted ? '; Secure' : ''}`);
     }
     const session = d.access.session(cookies.fs_session);
     const addr = req.socket.remoteAddress;

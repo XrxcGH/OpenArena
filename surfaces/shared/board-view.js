@@ -10,7 +10,7 @@
  * alliances of a playoff match.
  */
 
-import { clockView, formatClock } from './clock.js';
+import { clockView, formatClock, startMs } from './clock.js';
 import { goalAt } from './goal-shifts.js';
 import { laterDay, timeText } from './event-time.js';
 import { allianceTeams, fieldLabel, halfWord, hasStarted, isPlayoff, isPractice, matchShort, matchTitle, plainSides, railView, sideLabel, breakdownView, teamName } from './model.js';
@@ -167,7 +167,7 @@ export function boardSides(state, record, labels, scores = null, given = null) {
 export function withPieces(sides, pack, record, live, nowMs) {
   const p = pack?.pieces;
   if (!p) return sides;
-  const elapsed = nowMs !== null && record.state === 'running' && record.startedAt ? (nowMs - Date.parse(record.startedAt)) / 1000 : null;
+  const elapsed = nowMs !== null && record.state === 'running' && record.startedAt ? (nowMs - startMs(record.startedAt)) / 1000 : null;
   const turns = Boolean(pack.goalShifts) && elapsed !== null && pack.periods.some((x) => elapsed >= x.startSec && elapsed < x.endSec);
   return sides.map((side) => {
     const count = live?.find((s) => s.id === side.id)?.pieces;
@@ -235,7 +235,7 @@ export function plateOf(timing, record, nowMs, opts = {}) {
   const plate = { clock: view.text, icon: /** @type {IconName} */ (stopped ? 'stop' : 'tele'), per: view.periodLabel.toUpperCase(), sec: '', dark: stopped, dead: false };
   if (!timing || !record.startedAt) return plate;
   const periods = [...timing.periods].sort((a, b) => a.startSec - b.startSec);
-  const t = ((stopped ? opts.stoppedAt ?? nowMs : nowMs) - Date.parse(record.startedAt)) / 1000;
+  const t = ((stopped ? opts.stoppedAt ?? nowMs : nowMs) - startMs(record.startedAt)) / 1000;
   const i = periods.findIndex((p) => t >= p.startSec && t < p.endSec);
   const p = periods[i];
   if (!p) return { ...plate, per: '' };
@@ -391,12 +391,13 @@ export function resultView(state, record, result, view, opts) {
   let band = null;
   if (tie) {
     band = { word: 'TIE', icon: null, note: '', small: false };
-    if (series?.column === 'finals' && countsWins(state)) {
+    const again = state.matches.order.map((k) => state.matches.byKey[k]).find((r) => r && r.match.matchKey !== record.match.matchKey && r.state === 'scheduled' && series?.matchKeys?.includes(r.match.matchKey));
+    // A tied final counts for nobody where the next one is another final. Else it is played again, like every tie.
+    if (!again && series?.column === 'finals' && countsWins(state)) {
       const finals = /** @type {any[]} */ (state.playoffs.bracket.series).filter((s) => s.column === 'finals');
       const wins = (/** @type {number | null} */ n) => finals.filter((s) => s.winner !== null && s.winner === n).length;
       band.note = `SERIES ${wins(sides[0]?.alliance ?? null)} - ${wins(sides[1]?.alliance ?? null)}`;
     } else if (series) {
-      const again = state.matches.order.map((k) => state.matches.byKey[k]).find((r) => r && r.match.matchKey !== record.match.matchKey && r.state === 'scheduled' && series.matchKeys?.includes(r.match.matchKey));
       const at = again ? Date.parse(again.match.scheduledStart) : NaN;
       band.icon = 'redo';
       band.note = Number.isFinite(at) ? `PLAY AGAIN AT ${opts.clockText(at)}` : 'PLAY AGAIN';

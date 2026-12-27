@@ -12,6 +12,7 @@
  */
 
 import { boardCredit, ink, renderAlarm, renderBar, renderHead, same } from '../shared/board.js';
+import { startMs } from '../shared/clock.js';
 import { creditOn, h, setText, shortClock } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { TIMER_WORDS } from '../shared/says.js';
@@ -94,7 +95,7 @@ function playCues(ctx, record) {
   if (pack && ended !== null) cues.passed(pack, ended, matchLength(pack));
   let sec = null;
   if (pack && record && state === 'running' && record.startedAt) {
-    sec = (ctx.now() - Date.parse(record.startedAt)) / 1000;
+    sec = (ctx.now() - startMs(record.startedAt)) / 1000;
     // A start seen live plays the start cue at 0 s.
     const same = key === lastCue.key;
     const from = same && lastCue.sec !== null ? lastCue.sec : same && lastCue.state === 'loaded' && sec < 2 ? -0.001 : null;

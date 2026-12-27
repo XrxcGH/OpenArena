@@ -56,8 +56,10 @@ describe('a match on the field', () => {
     expect(f.alarm).toBe('');
   });
 
-  it('shows no score while no scorer has sent one', () => {
-    expect(scores(board(stateWith([running()]), running(), { nowMs: start + 10_000 }))).toEqual([null, null]);
+  it('shows 0 while no scorer has sent a score, and none for a field it only copies', () => {
+    expect(scores(board(stateWith([running()]), running(), { nowMs: start + 10_000 }))).toEqual([0, 0]);
+    const linked = { mode: { fieldMode: 'linked', fieldSystem: null, official: false } } as Partial<PublicState>;
+    expect(scores(board(stateWith([running()], linked), running(), { nowMs: start + 10_000 }))).toEqual([null, null]);
   });
 
   it('says practice for a practice match, live and final', () => {
@@ -229,6 +231,17 @@ describe('the posted result', () => {
     expect(view.sides.map((s) => s.won)).toEqual([false, false]);
     expect(view.band?.word).toBe('TIE');
     expect(view.rp?.first).toBe('TIE');
+  });
+
+  it('says when a tied final is played again, and the wins only when the next one is another final', () => {
+    const tie = result({ result: { winner: null, tie: true } });
+    tie.sides[1]!.score = 87;
+    const again = record(2, 'scheduled', red, blue);
+    const finals = (matchKeys: string[]) => ({ playoffs: { bracket: { champion: null, series: ['F1', 'F2', 'F3'].map((seriesId, i) => ({ seriesId, short: seriesId, column: 'finals', red: 1, blue: 2, winner: null, status: 'scheduled', matchKeys: i ? [] : matchKeys })) }, byMatch: Object.fromEntries(matchKeys.map((k) => [k, 'F1'])) } }) as never;
+    const rec = { ...posted, match: { ...posted.match, level: 'final', set: 1, number: 1 } } as MatchRecord;
+    const band = (keys: string[]) => (matchFrame(stateWith([rec, again], { results: { 'demo:qm1': tie }, ...(finals(keys) as object) }), rec, { pack, nowMs: start }) as ResultFrame).view.band;
+    expect(band(['demo:qm1', 'demo:qm2'])).toMatchObject({ word: 'TIE', icon: 'redo', note: `PLAY AGAIN AT ${clockTime(Date.parse(again.match.scheduledStart))}` });
+    expect(band(['demo:qm1'])).toMatchObject({ word: 'TIE', icon: null, note: 'SERIES 0 - 0' });
   });
 
   it('gives a playoff match to the side a disqualification or a tiebreaker named', () => {

@@ -3,6 +3,7 @@
  * lost for good. Real cores, one device for each person.
  */
 
+import { request } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -128,6 +129,51 @@ describe('results that are lost for good', () => {
     expect((await agree(desk)).questions[0]!.yes).toEqual({});
     expect(ok(await lead(desk, q))).toMatchObject({ decided: false });
     expect(ok(await headPin(desk, q))).toMatchObject({ decided: true });
+  }, 60_000);
+
+  /** A tablet: a browser with an address of its own. */
+  const tablet = (localAddress: string) => {
+    let cookie = '';
+    return (path: string, data: object) =>
+      new Promise<{ status: number; body: any }>((done, no) => {
+        const text = JSON.stringify(data);
+        const req = request({ host: '127.0.0.1', port: core!.port, path, method: 'POST', localAddress, headers: { cookie, 'content-type': 'application/json', 'content-length': text.length } }, (res) => {
+          cookie = (res.headers['set-cookie'] ?? []).map((c) => c.split(';')[0]).join('; ') || cookie;
+          let got = '';
+          res.on('data', (x) => (got += x)).on('end', () => done({ status: res.statusCode!, body: JSON.parse(got) }));
+        });
+        req.on('error', no).end(text);
+      });
+  };
+  const newPin = (pin: string) => desk.post('/api/crew/pin', { pin, confirm: pin, code: CODE });
+
+  it('one person with only the admin code never gives both yeses by setting a new PIN in between', async () => {
+    const q = await question();
+    ok(await lead(desk, q));
+    ok(await newPin('75924'));
+    // The yes from before the change is gone, and the PIN counts from no browser of this computer.
+    expect((await agree(desk)).questions[0]!.yes).toEqual({});
+    ok(await lead(desk, q));
+    no(await headPin(desk, q, { pin: '75924' }), 'pinChanged');
+    no(await headPin(new Device(() => `http://127.0.0.1:${core!.port}`), q, { pin: '75924' }), 'pinChanged');
+    // Not after a restart either.
+    await stop();
+    await boot();
+    no(await headPin(desk, q, { pin: '75924' }), 'pinChanged');
+    expect((await damage())[0]!.confirmedLost).toBeUndefined();
+    // The head referee types the new PIN on a device of their own.
+    const post = tablet('127.0.0.2');
+    ok(await post('/api/session/sign-in', { role: 'official', code: CODE }));
+    expect(ok(await post('/api/agree/yes', { ...q, who: 'headReferee', pin: '75924' }))).toMatchObject({ decided: true });
+  }, 60_000);
+
+  it('a PIN set before the first yes bars the device as long, and no longer than a yes lives', async () => {
+    ok(await newPin('75924'));
+    const q = await question();
+    no(await headPin(desk, q, { pin: '75924' }), 'pinChanged');
+    skew = YES_LIVE_MS + 1000;
+    ok(await lead(desk, q));
+    expect(ok(await headPin(desk, q, { pin: '75924' }))).toMatchObject({ decided: true });
   }, 60_000);
 
   it('does not count a yes to another list of results', async () => {
@@ -313,6 +359,28 @@ describe('counting the ranking again', () => {
     expect(ok(await e.on('desk').get('/api/recount')).behind).toBe(false);
     expect(e.state.rankings.standings!.rows).toEqual(e.core.engine.standings().rows);
     e.sound();
+  }, 60_000);
+
+  it('takes a yes back when a score is corrected after it', async () => {
+    const back = { kind: 'recount', change: { key: 'event.tier', value: 'standard' }, reason: 'It was right before' };
+    ok(await lead(e.on('desk'), back));
+    const q = (await pending())!;
+    ok(await e.on('head').post('/api/correction', { matchKey: order[1]!, values: { 's.blue.teleopFuel': 90 }, reason: 'Video showed less.', confirm: true }));
+    expect(await pending()).toBeUndefined();
+    no(await headTap(e.on('head'), q), 'changed');
+    expect(e.state.event.settings!.eventTier).toBe('districtChampionship');
+  }, 60_000);
+
+  it('keeps the first PIN of an event with the desk: the head referee types an own one there, and it counts', async () => {
+    const plain = new Event('first-pin');
+    await plain.setUp('frc', 'frc-2026-rebuilt', 8, 6);
+    ok(await plain.on('admin').post('/api/crew/pin', { pin: PIN, confirm: PIN, code: CODE }));
+    const line = plain.core.log.events.find((x) => (x.data as { section?: string }).section === 'crewPin')!;
+    expect(line.data).toMatchObject({ replaced: false });
+    expect(JSON.stringify(line)).not.toContain(PIN);
+    // There is nothing to count yet, but the PIN itself is taken.
+    expect((await headPin(plain.on('admin'), goal)).body.code).not.toBe('pinChanged');
+    await plain.core.close();
   }, 60_000);
 
   it('answers a tablet that asks for a question nobody has any more', async () => {

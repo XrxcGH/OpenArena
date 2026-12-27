@@ -324,7 +324,7 @@ describe('what the desk is told to do about it', () => {
 });
 
 describe('an older version that went on in the first file, and then this one again', () => {
-  const press = async (path: string, body: object = {}) => expect((await admin.post(path, { confirm: true, ...body })).status).toBe(200);
+  const press = async (path: string, body: object = {}) => expect((await admin.post(path, { confirm: true, ...(path.endsWith('/clear') ? { id: core!.state().alerts.emergency?.eventId } : {}), ...body })).status).toBe(200);
   const banner = () => core!.state().alerts.emergency?.kind ?? null;
   const team = (number: string, displayName: string) => ({ number, displayName });
   /** This version went on in the second file with `here`, then beta 9 in the first with `older`. */

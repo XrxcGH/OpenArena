@@ -50,6 +50,13 @@ describe('core server', () => {
     expect(typeof time.now).toBe('number');
   });
 
+  it("gives each beat the core's time", async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws`);
+    const beat = await new Promise<{ now: number }>((done) => ws.on('message', (m) => { const msg = JSON.parse(String(m)); if (msg.t === 'beat') done(msg); }));
+    ws.close();
+    expect(Math.abs(beat.now - Date.now())).toBeLessThan(1000);
+  });
+
   it('serves the front page with a strict CSP', async () => {
     const res = await get('/');
     expect(res.status).toBe(200);

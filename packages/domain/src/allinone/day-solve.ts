@@ -12,7 +12,8 @@
 
 import type { FitSplit, ScheduleDay, ScheduleFitInput } from '../schedule.js';
 import { blockSec, breakContentSec, dayFormat, funCount, funInLunchSec, officialBreaks, playoffName, playoffTimes, playoffsLongerSec, plannedPlayoffs, selectionSec, setFunCount, cutFun, type DayBlock, type DayPlace, type DayPlan, type DaySeason, type FunWho, type PlayoffLive, type PlayoffTime } from './day-plan.js';
-import { Clock, MOST_MATCHES_PER_TEAM, planScheduleFit } from './schedule-fit.js';
+import { Clock, MOST_MATCHES_PER_TEAM, planScheduleFit, type FitPlanResult } from './schedule-fit.js';
+import { runSteps } from './schedule-gen.js';
 
 const MIN = 60_000;
 
@@ -292,7 +293,7 @@ function latest(low: number, high: number, ok: (t: number) => boolean): number |
   return good;
 }
 
-function solveKeeping(c: DayContext, keepMin: number): { each: number; layout: Layout | null } {
+function* solveKeeping(c: DayContext, keepMin: number): Generator<void, { each: number; layout: Layout | null }> {
   const { plan, s } = c;
   const last = qualDay(plan);
   const keep = keepMin * MIN;
@@ -332,8 +333,16 @@ function solveKeeping(c: DayContext, keepMin: number): { each: number; layout: L
       return { firstMatchAt: c.clock.write(c.first[day]!), endBy: c.clock.write(end), breaks: spans.map((b) => ({ kind: b.lunch ? 'lunch' : 'break', label: b.label, startsAt: c.clock.write(b.from), endsAt: c.clock.write(b.to) })) };
     });
   const teams = Array.from({ length: plan.teams }, (_, i) => String(i + 1));
-  const fit = (list: ScheduleDay[], most: number, keep: Pick<ScheduleFitInput, 'split' | 'upTo'> = {}) =>
-    planScheduleFit({ ...keep, level: 'qualification', teams, days: list, fieldIds: s.fieldIds, cycleTimeSec: plan.cycleSec, matchSec: s.matchSec, resetSec: s.resetSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: most, timeZone: s.timeZone, seed: 'plan' }, s.shape);
+  /** Many ways to lay the days out come by the same one, so each is worked out once. */
+  const fitted = new Map<string, FitPlanResult>();
+  const fit = (list: ScheduleDay[], most: number, keep: Pick<ScheduleFitInput, 'split' | 'upTo'> = {}): FitPlanResult => {
+    const key = JSON.stringify([list, most, keep]);
+    const known = fitted.get(key);
+    if (known) return known;
+    const r = planScheduleFit({ ...keep, level: 'qualification', teams, days: list, fieldIds: s.fieldIds, cycleTimeSec: plan.cycleSec, matchSec: s.matchSec, resetSec: s.resetSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: most, timeZone: s.timeZone, seed: 'plan' }, s.shape);
+    fitted.set(key, r);
+    return r;
+  };
   /** The blocks after a match, right behind it, around what stands there. */
   const behind = (starts: readonly number[]): TimedBlock[] => {
     const added: TimedBlock[] = [];
@@ -357,12 +366,13 @@ function solveKeeping(c: DayContext, keepMin: number): { each: number; layout: L
       return [...own, ...endBlocks(c, day, off, spans)].every((b) => b.kind === 'packUp' || roomMin(c.stop[day]!, b.end) >= keepMin);
     });
 
-  const layout = (each: number, lastEnd: number | null, gone: readonly DayBlock[]): Layout | null => {
+  const layout = function* (each: number, lastEnd: number | null, gone: readonly DayBlock[]): Generator<void, Layout | null> {
     const splits = new Map<string, FitSplit>();
     /** Each block moves the matches behind it, and with them the match the next block follows. So again until all stand still. */
-    const settle = (keep: Pick<ScheduleFitInput, 'split' | 'upTo'> = {}): Layout | null => {
+    const settle = function* (keep: Pick<ScheduleFitInput, 'split' | 'upTo'> = {}): Generator<void, Layout | null> {
       let added: TimedBlock[] = [];
       for (let round = 0; round < 2 * atEnd.length + 5; round += 1) {
+        yield;
         const list = fitDays(lastEnd, added);
         const r = fit(list, each, keep);
         if (!r.ok || r.plan.facts.matchesPerTeam < each) return null;
@@ -384,25 +394,25 @@ function solveKeeping(c: DayContext, keepMin: number): { each: number; layout: L
       }
       return null;
     };
-    const found = settle();
+    const found = yield* settle();
     if (found) return found;
     // A block can move the share of each day too, and that the block, for ever. Then one of those shares stays.
     for (const split of splits.values()) {
-      const kept = settle({ split });
+      const kept = yield* settle({ split });
       if (kept) return kept;
     }
     // Or a day ends right before the match of a block, or right after it: then the block takes no time from the matches there.
     const matches = Math.ceil((plan.teams * each) / s.perMatch);
     for (let days = 1; days < daysTo(lastEnd).length; days += 1)
       for (const upTo of new Set(atEnd.flatMap((b) => [numberOf(b) - 1, numberOf(b)]))) {
-        const kept = upTo > 0 && upTo < matches ? settle({ upTo: { days, matches: upTo } }) : null;
+        const kept = upTo > 0 && upTo < matches ? yield* settle({ upTo: { days, matches: upTo } }) : null;
         if (kept) return kept;
       }
     // Or the waits that mix the teams took the time a block needs: then fewer of them, and at last none.
     for (const { perDay, pauseEvery } of splits.values())
       for (let every = pauseEvery; every > 0; ) {
         every = 2 * every < matches ? 2 * every : 0;
-        const kept = settle({ split: { perDay, pauseEvery: every } });
+        const kept = yield* settle({ split: { perDay, pauseEvery: every } });
         if (kept) return kept;
       }
     return null;
@@ -412,7 +422,7 @@ function solveKeeping(c: DayContext, keepMin: number): { each: number; layout: L
   for (let each = most.plan.facts.matchesPerTeam; each >= 1; each -= 1) {
     const gone = atEnd.filter((b) => numberOf(b) >= Math.ceil((plan.teams * each) / s.perMatch));
     for (const end of gone.length > 0 ? lastEnds(gone) : allEnds) {
-      const found = layout(each, end, gone);
+      const found = yield* layout(each, end, gone);
       if (found) return { each, layout: found };
     }
   }
@@ -537,15 +547,20 @@ function problemsOf(c: DayContext, r: Omit<DayResult, 'problems'>): DayProblem[]
   return out;
 }
 
-/** The plan worked out. Quick enough to run on every change: it deals no teams. */
+/** The plan worked out. Quick enough to run on every change: it deals no teams. The core runs the steps in slices instead. */
 export function solveDay(plan: DayPlan, s: DaySeason, extraMin: readonly number[] = []): DayResult {
+  return runSteps(solveDaySteps(plan, s, extraMin));
+}
+
+/** Works the plan out, stopping between tries so the caller can do other work: many blocks after a match can take seconds. */
+export function* solveDaySteps(plan: DayPlan, s: DaySeason, extraMin: readonly number[] = []): Generator<void, DayResult> {
   const c = dayContext(plan, s, extraMin);
   if ('problem' in c) return { each: 0, matches: 0, surrogates: 0, starts: [], blocks: [], playoffs: [], days: plan.days.map(() => ({ ends: null, stop: NaN, matches: 0, roomMin: 0 })), finish: null, keepFreeMin: 0, problems: [{ level: 'red', says: c.problem }], fitDays: [] };
   // Ten minutes a day held back, when that costs nobody a match and no day its last one.
   let keep = plan.keepFreeMin ?? 10;
-  let found = solveKeeping(c, keep);
+  let found = yield* solveKeeping(c, keep);
   if (plan.keepFreeMin === null) {
-    const all = solveKeeping(c, 0);
+    const all = yield* solveKeeping(c, 0);
     const days = (l: Layout | null): number => new Set(l?.starts.map((t) => dayAt(c, t))).size;
     if (all.each > found.each || (all.each === found.each && days(all.layout) > days(found.layout))) [found, keep] = [all, 0];
   }

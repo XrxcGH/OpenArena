@@ -6,6 +6,7 @@
  */
 
 import { READ_MS, fetchWithin } from './act.js';
+import { setMoved } from './clock.js';
 import { groundworkCredit } from './dom.js';
 import { setEventZone } from './event-time.js';
 import { EMERGENCY_LABELS, SAYS, crashLine } from './says.js';
@@ -92,8 +93,9 @@ export function followSeason(onSeason) {
  */
 export async function measureClockOffset() {
   const sent = Date.now();
-  const body = /** @type {{ now: number }} */ (await read('time'));
+  const body = /** @type {{ now: number, moved?: Record<string, number> }} */ (await read('time'));
   const back = Date.now();
+  setMoved(body.moved);
   return body.now - (sent + back) / 2;
 }
 
@@ -149,8 +151,9 @@ const HELLO_MS = 8000;
  * `onUrgent` gets the change to make to the state on screen, at once. A state
  * fetched before such an event has it added, so an older answer undoes nothing.
  *
- * `onClock` gets the core's clock minus this device's from each hello, a
- * first reading until measureClockOffset answers. `tell` sends the core a
+ * `onClock` gets the core's clock minus this device's from each hello and each
+ * of the core's regular messages, a rough reading beside what
+ * measureClockOffset answers. `tell` sends the core a
  * message about this screen, and says it again on every new connection.
  * @param {ConnectOptions} options
  * @returns {{ tell: (msg: { t: string, [key: string]: unknown }) => void }}
@@ -369,7 +372,7 @@ export function connect(options) {
         drawUrgent();
       } else if (msg.t === 'reload') {
         reloadState();
-      }
+      } else if (msg.t === 'beat' && Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
     });
     ws.addEventListener('close', () => end());
   };

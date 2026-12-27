@@ -252,7 +252,7 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect((await d.desk.post('/api/match/start', { matchKey })).body.says).toMatch(/emergency banner is up/);
     // A replay of the log, as after a restart, still has the banner.
     expect(replay(core.log.events, initialState()).alerts.emergency).toMatchObject({ kind: 'hold' });
-    expect((await d.desk.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await d.desk.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
     // Raised in a running match: the clock goes on, and the desk is told what still runs.
     expect((await d.desk.post('/api/match/start', { matchKey })).status).toBe(200);
     const up = await d.desk.post('/api/emergency/raise', { kind: 'medical', confirm: true });
@@ -260,7 +260,7 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     expect(core.state().matches.byKey[matchKey]!.state).toBe('running');
     expect((await d.desk.post('/api/robot/stop-all', {})).status).toBe(200);
     expect(core.state().matches.byKey[matchKey]!.state).not.toBe('running');
-    expect((await d.desk.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await d.desk.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
     expect((await d.desk.post('/api/practice/discard', { matchKey })).status).toBe(200);
   });
 

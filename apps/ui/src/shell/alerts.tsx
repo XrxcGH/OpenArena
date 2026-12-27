@@ -99,7 +99,7 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
   const [problems, setProblems] = useState<string[]>([]);
   const submit = async () => {
     setBusy(true);
-    const r = mode === 'raise' ? await post('/api/emergency/raise', { kind, message: text, confirm: true }) : await post('/api/emergency/clear', { confirm: true });
+    const r = mode === 'raise' ? await post('/api/emergency/raise', { kind, message: text, confirm: true }) : await post('/api/emergency/clear', { confirm: true, id: state?.alerts.emergency?.eventId });
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     if (r.saved === false) toast(String(r.says), 'warn');

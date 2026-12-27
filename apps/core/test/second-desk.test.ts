@@ -92,6 +92,8 @@ const main = new Device(() => `http://127.0.0.1:${core.port}`);
 /** One browser on another computer: HTTPS only, with its own cookies. */
 class Away {
   cookies = new Map<string, string>();
+  /** Every cookie line it got. */
+  readonly set: string[] = [];
   #headers(more: Record<string, string>) {
     return { host: `${AWAY}:${port}`, cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join('; '), ...more };
   }
@@ -107,6 +109,7 @@ class Away {
             if (value) this.cookies.set(name!, value);
             else this.cookies.delete(name!);
             if (value) expect(c).toMatch(/HttpOnly/);
+            this.set.push(c);
           }
           let got = '';
           res.on('data', (d) => (got += d));
@@ -260,7 +263,7 @@ describe('while it is on', () => {
     });
     expect(plain).not.toBe(200);
     // Its own cookie, sent without HTTPS from an address of the network.
-    const door = new SecondDesk({ access: new AccessStore(core.machine), machine: { settings: { ...core.machine.settings, secondDesk: true }, update: core.machine.update.bind(core.machine) }, now: () => Date.now() });
+    const door = new SecondDesk({ access: new AccessStore(core.machine), machine: { settings: { ...core.machine.settings, secondDesk: true }, update: core.machine.update.bind(core.machine), readJson: () => null, writeLater: async () => undefined }, now: () => Date.now() });
     const from = (encrypted: boolean) => ({ headers: { cookie: `fs_session=${d.cookies.get('fs_session')}; fs_device=${d.cookies.get('fs_device')}` }, socket: { remoteAddress: '192.168.1.40', encrypted } }) as unknown as IncomingMessage;
     expect(door.of(from(true))).toEqual({ name: 'Field laptop' });
     expect(door.of(from(false))).toBeNull();
@@ -269,9 +272,9 @@ describe('while it is on', () => {
 
   it('refuses wrong codes with the same limits as every tablet', async () => {
     const d = new Away();
-    // The first try gave it the cookie the next ones count against.
-    for (let i = 0; i < 5; i += 1) expect((await d.signIn('Guess', `wrong-code-${i}`)).body.says).toContain('That code is not right');
-    expect((await d.signIn('Guess', 'wrong-code-5')).body.lockedUntil).toBeTruthy();
+    // The first try had no cookie yet, and counts with the ones after it.
+    for (let i = 0; i < 4; i += 1) expect((await d.signIn('Guess', `wrong-code-${i}`)).body.lockedUntil).toBeUndefined();
+    expect((await d.signIn('Guess', 'wrong-code-4')).body.lockedUntil).toBeTruthy();
     expect((await d.signIn('Guess')).status).toBe(403);
     expect((await d.get('/api/desk')).status).toBe(401);
     good(await main.post('/api/codes/clear-lockouts'));
@@ -385,6 +388,18 @@ describe('while it is on', () => {
     expect((await d.post('/api/status-card', { kind: 'lunch' })).status).toBe(401);
   });
 
+  it('gives every cookie only for https, whichever route a new device asks first', async () => {
+    for (const path of ['/api/desk', '/api/pack']) {
+      const d = new Away();
+      await d.get(path);
+      await d.signIn();
+      expect(d.set.join('\n'), path).toMatch(/^fs_device=/m);
+      for (const c of d.set.filter((x) => !/=;/.test(x))) expect(c, path).toMatch(/; Secure/);
+    }
+    const plain = await fetch(`http://127.0.0.1:${core.port}/api/pack`);
+    expect(plain.headers.getSetCookie().join()).toMatch(/^fs_device=(?!.*Secure)/);
+  });
+
   it('goes on after a cookie that cannot be read', async () => {
     for (const path of ['/api/desk', '/api/state']) expect((await new Away().send('GET', path, undefined, { cookie: 'fs_session=%; fs_device=%' })).status).toBe(401);
     good(await main.get('/api/desk'));
@@ -461,12 +476,29 @@ describe('Stop All and Emergency', () => {
     good(await d.post('/api/emergency/raise', { confirm: true, kind: 'hold' }));
     expect(core.state().alerts.emergency?.kind).toBe('hold');
     // Taking the banner down is no emergency.
-    expect((await d.post('/api/emergency/clear', { confirm: true })).status).toBe(401);
-    good(await main.post('/api/emergency/clear', { confirm: true }));
+    expect((await d.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(401);
+    good(await main.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId }));
     skew = 11 * 60_000;
     try {
       expect((await d.post('/api/robot/stop-all')).status).toBe(401);
       expect((await d.post('/api/emergency/raise', { confirm: true, kind: 'hold' })).status).toBe(401);
+    } finally {
+      skew = 0;
+    }
+  });
+
+  it('go through after a restart of the core too, and no longer than the ten minutes', async () => {
+    const d = await deskAway();
+    good(await d.get('/api/desk'));
+    good(await main.post('/api/settings/second-desk/end', { ref: (await desks()).at(-1)!.ref }));
+    await core.close();
+    await boot(true);
+    port = Number(new URL(core.lan().endpoints[0]!.url).port);
+    good(await d.post('/api/robot/stop-all'));
+    expect((await d.get('/api/desk')).status).toBe(401);
+    skew = 11 * 60_000;
+    try {
+      expect((await d.post('/api/robot/stop-all')).status).toBe(401);
     } finally {
       skew = 0;
     }
@@ -478,6 +510,6 @@ describe('Stop All and Emergency', () => {
     good(await turn(true));
     const e = await deskAway();
     good(await e.send('POST', '/api/emergency/raise', { confirm: true, kind: 'medical' }, {}, async () => good(await turn(false))));
-    good(await main.post('/api/emergency/clear', { confirm: true }));
+    good(await main.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId }));
   });
 });

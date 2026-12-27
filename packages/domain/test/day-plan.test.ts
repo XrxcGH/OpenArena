@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addBlock, blockSec, dayFixes, daySeason, firstDayPlan, followSettings, initialState, funCount, funSec, lunchOf, missingMinutes, movePlayoffs, moveSelection, placeAwards, placeFunAgain, placesFor, planScheduleFit, playoffTimes, playoffsLongerSec, readDayPlan, removeBlock, selectionSec, setDayCount, setFunCount, setPlayoffs, solveDay, type DayAward, type DayBlock, type DayPlan, type DaySeason, type FunWho } from '../src/index.js';
+import { addBlock, blockSec, dayFixes, daySeason, firstDayPlan, followSettings, initialState, funCount, funSec, lunchOf, missingMinutes, movePlayoffs, moveSelection, placeAwards, placeFunAgain, placesFor, planScheduleFit, playoffTimes, playoffsLongerSec, readDayPlan, removeBlock, selectionSec, setDayCount, setFunCount, setPlayoffs, solveDay, solveDaySteps, type DayAward, type DayBlock, type DayPlan, type DaySeason, type FunWho } from '../src/index.js';
 import { loadPack } from './data.js';
 
 const TZ = 'America/Los_Angeles';
@@ -341,6 +341,17 @@ describe('every day of the event has qualification matches', () => {
     const two = event({ teams: 36, days: [['08:00', '16:00']], lunches: [null], awards: 21, s: FTC, cycle: 360, formatId: 'double-6' });
     const blocks = [own('Lunch', 60, { at: 'time', day: 0, time: '12:00' }), own('Photo', 25, { at: 'match', number: 17 }), own('Talk', 15, { at: 'match', number: 14 }), own('Clean', 20, { at: 'qualEnd' }), own('Food', 60, { at: 'selection' }), own('Party', 45, { at: 'dayEnd', day: 0 })];
     expect(solveDay({ ...two, restMin: 20, keepFreeMin: 5, blocks }, FTC).each).toBe(2);
+  });
+
+  it('gives the turn back between tries when many breaks follow matches, and comes to the same plan', () => {
+    const base = event({ teams: 60, days: [['08:00', '17:00'], ['08:00', '17:00']] });
+    const plan = { ...base, keepFreeMin: null, blocks: [...base.blocks, ...[9, 21, 34, 47, 58].map((number) => own(`Break ${number}`, 20, { at: 'match', number }))] };
+    const steps = solveDaySteps(plan, FRC);
+    let turns = 0;
+    let step = steps.next();
+    for (; !step.done; step = steps.next()) turns += 1;
+    expect(turns).toBeGreaterThan(5);
+    expect(step.value).toEqual(solveDay(plan, FRC));
   });
 
   it('selection waits for a block that ends after the last match', () => {

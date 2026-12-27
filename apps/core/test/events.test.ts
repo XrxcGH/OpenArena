@@ -165,7 +165,7 @@ describe('the Events list and the switch refusals', () => {
     const r = await admin.post('/api/events/open', { id: 'shop-b' });
     expect(r.status).toBe(409);
     expect(r.body.says).toBe(LIBRARY_SAYS.emergency);
-    expect((await admin.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await admin.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
   });
 });
 

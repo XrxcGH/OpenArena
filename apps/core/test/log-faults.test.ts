@@ -405,7 +405,7 @@ describe('the core on a failing disk', () => {
     await expect(core.saved()).rejects.toThrow(says('log.writeFailed'));
     expect((await desk.post('/api/status-card', { kind: 'lunch' })).status).toBe(500);
 
-    const down = await desk.post('/api/emergency/clear', { confirm: true });
+    const down = await desk.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId });
     expect(down.body).toMatchObject({ ok: true, saved: false, says: says('emergency.clearedNotSaved') });
     expect((await pub(core.port)).alerts.emergency).toBeNull();
     await vi.waitFor(() => expect(tv.heard).toEqual(['emergency.raised', 'emergency.cleared']));

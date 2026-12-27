@@ -8,7 +8,7 @@
 
 import { h } from './dom.js';
 import { icon } from './crew-icons.js';
-import { clockView } from './clock.js';
+import { clockView, startMs } from './clock.js';
 import { TWICE_MS, isTyping, openTaps as openShut, repeats, shut, tapOk, touchGuard } from './guard.js';
 
 /** @typedef {import('./crew-icons.js').CrewIcon} CrewIcon */
@@ -191,7 +191,7 @@ export function clockOf(season, run, nowMs) {
   // A stopped match that is scored as played keeps the clock of its stop.
   const state = Number.isFinite(stopped) && run?.state !== 'running' ? 'aborted' : (run?.state ?? 'loaded');
   const c = clockView(timing, { state, startedAt: run?.startedAt ?? null, period: null }, nowMs, Number.isFinite(stopped) ? stopped : undefined);
-  const from = run?.startedAt ? Date.parse(run.startedAt) : NaN;
+  const from = startMs(run?.startedAt);
   const to = state === 'running' ? nowMs : Number.isFinite(stopped) ? stopped : nowMs;
   return { ...c, elapsed: Number.isFinite(from) ? Math.max(0, (to - from) / 1000) : 0 };
 }

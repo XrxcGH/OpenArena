@@ -94,6 +94,18 @@ describe('team CSV', () => {
     expect(r.problems).toEqual(['Line 4 has more values than columns: "99902", "Smith", "Jones and Co". Put a name with a comma in quotes, such as "Smith, Jones and Co".']);
     expect(read('number,displayName\n99901,"Smith\n99902,B').problems).toEqual(['Line 2 opens a quote (") that never closes. Close it, then import again.']);
   });
+  it('says it when a comma in a name may have moved into a spare column, and never cuts the name', () => {
+    const head = 'number,displayName,shortName,city,notes';
+    for (const line of ['99901,Smith, Jones and Co', '99901,Smith,Jones and Co', '99901,Smith, Jones and Co,,', '99901,Smith,Jones and Co,,,,']) {
+      const r = read(`${head}\n${line}\n99902,Gears,Gears,Denver,`);
+      expect(r.problems, line).toHaveLength(1);
+      expect(r.problems[0], line).toMatch(/^Line 2 may have a comma inside a name: "99901", "Smith", "Jones and Co"/);
+      expect(r.teams.map((t) => t.number), line).toEqual(['99902']);
+    }
+    // Nothing behind the name, all the commas, one space after each of them, or quotes: these are sure.
+    for (const line of ['99901,Gears', '99901,Gears,,,', '99901,Gears,,Denver,', '99901, Gears, G, Denver,', '99901, "Smith, Jones and Co", Smith, Denver,']) expect(read(`${head}\n${line}`).problems, line).toEqual([]);
+    expect(read('number;displayName;city\n99901;Smith; Jones').problems).toEqual([]);
+  });
   it('reads semicolons, tabs, and column names in any letters', () => {
     for (const csv of ['number;displayName\n99901;A, B', 'Number\tDisplay Name\n99901\tA, B', 'sep=;\nNUMBER;displayname\n99901;"A, B"']) expect(read(csv)).toMatchObject({ problems: [], teams: [{ number: '99901', displayName: 'A, B' }], columns: ['number', 'displayName'] });
   });

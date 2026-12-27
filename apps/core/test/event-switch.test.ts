@@ -170,7 +170,7 @@ describe('an event whose log cannot be written', () => {
     await boot();
     expect((await desk()).library!.home).toBe(true);
     expect(core!.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
-    expect((await d.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await d.post('/api/emergency/clear', { confirm: true, id: core!.state().alerts.emergency?.eventId })).status).toBe(200);
     await restart();
     expect(core!.state().alerts.emergency).toBeNull();
     // Nor does it come back on its own when the event opens again. A new one stays up.
@@ -252,7 +252,7 @@ describe('the Events home that stands in for an event that could not be written'
     await settle();
     expect(asked.times).toBe(0);
     expect((await desk()).library!.openFailed).toContain('then open the event again');
-    expect((await device().post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await device().post('/api/emergency/clear', { confirm: true, id: core!.state().alerts.emergency?.eventId })).status).toBe(200);
     await core!.close();
     await library().setCurrent('shop-a', null);
     asked = await standIn();
@@ -363,7 +363,7 @@ describe('what staff do on the Events home while it stands in', () => {
   it('a banner raised in the event after the clock was set back is shown there too', async () => {
     await boot();
     const d = device();
-    const press = async (what: string, body: object = {}) => expect((await d.post(`/api/emergency/${what}`, { confirm: true, ...body })).status).toBe(200);
+    const press = async (what: string, body: object = {}) => expect((await d.post(`/api/emergency/${what}`, { confirm: true, id: core!.state().alerts.emergency?.eventId, ...body })).status).toBe(200);
     await press('raise', { kind: 'evacuate' });
     await core!.close();
     lock(logFile('shop-a'));
@@ -445,7 +445,7 @@ describe('what staff do on the Events home while it stands in', () => {
       await restart();
       expect(core!.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
     }
-    expect((await device().post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await device().post('/api/emergency/clear', { confirm: true, id: core!.state().alerts.emergency?.eventId })).status).toBe(200);
     await core!.close();
     lock(logFile('shop-a'));
     await boot();
@@ -461,7 +461,7 @@ describe('what staff do on the Events home while it stands in', () => {
     expect(core!.state().alerts.emergency).toMatchObject({ kind: 'shelter' });
     chmodSync(logFile('shop-a'), 0o666);
     await restart();
-    expect((await device().post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await device().post('/api/emergency/clear', { confirm: true, id: core!.state().alerts.emergency?.eventId })).status).toBe(200);
     const admin = await signIn();
     expect((await admin.post('/api/events/close', { confirm: true })).status).toBe(200);
     await restart();
@@ -521,7 +521,7 @@ describe('between choosing another event and the restart', () => {
     expect(core!.log.stream).toBe('openarena:shop-a');
     expect(core!.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
     // Once it is cleared, the event can be chosen again.
-    expect((await admin.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await admin.post('/api/emergency/clear', { confirm: true, id: core!.state().alerts.emergency?.eventId })).status).toBe(200);
     expect((await admin.post('/api/events/open', { id: 'shop-b' })).status).toBe(200);
   });
 
