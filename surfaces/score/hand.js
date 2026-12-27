@@ -8,7 +8,7 @@
  */
 
 import { post, signInForm } from '../shared/act.js';
-import { ask, bar, btn, climbs, clockOf, crewLook, foot, h, icon, inAuto, live, locked, mountStage, named, note, numberBox, plate, repeats, some, strip, tabs, toast, tone } from '../shared/crew-parts.js';
+import { ask, bar, btn, climbs, clockOf, crewLook, foot, h, icon, inAuto, live, locked, mountStage, named, note, numberBox, plate, repeats, some, stays, strip, tabs, toast, tone } from '../shared/crew-parts.js';
 import { followSeason, restartOnError } from '../shared/client.js';
 import { goalAt } from '../shared/goal-shifts.js';
 import { matchShort, matchTitle } from '../shared/model.js';
@@ -256,7 +256,7 @@ export function startHand() {
       plate({ y: 122, w: 250, h: 92, size: 50, clock, st: trouble(), per: (c) => c.periodId === 'teleop' ? 'TELEOP' : (c.periodLabel.split(' after ')[0] ?? '').toUpperCase() }),
       hubStrip(),
       h('section', { class: 'pan cnt' }, repeats(named('Take one off', btn('gh', n > 0 ? add(-1) : null, '\u22121')), `${p} -1`), named('Type the number', btn('val num', () => pad(p, word), h('span', { class: 'fu' }, h('span', {}, word), h('span', { class: 'au' }, `${auto ? 'TELEOP' : 'AUTO'} ${count(bySide(o ?? ''))}`)), icon('ball'), h('b', { class: 'lead1' }, String(n)), type())), repeats(btn('act one', add(1), '+1'), `${p} +1`), h('div', { class: 'col' }, repeats(btn('alt', add(5), '+5'), `${p} +5`), repeats(btn('alt', add(10), '+10'), `${p} +10`))),
-      l.climbs ? climbs({ side, teams: teams.map((/** @type {string} */ t, /** @type {number} */ i) => ({ team: t, level: on[i] ?? 0 })), cap: auto ? 1 : 3, full: auto && on.filter(Boolean).length >= 2, pick: (i, v) => set(rp[i] ?? '', auto ? v === 1 : v, 'CLIMB') }) : null,
+      l.climbs ? climbs({ side, teams: teams.map((/** @type {string} */ t, /** @type {number} */ i) => ({ team: t, level: on[i] ?? 0 })), cap: auto ? 1 : 3, what: auto ? 'auto' : 'teleop', full: auto && on.filter(Boolean).length >= 2, pick: (i, v) => set(rp[i] ?? '', auto ? v === 1 : v, 'CLIMB') }) : null,
       foot([status(), score()], [undoBtn(), doneBtn()]),
     ];
   };
@@ -298,7 +298,7 @@ export function startHand() {
           };
           const v = values()[p];
           const on = v === true;
-          return h('div', { class: 'yn', role: 'group', 'aria-label': `${t} ${word}` }, h('span', { class: 'lab' }, word), btn(on ? '' : v === false ? 'act' : 'un1', pick(false), 'NO'), btn(on ? 'act' : '', pick(true), 'YES'));
+          return h('div', { class: 'yn', role: 'group', 'aria-label': `${t} ${word}` }, h('span', { class: 'lab' }, word), stays(`${p} no`, btn(on ? '' : v === false ? 'act' : 'un1', pick(false), 'NO')), stays(`${p} yes`, btn(on ? 'act' : '', pick(true), 'YES')));
         })));
       })),
       foot([status(), score()], [undoBtn(), doneBtn()]),
@@ -318,7 +318,7 @@ export function startHand() {
       const p = `f.flowerElements.${i}`;
       const whose = (/** @type {string} */ word, /** @type {string} */ path) => h('div', { class: 'ow', role: 'group', 'aria-label': `${name} ${word} NECTAR` }, h('span', { class: 'lab' }, word, h('br'), 'NECTAR'), ...['red', 'none', 'blue'].map((x) => {
         const on = String(v[path] ?? 'none') === x;
-        return btn(on ? `on ${x}` : '', () => set(path, x, name), x.toUpperCase());
+        return stays(`${path} ${x}`, btn(on ? `on ${x}` : '', () => set(path, x, name), x.toUpperCase()));
       }));
       return h('div', { class: `pan fw f${k}` }, h('div', { class: 'hd num' }, name), h('div', { class: 'fc' }, repeats(named('Take one off', btn('gh', n(i) > 0 ? () => set(p, n(i) - 1, name) : null, icon('minus'))), `${p} -1`), named('Type the number', btn('val num', () => pad(p, name), String(n(i)))), repeats(named('Add one', btn('dk', () => set(p, n(i) + 1, name), icon('plus'))), `${p} +1`)), whose('TOP', `f.flowerOwner.${i}`), whose('BOTTOM', `f.flowerBottomNectar.${i}`));
     };

@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, some, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
+import { ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, some, stays, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
 import { tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
 import { sawValues } from './review-words.js';
 import { load, save } from '../score/entry.js';
@@ -360,8 +360,8 @@ export function startHead(app, o) {
       h('span', { class: 'to' }, c.card === 'warning' ? 'WARNING' : `${c.card.toUpperCase()} CARD`),
       h('span', { class: 'rl' }, [c.rule?.code, c.rule?.label].filter(Boolean).join(' ')),
       c.wait && offline ? waits() : null,
-      btn('', () => openCard(null, c), icon('pen'), 'CHANGE'),
-      btn('un', () => open({ kind: 'back', card: c }), icon('undo'), 'TAKE BACK'),
+      stays(`change ${c.cardId}`, btn('', () => openCard(null, c), icon('pen'), 'CHANGE')),
+      stays(`back ${c.cardId}`, btn('un', () => open({ kind: 'back', card: c }), icon('undo'), 'TAKE BACK')),
     );
   };
   const rowOf = (/** @type {any} */ f) => foulRow(f, { change: () => openFoul(f), undo: () => remove(f, false) });
@@ -374,14 +374,14 @@ export function startHead(app, o) {
     const st = offline ? 'link' : stopped ? 'stop' : '';
     const half = (/** @type {any} */ s) => {
       const name = sideName(match, s);
-      const flag = (/** @type {'minor' | 'major'} */ kind) => btn(kind === 'major' ? 'maj' : '', begun() ? () => { if (!newPress(`${s.id} ${kind}`)) return; addFoul(s.id, kind, ui.pick[s.id] ?? null, null); redraw(); } : null, icon(begun() ? 'flag' : 'lock'), kind.toUpperCase());
+      const flag = (/** @type {'minor' | 'major'} */ kind) => stays(`${s.id} ${kind}`, btn(kind === 'major' ? 'maj' : '', begun() ? () => { if (!newPress(`${s.id} ${kind}`)) return; addFoul(s.id, kind, ui.pick[s.id] ?? null, null); redraw(); } : null, icon(begun() ? 'flag' : 'lock'), kind.toUpperCase()));
       return h(
         'section',
         { class: `hh ${tone(s.id)}` },
         h('div', { class: 's' }, h('span', { class: `lab${name.startsWith('ALLIANCE') ? ' al1' : ''}` }, name, s.allianceYellow ? cardMark('yellow') : null), h('span', { class: 'num' }, live(() => String(score(s))))),
         h('div', { class: 'lab fb2' }, `FOUL BY ${s.id.toUpperCase()}`, s.sitsOut?.length ? h('span', { class: 'sit' }, `${s.sitsOut.join(', ')} SITS OUT`) : null),
         teams(s.teams, (t) => ({ on: ui.pick[s.id] === t, card: cardOf(s, t) }), (t) => { ui.pick[s.id] = ui.pick[s.id] === t ? null : t; redraw(); }),
-        h('div', { class: 'fl' }, flag('minor'), flag('major'), btn('', () => openCard(s.id), h('i', { class: 'crd b' }), 'CARD')),
+        h('div', { class: 'fl' }, flag('minor'), flag('major'), stays(`${s.id} card`, btn('', () => openCard(s.id), h('i', { class: 'crd b' }), 'CARD'))),
       );
     };
     const list = liveFouls();
@@ -799,7 +799,7 @@ export function startHead(app, o) {
     const picked = b.side && (all || b.team);
     const rule = b.typed ? b.text.trim() : b.rule;
     const col = (/** @type {any} */ s) => h('div', { class: `${tone(s.id)}${all && b.side === s.id ? ' on' : ''}` }, all ? h('div', { class: 'lab' }, sideName(match, s), s.allianceYellow ? cardMark('yellow') : null) : null, teams(membersOf(s), (t) => ({ on: b.side === s.id && (b.team === t), card: s.yellow.includes(t) ? 'yellow' : undefined }), (t) => { Object.assign(b, { side: s.id, team: t }); redraw(); }));
-    const kind = (/** @type {string} */ k, /** @type {any} */ pic) => btn(b.card === k ? 'on' : '', () => { b.card = k; redraw(); }, pic, k.toUpperCase());
+    const kind = (/** @type {string} */ k, /** @type {any} */ pic) => stays(`card ${k}`, btn(b.card === k ? 'on' : '', () => { b.card = k; redraw(); }, pic, k.toUpperCase()));
     const rules = crew().rules.filter((/** @type {any} */ r) => r.card);
     const known = rules.find((/** @type {any} */ r) => r.code === b.rule && !b.typed);
     const major = known?.cardNeedsMajor && !only() && b.side ? liveFouls().find((f) => f.side === b.side && f.kind === 'major') : null;
@@ -814,7 +814,7 @@ export function startHead(app, o) {
         h('h2', {}, b.id ? 'Change a card' : 'Give a card', h('span', {}, match.short)),
         h('div', { class: `dt${all ? ' al2' : ''}` }, ...match.sides.map(col)),
         h('div', { class: 'dc' }, kind('warning', icon('talk')), kind('yellow', cardMark('yellow')), kind('red', cardMark('red'))),
-        h('div', { class: 'ru', style: `grid-template-columns:auto repeat(${rules.length + 1},1fr)` }, h('span', { class: 'lab' }, 'RULE'), ...rules.map((/** @type {any} */ r) => btn(!b.typed && b.rule === r.code ? 'on' : '', () => { Object.assign(b, { rule: r.code, typed: false }); redraw(); }, r.code, r.label ? h('small', {}, r.label) : null)), btn(b.typed ? 'on' : '', () => { b.typed = true; redraw(); }, 'OTHER', h('small', {}, 'Type it'))),
+        h('div', { class: 'ru', style: `grid-template-columns:auto repeat(${rules.length + 1},1fr)` }, h('span', { class: 'lab' }, 'RULE'), ...rules.map((/** @type {any} */ r) => stays(`rule ${r.code}`, btn(!b.typed && b.rule === r.code ? 'on' : '', () => { Object.assign(b, { rule: r.code, typed: false }); redraw(); }, r.code, r.label ? h('small', {}, r.label) : null))), btn(b.typed ? 'on' : '', () => { b.typed = true; redraw(); }, 'OTHER', h('small', {}, 'Type it'))),
         b.typed ? typed('The rule in a few words', b.text, 60, (t) => { b.text = t; }) : null,
         known?.cardNeedsMajor && !only() && b.side ? h('div', { class: 'mf' }, h('span', {}, icon('flag'), 'THIS RULE IS ALSO A MAJOR FOUL'), major ? h('span', { class: 'en' }, icon('check'), `${major.clock ? `${major.clock} ` : ''}ENTERED`) : btn('en ad', () => { addFoul(b.side, 'major', b.team, b.rule); redraw(); }, icon('plus'), `ADD IT, +${match.points.major} ${other(b.side).toUpperCase()}`)) : null,
         h('div', { class: 'eq num' }, ...(e ? [...[pic].flat(), h('div', {}, h('div', { class: 'num' }, e.head), h('p', {}, e.says))] : [h('div', {}, h('p', {}, lockd ? `${lockd[0]}${lockd.slice(1).toLowerCase()}.` : ''))])),

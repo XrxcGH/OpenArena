@@ -512,6 +512,50 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     expect(await lead()).toBe(want);
   }, 30_000);
 
+  it('leave the keyboard on a button that is still the same one', async () => {
+    const at = () => b.run<string>(`document.activeElement.dataset.stays ?? document.activeElement.tagName`);
+    /** As with the Tab key, so the ring shows. */
+    const go = (sel: string) => b.run(`document.querySelector('${sel}').focus({ focusVisible: true })`);
+    for (const scene of ['04a-referee-far', '06-head-match']) {
+      const d = await open(scene);
+      const fouls = () => d.posts.filter((p) => p.path === '/api/foul/add').length;
+      await go('.red .fl .maj');
+      for (let i = 1; i <= 3; i += 1) {
+        await b.enter();
+        await expect.poll(fouls, { timeout: 10_000 }).toBe(i);
+        await wait(1300);
+        expect(await at(), scene).toBe('red major');
+      }
+      // Held down, it is one press.
+      await b.enter(40);
+      await expect.poll(fouls, { timeout: 10_000 }).toBe(4);
+      await wait(700);
+      expect(fouls()).toBe(4);
+    }
+
+    // In a list it stays with its foul, wherever that moves, and goes to no other one that looks the same.
+    const d = await open('06-head-match');
+    const own = { ...d.view.fouls[0], foulId: 'f-keyboard1' };
+    const rows = () => b.run<string>(`[...document.querySelectorAll('.log .r button')].map((x) => x.dataset.stays).join()`);
+    d.view.fouls = [own];
+    await expect.poll(rows, { timeout: 10_000 }).toBe('change f-keyboard1');
+    // Somebody uses the keyboard: on a page that heard no key yet, the browser shows no ring.
+    await b.enter();
+    await go('.log .r button');
+    d.view.fouls = [{ ...own, foulId: 'f-keyboard2' }, own];
+    await expect.poll(rows, { timeout: 10_000 }).toBe('change f-keyboard2,change f-keyboard1');
+    expect(await at()).toBe('change f-keyboard1');
+    d.view.fouls = [{ ...own, foulId: 'f-keyboard2' }];
+    await expect.poll(rows, { timeout: 10_000 }).toBe('change f-keyboard2');
+    expect(await at()).toBe('BODY');
+
+    // A question that opens never leaves it on the button behind.
+    await go('.red .fl button:last-child');
+    await b.enter();
+    await expect.poll(() => b.run(`Boolean(document.querySelector('.dlg'))`), { timeout: 10_000 }).toBe(true);
+    expect(await at()).toBe('BODY');
+  }, 90_000);
+
   it('count every Enter, though the page is drawn again after each', async () => {
     await open('01-scorer-frc');
     await b.run(`[...document.querySelectorAll('.cnt button')].find((x) => x.textContent === '+1').focus()`);

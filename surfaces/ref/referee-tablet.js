@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, climbs, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, some, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
+import { ask, band, bar, btn, climbs, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, some, stays, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
 import { tabletNow, tabletState } from '../shared/tablet.js';
 import { robotPaths } from '../score/entry.js';
 import { callId, unsent, unsure, withCalls, withTaps } from './calls.js';
@@ -176,6 +176,7 @@ export function startReferee(app, o) {
       full: auto && max !== undefined && rows.filter((/** @type {any} */ r) => r.auto).length >= max,
       // The boxes are there once the core has named them.
       off: !rows[0]?.telePath,
+      what: auto ? 'auto' : 'teleop',
       pick: (i, n) => {
         const r = rows[i];
         entry.set(key(), auto ? { [r.autoPath]: n === 1 } : { [r.telePath]: n });
@@ -265,7 +266,7 @@ export function startReferee(app, o) {
     const last = list[0];
     const half = (/** @type {any} */ s) => {
       const word = `FOUL BY ${s.id.toUpperCase()}`;
-      const flag = (/** @type {'minor' | 'major'} */ kind, /** @type {number | null} */ count) => btn(kind === 'major' ? 'maj' : '', () => {
+      const flag = (/** @type {'minor' | 'major'} */ kind, /** @type {number | null} */ count) => stays(`${s.id} ${kind}`, btn(kind === 'major' ? 'maj' : '', () => {
         if (!newPress(`${s.id} ${kind}`)) return;
         if (count === null) addFoul(s.id, kind, ui.pick[s.id] ?? null, null);
         else {
@@ -273,7 +274,7 @@ export function startReferee(app, o) {
           ui.lastTap = { side: s.id, kind };
         }
         page.draw();
-      }, icon('flag'), kind.toUpperCase(), count === null ? null : h('b', { class: 'num' }, String(count)));
+      }, icon('flag'), kind.toUpperCase(), count === null ? null : h('b', { class: 'num' }, String(count))));
       if (only()) return h('section', { class: `fh ${tone(s.id)}` }, h('div', { class: 'lab' }, `${word}, MY COUNT`), h('div', { class: 'fl' }, flag('minor', counts()[s.id]?.minor ?? 0), flag('major', counts()[s.id]?.major ?? 0)));
       return h('section', { class: `fh ${tone(s.id)}` }, h('div', { class: 'lab' }, word), teams(s.teams, (t) => ({ on: ui.pick[s.id] === t }), (t) => {
         ui.pick[s.id] = ui.pick[s.id] === t ? null : t;
