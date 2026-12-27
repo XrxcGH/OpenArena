@@ -218,11 +218,13 @@ function Panel({ plan, season: s, result, block, blocks, times, now, matchRunnin
 
   const set = (what: string, patch: Partial<DayBlock>) => change(what, { ...plan, blocks: plan.blocks.map((b) => (b.id === own.id ? { ...b, ...patch } : b)) });
   const { place } = own;
+  /** A lunch stays on its day, also when its match goes to another one. */
+  const onDay = own.kind === 'lunch' ? { day: block.day } : {};
   /** Where the block follows on when its clock time goes away. */
   const free = (): DayBlock['place'] => {
     if (plan.selection?.day === block.day && result.blocks.some((b) => b.kind === 'selection' && b.end <= block.start)) return { at: 'selection' };
     const before = result.starts.filter((t) => t < block.start).length;
-    return before > 0 ? { at: 'match', number: before } : own.kind === 'lunch' ? place : { at: 'start', day: block.day };
+    return before > 0 ? { at: 'match', number: before, ...onDay } : own.kind === 'lunch' ? place : { at: 'start', day: block.day };
   };
   const crew = own.kind === 'lunch' ? Math.floor((blockSec(plan, own, s) - funInLunchSec(plan, own.id, s)) / 60) : null;
   const inside = blocks.filter((b) => b.inside === own.id);
@@ -237,7 +239,7 @@ function Panel({ plan, season: s, result, block, blocks, times, now, matchRunnin
         </Line>
       ) : place.at === 'match' ? (
         <Line name="After Q">
-          <Step label="After match" value={place.number} min={1} max={999} disabled={begun} onChange={(n) => set(own.title, { place: { at: 'match', number: n } })} />
+          <Step label="After match" value={place.number} min={1} max={999} disabled={begun} onChange={(n) => set(own.title, { place: { at: 'match', number: n, ...onDay } })} />
         </Line>
       ) : (
         <Line name="Place">

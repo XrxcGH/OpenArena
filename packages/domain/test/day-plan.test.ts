@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addBlock, blockSec, dayFixes, daySeason, firstDayPlan, followSettings, initialState, funCount, funSec, lunchOf, missingMinutes, movePlayoffs, moveSelection, placeAwards, placeFunAgain, placesFor, planScheduleFit, playoffTimes, playoffsLongerSec, readDayPlan, removeBlock, selectionSec, setDayCount, setFunCount, setPlayoffs, solveDay, type DayAward, type DayBlock, type DayPlan, type DaySeason, type FunWho } from '../src/index.js';
+import { addBlock, blockSec, dayFixes, daySeason, firstDayPlan, followSettings, initialState, funCount, funSec, lunchOf, missingMinutes, movePlayoffs, moveSelection, movedWords, placeAwards, placeFunAgain, placesFor, planScheduleFit, playoffTimes, playoffsLongerSec, readDayPlan, removeBlock, selectionSec, setDayCount, setFunCount, setPlayoffs, solveDay, type DayAward, type DayBlock, type DayPlan, type DaySeason, type FunWho } from '../src/index.js';
 import { loadPack } from './data.js';
 
 const TZ = 'America/Los_Angeles';
@@ -55,6 +55,22 @@ describe('the event settings in the day plan', () => {
     return daySeason(frcPack, FRC.shape, { fields: [{ fieldId: '1' }], timeZone: TZ }, state);
   };
   const plan = event({ teams: 48, days: [['09:00', '17:00']] });
+
+  it('follows the dates of the event until the schedule is published, and says when a day is outside them', () => {
+    const two = event({ teams: 48, days: [['09:00', '17:00'], ['09:00', '17:00']] });
+    const on = (startDate: string, endDate: string, published = false) =>
+      season((x) => {
+        x.event.settings = { startDate, endDate } as never;
+        if (published) x.schedule.publishedLevels = ['qualification'];
+      });
+    const dates = (s: DaySeason) => followSettings(two, s).days.map((d) => d.date);
+    expect(dates(on('2026-12-05', '2026-12-06'))).toEqual(['2026-12-05', '2026-12-06']);
+    // A day added to the event moves nothing.
+    expect(dates(on('2026-11-13', '2026-11-15'))).toEqual(['2026-11-14', '2026-11-15']);
+    expect(dates(on('2026-12-05', '2026-12-06', true))).toEqual(['2026-11-14', '2026-11-15']);
+    const short = on('2026-11-14', '2026-11-14');
+    expect(solveDay(followSettings(two, short), short).problems.map((p) => p.says)).toContain('Day 2 is 2026-11-15, outside the event dates. Change them on the Event page');
+  });
 
   it('changes nothing in a plan that agrees', () => {
     expect(followSettings(plan, season(() => {}))).toEqual(plan);
@@ -308,6 +324,75 @@ describe('every day of the event has qualification matches', () => {
     expect(lunchOf(plan, 0, blocks)!.id).toBe('lunch1');
     expect(addBlock(plan, 'lunch', 0, blocks).plan.blocks.filter((b) => b.kind === 'lunch')).toHaveLength(2);
     expect(setDayCount(plan, 3, blocks).blocks.filter((b) => b.kind === 'lunch')).toHaveLength(3);
+  });
+
+  it('keeps one lunch on every day when the match of a lunch goes to another day, and says where it went', () => {
+    const lunches = (plan: DayPlan) => {
+      const r = solveDay(plan, FRC);
+      return [plan.days.map((_, day) => r.blocks.filter((b) => b.kind === 'lunch' && b.day === day).length), r.problems.filter((p) => p.moved).map((p) => p.says)];
+    };
+    const base = firstDayPlan(FRC, { startDate: '2026-11-14', endDate: '2026-11-15', teams: 24 });
+    const plan = { ...base, blocks: base.blocks.map((b) => (b.id === 'lunch1' ? { ...b, place: { at: 'match' as const, number: 35 } } : b)) };
+    expect(lunches(plan)).toEqual([[1, 1], []]);
+    const three = setDayCount(plan, 3, solveDay(plan, FRC).blocks);
+    const said = ['Lunch on day 1 is at 12:00 now: match 35 is not on that day'];
+    expect(lunches(three)).toEqual([[1, 1, 1], said]);
+    // The plan as worked out is what the schedule is made with. It says nothing more, and gives the same times.
+    const { settled, starts } = solveDay(three, FRC);
+    expect(lunches(settled!)).toEqual([[1, 1, 1], []]);
+    expect(solveDay(settled!, FRC).starts).toEqual(starts);
+    // A plan of an older version does not say what day the lunch was for.
+    expect(lunches({ ...three, blocks: three.blocks.map((b) => (b.id === 'lunch1' ? { ...b, place: { at: 'match' as const, number: 35 } } : b)) })).toEqual([[1, 1, 1], said]);
+    expect(lunches({ ...plan, mostEach: 4 })).toEqual([[1, 1], said]);
+  });
+
+  it('keeps every lunch through random days, hours and match counts, with blocks placed by hand', () => {
+    let seed = 12;
+    const rnd = (n: number) => Math.floor(((seed = (seed * 48271) % 2147483647) / 2147483647) * n);
+    const hour = (h: number) => `${String(h).padStart(2, '0')}:${rnd(2) ? '00' : '30'}`;
+    let moves = 0;
+    for (let run = 0; run < 25; run += 1) {
+      const days = 1 + rnd(3);
+      let plan = firstDayPlan(FRC, { startDate: '2026-11-14', endDate: `2026-11-${13 + days}`, teams: 18 + rnd(40) });
+      const day = rnd(days);
+      const { starts, blocks } = solveDay(plan, FRC);
+      const today = blocks.filter((b) => b.kind === 'qualification' && b.day === day);
+      if (today.length > 0) plan = { ...plan, blocks: plan.blocks.map((b, i) => (i === day ? { ...b, place: { at: 'match' as const, number: today[0]!.matches![0] + rnd(12), day } } : b)) };
+      plan = { ...plan, blocks: [...plan.blocks, own('Photo', 10 + rnd(20), rnd(2) ? { at: 'match', number: 1 + rnd(starts.length) } : { at: 'time', day, time: '15:00' })] };
+      for (let step = 0; step < 4; step += 1) {
+        const before = solveDay(plan, FRC);
+        const at = rnd(plan.days.length);
+        const next = [
+          () => setDayCount(plan, 1 + rnd(3), before.blocks),
+          () => ({ ...plan, days: plan.days.map((d, i) => (i === at ? { ...d, first: hour(8 + rnd(3)), stop: hour(15 + rnd(4)) } : d)) }),
+          () => ({ ...plan, mostEach: rnd(3) ? 3 + rnd(8) : null }),
+          () => ({ ...plan, cycleSec: 360 + 60 * rnd(6) }),
+        ][rnd(4)]!();
+        const r = solveDay(next, FRC);
+        plan = r.settled ?? next;
+        if (r.each === 0) continue;
+        const why = `run ${run}, step ${step}: ${JSON.stringify(next)}`;
+        expect(plan.days.map((_, i) => r.blocks.filter((b) => b.kind === 'lunch' && b.day === i).length), why).toEqual(plan.days.map(() => 1));
+        // The other block is there once, and never on a day that is gone.
+        expect(r.blocks.filter((b) => b.id === 'Photo' && b.day < plan.days.length), why).toHaveLength(1);
+        // A lunch that left its match is said.
+        for (const b of next.blocks.filter((x) => x.kind === 'lunch' && x.place.at === 'match')) {
+          const now = plan.blocks.find((x) => x.id === b.id)!;
+          if (now.place.at === 'match') continue;
+          moves += 1;
+          expect(r.problems.some((p) => p.moved && p.says.startsWith('Lunch on day')), why).toBe(true);
+        }
+      }
+    }
+    expect(moves).toBeGreaterThan(2);
+  }, 120_000);
+
+  it('says where a block went when its day or its playoff break is gone', () => {
+    const base = event({ teams: 48, days: [['09:00', '17:00'], ['09:00', '17:00'], ['09:00', '17:00']] });
+    const plan = { ...base, blocks: [...base.blocks, own('Photo', 10, { at: 'time', day: 2, time: '15:00' }), own('Song', 5, { at: 'playoff', before: 'M13' })] };
+    expect(movedWords(plan, setDayCount(plan, 2))).toEqual(['Photo is on day 2 now.']);
+    expect(movedWords(plan, setPlayoffs(plan, FRC, null, 0, 0))).toEqual(['Song is at the end now.']);
+    expect(movedWords(plan, { ...plan, restMin: 12 })).toEqual([]);
   });
 
   it('puts a break after its match and before the next one', () => {

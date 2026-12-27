@@ -539,9 +539,9 @@ export interface DeskDaySaved {
   byRole: string;
 }
 
-/** New start times for matches that wait, all in one line, so a stop in between never leaves half of them. */
+/** New start times for matches that wait, or for all of them after another time zone. All in one line, so a stop in between never leaves half of them. */
 export interface DeskDayTimes {
-  /** The number of the plan with these times. It goes up each time, because it is printed. */
+  /** The number of the plan with these times. It goes up each time the teams get other times, because it is printed. */
   rev: number;
   changes: Array<{ matchKey: string; scheduledStart: string }>;
 }

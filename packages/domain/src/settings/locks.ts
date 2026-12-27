@@ -114,16 +114,50 @@ export function tightSays(state: OpenArenaState, was: SeasonPack, now: Pick<Seas
   return takes(now) > gap ? `A MATCH AND ITS FIELD RESET WOULD TAKE ${clockWords(takes(now))}. THE PUBLISHED MATCHES START ${clockWords(Math.floor(gap))} APART, SO EACH ONE WOULD RUN LATER` : null;
 }
 
-/** What to ask before other event dates are saved once a schedule is published: its matches keep their times. Null when every match is on a day of the event. */
-export function datesSay(state: OpenArenaState, next: { startDate: string; endDate: string; timeZone: string }): string | null {
-  const clock = new Clock(next.timeZone);
-  const dates = Object.values(state.matches.byKey)
-    .filter((r) => r.match.level === 'qualification')
-    .map((r) => Date.parse(r.match.scheduledStart))
-    .filter(Number.isFinite)
-    .map((ms) => clock.write(ms).slice(0, 10));
-  const out = dates.filter((d) => d < next.startDate || d > next.endDate).sort();
-  if (out.length === 0) return null;
-  const last = out[out.length - 1]!;
-  return `${out.length === 1 ? '1 published match is' : `${out.length} published matches are`} on ${out[0]}${last === out[0] ? '' : ` to ${last}`}, outside the new dates. ${out.length === 1 ? 'It keeps its time' : 'They keep their times'}.`;
+type When = Pick<EventSettings, 'startDate' | 'endDate' | 'timeZone'>;
+
+/**
+ * What to ask before other event dates or another time zone are saved once a schedule is published, and what happens to
+ * its times. Null when there is nothing to ask. The zone of matches that a field system gives only changes how they read.
+ */
+export function datesSay(state: OpenArenaState, was: When, next: When): string | null {
+  const zone = next.timeZone !== was.timeZone;
+  if (!zone && next.startDate === was.startDate && next.endDate === was.endDate) return null;
+  const linked = state.mode.fieldMode === 'linked';
+  const matches = Object.values(state.matches.byKey)
+    .filter((r) => r.match.level === 'qualification' && Number.isFinite(Date.parse(r.match.scheduledStart)))
+    .sort((a, b) => Date.parse(a.match.scheduledStart) - Date.parse(b.match.scheduledStart));
+  if (matches.length === 0) return null;
+  const one = matches.length === 1;
+  const [before, after] = [new Clock(was.timeZone), new Clock(next.timeZone)];
+  const says: string[] = [];
+  if (zone) {
+    const { match } = matches[0]!;
+    const ms = Date.parse(match.scheduledStart);
+    const all = one ? 'The published match' : `All ${matches.length} published matches`;
+    says.push(
+      linked
+        ? `${all} will read another time: ${matchShort(match)} is ${after.say(ms)} instead of ${before.say(ms)}. The field system sets when ${one ? 'it starts' : 'they start'}.`
+        : `${all} ${one ? 'keeps its' : 'keep their'} time on the clock, as printed: ${matchShort(match)} stays ${before.say(ms)}, now by the clock of ${next.timeZone}.`,
+    );
+  }
+  const clock = linked ? after : before;
+  const out = matches.map((r) => clock.write(Date.parse(r.match.scheduledStart)).slice(0, 10)).filter((d) => d < next.startDate || d > next.endDate);
+  if (out.length > 0) {
+    const last = out[out.length - 1]!;
+    says.push(`${out.length === 1 ? '1 published match is' : `${out.length} published matches are`} on ${out[0]}${last === out[0] ? '' : ` to ${last}`}, outside the new dates. ${out.length === 1 ? 'It keeps its time' : 'They keep their times'}.`);
+  } else if (!zone) says.push(one ? 'The published match keeps its date and time.' : `All ${matches.length} published matches keep their dates and times.`);
+  return says.join(' ');
+}
+
+/** The starts that keep every match at its time on the clock, and so on paper, when the event gets another time zone. Practice matches have no printed time. */
+export function startsInZone(state: OpenArenaState, was: string, next: string): Array<{ matchKey: string; scheduledStart: string }> {
+  const [before, after] = [new Clock(was), new Clock(next)];
+  return Object.values(state.matches.byKey).flatMap(({ match }) => {
+    const ms = Date.parse(match.scheduledStart);
+    if (isPracticeMatch(match) || !Number.isFinite(ms)) return [];
+    const r = after.read(before.write(ms).slice(0, 23), match.matchKey);
+    // A time that the clocks skip that night has no other start to go to.
+    return 'ms' in r && r.ms !== ms ? [{ matchKey: match.matchKey, scheduledStart: after.write(r.ms) }] : [];
+  });
 }

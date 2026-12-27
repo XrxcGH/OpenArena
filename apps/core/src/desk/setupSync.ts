@@ -1,5 +1,5 @@
 import { canonicalize, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { crewForFields, tierWords, type EventSettings, type OpenArenaState, type StoredEvent, type Team } from '@openarena/domain';
+import { crewForFields, startsInZone, tierWords, type EventSettings, type OpenArenaState, type StoredEvent, type Team } from '@openarena/domain';
 import type { Engine } from '../allinone/engine.js';
 import { loggedTeams, type EventStore } from './eventStore.js';
 
@@ -57,6 +57,9 @@ export function syncSetup({ events, program, eventKey, state, append, saved, eng
       append({ ...base, visibility: 'private', type: 'desk.settings.applied', data: { changes: Object.entries(rules).map(([key, from]) => ({ key, from, to: null })), byRole: 'admin' } as never });
     }
     append({ ...base, visibility: 'private', type: 'desk.event.set', data: { settings, byRole: 'admin' } as never });
+    // The matches keep their times on the clock, so the plan number on the sheets stays too. A field system sets its own times.
+    const changes = before && before.timeZone !== settings.timeZone && state().mode.fieldMode !== 'linked' ? startsInZone(state(), before.timeZone, settings.timeZone) : [];
+    if (changes.length > 0) append({ ...base, visibility: 'public', type: 'desk.day.times', data: { rev: state().schedule.day?.rev ?? 0, changes } });
   }
   // Each field has a crew, so a field that was added gets one like the first field's.
   const crew = state().crew?.setup;
