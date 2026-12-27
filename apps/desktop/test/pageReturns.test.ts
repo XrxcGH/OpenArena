@@ -70,7 +70,7 @@ vi.mock('electron', async () => {
     powerMonitor: { on: nothing },
     powerSaveBlocker: { start: nothing },
     screen: { on: nothing, getAllDisplays: () => [display], getPrimaryDisplay: () => display, getDisplayMatching: () => display },
-    session: { defaultSession: { on: nothing, setPermissionCheckHandler: (fn: typeof fake.mayUse) => void (fake.mayUse = fn), setPermissionRequestHandler: (fn: typeof fake.asked) => void (fake.asked = fn) } },
+    session: { defaultSession: { on: nothing, setPermissionCheckHandler: (fn: typeof fake.mayUse) => void (fake.mayUse = fn), setPermissionRequestHandler: (fn: typeof fake.asked) => void (fake.asked = fn) }, fromPartition: () => ({ on: nothing, setPermissionCheckHandler: nothing, setPermissionRequestHandler: nothing }) },
     shell: { beep: nothing },
     utilityProcess: { fork: () => (fake.core = Object.assign(new Emitter(), { postMessage: nothing, kill: nothing })) },
   };
