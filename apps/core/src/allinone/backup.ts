@@ -149,7 +149,7 @@ function copyTree(src: string, dest: string): number {
 /** copyFile for a running core, which goes on meanwhile. `saved`: the log it is writing (BackupStore.write). */
 async function copyLater(from: string, to: string, stopped: () => boolean, saved?: SavedLog): Promise<number> {
   if (stopped()) throw new Error('The core is closing.');
-  if (!existsSync(from)) return 0;
+  if (!(await existsLater(from))) return 0;
   const tmp = `${to}.${process.pid}.tmp`;
   if (saved && basename(from) === saved.name) await pipeline(createReadStream(from, { end: saved.bytes - 1 }), createWriteStream(tmp));
   else if (saved && basename(from) === saved.name.replace(/\.ndjson$/, '.json')) {
@@ -164,7 +164,7 @@ async function copyLater(from: string, to: string, stopped: () => boolean, saved
 
 async function copyTreeLater(src: string, dest: string, stopped: () => boolean, saved?: SavedLog): Promise<number> {
   let files = 0;
-  if (!existsSync(src)) return 0;
+  if (!(await existsLater(src))) return 0;
   await fs.mkdir(dest, { recursive: true });
   for (const name of await fs.readdir(src)) {
     const from = join(src, name);

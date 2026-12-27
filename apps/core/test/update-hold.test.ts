@@ -1,6 +1,7 @@
 /** What an update of OpenArena waits for: a match, the banner, and an event in progress. Not sure counts as in progress. */
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -184,6 +185,31 @@ describe('a running core', () => {
     }
   });
 
+  it('holds up no Stop All with a look at the disk: not for the heartbeat, and not for a backup', async () => {
+    const real = { existsSync: fs.existsSync, readFileSync: fs.readFileSync, readdirSync: fs.readdirSync, statSync: fs.statSync } as Record<string, (...args: any[]) => any>;
+    const looked: string[] = [];
+    const folders = [join(dir, 'events'), join(dir, 'machine', 'library.json')];
+    for (const [name, call] of Object.entries(real)) Object.assign(fs, { [name]: (path: unknown, ...rest: unknown[]) => (folders.some((f) => String(path).startsWith(f)) && looked.push(`${name} ${String(path).slice(dir.length)}`), call(path, ...rest)) });
+    syncBuiltinESMExports();
+    try {
+      // The heartbeat reads the other events again after a minute.
+      const root = join(dir, 'events');
+      await fs.promises.mkdir(join(root, 'today', 'logs'), { recursive: true });
+      await fs.promises.writeFile(join(root, 'today', 'event.json'), JSON.stringify({ ...blankEvent(), ...EVENT, startDate: '2027-01-10', endDate: '2027-01-10', eventKey: 'd', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
+      const later = performance.now() + 61_000;
+      vi.spyOn(performance, 'now').mockReturnValue(later);
+      core.updateHold();
+      expect(looked).toEqual([]);
+      vi.restoreAllMocks();
+      await until(() => core.updateHold().event === 'inProgress');
+      expect(await new BackupStore(join(dir, 'machine'), { defaultPath: join(dir, 'backups') }).write(join(root, 'shop-a'), 'shop-a')).toMatchObject({ ok: true });
+      expect(looked).toEqual([]);
+    } finally {
+      Object.assign(fs, real);
+      syncBuiltinESMExports();
+    }
+  });
+
   it('sees the other events in the folder, and one it cannot read only while it is new', async () => {
     const root = join(dir, 'events');
     const put = (id: string, event: string) => {
@@ -194,12 +220,12 @@ describe('a running core', () => {
     const library = new EventLibrary({ root, machineDir: join(dir, 'machine') });
     put('setup-only', JSON.stringify({ ...blankEvent(), eventKey: 'b' }));
     put('closed-one', JSON.stringify({ ...blankEvent(), ...EVENT, eventKey: 'c', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
-    expect(library.otherDays('shop-a')).toEqual([EVENT]);
+    expect(await library.otherDays('shop-a')).toEqual([EVENT]);
     put('damaged', '{');
-    expect(library.otherDays('shop-a')).toEqual([EVENT, 'unknown']);
+    expect(await library.otherDays('shop-a')).toEqual([EVENT, 'unknown']);
     const old = new Date(Date.now() - 8 * 86_400_000);
     utimesSync(join(root, 'damaged', 'logs', 'x.ndjson'), old, old);
-    expect(library.otherDays('shop-a')).toEqual([EVENT]);
+    expect(await library.otherDays('shop-a')).toEqual([EVENT]);
     // The core reads them again before it says yes.
     put('today', JSON.stringify({ ...blankEvent(), ...EVENT, startDate: '2027-01-10', endDate: '2027-01-10', eventKey: 'd', wizardCompletedAt: '2026-12-20T12:00:00.000Z' }));
     expect(await core.prepareUpdate(false)).toBe(says('update.event'));
