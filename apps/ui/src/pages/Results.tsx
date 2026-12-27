@@ -475,6 +475,8 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
   const [marks, setMarks] = useState<Record<string, boolean>>({});
   const [reason, setReason] = useState('');
   const [needsConfirm, setNeedsConfirm] = useState<string | null>(null);
+  /** The head referee's PIN, once the core asked for it: a crew has the head referee decide here too. */
+  const [pin, setPin] = useState<string | null>(null);
   const [disputeTeam, setDisputeTeam] = useState('');
   const act = useAction();
   const dispute = useAction();
@@ -495,6 +497,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
     setEdits({});
     setMarks({});
     setNeedsConfirm(null);
+    setPin(null);
     // The team numbers stand beside the values, so those of another match never show.
     setPaths({});
     let gone = false;
@@ -526,8 +529,12 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
   };
 
   const submit = async (confirm: boolean) => {
-    const r = await act.run('/api/correction', correctionBody(matchKey, changed, dq, reason, confirm));
-    setNeedsConfirm(confirm ? null : askToConfirm(r));
+    const r = await act.run('/api/correction', { ...correctionBody(matchKey, changed, dq, reason, confirm), ...(pin ? { pin } : {}) });
+    const question = askToConfirm(r);
+    setNeedsConfirm(confirm ? null : question);
+    if (r.code === 'pinNeeded' || r.code === 'pinWrong') setPin('');
+    // The yes to the question sends it once more.
+    else if (r.ok || !question) setPin(null);
     if (r.ok) {
       setEdits({});
       setMarks({});
@@ -539,6 +546,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
     setEdits({});
     setMarks({});
     setNeedsConfirm(null);
+    setPin(null);
     act.clear();
   };
 
@@ -599,7 +607,12 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
         <Labeled label="Reason (kept in the log)">
           <input className="input" size={56} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Labeled>
-        <button type="button" className="btn primary" disabled={act.busy || !reason.trim() || (Object.keys(changed).length === 0 && dq.changed.length === 0)} onClick={() => void submit(false)}>
+        {pin === null ? null : (
+          <Labeled label="Head referee PIN">
+            <input className="input" type="password" inputMode="numeric" autoComplete="off" size={12} maxLength={12} autoFocus value={pin} onChange={(e) => setPin(e.target.value)} />
+          </Labeled>
+        )}
+        <button type="button" className="btn primary" disabled={act.busy || pin === '' || !reason.trim() || (Object.keys(changed).length === 0 && dq.changed.length === 0)} onClick={() => void submit(false)}>
           Correct the score
         </button>
       </div>

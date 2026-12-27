@@ -665,7 +665,7 @@ function FieldConsole({
     if (std?.state === 'loaded')
       return why.length > 0 ? <MissingList id={startWhyId} title="Missing before the start" items={why} /> : <Tiles tiles={[...postedTile, { label: short, value: 'Loaded', ok: true }, tabletTile]} />;
     if (std && (waiting || std.state === 'committed')) {
-      if (crew && headRefereeLost(crew, std.state)) return <HeadRefereeLost saved={savedHere(crew)} missingFor={sinceClock(new Date(now - (crew.head.lastSeenMsAgo ?? 0)).toISOString(), now)} onAnother={() => go('crew')} onDesk={() => go('crew')} />;
+      if (crew && headRefereeLost(crew, std.state)) return <HeadRefereeLost saved={savedHere(crew)} missingFor={crew.head.lastSeenMsAgo === null ? null : sinceClock(new Date(now - crew.head.lastSeenMsAgo).toISOString(), now)} onAnother={() => go('crew')} onDesk={() => go('crew')} />;
       if (crew && crew.announce.needed && !crew.announce.done && crew.submit.state === 'submitted')
         return <CardPanel crew={crew} busy={act.busy} onRead={() => void run('/api/review/announced', { matchKey: key, fingerprint: crew.submit.fingerprint })} />;
       const result: Tile = committed ? { label: 'Result', value: winnerLine(committed, sideLabel), ok: true } : tabletTile;

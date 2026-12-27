@@ -191,14 +191,14 @@ export function CardPanel({ crew, busy, onRead }: { crew: DeskCrewView; busy: bo
   );
 }
 
-export function HeadRefereeLost({ saved, missingFor, onAnother, onDesk }: { saved: string; missingFor: string; onAnother: () => void; onDesk: () => void }) {
+export function HeadRefereeLost({ saved, missingFor, onAnother, onDesk }: { saved: string; /** Null: nobody knows since when. */ missingFor: string | null; onAnother: () => void; onDesk: () => void }) {
   return (
     <div className="mb-lost">
       <Icon name="nowifi" size={92} />
       <h3>Head referee has no link</h3>
       <p>{saved}</p>
       <p>
-        <Icon name="about" size={20} /> {`Calls from the last ${missingFor} may be missing. Ask the head referee.`}
+        <Icon name="about" size={20} /> {`Calls ${missingFor === null ? 'made with no link' : `from the last ${missingFor}`} may be missing. Ask the head referee.`}
       </p>
       <div>
         <button type="button" className="btn primary" onClick={onAnother}>

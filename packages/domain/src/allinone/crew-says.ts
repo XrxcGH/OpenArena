@@ -16,6 +16,7 @@ export const CREW_REFUSALS = {
   headAtDesk: no(403, 'The review moved to the desk. Tell the desk what this tablet still has.'),
   takeOver: no(409, 'The head referee is on another device now. Take over here?'),
   pinNotSet: no(409, 'No head referee PIN is set. An admin sets it on the Crew page.'),
+  pinNeeded: no(403, 'The head referee types their PIN for this.'),
   pinWrong: no(403, 'That is not the head referee PIN. Check it and try again.'),
   linkBad: no(403, 'This code no longer works. Ask the desk for a new one.'),
   seatTaken: no(409, 'Another tablet is already {seat}. The desk can free it on the Crew page.'),

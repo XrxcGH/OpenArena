@@ -78,6 +78,8 @@ describe('the match board', () => {
     const { desk } = CREW_EXAMPLES.aCard!;
     const lost = { ...desk, head: { ...desk.head, link: 'lost' as const } };
     expect(headRefereeLost(lost, 'underReview')).toBe(true);
+    // After a restart of the core, a tablet that never came back.
+    expect(headRefereeLost({ ...lost, head: { ...lost.head, link: 'never', lastSeenMsAgo: null } }, 'underReview')).toBe(true);
     expect(headRefereeLost({ ...lost, submit: { ...lost.submit, state: 'submitted' } }, 'underReview')).toBe(false);
     expect(headRefereeLost(lost, 'loaded')).toBe(false);
     expect(savedHere(lost)).toBe('3 fouls and 1 red card are saved here.');

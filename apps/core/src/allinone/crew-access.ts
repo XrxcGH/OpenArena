@@ -92,7 +92,9 @@ export class CrewAccess {
   /** Null when the PIN is right. */
   async pinRefusal(device: string, pin: unknown, source: CodeSource): Promise<ReturnType<typeof crewRefusal> | null> {
     if (!this.pinSet()) return crewRefusal('pinNotSet');
-    const r = await this.#event().pin.check(device, typeof pin === 'string' ? cleanCode(pin.slice(0, 256)) : '', source);
+    // A page that did not ask yet: that is no wrong try.
+    if (typeof pin !== 'string' || cleanCode(pin) === '') return crewRefusal('pinNeeded');
+    const r = await this.#event().pin.check(device, cleanCode(pin.slice(0, 256)), source);
     if (r.ok) return null;
     // A lock says how long it lasts, and a busy door never reads as a wrong PIN.
     const plain = r.says.startsWith('That code is not right. Check');

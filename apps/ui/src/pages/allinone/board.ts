@@ -78,9 +78,9 @@ export const headElsewhere = (crew: DeskCrewView | null): boolean => crew !== nu
 /** What blocks the result, in the words of an event with a crew: there the head referee goes on without a tablet, not the desk. */
 export const crewBlocker = (text: string): string => text.replace('mark the station lost with a reason', 'the head referee presses GO WITHOUT');
 
-/** The head referee tablet is gone while everybody waits for its Submit. */
+/** The head referee tablet is gone, or did not come back after a restart, while everybody waits for its Submit. */
 export function headRefereeLost(crew: DeskCrewView | null, state: MatchRecord['state'] | undefined): boolean {
-  return Boolean(crew && crew.head.mode === 'tablet' && crew.head.link === 'lost' && crew.submit.state !== 'submitted' && (state === 'scoring' || state === 'underReview'));
+  return Boolean(crew && crew.head.mode === 'tablet' && crew.head.link !== 'here' && crew.submit.state !== 'submitted' && (state === 'scoring' || state === 'underReview'));
 }
 
 /** "9 fouls and 1 red card are saved here." */

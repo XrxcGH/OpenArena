@@ -231,6 +231,32 @@ export function startHead(app, o) {
     page.now();
   };
 
+  /**
+   * A card, or what belongs to one. With the job at the desk the head referee types the PIN for each, and the PIN is
+   * never kept in the line of calls.
+   * @param {string} go @param {string} path @param {any} body @param {() => void} send without a PIN
+   */
+  const withPin = (go, path, body, send) => {
+    if (crew()?.head?.mode !== 'desk') return send();
+    const input = /** @type {HTMLInputElement} */ (h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: '12', 'aria-label': 'Head referee PIN' }));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') void sendPin();
+    });
+    open({ kind: 'pin', go, path, body, input, line: '' });
+  };
+  const sendPin = async () => {
+    const b = ui.box;
+    if (b?.kind !== 'pin' || busy || !b.input.value) return;
+    const pin = b.input.value;
+    b.input.value = '';
+    // The page draws nothing while somebody types in it.
+    b.input.blur();
+    await act('pin', b.path, { ...b.body, pin }, () => { if (ui.box === b) ui.box = null; }, (r) => {
+      b.line = r.problems?.length ? r.problems.join(' ') : (r.says ?? 'That did not work.');
+      return true;
+    });
+  };
+
   // ---- calls
 
   const words = (/** @type {any} */ f) => `${m().short} ${f.side.toUpperCase()} ${f.team ?? 'no team'} ${kindWord(f.kind)}`;
@@ -285,9 +311,12 @@ export function startHead(app, o) {
     const t = atNow();
     const e = cardEffect(m(), b.side, b.team, b.card, cards(), b.id);
     const team = wholeAlliance(m()) ? null : b.team;
-    calls.add('/api/card/give', { cardId: b.id ?? callId('c'), version: b.version + 1, matchKey: key(), side: b.side, team, card: b.card, rule, matchClock: t.sent }, `${m().short} ${e.who} ${/** @type {any} */ (RULE_WORDS)[b.card]} card, ${rule}`, { card: e.red ? 'red' : b.card, second: e.second, rule: ruleOf(rule), clock: t.text, alliance: side(b.side).alliance });
+    const body = { cardId: b.id ?? callId('c'), version: b.version + 1, matchKey: key(), side: b.side, team, card: b.card, rule, matchClock: t.sent };
+    const says = `${m().short} ${e.who} ${/** @type {any} */ (RULE_WORDS)[b.card]} card, ${rule}`;
+    const show = { card: e.red ? 'red' : b.card, second: e.second, rule: ruleOf(rule), clock: t.text, alliance: side(b.side).alliance };
     if (b.side) ui.pick[b.side] = null;
     close();
+    withPin('GIVE THE CARD', '/api/card/give', body, () => calls.add('/api/card/give', body, says, show));
   };
 
   // ---- parts
@@ -701,9 +730,12 @@ export function startHead(app, o) {
       case 'back':
         return ask('Take this card back?', m().short, h('div', { class: 'r cd', style: 'grid-template-columns:auto auto 1fr' }, cardMark(b.card.card === 'red' ? 'red' : 'yellow'), h('b', {}, b.card.team ?? sideName(m(), side(b.card.side))), h('span', {}, b.card.rule?.code ?? '')), whys([['WRONG TEAM', 'Another one did it'], ['WRONG CARD', 'Color or rule'], ['NO CARD', 'After a second look']], b.on ?? -1, (i) => { b.on = i; redraw(); }), two(btn('gh', close, 'KEEP IT'), b.on === undefined ? btn('lockd', null, icon('lock'), 'SAY WHY FIRST') : btn('go', () => {
           const why = ['Wrong team', 'Wrong card or rule', 'No card after a second look'][b.on];
-          calls.add('/api/card/take-back', { cardId: b.card.cardId, version: b.card.version, reason: why }, `Take back the card of ${b.card.team ?? b.card.side.toUpperCase()}`);
+          const body = { cardId: b.card.cardId, version: b.card.version, reason: why };
           close();
+          withPin('TAKE BACK THE CARD', '/api/card/take-back', body, () => calls.add('/api/card/take-back', body, `Take back the card of ${b.card.team ?? b.card.side.toUpperCase()}`));
         }, icon('undo'), 'TAKE BACK THE CARD')));
+      case 'pin':
+        return ask('Type the head referee PIN', m().short, b.line ? h('p', { role: 'alert', style: 'font:600 24px/1.3 var(--body);text-align:center' }, b.line) : null, h('div', { class: 'pinb' }, b.input), two(cancel, btn('go', busy || offline ? null : () => void sendPin(), b.go)));
       case 'without': {
         const p = b.who;
         return ask(`Go without ${p.label}?`, '', h('div', { class: 'hv' }, p.scorer
@@ -797,7 +829,7 @@ export function startHead(app, o) {
     const record = crew().redFirst?.record;
     const ties = record === 'same';
     const name = (/** @type {string} */ id) => (id === 'same' ? 'SAME TIME' : sideName(m(), side(id)));
-    return ask('Which red card came first?', m().short, h('div', { class: `fst${ties ? ' three' : ''}` }, ...m().sides.map((/** @type {any} */ s) => btn(`${tone(s.id)}${b.on === s.id ? ' on' : ''}`, () => { b.on = s.id; redraw(); }, cardMark('red'), h('b', {}, name(s.id)), h('small', {}, [at(s.id), 'LOSES'].filter(Boolean).join(', ')))), ties ? btn(`gh${b.on === 'same' ? ' on' : ''}`, () => { b.on = 'same'; redraw(); }, h('span', { class: 'cc' }, cardMark('red'), cardMark('red')), h('b', {}, 'SAME TIME'), h('small', {}, 'TIE, PLAY AGAIN')) : null), h('div', { class: `mf rec${b.on === record ? ' same' : ''}` }, h('span', {}, icon(b.on === record ? 'check' : 'warn'), `THE RECORD SAYS ${name(record)}${ties ? '' : ' FIRST'}${at(ties ? 'red' : record) ? `, ${at(ties ? 'red' : record)}` : ''}`)), two(cancel, btn('go', busy ? null : () => { close(); void act('first', '/api/card/red-first', { matchKey: key(), first: b.on }); }, b.on === 'same' ? 'TIE, PLAY AGAIN' : `${name(b.on)} LOSES`)));
+    return ask('Which red card came first?', m().short, h('div', { class: `fst${ties ? ' three' : ''}` }, ...m().sides.map((/** @type {any} */ s) => btn(`${tone(s.id)}${b.on === s.id ? ' on' : ''}`, () => { b.on = s.id; redraw(); }, cardMark('red'), h('b', {}, name(s.id)), h('small', {}, [at(s.id), 'LOSES'].filter(Boolean).join(', ')))), ties ? btn(`gh${b.on === 'same' ? ' on' : ''}`, () => { b.on = 'same'; redraw(); }, h('span', { class: 'cc' }, cardMark('red'), cardMark('red')), h('b', {}, 'SAME TIME'), h('small', {}, 'TIE, PLAY AGAIN')) : null), h('div', { class: `mf rec${b.on === record ? ' same' : ''}` }, h('span', {}, icon(b.on === record ? 'check' : 'warn'), `THE RECORD SAYS ${name(record)}${ties ? '' : ' FIRST'}${at(ties ? 'red' : record) ? `, ${at(ties ? 'red' : record)}` : ''}`)), two(cancel, btn('go', busy ? null : () => { const body = { matchKey: key(), first: b.on }; close(); withPin('SAVE', '/api/card/red-first', body, () => void act('first', '/api/card/red-first', body)); }, b.on === 'same' ? 'TIE, PLAY AGAIN' : `${name(b.on)} LOSES`)));
   };
 
   /** @param {any} b @param {any} cancel @param {(a: any, b: any) => any} two */

@@ -246,6 +246,23 @@ describe.skipIf(!browser)('the desk window', () => {
     expect(at.value).toBe('qm1');
     expect(at.top).toBeGreaterThan(90);
     expect(at.top).toBeLessThan(400);
+    // At an event with a crew the core asks for the head referee's PIN. It goes with the next press, and only once.
+    await page.run("window.given.replies['/api/correction'] = { ok: false, status: 403, code: 'pinNeeded', says: 'The head referee types their PIN for this.' }");
+    await page.run(`document.querySelector('[aria-label^="Disqualify "]').click()`);
+    const type = (find: string, text: string) => page.run(`(() => { const e = ${find}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ${JSON.stringify(text)}); e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await type("[...document.querySelectorAll('input')].find((e) => e.size === 56)", 'Seen on video');
+    const save = "[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Correct the score')";
+    await page.run(`${save}.click()`);
+    const pin = "document.querySelector('.page input[type=password]')";
+    await until(pin);
+    expect(await page.run(`${save}.disabled`)).toBe(true);
+    await shot('correct-pin');
+    await type(pin, '24680');
+    await page.run("window.given.replies['/api/correction'] = { ok: true }");
+    await page.run(`${save}.click()`);
+    await until(`!${pin}`);
+    const sent = (await posts()).filter((x) => x.path === '/api/correction').map((x) => x.body.pin);
+    expect(sent).toEqual([undefined, '24680']);
   });
 
   it('a double tap on LEFT in the roll call only asks', { timeout: 60_000 }, async () => {

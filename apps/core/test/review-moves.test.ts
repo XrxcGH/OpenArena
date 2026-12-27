@@ -113,7 +113,7 @@ describe('the review moves to the desk', () => {
 
     // Cards stay the head referee's: at the desk each one needs the PIN.
     const card = { cardId: id('c'), version: 1, matchKey: q1, side: 'blue', team: e.sides(q1).blue[0], card: 'yellow', rule: 'G417', matchClock: 36 };
-    no(await e.on('desk').post('/api/card/give', card), 'pinWrong');
+    no(await e.on('desk').post('/api/card/give', card), 'pinNeeded');
     ok(await e.on('desk').post('/api/card/give', { ...card, pin: PIN }));
     await e.post(q1, { allSeen: true });
     no(await e.foul('head', q1, 'blue', 'minor'), 'headAtDesk');

@@ -342,6 +342,25 @@ describe.skipIf(!browser)('crew tablets on a real core', () => {
     await shot('head-moved');
     expect(core.state().crew!.matches[first]!.fouls).toHaveLength(1);
     expect(await b.run("document.querySelector('.cs-call') !== null")).toBe(true);
+
+    // At the desk the head referee types the PIN for a card. A wrong one asks again, and none stays in the browser.
+    await be('desk', '/s/ref/');
+    await press('CARD');
+    await press(core.state().matches.byKey[first]!.match.sides[0]!.teams[0]!);
+    await press('YELLOW');
+    await b.run("document.querySelector('.dlg .ru button').click()");
+    await press('GIVE');
+    await says('Type the head referee PIN');
+    await b.run("document.querySelector('.pinb input').value = '11111'");
+    await press('GIVE THE CARD');
+    await says('That is not the head referee PIN');
+    await shot('desk-pin');
+    const given = () => Object.values(core.state().crew!.cards).filter((c) => c.matchKey === first && !c.withdrawn);
+    expect(given()).toEqual([]);
+    await b.run(`document.querySelector('.pinb input').value = '${PIN}'`);
+    await press('GIVE THE CARD');
+    for (const from = Date.now(); given().length === 0; ) if (Date.now() - from > 5000) throw new Error('No card'); else await wait(50);
+    expect(await b.run(`JSON.stringify({ ...localStorage }).includes('${PIN}')`)).toBe(false);
   }, 120_000);
 
   it('plays an FTC match with the shared FLOWERS on the red scorer', async () => {

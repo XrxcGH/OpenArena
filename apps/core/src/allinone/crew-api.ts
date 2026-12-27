@@ -41,22 +41,28 @@ function withCrew(d: ApiDeps, run: (crew: Crew) => Reply | Promise<Reply>): Repl
 async function pinRefusal(d: ApiDeps, c: Ctx): Promise<Reply | null> {
   // A tablet that lost the job gets its own answer from the crew, not a wrong PIN.
   if (d.engine.crew?.setup?.headReferee !== 'desk' || d.engine.crew.movedFrom(c.actor)) return null;
+  return typedPin(d, c);
+}
+
+async function typedPin(d: ApiDeps, c: Ctx): Promise<Reply | null> {
   const r = await d.crewAccess!.pinRefusal(codeDevice(c.req), c.body.pin, source(c));
   return r && no(r);
 }
 
 /**
  * The gate for a route that was there before the crew, for the match in its body: at an event with a crew only the
- * head referee may use it. `deskToo`: also the desk where it decides today. Null: go on.
+ * head referee may use it. `deskToo`: also the desk where it decides today. `elsewhere`: also on another device than
+ * the head referee's own, with the PIN typed there. Null: go on.
  */
-export async function headGate(d: ApiDeps, c: Ctx, opts: { pin?: boolean; deskToo?: boolean } = {}): Promise<Reply | null> {
+export async function headGate(d: ApiDeps, c: Ctx, opts: { pin?: boolean; deskToo?: boolean; elsewhere?: boolean } = {}): Promise<Reply | null> {
   const crew = d.engine.crew;
   const record = typeof c.body.matchKey === 'string' ? d.engine.state.matches.byKey[c.body.matchKey] : undefined;
   if (!crew || !record || !crew.fieldOf(record)) return null;
   if (opts.deskToo && c.actor.roles.includes('desk') && d.engine.deskDecides(record.match.matchKey)) return null;
   const refused = crew.headRefusal(c.actor, record.match.fieldId);
-  if (refused && !refused.ok) return no(refused);
-  const pin = opts.pin ? await pinRefusal(d, c) : null;
+  const typed = opts.elsewhere === true && refused !== null && !refused.ok && (refused.code === 'headElsewhere' || refused.code === 'notHead');
+  if (refused && !refused.ok && !typed) return no(refused);
+  const pin = typed ? await typedPin(d, c) : opts.pin ? await pinRefusal(d, c) : null;
   if (pin) return pin;
   // The head referee decides what an Official decides elsewhere.
   if (!c.actor.roles.includes('official')) c.actor.roles = [...c.actor.roles, 'official'];

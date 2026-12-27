@@ -159,13 +159,13 @@ If a tablet loses its link, keep going. It keeps your calls and sends them later
 3. Press **Post**, or **Post and load** when the next match is ready.
 4. If something is wrong, press **Send back**, pick **Wrong card**, **Wrong score**, or **Other**, and press **Yes, send it back**.
 
-**When the head referee is at the desk,** press **Open the review** on **Matches** and do the same steps there.
+**When the head referee is at the desk,** press **Open the review** on **Matches** and do the same steps there. The head referee types their PIN for each card.
 
 **When the head referee's tablet stops working:**
 
 - Use another tablet. On **Crew**, press **Use another tablet** and scan the code. Sign in, type the PIN, and press **TAKE OVER HERE**.
 - Or take the job over at the desk. On **Matches**, press **Take over here…**. The head referee types the PIN and presses **Yes, take over**. The button shows when a match was stopped, or when something waits for the head referee. To give the job back, type the PIN on the tablet.
-- To keep the job at the desk for the rest of the event, set **Head referee** to **At the desk** on **Crew**, between matches.
+- To keep the job at the desk for the rest of the event, set **Head referee** to **At the desk** on **Crew**, between matches. If the head referee's tablet is gone after a match, you can do it before that match is posted too.
 
 ## Scores and results
 
@@ -174,7 +174,7 @@ The first three points are for an event without a referee crew. With one, use th
 - **From the match to the screens:** each scorer presses **Send final to the head referee**. The head referee checks the score and presses **Commit score**. The desk then presses **Post** on **Matches**, or **Post and load** when the next match is ready. Screens show the final score only after that.
 - **A recount:** the head referee sends the match back with **Send back to scorers**. If a scorer then sends another value than the one the head referee set, the head referee panel lists it under **Differences**. Tap the value that counts. The match cannot be committed before that.
 - **Drop:** the panel lists each value the head referee set. Press **Drop** next to one to let the scorer's value count again. If no scorer sent one, it counts as zero.
-- **Correct a committed score:** press **Correct score** on **Matches**, or open **Results and rankings** and find **Correct a committed score**. Pick the match, change the values, type a reason, and press **Correct the score**. It asks for the admin code. The old result stays in the log, and the rankings follow the new one.
+- **Correct a committed score:** press **Correct score** on **Matches**, or open **Results and rankings** and find **Correct a committed score**. Pick the match, change the values, type a reason, and press **Correct the score**. It asks for the admin code, and at an event with a crew the head referee types their PIN. The old result stays in the log, and the rankings follow the new one.
 - **Disqualify a team, or take it back, after the commit:** use the same form. Press **Disqualify** or **Take back** next to the team. Read what it changes before you press **Correct the score**.
 - **A ranking bonus or the event level was wrong:** before the first result, change it on **Event** with the head referee. After it, open **Results and rankings** and press **Count again**. Pick what was wrong. The number can only go back to the official one. Read which ranks change, and type a reason. The event lead types the admin code and presses **Yes**. Then the head referee types their PIN there and presses **Yes**, or presses **YES, COUNT AGAIN** on their own tablet. Both must answer within 30 minutes, and never while a match runs. Scores and winners stay. Then tell the teams, or press **Show it on the screens**.
 - **Results are lost:** if the event log is damaged and no backup has the results, press **They are lost** on the red notice. The event lead and the head referee both say yes, the same way. On the tablet the button is **YES, THEY ARE LOST**. Then enter the lost matches again from paper. **Keep the warning** changes nothing, and matches can go on.

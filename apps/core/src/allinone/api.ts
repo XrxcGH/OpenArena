@@ -208,7 +208,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   { method: 'POST', path: '/api/review/commit', roles: REVIEW, loopbackOnly: false, says: 'Commits a result as the event\'s record.', handle: commit },
   { method: 'POST', path: '/api/review/confirm-restore', roles: REVIEW, loopbackOnly: false, says: 'Confirms the next match after a restore.', handle: (d, c) => fromCommand(d.engine.confirmRestore(c.actor, c.body)) },
 
-  { method: 'POST', path: '/api/correction', roles: ['official', 'desk'], signIn: 'official', loopbackOnly: false, says: 'Corrects a committed score (Official, or the head referee at the desk).', handle: async (d, c) => (await headGate(d, c, { pin: true })) ?? correction(d, c) },
+  { method: 'POST', path: '/api/correction', roles: ['official', 'desk'], signIn: 'official', loopbackOnly: false, says: 'Corrects a committed score (Official, or the head referee at the desk).', handle: async (d, c) => (await headGate(d, c, { pin: true, elsewhere: true })) ?? correction(d, c) },
   { method: 'POST', path: '/api/dispute', roles: ['official'], loopbackOnly: false, says: 'Records a team\'s request for review and its outcome.', handle: (d, c) => fromCommand(d.engine.dispute(c.actor, c.body)) },
 
   { method: 'GET', path: '/api/export/*', roles: ['desk', 'official', 'admin'], loopbackOnly: false, says: 'Downloads one export.', handle: exportFile },

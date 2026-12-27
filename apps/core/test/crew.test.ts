@@ -280,7 +280,14 @@ describe('an FRC event with a head referee tablet', () => {
     expect(ok(await e.on('ref4').get('/api/referee/context')).you).toMatchObject({ label: 'BLUE NEAR', stationId: 'blueNear' });
     no(await e.on('ref1').get('/api/score/context?station=blueNear'), 'noPlace');
     // A correction needs the head referee too.
-    no(await e.on('other').post('/api/correction', { matchKey: second, values: { 's.red.teleopFuel': 12 }, reason: 'Fixture' }), 'headElsewhere');
+    const fix = { matchKey: second, values: { 's.red.teleopFuel': 11 }, reason: 'Fixture', confirm: true };
+    const before = e.core.log.events.length;
+    no(await e.on('other').post('/api/correction', fix), 'pinNeeded');
+    no(await e.on('other').post('/api/correction', { ...fix, pin: '11111' }), 'pinWrong');
+    expect(e.core.log.events.length).toBe(before);
+    // The PIN typed there is enough, and the head referee keeps the job.
+    ok(await e.on('other').post('/api/correction', { ...fix, pin: PIN }));
+    no(await e.on('other').post('/api/foul/add', { foulId: id('f'), matchKey: second }), 'headElsewhere');
     ok(await e.on('head').post('/api/correction', { matchKey: second, values: { 's.red.teleopFuel': 12 }, reason: 'Fixture', confirm: true }));
     expect(e.state.scoring.results[second]!.cards).toMatchObject([{ card: 'red', second: true }]);
     e.sound();
@@ -361,9 +368,11 @@ describe('an FTC event with the head referee at the desk', () => {
     ok(await e.vote('desk', matchKey, 'ready', { placeId: 'blueRef' }));
 
     const card = { cardId: id('c'), version: 1, matchKey, side: 'blue', team: e.sides(matchKey).blue[0]!, card: 'red', rule: 'Fixture words', matchClock: 20 };
-    no(await desk.post('/api/card/give', card), 'pinWrong');
+    // A page that did not ask for the PIN yet is no wrong try, so it never locks the desk out.
+    for (let i = 0; i < 12; i += 1) no(await desk.post('/api/card/give', card), 'pinNeeded');
+    no(await desk.post('/api/card/give', { ...card, pin: '11111' }), 'pinWrong');
     ok(await desk.post('/api/card/give', { ...card, pin: PIN }));
-    no(await desk.post('/api/review/disqualify', { matchKey, team: e.sides(matchKey).red[1], marked: true }), 'pinWrong');
+    no(await desk.post('/api/review/disqualify', { matchKey, team: e.sides(matchKey).red[1], marked: true }), 'pinNeeded');
     const { fingerprint } = (await e.review('desk', matchKey)).submit;
     no(await desk.post('/api/review/post', { matchKey, fingerprint, allSeen: true }), 'announceFirst');
     await e.post(matchKey, { allSeen: true });
