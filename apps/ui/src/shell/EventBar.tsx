@@ -38,7 +38,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
   const robotBadge = robotControlBadge(robotSetting);
   const field = fieldStatus(state, desk);
   const themeLabel = `Switch to the ${theme === 'dark' ? 'light' : 'dark'} mode`;
-  const emergencySays = state.alerts.emergency ? 'The emergency banner is up. Opens the dialog to clear it.' : 'Opens the dialog to raise the emergency banner.';
+  const emergencySays = state.alerts.emergency ? 'The emergency banner is up. Opens the dialog to change or clear it.' : 'Opens the dialog to raise the emergency banner.';
   const onField = Object.entries(state.matches.onField).filter((e): e is [string, string] => Boolean(e[1]));
   const copySays = keptCopySays(desk.library, tz);
   const key = [mode, copySays, robotBadge, field.text, onField.map(([f, k]) => `${f}${k}${state.matches.byKey[k]?.state}`).join(), desk.app.experimental.ftcRobotControlUnverified].join('|');

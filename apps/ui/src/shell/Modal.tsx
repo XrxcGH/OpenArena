@@ -3,7 +3,7 @@ import { linkDown } from '../lib/link.js';
 import { cssZoomFactor } from '../lib/uiScale.js';
 import { Icon } from './icons.js';
 import { Callout } from './pageKit.js';
-import { SETTLE_MS, dropPress, moveClear, openingPress, useSettling } from './Settle.js';
+import { SETTLE_MS, dropPress, moveClear, nearPress, openingPress, useSettling } from './Settle.js';
 
 interface OpenDialog {
   /** Emergency: over every other dialog, also over one that opens later. */
@@ -41,7 +41,7 @@ const dropRepeat = (e: KeyPress) => e.repeat && (e.key === 'Enter' || e.key === 
  * A dialog with a sticky title and action row. Esc and the backdrop close it unless `busy`. It takes no press right
  * after it opens, or after it asks something else, and its answers are never under the finger that opened it.
  */
-export function Modal({ title, onClose, actions, children, busy = false, wide = false, first = false, asks = title }: { title: string; onClose: () => void; actions: ReactNode; children: ReactNode; busy?: boolean; wide?: boolean; /** Only for Emergency: it stands over every other dialog. */ first?: boolean; /** Which question this is: a new one waits again. A dialog that only turns a page keeps one. */ asks?: string }) {
+export function Modal({ title, onClose, actions, children, busy = false, wide = false, first = false, quick = false, asks = title }: { title: string; onClose: () => void; actions: ReactNode; children: ReactNode; busy?: boolean; wide?: boolean; /** Only for Emergency: it stands over every other dialog. */ first?: boolean; /** Only for raising an emergency: a press beside the one that opened it counts at once. A double tap stays in one place. */ quick?: boolean; /** Which question this is: a new one waits again. A dialog that only turns a page keeps one. */ asks?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   // The shell draws again every second, often with a new onClose. That must never move the focus, so the effect reads it here.
   const now = useRef({ busy, onClose });
@@ -97,10 +97,13 @@ export function Modal({ title, onClose, actions, children, busy = false, wide = 
     if (!busy && topDialog() === me && !ref.current?.contains(document.activeElement)) me.focus();
   }, [busy, me]);
   const fresh = useSettling(asks);
-  const settling = (e: { timeStamp: number }) => fresh(e) || e.timeStamp - uncovered < SETTLE_MS;
+  /** Where the finger was when this question came up. */
+  const opened = useRef<{ x: number; y: number } | null>(null);
+  const settling = (e: { timeStamp: number; detail: number; clientX: number; clientY: number }) => (fresh(e) && !(quick && !(e.detail > 0 && nearPress(opened.current, e)))) || (!first && e.timeStamp - uncovered < SETTLE_MS);
   useLayoutEffect(() => {
     const box = ref.current;
     const press = openingPress();
+    opened.current = press;
     if (!box || !press) return;
     box.style.translate = '';
     const answers = [...box.querySelectorAll('.modal-actions button')].map((b) => b.getBoundingClientRect());

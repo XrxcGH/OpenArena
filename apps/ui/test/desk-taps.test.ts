@@ -2,7 +2,7 @@
  * Double taps on the desk, on a real core and in a real browser: a press that makes its row or its button go away never
  * lands on what comes up in that place.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -223,6 +223,26 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     await ok(admin.post('/api/robot/stop-all', {}));
     await ok(admin.post('/api/practice/discard', { matchKey }));
     expect(cut).toBe(false);
+  });
+
+  it('fits every page on a window of 800 and of 1024', { timeout: 180_000 }, async () => {
+    const out: string[] = [];
+    await open('Overview');
+    const pages = await page.run<string[]>("[...document.querySelectorAll('.nav-item')].map((e) => e.textContent.trim())");
+    for (const width of [800, 1024]) {
+      await page.resize({ width, height: 768 });
+      for (const name of pages) {
+        await page.run(`[...document.querySelectorAll('.nav-item')].find((e) => e.textContent.trim() === ${JSON.stringify(name)}).click()`);
+        await wait(1200);
+        const past = await page.run<string[]>(`(() => { const main = document.querySelector('.page'); const edge = main.getBoundingClientRect().left + main.clientWidth; /* Typing in the team list needs its width, so it goes sideways with the number and Remove in place. The preview is a picture. */ const visible = [...main.querySelectorAll('*')].filter((e) => !e.closest('.mc-preview') && !(e.closest('.team-table') || e.querySelector('.team-table') && e.matches('.table-box'))).filter((e) => e.checkVisibility() && !e.closest('.sr-only') && e.getBoundingClientRect().width > 0); return [...visible.filter((e) => /auto|scroll|hidden/.test(getComputedStyle(e).overflowX) && getComputedStyle(e).textOverflow !== 'ellipsis' && e.scrollWidth > e.clientWidth + 1).map((e) => Object.assign(e, { over: e.scrollWidth - e.clientWidth })), ...visible.filter((e) => e.getBoundingClientRect().right > edge + 1)].slice(0, 6).map((e) => e.tagName + '.' + (e.getAttribute('class') ?? '') + ' ' + (e.over ?? '') + ' ' + Math.round(e.getBoundingClientRect().right - edge) + ' ' + e.textContent.trim().slice(0, 40)); })()`);
+        if (past.length > 0) out.push(`${width} ${name}: ${past.join(' | ')}`);
+        if (process.env.LAYOUT_SHOTS) {
+          mkdirSync(process.env.LAYOUT_SHOTS, { recursive: true });
+          writeFileSync(join(process.env.LAYOUT_SHOTS, `fit-${width}-${name.replace(/\W+/g, '-')}.png`), await page.screenshot());
+        }
+      }
+    }
+    expect(out).toEqual([]);
   });
 
   it('says what to do about a robot, and never that saving works, once the core is gone', async () => {

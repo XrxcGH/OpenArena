@@ -372,4 +372,278 @@ describe.skipIf(!browser)('the desk window', () => {
     await wait(300);
     expect(await page.run('window.calls')).toEqual(['arm']);
   });
+
+  /** Two real presses in one place, `gap` ms apart, on the button or the switch that this finds. */
+  const twice = async (find: string, gap = 250) => {
+    const p = await page.run<{ x: number; y: number }>(`(() => { const e = ${find}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await page.mouse(p.x, p.y, 1);
+    await wait(gap);
+    await page.mouse(p.x, p.y, 1);
+    await wait(400);
+  };
+  const named = (label: string) => `[...document.querySelectorAll('.page button')].find((b) => b.checkVisibility() && b.textContent.trim() === ${JSON.stringify(label)})`;
+  const press = async (label: string) => {
+    const p = await spot(label);
+    await page.mouse(p.x, p.y, 1);
+  };
+  const pick = (kind: string) => page.run(`[...document.querySelectorAll('input[name=emergency-kind]')].find((i) => i.parentElement.innerText.startsWith(${JSON.stringify(kind)})).click()`);
+  const raises = async () => (await posts()).filter((x) => x.path === '/api/emergency/raise').map((x) => x.body);
+  const raised = { kind: 'hold', message: 'Matches are on hold.', raisedBy: 'desk', raisedAt: '2027-02-06T18:00:00.000Z', eventId: 'e1' };
+  /** The parts that are on the page now. A lost link hides the page behind the message. */
+  const seen = () => page.run<string>(`document.body.innerText`);
+
+  it('keeps Emergency while the core is silent, sends a banner until it is confirmed, and can take it back', { timeout: 90_000 }, async () => {
+    await open(given('running'));
+    await page.run('window.given.hang = true');
+    await until("document.querySelector('.standby')?.checkVisibility()");
+    const stop = await spot('Stop All');
+    await press('Emergency');
+    await wait(700);
+    await pick('Evacuate');
+    await press('Raise banner');
+    await until("document.body.innerText.includes('Tell people by voice now.')");
+    expect(await page.run("document.querySelectorAll('[role=dialog]').length")).toBe(0);
+    await shot('banner-waiting');
+    // The bar never moves Stop All, and one copy at a time leaves a stop its connection.
+    expect(await spot('Stop All')).toEqual(stop);
+    await wait(9500);
+    const sent = await raises();
+    expect(sent.length).toBeGreaterThan(2);
+    expect(new Set(sent.map((b) => `${b.kind} ${b.press}`)).size).toBe(1);
+    expect(await page.run<number>('window.asked')).toBeLessThan(4);
+    await press('Take it back');
+    await until("document.body.innerText.includes('It can still come up')");
+    await shot('banner-back');
+    await page.run('window.given.hang = false');
+    await until("document.body.innerText.includes('The emergency banner was taken back.')");
+    const all = await raises();
+    expect(all.at(-1)).toEqual({ takeBack: [sent[0].press] });
+    // Nothing raises it once it was taken back.
+    expect(all.slice(all.findIndex((b) => b.takeBack)).every((b) => b.takeBack)).toBe(true);
+    expect(await seen()).not.toContain('It can still come up');
+  });
+
+  it('keeps an open Emergency and its choice when the link is lost, and the banner goes up once the core is back', { timeout: 60_000 }, async () => {
+    await open(given('running'));
+    await press('Emergency');
+    await wait(700);
+    await pick('Evacuate');
+    await page.run('window.given.hang = true');
+    await until("document.querySelector('.standby')?.checkVisibility()");
+    expect(await page.run("document.querySelector('input[name=emergency-kind]:checked').parentElement.innerText")).toContain('Evacuate');
+    await press('Raise banner');
+    await until("document.body.innerText.includes('Tell people by voice now.')");
+    await page.run('window.given.hang = false');
+    await until("document.body.innerText.includes('The emergency banner is up.')");
+    expect(await seen()).not.toContain('Tell people by voice now.');
+  });
+
+  it('goes on with a banner after the page loads again, as when the core restarts', { timeout: 60_000 }, async () => {
+    await open(given('running'));
+    await page.run('window.given.hang = true');
+    await press('Emergency');
+    await wait(700);
+    await press('Raise banner');
+    await until("document.body.innerText.includes('Tell people by voice now.')");
+    const [first] = await raises();
+    await open(given('running'));
+    expect((await raises()).map((b) => b.press)).toEqual([first.press]);
+    await open(given('running'));
+    expect(await raises()).toEqual([]);
+  });
+
+  it('changes a banner that is up in one step, never with a clear', { timeout: 60_000 }, async () => {
+    const g = given('running');
+    g.state.alerts.emergency = raised as never;
+    await open(g);
+    await press('Emergency');
+    await wait(700);
+    await shot('banner-change');
+    await pick('Evacuate');
+    await press('Change banner');
+    await until("window.posts.length > 0");
+    expect((await posts()).map((x) => [x.path, x.body.kind])).toEqual([['/api/emergency/raise', 'evacuate']]);
+    // It can still be cleared from here, after its own question.
+    await until("!document.querySelector('[role=dialog]')");
+    await press('Emergency');
+    await wait(700);
+    await press('Clear it…');
+    await wait(700);
+    await press('Yes, clear it');
+    await until("window.posts.some((x) => x.path === '/api/emergency/clear')");
+  });
+
+  it('takes a quick press on Raise banner, and never the second half of a double tap', { timeout: 60_000 }, async () => {
+    await open(given('running'));
+    await press('Emergency');
+    await until("document.querySelector('[role=dialog]')");
+    await pick('Evacuate');
+    await press('Raise banner');
+    await until("window.posts.some((x) => x.path === '/api/emergency/raise')");
+    expect((await raises())[0].kind).toBe('evacuate');
+    await until("!document.querySelector('[role=dialog]')");
+    // The press that opens it stands where Raise banner comes up, and there is no room to move.
+    await press('Emergency');
+    await wait(700);
+    const at = await spot('Raise banner');
+    await press('Cancel');
+    await until("!document.querySelector('[role=dialog]')");
+    await page.run(`(() => { document.head.insertAdjacentHTML('beforeend', '<style>.modal { translate: none !important; }</style>'); document.querySelector('.connbar-emergency').style.cssText = 'position:fixed;left:${at.x - 60}px;top:${at.y - 20}px;min-width:0;width:120px;'; document.querySelector('.connbar-stop-slot').style.zIndex = 1; })()`);
+    await page.mouse(at.x, at.y, 2);
+    await wait(500);
+    expect(await raises()).toHaveLength(1);
+  });
+
+  it('a switch that the other desk just turned takes no press meant for what it showed', { timeout: 60_000 }, async () => {
+    for (const [on, label, key, first] of [['Pits', 'Show the pit list', 'pitList', false], ['Displays', 'Software credit', 'groundworkCredit', true]] as const) {
+      const g = given('loaded', { '/api/pits': { ok: true, pits: { areas: [], unplaced: [], withdrawn: [], counts: { teams: 4, pits: 0, free: 0, taken: 0, missing: 4 }, reasons: [], pitList: false } } });
+      Object.assign(g.desk.event, { [key]: first });
+      const box = `[...document.querySelectorAll('.page .switch')].find((s) => s.innerText.includes(${JSON.stringify(label)}))`;
+      await open(g, on, box);
+      const p = await page.run<{ x: number; y: number }>(`(() => { const e = ${box}; e.scrollIntoView({ block: 'center' }); const r = e.querySelector('.switch-track').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await page.run(`window.given.desk = { ...window.given.desk, event: { ...window.given.desk.event, ${key}: ${!first} } }; null`);
+      await until(`${box}.querySelector('input').checked === ${!first}`);
+      await page.mouse(p.x, p.y, 1);
+      await wait(300);
+      expect(await posts(), label).toEqual([]);
+      await wait(500);
+      await page.mouse(p.x, p.y, 1);
+      await until('window.posts.length > 0');
+      expect((await posts())[0]!.body.settings).toEqual({ [key]: first });
+    }
+  });
+
+  it('says that the next step asks for an Official only when it does', { timeout: 60_000 }, async () => {
+    const g = given('aborted');
+    await open(g);
+    expect(await page.run("document.querySelector('.page').innerText")).toContain('unload it.');
+    expect(await page.run("document.querySelector('.page').innerText")).not.toContain('Official sign-in');
+    g.desk.session.roles = ['admin', 'desk'];
+    await open(g);
+    expect(await page.run("document.querySelector('.page').innerText")).toContain('Each asks for an Official sign-in');
+  });
+
+  it('Emergency stays when the keys help or the hold dialog fails', { timeout: 90_000 }, async () => {
+    const key = (k: string, code: string) => page.run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', code: '${code}', shiftKey: true, bubbles: true }))`);
+    const break_ = (test: string) => page.run(`(() => { const map = Array.prototype.map; Array.prototype.map = function (...a) { if (${test}) throw new Error('this dialog failed'); return map.apply(this, a); }; })()`);
+    const cases: Array<[string, () => Promise<unknown>]> = [
+      ["this[0]?.key && this.some((r) => r?.key === 'Shift+A')", () => key('?', 'Slash')],
+      ["this.length === 3 && this.includes('safety')", () => press('Event is held')],
+    ];
+    for (const [test, openIt] of cases) {
+      const g = given('loaded');
+      if (test.includes('safety')) g.state.hold = { heldBy: 'desk', reason: null, at: new Date().toISOString() } as never;
+      await open(g);
+      await break_(test);
+      await openIt();
+      await until("document.body.innerText.includes('A dialog stopped working')");
+      await shot(`fault-${test.length}`);
+      expect(await page.run("Boolean(document.querySelector('.nav-item'))")).toBe(true);
+      await press('Emergency');
+      await wait(700);
+      await press('Raise banner');
+      await until("!document.querySelector('[role=dialog]')");
+      expect((await raises()).length).toBe(1);
+      await wait(300);
+      await shot(`fault-toast-${test.length}`);
+      await press('Close');
+      await until("!document.body.innerText.includes('A dialog stopped working')");
+    }
+  });
+
+  it('Hold event under an open Emergency holds at once, and asks why after it', { timeout: 60_000 }, async () => {
+    await open(given('loaded'));
+    await page.run(`(() => { const set = (hold) => { window.given.state = { ...window.given.state, hold }; }; window.setHold = set; window.after = { '/api/hold/start': () => set({ heldBy: 'desk', reason: null, at: new Date().toISOString() }) }; })()`);
+    await press('Emergency');
+    await wait(700);
+    await press('Hold event');
+    await until("document.querySelector('.connbar-hold').innerText.toUpperCase().includes('EVENT IS HELD')");
+    await wait(300);
+    await shot('hold-under-emergency');
+    // Its question waits under Emergency, which still takes every press.
+    expect(await page.run("[...document.querySelectorAll('[role=dialog]')].filter((d) => !d.parentElement.hasAttribute('inert')).map((d) => d.getAttribute('aria-label'))")).toEqual(['Raise the emergency banner']);
+    expect(await page.run("document.querySelectorAll('[role=dialog]').length")).toBe(2);
+    await press('Cancel');
+    await wait(700);
+    await shot('hold-after-emergency');
+    expect(await page.run("[...document.querySelectorAll('[role=dialog]')].map((d) => [d.getAttribute('aria-label'), d.contains(document.activeElement)])")).toEqual([['Why is it held?', true]]);
+    // The other desk ends the hold. The next one, by the head referee, opens nothing here by itself.
+    await page.run('window.setHold(null)');
+    await until("!document.querySelector('[role=dialog]')");
+    await page.run("window.setHold({ heldBy: 'headReferee', reason: null, at: new Date().toISOString() })");
+    await until("document.querySelector('.connbar-hold').innerText.toUpperCase().includes('EVENT IS HELD')");
+    await wait(1200);
+    expect(await page.run("document.querySelectorAll('[role=dialog]').length")).toBe(0);
+  });
+
+  it('a double tap on the second desk card turns it off once, and signs out one desk', { timeout: 60_000 }, async () => {
+    const desks = ['Scorer table', 'Stage'].map((desk, i) => ({ role: 'desk', desk, ref: `d${i}`, address: '10.0.0.2', startedAt: '2027-02-06T18:00:00.000Z' }));
+    const g = given('loaded');
+    Object.assign(g.desk, { secondDesk: { on: true }, sessions: desks });
+    const row = "document.querySelector('[aria-label^=\"Sign out \"]')";
+    await open(g, 'Displays', row);
+    await page.run(`window.after = { '/api/settings/second-desk/end': () => { window.given.desk = { ...window.given.desk, sessions: window.given.desk.sessions.slice(1) }; }, '/api/settings/second-desk': () => { window.given.desk = { ...window.given.desk, secondDesk: { on: !window.given.desk.secondDesk.on } }; } }; null`);
+    await twice(row);
+    expect((await posts()).map((x) => x.body.ref)).toEqual(['d0']);
+    await twice("[...document.querySelectorAll('.page .switch')].find((s) => s.innerText.includes('Second desk')).querySelector('.switch-track')");
+    expect((await posts()).slice(1).map((x) => [x.path, x.body.on])).toEqual([['/api/settings/second-desk', false]]);
+  });
+
+  it('a double tap in the recount saves the ranking, and never says that the teams were told', { timeout: 60_000 }, async () => {
+    const g = given('posted');
+    const recount = { eventId: 'r1', at: '2027-02-06T18:00:00.000Z', says: 'Movement RP: 21 to 16', moves: [], reason: 'Wrong level', told: false };
+    g.state.scoring.recounts = [recount] as never;
+    g.state.scoring.results = { qm1: { matchKey: 'qm1', eventId: 'q', official: true, source: 'openarena', result: { winner: 'red', tie: false }, breakdown: { sides: {}, field: {} }, committedAt: '2027-02-06T10:42:30.000-08:00', sides: g.state.matches.byKey.qm1!.match.sides.map((s) => ({ ...s, score: 5, disqualified: [], surrogates: [], rankingPoints: {}, aggregates: {} })) } } as never;
+    g.replies['/api/recount'] = { ok: true, waits: null, choices: [], alliances: null, behind: true } as never;
+    await open(g, 'Results and rankings', named('Save the ranking'));
+    // The answer takes the button away, and the next question moves up to where it stood.
+    await page.run(`(() => { const told = (n) => { window.given.state = { ...window.given.state, scoring: { ...window.given.state.scoring, recounts: [{ ...window.given.state.scoring.recounts[0], told: n }] } }; }; window.after = { '/api/recount/finish': () => { window.given.replies['/api/recount'] = { ...window.given.replies['/api/recount'], behind: false }; }, '/api/recount/told': () => told(true) }; })()`);
+    const p = await page.run<{ x: number; y: number }>(`(() => { const e = ${named('Save the ranking')}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+    await page.mouse(p.x, p.y, 1);
+    await until(`!(${named('Save the ranking')})`);
+    // The second half lands on each answer of what comes up.
+    for (const label of ['Show it on the screens', 'The teams know']) {
+      const at = await page.run<{ x: number; y: number }>(`(() => { const r = (${named(label)}).getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
+      await page.mouse(at.x, at.y, 1);
+    }
+    await wait(300);
+    expect((await posts()).map((x) => x.path)).toEqual(['/api/recount/finish']);
+    await wait(500);
+    await twice(named('Show it on the screens'), 90);
+    expect((await posts()).slice(1).map((x) => [x.path, x.body.screens])).toEqual([['/api/recount/told', true]]);
+  });
+
+  it('a double tap in setup goes one step on, and never finishes it', { timeout: 90_000 }, async () => {
+    const g = given('loaded');
+    Object.assign(g.desk, { wizard: { needed: true, missing: [] }, teams: [] });
+    Object.assign(g.desk.event, { wizardCompletedAt: null, startDate: '2027-02-06', endDate: '2027-02-06', shortName: 'Demo', hostName: 'Shop', eventTier: 'standard', fieldSystemMode: 'allInOne', programId: 'ftc', seasonPackId: 'p' });
+    Object.assign(g.replies, { '/api/event/settings': { ok: true, event: g.desk.event }, '/api/settings/network': { ok: true, restartNeeded: false } });
+    const load = async (step: string) => {
+      await page.run("sessionStorage.clear()");
+      await page.run(`sessionStorage.setItem('openarena.kept.data|step', JSON.stringify('${step}'))`);
+      await page.openHtml(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${styles}</style></head><body><div id="root"></div><script>window.given = ${JSON.stringify(g).replaceAll('<', '\\u003c')};</script><script type="module">${script.replaceAll('</script', '<\\/script')}</script></body></html>`, SIZE);
+      await until("document.querySelector('.wizard .panel-head')");
+      await wait(700);
+    };
+    const step = () => page.run<number>("Number(/Step (\\d)/i.exec(document.querySelector('.wizard .panel-head').innerText)[1])");
+    await page.openHtml('<p>first</p>', SIZE);
+    const went: Record<string, number> = {};
+    for (const [name, label] of [['adminCode', 'Keep it and continue'], ['host', 'Save and continue'], ['program', 'Save and continue'], ['event', 'Save and continue'], ['network', 'Serve this computer only for now'], ['network', 'Save and continue']] as const) {
+      await load(name);
+      const from = await step();
+      const p = await page.run<{ x: number; y: number }>(`(() => { const e = [...document.querySelectorAll('.wizard button')].find((b) => b.textContent.trim() === '${label}'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await page.mouse(p.x, p.y, 1);
+      await until(`Number(/Step (\\d)/i.exec(document.querySelector('.wizard .panel-head').innerText)[1]) > ${from}`);
+      // The second half meets the way on of the next step, wherever that one stands.
+      const next = await page.run<{ x: number; y: number }>(`(() => { const e = [...document.querySelectorAll('.wizard .actions .btn.primary, .wizard .actions button')].filter((b) => !b.disabled && b.textContent.trim() !== 'Back').sort((a, b) => b.className.includes('primary') - a.className.includes('primary'))[0]; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: Math.min(r.top + r.height / 2, innerHeight - 5) }; })()`);
+      await page.mouse(next.x, next.y, 1);
+      await wait(400);
+      went[`${name}: ${label}`] = (await step()) - from;
+    }
+    await load('ready');
+    expect(await step()).toBe(7);
+    expect(new Set(Object.values(went)), JSON.stringify(went)).toEqual(new Set([1]));
+    expect((await posts()).map((x) => x.path)).not.toContain('/api/wizard/finish');
+    await page.run('sessionStorage.clear()');
+  });
 });

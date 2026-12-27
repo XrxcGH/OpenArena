@@ -49,5 +49,8 @@ export function moveClear(press: { x: number; y: number }, answers: ReadonlyArra
   return fits.sort((a, b) => Math.abs(a) - Math.abs(b))[0] ?? 0;
 }
 
+/** True for a press that is where another one was. */
+export const nearPress = (press: { x: number; y: number } | null, e: { clientX: number; clientY: number }): boolean => press !== null && Math.abs(e.clientX - press.x) < CLEAR && Math.abs(e.clientY - press.y) < CLEAR;
+
 /** The press that opened the question on the screen now, if there was one. */
 export const openingPress = () => (lastPress && now() - lastPress.at < 5000 ? lastPress : null);

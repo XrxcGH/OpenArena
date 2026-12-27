@@ -333,6 +333,33 @@ describe('roles and the admin code', () => {
 });
 
 describe('emergency banner', () => {
+  it('raises a banner that was sent more than once one time, also after it was cleared, and never one that was taken back', async () => {
+    const raise = (press: string, more: object = {}) => call('/api/emergency/raise', { kind: 'evacuate', confirm: true, press, ...more });
+    const count = () => core.log.events.filter((e) => e.type === 'emergency.raised').length;
+    const before = count();
+    for (let i = 0; i < 3; i += 1) expect((await raise('a')).json).toMatchObject({ ok: true });
+    expect(count()).toBe(before + 1);
+    await call('/api/emergency/clear', { confirm: true });
+    expect((await raise('a')).json).toMatchObject({ ok: true, over: true });
+    expect(core.state().alerts.emergency).toBeNull();
+    // Taken back before a copy arrives, and after it.
+    expect((await call('/api/emergency/raise', { takeBack: ['b'] })).json).toMatchObject({ ok: true, up: false });
+    await raise('b');
+    expect(core.state().alerts.emergency).toBeNull();
+    await raise('c');
+    expect((await call('/api/emergency/raise', { takeBack: ['c'] })).json).toMatchObject({ ok: true, up: false });
+    expect(core.state().alerts.emergency).toBeNull();
+    // A banner somebody else raised meanwhile stays.
+    await raise('d');
+    await call('/api/emergency/raise', { kind: 'medical', confirm: true });
+    expect((await call('/api/emergency/raise', { takeBack: ['d'] })).json).toMatchObject({ ok: true, up: true });
+    expect(core.state().alerts.emergency?.kind).toBe('medical');
+    // One that was changed on its way never comes up after the new one.
+    await raise('f', { instead: ['e'], kind: 'shelter' });
+    await raise('e');
+    expect(core.state().alerts.emergency?.kind).toBe('shelter');
+    await call('/api/emergency/clear', { confirm: true });
+  });
   it('needs a confirm, then latches on every surface until cleared', async () => {
     expect((await call('/api/emergency/raise', { kind: 'hold' })).status).toBe(400);
     const r = await call('/api/emergency/raise', { kind: 'hold', confirm: true });

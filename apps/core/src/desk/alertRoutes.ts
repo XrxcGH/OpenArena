@@ -5,14 +5,37 @@ import { CUSTOM_EMERGENCY_MAX, EMERGENCY_DEFAULT_TEXT, emergencyMessageProblem, 
 import type { DeskKit } from './kit.js';
 import { json, refuse, str } from './request.js';
 
+/** How many sent banners are remembered. */
+const SENT_KEPT = 100;
+
 export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
   /** The banner changed on every screen, but the log does not have it yet. */
   const notSaved = (id: 'emergency.raisedNotSaved' | 'emergency.clearedNotSaved') => (deps.unsaved() > 0 ? { saved: false, says: says(id) } : {});
+
+  /**
+   * The banners pages sent with an id, with the event of each, or null for one that was taken back or replaced on its
+   * way. A page sends copies until one is answered, so a late one must not raise the banner again.
+   */
+  const sent = new Map<string, string | null>();
+  const note = (id: string, eventId: string | null) => {
+    sent.set(id, eventId);
+    if (sent.size > SENT_KEPT) sent.delete(sent.keys().next().value!);
+  };
+  const idsIn = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === 'string' && x.length <= 100).slice(0, SENT_KEPT / 2);
 
   // Emergency is never gated on this computer: any plain browser here raises and clears it.
   // A second desk raises it too, also just after its sign-in ended.
   on('POST', '/api/emergency/raise', async (ctx) => {
     if (!ctx.loopback && !deps.secondDesk.mayStop(ctx.req) && !needDesk(ctx)) return;
+    if (ctx.body.takeBack !== undefined) {
+      const ids = idsIn(ctx.body.takeBack);
+      const up = deps.state().alerts.emergency;
+      const role = ctx.session?.role ?? 'desk';
+      if (up && ids.some((id) => sent.get(id) === up.eventId)) write('emergency.cleared', { kind: up.kind, clearedBy: role }, 'public', role, deps.appendSafety);
+      for (const id of ids) note(id, null);
+      await deps.safetySaved();
+      return json(ctx, 200, { ok: true, up: deps.state().alerts.emergency !== null, ...notSaved('emergency.clearedNotSaved') });
+    }
     if (ctx.body.confirm !== true) return refuse(ctx, 400, says('emergency.confirmRaise'));
     const kind = ctx.body.kind as EmergencyKind;
     if (!EMERGENCY_KINDS.includes(kind)) return refuse(ctx, 400, 'Choose evacuate, shelter, medical, hold, or a custom message.');
@@ -22,12 +45,20 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     if (problem) return refuse(ctx, 400, problem);
     if (message.length > CUSTOM_EMERGENCY_MAX || /[\r\n]/.test(message)) return refuse(ctx, 400, `The banner is one line of at most ${CUSTOM_EMERGENCY_MAX} characters.`);
     const role = ctx.session?.role ?? 'desk';
-    const ev = write('emergency.raised', { kind, message, raisedBy: role }, 'public', role, deps.appendSafety);
+    const [press] = idsIn([ctx.body.press]);
+    let id = press === undefined ? null : (sent.get(press) ?? null);
+    if (press === undefined || !sent.has(press)) {
+      const ev = write('emergency.raised', { kind, message, raisedBy: role }, 'public', role, deps.appendSafety);
+      id = ev.id;
+      if (press !== undefined) note(press, id);
+    }
+    for (const old of idsIn(ctx.body.instead)) note(old, null);
     // The banner never stops a match by itself, so the desk is told what still runs.
     const { matches, event } = deps.state();
     const running = Object.values(matches.byKey).filter((m) => robotsMayRun(m.state)).map((m) => `${matchName(m.match)} on ${event.settings?.fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}`);
     await deps.safetySaved();
-    json(ctx, 200, { ok: true, id: ev.id, ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
+    // Only a copy can find it cleared or changed already.
+    json(ctx, 200, { ok: true, id, ...(press !== undefined && id !== deps.state().alerts.emergency?.eventId ? { over: true } : {}), ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
   });
 
   on('POST', '/api/emergency/clear', async (ctx) => {

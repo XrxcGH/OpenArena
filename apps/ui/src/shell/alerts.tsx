@@ -1,11 +1,14 @@
 /** The emergency banner and status card: the strip under the event bar, and the dialogs that raise them. */
 
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, STATUS_CARD_LABELS, says, type EmergencyKind, type OpenArenaState, type ScreenSeen, type StatusCardKind } from '@openarena/domain';
 import { DeskContext, post, useDesk } from '../desk.js';
+import { bannerWaiting, raiseBanner, resumeBanner, takeBannerBack, type BannerAnswer } from '../lib/bannerSend.js';
 import { coreNow } from '../lib/coreClock.js';
+import { useStore } from '../lib/store.js';
 import { eventNow, eventTimeToIso, timeOf } from '../lib/time.js';
 import { Modal, Problems } from './Modal.js';
+import { Settle } from './Settle.js';
 import { notify } from './toast.js';
 
 const PUBLIC_SCREENS: ReadonlyArray<ScreenSeen['kind']> = ['display', 'pit', 'timer'];
@@ -87,33 +90,89 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
   );
 }
 
+/** What became of a banner that this page sent. */
+function sayBanner(r: BannerAnswer | null, screens?: ReadonlyArray<Pick<ScreenSeen, 'kind'>>): void {
+  if (!r) return;
+  if (!r.ok) {
+    notify(r.says, 'err');
+    return;
+  }
+  if (r.saved === false) notify(String(r.says), 'warn');
+  if (r.back) notify(r.up ? 'That banner was taken back. Another emergency banner is up.' : 'The emergency banner was taken back.', r.up ? 'warn' : 'ok');
+  else if (r.over) notify('The banner was up. Since then it was cleared or changed.', 'warn');
+  else if (r.stillRunning) notify(String(r.stillRunning), 'warn');
+  else if (r.saved !== false) {
+    const reach = bannerReach(screens);
+    notify(`The emergency banner is up. ${reach.says}`, reach.seen ? 'ok' : 'warn');
+  }
+}
+
+/** Sends on what this window was sending when its page was loaded again. */
+export function useBannerGoesOn(): void {
+  useEffect(() => {
+    void resumeBanner().then((r) => sayBanner(r));
+  }, []);
+}
+
+/** Under the event bar while a banner that was sent here has no answer. It never moves Stop All. */
+export function BannerWaiting() {
+  const b = useStore(bannerWaiting);
+  if (!b) return null;
+  return (
+    <div className="desk-emergency" role="alert">
+      <span className="kind">{b.back ? 'Taking it back' : 'Not confirmed'}</span>
+      <span className="desk-emergency-text">
+        <span>{b.back ? 'The banner is not taken back yet. It can still come up.' : 'Tell people by voice now. The emergency banner may not be on the screens.'}</span>
+        <span className="more">{`${EMERGENCY_LABELS[b.kind]}: ${b.message} OpenArena keeps ${b.back ? 'trying' : 'sending it'}.`}</span>
+      </span>
+      {b.back ? null : (
+        <Settle on={b.id}>
+          <button type="button" className="btn" onClick={() => void takeBannerBack().then((r) => sayBanner(r))}>
+            Take it back
+          </button>
+        </Settle>
+      )}
+    </div>
+  );
+}
+
 const EMERGENCY_KINDS: EmergencyKind[] = ['evacuate', 'shelter', 'medical', 'hold', 'custom'];
 
 /** Also on a second desk that was just signed out and loaded again: it knows nothing of the event then. */
-export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: OpenArenaState | null; onClose: () => void }) {
+export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'raise' | 'clear'; state: OpenArenaState | null; onClose: () => void; /** To the question that clears the banner. */ onClear?: () => void }) {
   const desk = useContext(DeskContext)?.desk;
   const toast = notify;
-  const [kind, setKind] = useState<EmergencyKind>('hold');
-  const [text, setText] = useState<string>(EMERGENCY_DEFAULT_TEXT.hold);
+  const e = state?.alerts.emergency;
+  const [kind, setKind] = useState<EmergencyKind>(e?.kind ?? 'hold');
+  const [text, setText] = useState<string>(e?.message ?? EMERGENCY_DEFAULT_TEXT.hold);
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const submit = async () => {
     setBusy(true);
-    const r = mode === 'raise' ? await post('/api/emergency/raise', { kind, message: text, confirm: true }) : await post('/api/emergency/clear', { confirm: true });
+    if (mode === 'raise') {
+      let open = true;
+      // With no answer yet the bar under the event bar takes over.
+      const r = await raiseBanner({ kind, message: text }, () => {
+        if (open) onClose();
+        open = false;
+      });
+      if (open) setBusy(false);
+      if (open && r && !r.ok) return setProblems([r.says]);
+      sayBanner(r, desk?.screens);
+      if (open) onClose();
+      return;
+    }
+    const r = await post('/api/emergency/clear', { confirm: true });
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     if (r.saved === false) toast(String(r.says), 'warn');
-    if (r.stillRunning) toast(String(r.stillRunning), 'warn');
-    else if (r.saved !== false) {
-      const reach = bannerReach(desk?.screens);
-      toast(mode === 'raise' ? `The emergency banner is up. ${reach.says}` : 'The emergency banner is cleared.', mode === 'raise' && !reach.seen ? 'warn' : 'ok');
-    }
+    else toast('The emergency banner is cleared.', 'ok');
     onClose();
   };
   if (mode === 'clear') {
-    const e = state?.alerts.emergency;
     return (
       <Modal
+        key="clear"
         title="Clear the emergency banner"
         first
         onClose={onClose}
@@ -141,8 +200,10 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
   }
   return (
     <Modal
-      title="Raise the emergency banner"
+      title={e ? 'Change the emergency banner' : 'Raise the emergency banner'}
+      asks="raise"
       first
+      quick
       onClose={onClose}
       busy={busy}
       actions={
@@ -150,14 +211,25 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
+          {e && onClear ? (
+            <button type="button" className="btn" onClick={onClear} disabled={busy}>
+              Clear it…
+            </button>
+          ) : null}
           <button type="button" className="btn warn" onClick={() => void submit()} disabled={busy}>
-            Raise banner
+            {e ? 'Change banner' : 'Raise banner'}
           </button>
         </>
       }
     >
       <Problems items={problems} />
-      <p>{says('emergency.confirmRaise')}</p>
+      {e ? (
+        <p>
+          Up now: <strong>{EMERGENCY_LABELS[e.kind]}</strong>. The new banner takes its place on every screen at once.
+        </p>
+      ) : (
+        <p>{says('emergency.confirmRaise')}</p>
+      )}
       <div className="choice-list" role="radiogroup" aria-label="Kind of emergency">
         {EMERGENCY_KINDS.map((k) => (
           <label key={k} className={`choice${kind === k ? ' selected' : ''}`}>

@@ -40,7 +40,7 @@ export interface WaitFacts {
 
 export interface Waiting {
   code: 'emergency' | 'stopped' | 'held' | 'load' | 'noLink' | 'tablets' | 'start' | 'count' | 'headReferee' | 'card' | 'post' | 'notReady';
-  /** "BLUE SCORER: DONE". */
+  /** "BLUE SCORER TO SEND THE COUNT", after "Waiting for". */
   text: string;
   /** How many more wait behind it: "+1". */
   more: number;
@@ -85,7 +85,7 @@ export function waitingFor(f: WaitFacts): Waiting | null {
       const late = COUNT_LATE_SEC[f.programId] ?? COUNT_LATE_SEC_OTHER;
       const s = past(f.overAt);
       if (!first.here) return say('noLink', `${first.label} TABLET: NO LINK`, 'yellow', counting.length - 1, { tell: true });
-      return say('count', `${first.label}: DONE`, s >= late ? 'yellow' : 'normal', counting.length - 1, { tell: s >= late + 60 });
+      return say('count', `${first.label} TO SEND THE COUNT`, s >= late ? 'yellow' : 'normal', counting.length - 1, { tell: s >= late + 60 });
     }
     if (!crew) return say('headReferee', 'HEAD REFEREE OR DESK: COMMIT', 'quiet');
     if (crew.submit.state !== 'submitted') return crew.head.mode === 'desk' ? say('headReferee', 'DESK: REVIEW', 'quiet') : say('headReferee', 'HEAD REFEREE: SUBMIT', 'quiet');

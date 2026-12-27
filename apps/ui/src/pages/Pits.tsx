@@ -8,6 +8,7 @@ import { DialogStopAll } from '../shell/FieldKeys.js';
 import { Icon } from '../shell/icons.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Callout, Card, EmptyState, Segmented, Switch } from '../shell/pageKit.js';
+import { Settle } from '../shell/Settle.js';
 import { get, post } from './allinone/client.js';
 import type { PageProps } from './index.js';
 import './Pits.css';
@@ -392,7 +393,10 @@ function PitListSwitch() {
   };
   return (
     <>
-      <Switch checked={desk.event?.pitList === true} label="Show the pit list on the pit display" disabled={busy} onChange={(v) => void set(v)} />
+      {/* The other desk may turn it just before a press here. */}
+      <Settle on={desk.event?.pitList === true}>
+        <Switch checked={desk.event?.pitList === true} label="Show the pit list on the pit display" disabled={busy} onChange={(v) => void set(v)} />
+      </Settle>
       <p className="hint">While it is on, the pit display takes turns between the rankings and each team's pit, and any device on the event network can read the list. Locks and reasons stay at the desk.</p>
       {problem ? <Problems items={[problem]} /> : null}
     </>

@@ -30,6 +30,8 @@ Released 2026-12-26. A large release: a day plan, tablets for the referee crew, 
 
 - **Matches is one board**: the score, the clock, who has counted, what is missing, and who everybody waits for. One press can post a result and load the next match.
 - **Stop is saved after it acts**: Stop All and Stop match work at once, also when the disk hangs. The desk says so while a stop is not saved yet. Everything else is confirmed only once it is on the disk.
+- **A start sent after a Stop All is refused**, also when it was only late on its way. So is one from before an emergency, a stopped match, a hold, or a restart. The desk says why; start again if the field is clear. A script sends the `stops` value of `/api/state` with its start. Without it, a match start is refused when a Stop All or an emergency came after the match was loaded, until the match is loaded again.
+- **Emergency** stays on the desk while OpenArena does not answer. It keeps sending the banner, says to tell people by voice until it is confirmed, and can take it back. A banner that is up can be changed in one step.
 - **Stop match needs no sign-in**, and the page shows who stopped the match. Where OpenArena does not control the robots, it says that drive teams must stop them.
 - **Hold event** stops new loads and starts until the hold ends. A match that runs goes on.
 - **Double taps**: a quick second tap no longer answers the question that the first tap opened, at the desk and on the tablets. Stop and Emergency always work.

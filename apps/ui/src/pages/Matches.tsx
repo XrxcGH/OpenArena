@@ -646,7 +646,7 @@ function FieldConsole({
               ? `The head referee decides on the tablet: play it again${canScore ? ', or score what was played' : ''}.`
               : deskDecides
               ? `The desk decides what happens next: set it for a replay, ${canScore}or unload it.`
-              : `Decide what happens next: set it for a replay, ${canScore}or unload it. Each asks for an Official sign-in on this computer, with the admin code.`
+              : `Decide what happens next: set it for a replay, ${canScore}or unload it.${needsOfficial && !pinHead ? ' Each asks for an Official sign-in on this computer, with the admin code.' : ''}`
           }
         >
           {elsewhere && !deskDecides ? (

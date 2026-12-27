@@ -133,7 +133,7 @@ describe('event bar', () => {
     const up = render(false, true);
     for (const html of [down, up]) expect(html).toMatch(/<button[^>]*connbar-emergency[^>]*><svg.*?<\/svg> Emergency<\/button>/);
     expect(down).toContain('Opens the dialog to raise the emergency banner.');
-    expect(up).toContain('The emergency banner is up. Opens the dialog to clear it.');
+    expect(up).toContain('The emergency banner is up. Opens the dialog to change or clear it.');
   });
 
   it('shows the match on the field with the Matches table state badge, not caps run into the clock', () => {

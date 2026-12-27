@@ -10,8 +10,6 @@ import { Card, CopyPath, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { usePoll } from './allinone/client.js';
 
-const NOWRAP = { whiteSpace: 'nowrap' } as const;
-
 /** What GET /api/backup says about where backups go and how the last one went. */
 interface BackupGlance {
   status: number;
@@ -57,12 +55,12 @@ export function SourcesPage(_props: PageProps) {
       <PageHeader title="Sources and health" sub={`Where each kind of data comes from, and how ${second ? 'the OpenArena computer' : 'this computer'} is doing.`} />
       <Card title="Sources">
         <TableBox>
-          <table className="table">
+          <table className="table sources-table">
             <thead>
               <tr>
-                <th style={NOWRAP}>Source</th>
+                <th>Source</th>
                 <th>State</th>
-                <th style={NOWRAP}>Gives</th>
+                <th>Gives</th>
                 <th>Last good</th>
                 <th>Per minute</th>
                 <th>Errors (10 min)</th>
@@ -72,12 +70,12 @@ export function SourcesPage(_props: PageProps) {
             <tbody>
               {desk.sources.map((s) => (
                 <tr key={s.id}>
-                  <td style={NOWRAP}>{s.name}</td>
+                  <td>{s.name}</td>
                   <td>
                     {/* Live with nothing heard yet is ready, not live. */}
                     {s.state === 'live' && s.lastGoodAt === null ? <span className="badge off">Ready, no data yet</span> : <span className={`badge ${STATE_TONE[s.state]}`}>{STATE_WORD[s.state]}</span>}
                   </td>
-                  <td style={NOWRAP}>{s.domains.map((d, i) => (i === 0 ? d[0]!.toUpperCase() + d.slice(1) : d)).join(', ')}</td>
+                  <td>{s.domains.map((d, i) => (i === 0 ? d[0]!.toUpperCase() + d.slice(1) : d)).join(', ')}</td>
                   <td>{ago(s.lastGoodAt)}</td>
                   <td className="mono">{s.eventsPerMinute}</td>
                   <td className="mono">{s.errors10m}</td>

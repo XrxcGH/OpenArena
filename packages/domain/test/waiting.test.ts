@@ -18,7 +18,7 @@ describe('who everyone is waiting for', () => {
     expect(text(facts(null))).toBe('normal DESK: LOAD Q15');
     expect(text(facts('loaded'))).toBe('normal DESK: START');
     expect(text(facts('running'))).toBeNull();
-    expect(text(facts('scoring'))).toBe('normal BLUE SCORER: DONE');
+    expect(text(facts('scoring'))).toBe('normal BLUE SCORER TO SEND THE COUNT');
     expect(text(facts('underReview', { tablets: [red] }))).toBe('quiet HEAD REFEREE OR DESK: COMMIT');
     expect(text(facts('committed'))).toBe('normal DESK: POST');
     expect(text(facts('posted', { next: null }))).toBeNull();
