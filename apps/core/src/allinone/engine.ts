@@ -17,6 +17,7 @@ import {
   crewLimits,
   crewRefusal,
   computeStandings,
+  draftDiffers,
   qualificationStandings,
   defaultStations,
   droppedUnseen,
@@ -55,6 +56,7 @@ import {
   unpostedMatches,
   unpostedPlayoffMatches,
   wasStarted,
+  withdrawnTeams,
   HEAD_REFEREE_STATION,
   HOLD_SAYS,
   allPaths,
@@ -62,6 +64,7 @@ import {
   FIELD_STATION_SIDE,
   type CrewRefusalCode,
   type EventSettings,
+  type FitSplit,
   type OpenArenaState,
   type MatchAction,
   type MatchBreakdown,
@@ -169,6 +172,12 @@ function has(actor: Actor, ...roles: Role[]): boolean {
 /** The opaque role reference written in `by`. */
 export function byOf(actor: Actor, prefer: Role[]): string {
   return prefer.find((r) => actor.roles.includes(r)) ?? actor.roles[0] ?? 'unknown';
+}
+
+/** What the day plan says beside the request: how the matches go over the days, and where it leaves the event's settings. */
+export interface DayAsk {
+  split?: FitSplit;
+  differs: string[];
 }
 
 export class Engine {
@@ -395,10 +404,10 @@ export class Engine {
   }
 
   #writeDraft(draft: ScheduleDraft): AnyEnvelope {
-    const { request, matches, quality, fit, madeWith } = draft;
+    const { request, matches, quality, fit, madeWith, differs, dayPlan } = draft;
     return this.#write(
       'schedule.generated',
-      { level: request.level, method: draft.method, seed: draft.seed, matchesPerTeam: request.matchesPerTeam, draftId: draft.draftId, request, matches, quality, ...(fit ? { fit } : {}), ...(madeWith ? { madeWith } : {}) },
+      { level: request.level, method: draft.method, seed: draft.seed, matchesPerTeam: request.matchesPerTeam, draftId: draft.draftId, request, matches, quality, ...(fit ? { fit } : {}), ...(madeWith ? { madeWith } : {}), ...(differs?.length ? { differs } : {}), ...(dayPlan ? { dayPlan } : {}) },
       { visibility: 'private', by: 'admin' },
     );
   }
@@ -413,7 +422,7 @@ export class Engine {
    * Runs a search to its end and writes the draft. It takes seconds, so it runs in short slices: Stop All, the match
    * clock, and every tablet keep their turn. It ends with no draft when the event closes or `gone` says nobody waits.
    */
-  async #makeDraft(actor: Actor, level: MatchLevel, teams: string[], steps: Generator<void, ScheduleDraft>, gone: () => boolean): Promise<CommandResult<ScheduleDraft>> {
+  async #makeDraft(actor: Actor, level: MatchLevel, teams: string[], steps: Generator<void, ScheduleDraft>, gone: () => boolean, day?: DayAsk): Promise<CommandResult<ScheduleDraft>> {
     if (this.#making) return refuse('A schedule is already being generated. Wait for it to finish.');
     const making = (this.#making = { stopped: false });
     const madeWith = this.#scheduleSettings();
@@ -428,7 +437,7 @@ export class Engine {
     if (late) return late;
     if (!draft) return refuse(says('events.closingNoSchedule'));
     if (this.state.teams.order.join() !== teams.join()) return refuse('The team list changed while the schedule was being generated. Generate it again.');
-    return { ok: true, events: [this.#writeDraft({ ...draft, madeWith })], body: draft };
+    return { ok: true, events: [this.#writeDraft({ ...draft, madeWith, differs: day?.differs ?? draftDiffers(draft, madeWith), ...(day ? { dayPlan: true } : {}) })], body: draft };
   }
 
   /** Ends the schedule being worked out, if any, with no draft: this event is closing. */
@@ -440,7 +449,7 @@ export class Engine {
    * Drafts as many equal matches as the days hold. A dry run answers with the
    * facts at once and writes nothing.
    */
-  async fitSchedule(actor: Actor, input: Record<string, unknown>, gone: () => boolean = () => false): Promise<CommandResult<{ dryRun: boolean; draftId: string | null; fit: ScheduleFitFacts; used: ScheduleFitUsed; quality: QualityCheck[] }>> {
+  async fitSchedule(actor: Actor, input: Record<string, unknown>, gone: () => boolean = () => false, day?: DayAsk): Promise<CommandResult<{ dryRun: boolean; draftId: string | null; fit: ScheduleFitFacts; used: ScheduleFitUsed; quality: QualityCheck[] }>> {
     const level = (input.level ?? 'qualification') as MatchLevel;
     const gate = this.#draftGate(actor, level);
     if (gate) return gate;
@@ -462,9 +471,11 @@ export class Engine {
       matchSec: matchLengthSec(pack),
       resetSec: pack.fieldResetSec,
       ...(given(input.minGapMatches) ? { minGapMatches: input.minGapMatches } : {}),
-      ...(given(input.turnaroundMin) ? { turnaroundMin: input.turnaroundMin } : ownTurnaround ? {} : { turnaroundMin: pack.schedule.minTurnaroundMin }),
+      ...(given(input.turnaroundMin) ? { turnaroundMin: input.turnaroundMin } : ownTurnaround ? {} : { turnaroundMin: pack.schedule.minTurnaroundMin, turnaroundOffered: true }),
       // 'season': the box was not touched. An empty one means no limit.
       ...(given(input.maxMatchesPerTeam) ? { maxMatchesPerTeam: input.maxMatchesPerTeam === 'season' ? pack.schedule.matchesPerTeamDefault : input.maxMatchesPerTeam } : {}),
+      ...(input.maxMatchesPerTeam === 'season' ? { limitOffered: true } : {}),
+      ...(day?.split ? { split: day.split } : {}),
       ...(given(input.takeTurns) ? { takeTurns: input.takeTurns } : {}),
       timeZone: s.timeZone,
       seed: given(input.seed) ? String(input.seed).slice(0, 40) : this.d.now().getTime().toString(36),
@@ -484,7 +495,7 @@ export class Engine {
       surrogateMatchIndex: pack.schedule.surrogateMatchIndex,
       ...(typeof input.iterations === 'number' ? { iterations: input.iterations } : {}),
     });
-    const made = await this.#makeDraft(actor, level, teams, steps, gone);
+    const made = await this.#makeDraft(actor, level, teams, steps, gone, day);
     if (!made.ok) return made;
     return { ok: true, events: made.events, body: { dryRun: false, draftId: made.body!.draftId, fit, used, quality: made.body!.quality }, says: fit.says.join(' ') };
   }
@@ -559,9 +570,19 @@ export class Engine {
     const known = new Set(this.state.teams.order);
     const missing = [...new Set(draft.matches.flatMap((m) => m.sides.flatMap((s) => s.teams)))].filter((t) => !known.has(t));
     if (missing.length > 0) return refuse(`Teams ${missing.join(', ')} are no longer in the team list. Generate the schedule again.`);
+    // The other way round there is nothing to accept: a team would have no match all day.
+    const plays = new Set(draft.matches.flatMap((m) => m.sides.flatMap((s) => s.teams)));
+    const gone = withdrawnTeams(this.state.schedule.edits ?? []);
+    const left = level === 'qualification' ? this.state.teams.order.filter((t) => !plays.has(t) && !gone.includes(t)) : [];
+    if (left.length > 0) {
+      const named = left.length > 8 ? `${left.slice(0, 8).join(', ')} and ${left.length - 8} more` : left.join(', ');
+      return refuse(`${left.length === 1 ? `Team ${named} is` : `Teams ${named} are`} on the team list but not in this schedule. ${draft.dayPlan || this.state.schedule.day?.draftId === input.draftId ? `Go to Questions on Day plan, press "Use the ${this.state.teams.order.length} in the team list", then press "Make the schedule".` : 'Press "Make the schedule" again, then publish the new one.'}`);
+    }
     const failed = quality.filter((q) => !q.passed);
-    if (failed.length > 0 && input.acceptFailedChecks !== true) {
-      return refuse('Some quality checks did not pass. Read them, then publish anyway or generate again with a new seed.', 409, failed.map((q) => q.says));
+    // A draft of an older version did not note where it goes another way.
+    const differs = draft.differs ?? (level === 'qualification' && !was ? draftDiffers(draft, now) : []);
+    if (failed.length + differs.length > 0 && input.acceptFailedChecks !== true) {
+      return refuse(failed.length > 0 ? 'Some quality checks did not pass. Read them, then publish anyway or generate again with a new seed.' : 'This schedule does not follow the Event page. Read why, then publish anyway or make it again.', 409, [...differs, ...failed.map((q) => q.says)]);
     }
     const ev = this.#write('schedule.published', { level, matches: draft.matches }, { visibility: 'public', by: 'admin' });
     return { ok: true, events: [ev] };

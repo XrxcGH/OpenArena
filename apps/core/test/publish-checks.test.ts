@@ -1,0 +1,132 @@
+/** What stops a schedule on its way out: a team that is not in it, settings it does not follow, a day plan that moved, and later other dates. */
+
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { firstDayPlan, followSettings, solveDay, type DayPlan } from '@openarena/domain';
+import { seasonOf } from '../src/allinone/day.js';
+import { startCore, type RunningCore } from '../src/core.js';
+import { Device } from './device.js';
+
+const CODE = 'publish-admin-k7q';
+const csv = (from: number, n: number) => ['number,displayName', ...Array.from({ length: n }, (_, i) => `${from + i},Fixture Team ${from + i}`)].join('\n');
+let root: string;
+let core: RunningCore;
+let admin: Device;
+const DAYS = [
+  { firstMatchAt: '2027-03-13T09:00', endBy: '2027-03-13T17:00' },
+  { firstMatchAt: '2027-03-14T09:00', endBy: '2027-03-14T12:00' },
+];
+const ok = async (path: string, body: unknown = {}) => {
+  const r = await admin.post(path, body);
+  expect(r.status, `${path}: ${JSON.stringify(r.body)}`).toBe(200);
+  return r.body;
+};
+const rules = (changes: Record<string, unknown>) => ok('/api/event/rules', { changes: Object.entries(changes).map(([key, value]) => ({ key, value })) });
+const day = () => core.state().schedule.day!;
+const season = () => seasonOf(core.engine)!;
+const publish = (draftId: string, acceptFailedChecks: boolean) => admin.post('/api/schedule/publish', { draftId, acceptFailedChecks });
+const fit = async (more: object = {}) => {
+  const { result } = await ok('/api/schedule/fit', { days: DAYS, maxMatchesPerTeam: 'season', iterations: 5000, ...more });
+  return core.state().schedule.drafts[result.draftId]!;
+};
+const save = (plan: DayPlan) => ok('/api/day/save', { plan, rev: day()?.rev ?? 0, change: 'A change' });
+
+beforeAll(async () => {
+  root = mkdtempSync(join(tmpdir(), 'openarena-publish-'));
+  core = await startCore({ dataDir: join(root, 'data'), settingsDir: join(root, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'publish-check', program: 'frc', version: 'test' }, { loopbackIsDesk: false });
+  admin = new Device(() => `http://127.0.0.1:${core.port}`);
+  await ok('/api/wizard/admin-code', { code: CODE, confirm: CODE });
+  await ok('/api/event/settings', { settings: { eventKey: 'publish-check', name: 'Publish check', shortName: 'Publish', startDate: '2027-03-13', endDate: '2027-03-14', timeZone: 'America/Los_Angeles', programId: 'frc', seasonPackId: 'frc-2026-rebuilt', eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }] } });
+  await ok('/api/wizard/finish');
+  await ok('/api/teams/import', { csv: csv(99901, 24) });
+  await ok('/api/session/sign-in', { role: 'desk', code: CODE });
+  await ok('/api/session/sign-in', { role: 'admin', code: CODE });
+}, 60_000);
+afterAll(async () => {
+  await core.close();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe('what stops a schedule on its way out', () => {
+  it('knows a value of the settings from a typed one, and says on the first press where a typed one differs', async () => {
+    const own = await fit();
+    expect(own.request.fit).toMatchObject({ limitOffered: true, turnaroundOffered: true });
+    expect(own.differs).toBeUndefined();
+    const typed = await fit({ maxMatchesPerTeam: 8, turnaroundMin: 12 });
+    expect(typed.request.fit).not.toHaveProperty('limitOffered');
+    const lines = ['This schedule has 8 matches for each team. The Event page says 6.', 'This schedule gives teams 12 minutes of rest. The Event page says 5.'];
+    expect(typed.differs).toEqual(lines);
+    const first = await publish(typed.draftId, false);
+    expect([first.status, first.body.problems.slice(0, 2)]).toEqual([409, lines]);
+    // A draft of an older version did not note either.
+    delete typed.differs;
+    delete typed.madeWith;
+    expect((await publish(typed.draftId, false)).body.problems?.slice(0, 2)).toEqual(lines);
+  }, 60_000);
+
+  it('gives the day plan new matches for each team and rest from the Event page', async () => {
+    await save(firstDayPlan(season(), { startDate: '2027-03-13', endDate: '2027-03-14', teams: 24 }));
+    expect([day().plan.mostEach, day().plan.restMin]).toEqual([null, 10]);
+    await ok('/api/day/schedule');
+    await rules({ 'schedule.matchesPerTeam': 7, 'schedule.restMin': 15 });
+    expect([day().plan.mostEach, day().plan.restMin, day().draftId]).toEqual([7, 15, undefined]);
+    await ok('/api/day/schedule');
+    expect(core.state().schedule.drafts[day().draftId!]).toMatchObject({ dayPlan: true, request: { matchesPerTeam: 7 } });
+    expect(core.state().schedule.drafts[day().draftId!]!.differs).toBeUndefined();
+    // Another answer in the plan is the host's choice, and is said before it is published.
+    await save({ ...day().plan, mostEach: 9 });
+    await ok('/api/day/schedule');
+    const r = await admin.post('/api/day/publish', { rev: day().rev });
+    expect(r.body.problems).toContain('This schedule has 9 matches for each team. The Event page says 7.');
+  }, 60_000);
+
+  it('refuses a draft whose times the settings have moved since, on both pages', async () => {
+    await save({ ...day().plan, mostEach: null });
+    await ok('/api/day/schedule');
+    const { draftId, plan } = day();
+    const before = solveDay(plan, season()).starts;
+    // A break as long as this leaves less of the last day.
+    await rules(Object.fromEntries((await admin.get('/api/event/rules')).body.settings.filter((s: { key: string }) => s.key.startsWith('playoffs.break.')).slice(-2).map((s: { key: string }) => [s.key, 60])));
+    await rules({ 'selection.pickSec1': 180, 'selection.pickSec2': 180 });
+    expect(day().draftId).toBe(draftId);
+    expect(solveDay(followSettings(day().plan, season()), season()).starts).not.toEqual(before);
+    const draft = core.state().schedule.drafts[draftId!]!;
+    for (const from of ['this version', 'an older one, which did not note where a draft came from']) {
+      if (from !== 'this version') delete draft.dayPlan;
+      for (const r of [await admin.post('/api/day/publish', { rev: day().rev, acceptFailedChecks: true }), await publish(draftId!, true)]) {
+        expect([r.status, r.body.says], from).toEqual([409, 'The day plan gives other match times now than when this schedule was made. Look at Day plan, then press "Make the schedule" again.']);
+      }
+    }
+  });
+
+  it('refuses while a team of the list is not in it, on both pages, whatever was accepted', async () => {
+    const draft = await fit();
+    await ok('/api/day/schedule');
+    const ofDay = day().draftId!;
+    await ok('/api/teams/import', { csv: csv(99925, 1) });
+    const onDay = await admin.post('/api/day/publish', { rev: day().rev, acceptFailedChecks: true });
+    expect([onDay.status, onDay.body.says]).toEqual([409, 'Team 99925 is on the team list but not in this schedule. Go to Questions on Day plan, press "Use the 25 in the team list", then press "Make the schedule".']);
+    expect((await publish(ofDay, true)).body.says).toBe(onDay.body.says);
+    const again = await fit();
+    expect(again.request.teams).toContain('99925');
+    await ok('/api/teams/import', { csv: csv(99926, 2) });
+    const r = await publish(again.draftId, true);
+    expect([r.status, r.body.says]).toEqual([409, 'Teams 99926, 99927 are on the team list but not in this schedule. Press "Make the schedule" again, then publish the new one.']);
+    expect(core.state().schedule.publishedLevels).toEqual([]);
+    expect(draft.request.teams).not.toContain('99925');
+  }, 60_000);
+
+  it('asks before the event dates leave published matches behind', async () => {
+    const draft = await fit({ days: [DAYS[0]] });
+    expect((await publish(draft.draftId, true)).status).toBe(200);
+    const move = (more: object = {}) => admin.post('/api/event/settings', { settings: { startDate: '2028-03-13', endDate: '2028-03-14' }, ...more });
+    const asked = await move();
+    expect([asked.status, asked.body.ask]).toEqual([409, 'keepTimes']);
+    expect(asked.body.says).toBe(`${draft.matches.length} published matches are on 2027-03-13, outside the new dates. They keep their times.`);
+    // Other settings, and dates that still hold every match, go through.
+    expect((await admin.post('/api/event/settings', { settings: { endDate: '2027-03-15' } })).status).toBe(200);
+    expect((await move({ keepTimes: true })).status).toBe(200);
+  }, 60_000);
+});

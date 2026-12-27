@@ -13,13 +13,15 @@ interface GeneratedBody extends ScheduleGenerated {
   /** Only on a draft made to fit its days. */
   fit?: ScheduleFitFacts;
   madeWith?: ScheduleDraft['madeWith'];
+  differs?: string[];
+  dayPlan?: true;
 }
 
 export function scheduleSlice(slice: ScheduleSlice, ev: AnyEnvelope): ScheduleSlice {
   if (ev.type === 'schedule.generated') {
     const data = ev.data as unknown as GeneratedBody;
     if (!data.request || !data.matches) return slice;
-    const draft: ScheduleDraft = { draftId: data.draftId, seed: data.seed, method: data.method, request: data.request, matches: data.matches, quality: data.quality ?? [], ...(data.fit ? { fit: data.fit } : {}), ...(data.madeWith ? { madeWith: data.madeWith } : {}) };
+    const draft: ScheduleDraft = { draftId: data.draftId, seed: data.seed, method: data.method, request: data.request, matches: data.matches, quality: data.quality ?? [], ...(data.fit ? { fit: data.fit } : {}), ...(data.madeWith ? { madeWith: data.madeWith } : {}), ...(data.differs ? { differs: data.differs } : {}), ...(data.dayPlan ? { dayPlan: true } : {}) };
     const ids = [...Object.keys(slice.drafts).filter((id) => id !== draft.draftId), draft.draftId].slice(-DRAFTS_KEPT);
     const drafts: Record<string, ScheduleDraft> = {};
     for (const id of ids) drafts[id] = id === draft.draftId ? draft : slice.drafts[id]!;

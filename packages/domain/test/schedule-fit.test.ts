@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkScheduleQuality, generateScheduleFit, planScheduleFit, type ScheduleDay, type ScheduleDraft, type ScheduleFitFacts, type ScheduleFitInput, type ScheduleShape } from '../src/index.js';
+import { checkScheduleQuality, draftDiffers, generateScheduleFit, planScheduleFit, type ScheduleDay, type ScheduleDraft, type ScheduleFitFacts, type ScheduleFitInput, type ScheduleShape } from '../src/index.js';
 
 const FRC: ScheduleShape = { sideIds: ['red', 'blue'], teamsPerSide: 3 };
 const FTC: ScheduleShape = { sideIds: ['red', 'blue'], teamsPerSide: 2 };
@@ -275,6 +275,23 @@ describe('fitting as many matches as the days hold', () => {
     const met = new Set(draft.matches.flatMap((m) => m.sides.flatMap((s) => s.teams)).filter((_, i, all) => all.slice(i - (i % 4), i - (i % 4) + 4).includes('99901')));
     expect(met.size).toBe(8);
     expect(draft.quality.filter((q) => !q.passed)).toEqual([]);
+  });
+
+  it('says less rest than the event asks for also when it was typed as matches in between', () => {
+    const { turnaroundMin: _, ...input } = ask(8, { minGapMatches: 0, maxMatchesPerTeam: 6 });
+    const draft = fitted(input, FTC);
+    const worst = draft.quality.find((q) => q.rule === 'minTurnaround')!.worst!;
+    expect(draftDiffers(draft, { matchesPerTeam: 6, restMin: worst + 1 })).toEqual([expect.stringContaining(`The Event page says ${worst + 1}.`)]);
+    expect(draftDiffers(draft, { matchesPerTeam: 6, restMin: worst })).toEqual([]);
+  });
+
+  it('gives a small field with many matches even sides too', () => {
+    for (const seed of ['s1', 's2', 's3']) {
+      const input = ask(12, { seed, turnaroundMin: 8, maxMatchesPerTeam: 20, days: [day(SAT, '09:00', '17:00', []), day(SUN, '09:00', '17:00', [])] });
+      const draft = fitted(input, FRC, 20_000);
+      expect(draft.quality.find((q) => q.rule === 'sideBalance')!.worst, seed).toBeLessThanOrEqual(1);
+      expect(brokenRules(input, FRC, draft)).toEqual([]);
+    }
   });
 
   it('passes every quality check at usual event sizes', () => {

@@ -95,6 +95,25 @@ describe('the schedule form filled in from the event', () => {
     expect(fitFormFor(s, NOW).cycleMin).toBeNull();
   });
 
+  it('leaves the boxes nobody typed in to the settings, so new values on the Event page count', () => {
+    const s = eventState();
+    const p = plan({ turnaroundMin: 5, turnaroundOffered: true, maxMatchesPerTeam: 6, limitOffered: true });
+    s.schedule.drafts = { d1: { draftId: 'd1', seed: 'x', method: '', request: p.request, matches: [], quality: [], fit: p.facts } as ScheduleDraft };
+    s.schedule.latestDraftId = 'd1';
+    expect(fitFormFor(s, NOW)).toMatchObject({ restMin: null, most: null });
+  });
+
+  it('shows where a draft leaves the settings before the first press, and wants a yes', () => {
+    const s = eventState();
+    const p = plan();
+    s.schedule.drafts = { d1: { draftId: 'd1', seed: 'x', method: '', request: p.request, matches: [], quality: [], fit: p.facts, differs: ['The Event page says 6.'] } as ScheduleDraft };
+    s.schedule.latestDraftId = 'd1';
+    const html = render(<SchedulePage state={s} />);
+    expect(html).toContain('The Event page says 6.');
+    expect(html).toContain('Publish anyway. I read the lines marked Check.');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Publish this schedule/);
+  });
+
   it('starts from the last draft made for these days', () => {
     const s = eventState();
     const p = plan({ cycleTimeSec: 450, turnaroundMin: 8, maxMatchesPerTeam: 6, takeTurns: true });

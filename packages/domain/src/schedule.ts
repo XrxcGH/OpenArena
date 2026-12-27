@@ -38,6 +38,14 @@ export interface ScheduleDay {
   breaks: ScheduleBreakDefinition[];
 }
 
+/** How the matches go over the days. */
+export interface FitSplit {
+  /** Matches for each day. */
+  perDay: number[];
+  /** Every so many matches the next one waits until everyone is rested. 0: never. */
+  pauseEvery: number;
+}
+
 /** A request for as many equal matches as the days hold. */
 export interface ScheduleFitInput {
   level: MatchLevel;
@@ -56,10 +64,18 @@ export interface ScheduleFitInput {
   minGapMatches?: number;
   /** Minutes from the end of a team's match to the start of its next. */
   turnaroundMin?: number;
+  /** True: nobody typed that rest; it is the event's setting. */
+  turnaroundOffered?: true;
   /** Upper limit on matches per team; 20 when absent. */
   maxMatchesPerTeam?: number;
+  /** True: nobody typed that limit; it is the event's setting. */
+  limitOffered?: true;
   /** True: fields never start at the same time, for a crew that serves them all. Otherwise they do when it fits more matches per team. */
   takeTurns?: boolean;
+  /** The split to keep. Without it each day gets its share. */
+  split?: FitSplit;
+  /** The first so many days hold just so many matches; the shares go by time on both sides of that. */
+  upTo?: { days: number; matches: number };
   /** IANA zone for local times and for the times written out. */
   timeZone?: string;
   seed: string;
@@ -78,7 +94,10 @@ export interface ScheduleFitRules {
   restSec: number;
   minGapMatches?: number;
   turnaroundMin?: number;
+  /** True: the rest, or the limit, is the event's setting and nobody typed it. */
+  turnaroundOffered?: true;
   maxMatchesPerTeam?: number;
+  limitOffered?: true;
   takeTurns?: boolean;
 }
 
@@ -92,6 +111,8 @@ export interface ScheduleFitDay {
   lastStart: string | null;
   /** When the last match is off the field. */
   lastEnd: string | null;
+  /** Why the day has no match: not one fits in its times, or there are fewer matches than days. */
+  why?: 'time' | 'few';
 }
 
 /** What one more match per team would take. Null values: that change alone cannot do it. */
@@ -179,6 +200,10 @@ export interface ScheduleDraft {
   fit?: ScheduleFitFacts;
   /** The event's settings when it was made. Missing on a draft of an earlier version. */
   madeWith?: ScheduleSettings;
+  /** Where it goes another way than those settings, as sentences to accept before publishing. Missing when it follows them. */
+  differs?: string[];
+  /** True: made from the day plan, so its times are the plan's. */
+  dayPlan?: true;
 }
 
 export type ScheduleEditKind = 'swap' | 'noShow' | 'clearNoShow' | 'withdraw' | 'lateTeam' | 'putBack';

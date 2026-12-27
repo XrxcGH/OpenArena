@@ -1,7 +1,7 @@
 /** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
 
 import { canonicalize, type FieldMode } from '@openarena/event-log';
-import { blankEvent, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
+import { blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
 import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
@@ -110,6 +110,10 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     const locked = () => (current.wizardCompletedAt ? setupLocked(deps.state(), current, next) : null);
     const why = locked();
     if (why) return refuse(ctx, 409, why);
+    if (ctx.body.keepTimes !== true && (['startDate', 'endDate', 'timeZone'] as const).some((k) => next[k] !== current[k])) {
+      const outside = datesSay(deps.state(), next);
+      if (outside) return refuse(ctx, 409, outside, { ask: 'keepTimes' });
+    }
     const engineProblems = deps.settingsProblems(next);
     if (engineProblems.length > 0) return refuse(ctx, 400, engineProblems[0]!, { problems: engineProblems });
     const since = await deps.events.saveEvent(next, () => {

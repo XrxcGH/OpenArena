@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { breakContentSec, dayFacts, daySeason, followSettings, lateWays, newTimes, playoffBreaks, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, PLAN_REST_MIN, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, newTimes, playoffBreaks, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
 export interface DayDeps {
@@ -115,20 +115,54 @@ export class Day {
     return null;
   }
 
-  /** Called before settings are saved. The answer is called after, and gives the saved plan the playoff breaks that changed. */
-  watchBreaks(): (actor: Actor) => void {
-    const read = () => playoffBreaks(seasonOf(this.e)?.formats ?? [], this.d.state().schedule.day?.plan.playoffs?.formatId);
+  /** Called before settings are saved. The answer is called after, and gives the saved plan what changed: playoff breaks, matches for each team, and rest. */
+  watchSettings(): (actor: Actor) => void {
+    const read = () => {
+      const s = seasonOf(this.e);
+      return { breaks: playoffBreaks(s?.formats ?? [], this.d.state().schedule.day?.plan.playoffs?.formatId), each: s?.event?.matchesPerTeam ?? null, rest: s?.event?.restMin ?? null };
+    };
     const was = read();
     return (actor) => {
       const saved = this.d.state().schedule.day;
-      if (!saved?.plan.playoffs) return;
+      if (!saved) return;
       const now = read();
-      const changed = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((id) => was[id] !== now[id]);
-      if (changed.length === 0) return;
-      const breaks = { ...saved.plan.playoffs.breaks, ...Object.fromEntries(changed.map((id) => [id, (now[id] ?? 0) / 60_000])) };
+      const { playoffs } = saved.plan;
+      const changed = playoffs ? [...new Set([...Object.keys(was.breaks), ...Object.keys(now.breaks)])].filter((id) => was.breaks[id] !== now.breaks[id]) : [];
+      const open = !this.#published();
+      const [each, rest] = [open && was.each !== now.each, open && was.rest !== now.rest];
+      if (changed.length === 0 && !each && !rest) return;
+      const plan: DayPlan = {
+        ...saved.plan,
+        ...(each ? { mostEach: now.each } : {}),
+        ...(rest ? { restMin: now.rest ?? PLAN_REST_MIN } : {}),
+        ...(playoffs && changed.length > 0 ? { playoffs: { ...playoffs, breaks: { ...playoffs.breaks, ...Object.fromEntries(changed.map((id) => [id, (now.breaks[id] ?? 0) / 60_000])) } } } : {}),
+      };
       const byRole = byOf(actor, ['admin', 'desk']);
-      this.#write('desk.day.saved', { rev: saved.rev + 1, plan: { ...saved.plan, playoffs: { ...saved.plan.playoffs, breaks } }, change: 'Playoff break', ...(saved.draftId ? { draftId: saved.draftId } : {}), byRole }, byRole);
+      this.#write('desk.day.saved', { rev: saved.rev + 1, plan, change: each || rest ? 'Event settings' : 'Playoff break', ...(saved.draftId && !each && !rest ? { draftId: saved.draftId } : {}), byRole }, byRole);
     };
+  }
+
+  /** What of the plan goes another way than what the host set on the Event page. */
+  #differs(plan: DayPlan, each: number, season: DaySeason): string[] {
+    const set = season.event;
+    const most = plan.mostEach ?? MOST_MATCHES_PER_TEAM;
+    return [
+      // Fewer because the time ran out is no choice of anybody.
+      ...(set?.matchesPerTeam != null && each !== set.matchesPerTeam && (each > set.matchesPerTeam || most < set.matchesPerTeam) ? [differsWords.matches(each, set.matchesPerTeam)] : []),
+      ...(set?.restMin != null && plan.restMin !== set.restMin ? [differsWords.rest(plan.restMin, set.restMin)] : []),
+    ];
+  }
+
+  /** Why a draft made from the plan is old: a setting or the plan moved its times since. Null when it is not, or was made another way. */
+  oldDraft(draftId: unknown): CommandResult<never> | null {
+    const { drafts, day: saved } = this.d.state().schedule;
+    const draft = typeof draftId === 'string' ? drafts[draftId] : undefined;
+    const season = this.#season();
+    // A draft of an older version does not say it came from the plan, but the plan still names it.
+    if (!draft || !saved || !(draft.dayPlan || saved.draftId === draftId) || this.#published() || 'ok' in season) return null;
+    const { starts } = solveDay(followSettings(saved.plan, season), season);
+    const same = starts.length === draft.matches.length && draft.matches.every((m, i) => Date.parse(m.scheduledStart) === starts[i]);
+    return same ? null : refuse('The day plan gives other match times now than when this schedule was made. Look at Day plan, then press "Make the schedule" again.');
   }
 
   async schedule(actor: Actor, gone: () => boolean): Promise<CommandResult> {
@@ -143,7 +177,7 @@ export class Day {
     if (teams !== plan.teams) return refuse(`The plan is for ${plan.teams} teams and the team list has ${teams}. Set the plan to ${teams} teams first.`);
     const day = solveDay(plan, season);
     if (day.each === 0) return refuse('Not one match each fits.', 422, day.problems.filter((p) => p.level === 'red').map((p) => p.says));
-    const made = await this.e.fitSchedule(actor, { days: day.fitDays, fieldIds: season.fieldIds, cycleTimeSec: plan.cycleSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: day.each }, gone);
+    const made = await this.e.fitSchedule(actor, { days: day.fitDays, fieldIds: season.fieldIds, cycleTimeSec: plan.cycleSec, turnaroundMin: plan.restMin, maxMatchesPerTeam: day.each }, gone, { differs: this.#differs(plan, day.each, season), ...(day.split ? { split: day.split } : {}) });
     if (!made.ok) return made;
     // Somebody may have changed the plan while the teams were dealt.
     if (this.d.state().schedule.day?.rev !== rev) return refuse('The plan changed while the schedule was made. Make it again.');
@@ -158,7 +192,7 @@ export class Day {
     const old = this.#old(input.rev);
     if (old) return old;
     if (!saved.draftId) return refuse('The schedule is old. Make it again.');
-    return this.e.publishSchedule(actor, { draftId: saved.draftId, acceptFailedChecks: input.acceptFailedChecks });
+    return this.oldDraft(saved.draftId) ?? this.e.publishSchedule(actor, { draftId: saved.draftId, acceptFailedChecks: input.acceptFailedChecks });
   }
 
   /** Publishes the times of one way through a late day, or of the plan as it is now. */

@@ -396,7 +396,7 @@ function planPutBack(ctx: ScheduleEditContext, team: string): ScheduleEditPlan {
 function planLateTeam(ctx: ScheduleEditContext, team: string): ScheduleEditPlan {
   const off = onListProblem(ctx, team);
   if (off) return off;
-  const counted = ctx.records.filter((r) => r.match.sides.some((s) => s.teams.includes(team) && !(s.surrogates ?? []).includes(team) && !(s.noShows ?? []).some((n) => n.team === team))).length;
+  const counted = ctx.records.filter((r) => r.match.sides.some((s) => s.teams.includes(team) && !(s.surrogates ?? []).includes(team) && !(s.noShows ?? []).some((n) => n.team === team && n.counts === 'notCounted'))).length;
   const need = ctx.matchesPerTeam - counted;
   if (need <= 0) return no(409, `Team ${team} already has ${plural(counted, 'match', 'matches')}.${withdrawnTeams(ctx.edits).includes(team) ? ' Use Put a withdrawn team back instead.' : ''}`);
   const mine = ctx.records.filter((r) => teamsIn(r.match.sides).includes(team)).map((r) => r.match.number);

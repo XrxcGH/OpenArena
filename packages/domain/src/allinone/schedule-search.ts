@@ -23,6 +23,8 @@ export interface Layout {
   /** Repeats the quality check allows. A strict search works hardest on pairs past these. */
   partnerGoal: number;
   oppGoal: number;
+  /** In a strict search: never leave a team two matches apart on its sides. */
+  evenSides?: true;
 }
 
 /** Start times worked out beforehand, for a draft that fits its days. */
@@ -118,7 +120,7 @@ class Search {
     const over = max - min - 1;
     if (over <= 0) return 0;
     if (!L.strict) return over * over * SIDE_WEIGHT;
-    return over > 1 ? over * STRICT_WEIGHT : STRICT_SIDE_WEIGHT;
+    return over > 1 || L.evenSides ? over * STRICT_WEIGHT : STRICT_SIDE_WEIGHT;
   }
 
   gapCost(t: number): number {
@@ -344,11 +346,9 @@ function evenSides(L: Layout, slots: Int32Array): Int32Array {
   return out;
 }
 
-/** Deals `remaining` appearances, searches, and returns a team index for every slot. Uses up `remaining`. */
-export function* searchSlots(L: Layout, remaining: Int32Array, rand: () => number, iterations?: number, rested?: Uint8Array): Generator<void, Int32Array> {
-  const { n, perMatch, tps, sides, matchCount } = L;
-  const dealt = yield* deal(n, perMatch, matchCount, remaining, rand, rested);
-  const search = new Search(L, L.strict && sides === 2 ? evenSides(L, dealt) : dealt);
+/** Swaps teams for so many steps, and returns the best it saw. `heat`: how freely it makes things worse on the way at first. */
+function* improve(search: Search, steps: number, rand: () => number, heat = 40): Generator<void, Int32Array> {
+  const { perMatch, tps, sides, matchCount } = search.L;
   let best = search.slots.slice();
   let bestCost = search.cost;
   const keepBest = () => {
@@ -356,11 +356,9 @@ export function* searchSlots(L: Layout, remaining: Int32Array, rand: () => numbe
     bestCost = search.cost;
     best = search.slots.slice();
   };
-
-  const steps = iterations ?? Math.min(3_000_000, 50_000 + matchCount * perMatch * 6_000);
   for (let it = 0; it < steps && bestCost > 0; it += 1) {
     if (it % STEPS_PER_SLICE === STEPS_PER_SLICE - 1) yield;
-    const temp = 40 * (1 - it / steps) ** 2 + 0.2;
+    const temp = heat * (1 - it / steps) ** 2 + 0.2;
     if (sides > 1 && rand() < 0.1) {
       const m = randomInt(rand, matchCount);
       const r = 1 + randomInt(rand, sides - 1);
@@ -390,6 +388,47 @@ export function* searchSlots(L: Layout, remaining: Int32Array, rand: () => numbe
       search.swap(i, j);
     }
   }
-  // A strict search already keeps sides even; turning whole matches around could undo that.
-  return L.strict && sides === 2 ? best : balanceSides(L, best);
+  return best;
+}
+
+/** Whether a team plays one side at least two times more than the other. */
+function lopsided(L: Layout, slots: Int32Array): boolean {
+  const more = new Int32Array(L.n);
+  slots.forEach((t, k) => (more[t]! += k % L.perMatch < L.tps ? 1 : -1));
+  return more.some((x) => Math.abs(x) > 1);
+}
+
+/** Pairs of teams that partner or meet more often than the quality check allows. */
+function tooOften(search: Search): number {
+  const { partnerGoal, oppGoal } = search.L;
+  return search.partner.filter((c) => c > partnerGoal).length + search.opp.filter((c) => c > oppGoal).length;
+}
+
+/** More steps than this to even the sides improve little. */
+const EVEN_STEPS = 400_000;
+const EVEN_TRIES = 3;
+
+/** Deals `remaining` appearances, searches, and returns a team index for every slot. Uses up `remaining`. */
+export function* searchSlots(L: Layout, remaining: Int32Array, rand: () => number, iterations?: number, rested?: Uint8Array): Generator<void, Int32Array> {
+  const { n, perMatch, sides, matchCount } = L;
+  const dealt = yield* deal(n, perMatch, matchCount, remaining, rand, rested);
+  const search = new Search(L, L.strict && sides === 2 ? evenSides(L, dealt) : dealt);
+  const steps = iterations ?? Math.min(3_000_000, 50_000 + matchCount * perMatch * 6_000);
+  const best = yield* improve(search, steps, rand);
+  // A strict search all but always has the sides even by now.
+  const turned = L.strict && sides === 2 ? best : balanceSides(L, best);
+  if (sides !== 2 || !lopsided(L, turned)) return turned;
+  // That was not enough. Even sides are always possible, so the search goes on from there and keeps them.
+  const even: Layout = { ...L, strict: true, evenSides: true };
+  const had = tooOften(new Search(even, turned.slice()));
+  let least = had === 0 ? turned : null;
+  let fewest = had === 0 ? 0 : Infinity;
+  for (let tries = 0; tries < EVEN_TRIES; tries += 1) {
+    const next = yield* improve(new Search(even, evenSides(even, turned)), Math.min(steps, EVEN_STEPS), rand, 2);
+    const has = tooOften(new Search(even, next.slice()));
+    if (has <= had) return next;
+    if (has < fewest) [least, fewest] = [next, has];
+  }
+  // A draft that passed every check keeps its sides rather than fail one.
+  return least ?? turned;
 }

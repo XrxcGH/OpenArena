@@ -360,6 +360,11 @@ describe('adding a late team', () => {
     expect(sidesOf(p, 'qm3')[1]).toEqual({ id: 'blue', teams: [t(5), t(9)] });
   });
 
+  it('counts a no-show that scored zero as one of the matches of the team', () => {
+    const ctx = ftc([record(1, [1, 2], [3, 4], 'posted', { red: { noShows: [{ team: t(1), counts: 'zero' }] } }), record(2, [5, 6], [7, 8], 'scheduled', { red: { surrogates: [t(5)] } })]);
+    expect(refused(planScheduleEdit({ ...ctx, matchesPerTeam: 1 }, { kind: 'lateTeam', team: t(1) })).says).toContain('already has 1 match');
+  });
+
   it('refuses when there is no open place, or the team already plays enough', () => {
     expect(refused(planScheduleEdit(ftc(), { kind: 'lateTeam', team: t(9) }))).toMatchObject({ status: 409, says: expect.stringContaining('There is no open place for 99909.') });
     expect(refused(planScheduleEdit(ftc(), { kind: 'lateTeam', team: t(1) })).says).toBe(`Team ${t(1)} already has 3 matches.`);

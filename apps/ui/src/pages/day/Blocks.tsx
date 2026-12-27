@@ -51,7 +51,7 @@ export function Blocks({ plan, season: s, result, day, times, now, matchRunning,
       setView('block');
       return;
     }
-    const r = addBlock(plan, kind, day);
+    const r = addBlock(plan, kind, day, result.blocks);
     change(title, r.plan);
     pick(r.id);
   };
@@ -66,7 +66,7 @@ export function Blocks({ plan, season: s, result, day, times, now, matchRunning,
       {view === 'add' ? (
         <section className="day-kinds" aria-label="Add a block">
           {ADD.map(([kind, icon, name, line]) => {
-            const has = kind === 'lunch' ? lunchOf(plan, day) !== undefined : kind === 'packUp' && plan.blocks.some((b) => b.kind === 'packUp');
+            const has = kind === 'lunch' ? lunchOf(plan, day, result.blocks) !== undefined : kind === 'packUp' && plan.blocks.some((b) => b.kind === 'packUp');
             return (
               <button type="button" key={kind} disabled={has} onClick={() => add(kind, name)}>
                 <KindIcon kind={icon} />
