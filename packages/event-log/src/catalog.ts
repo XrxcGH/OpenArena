@@ -805,6 +805,8 @@ export interface DeskPracticeClosed {
 export interface DeskCrewSet {
   setup: Record<string, unknown>;
   byRole: string;
+  /** The matches whose review moved from the head referee's tablet to the desk with this. */
+  moved?: string[];
 }
 
 /** Who stands where on one field, from now on. Written only while no match is open on that field. */

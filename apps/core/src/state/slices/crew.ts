@@ -64,9 +64,12 @@ export function crewSlice(slice: CrewSlice | undefined, ev: AnyEnvelope, matches
 
   switch (ev.type) {
     case 'desk.crew.set': {
-      const setup = (ev.data as unknown as DeskCrewSet).setup as unknown as CrewSetup;
+      const d = ev.data as unknown as DeskCrewSet;
+      const setup = d.setup as unknown as CrewSetup;
       const each = <T>(have: Record<string, T>, start: () => T) => Object.fromEntries(setup.fields.map((f) => [f.fieldId, have[f.fieldId] ?? start()]));
-      return { ...s, setup, rotation: each(s.rotation, () => startingRotation(ev.program)), sinceMove: each(s.sinceMove, () => ({ qualification: 0, playoff: 0 })) };
+      const { movedFrom: before, ...rest } = s;
+      const movedFrom = d.moved ? Object.values(s.heads).flatMap((h) => (h ? [h.deviceRef] : [])) : setup.headReferee === 'desk' ? before : undefined;
+      return { ...rest, setup, rotation: each(s.rotation, () => startingRotation(ev.program)), sinceMove: each(s.sinceMove, () => ({ qualification: 0, playoff: 0 })), ...(movedFrom ? { movedFrom } : {}) };
     }
     case 'desk.crew.placed': {
       const d = ev.data as unknown as DeskCrewPlaced;

@@ -408,6 +408,8 @@ export interface CrewSlice {
   cards: Record<string, CrewCard>;
   /** Fields whose referees must move: a post reached the number, and the move is not in the log yet. Absent when none. */
   moveDue?: Record<string, true>;
+  /** The devices that lost the head referee job when the review moved to the desk. Absent when none, and once the job is on a tablet again. */
+  movedFrom?: string[];
 }
 
 export function emptyCrew(): CrewSlice {

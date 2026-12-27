@@ -13,6 +13,7 @@ export const CREW_REFUSALS = {
   crewChanged: no(409, 'Another desk changed the crew meanwhile. Look at it, then make your change again.'),
   notHead: no(403, 'Only the head referee can do this. Type the head referee PIN on this device first.'),
   headElsewhere: no(403, 'Another device is the head referee now. Type the head referee PIN here to take over.'),
+  headAtDesk: no(403, 'The review moved to the desk. Tell the desk what this tablet still has.'),
   takeOver: no(409, 'The head referee is on another device now. Take over here?'),
   pinNotSet: no(409, 'No head referee PIN is set. An admin sets it on the Crew page.'),
   pinWrong: no(403, 'That is not the head referee PIN. Check it and try again.'),
