@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { TWICE_MS, ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, shut, some, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
+import { ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, some, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
 import { tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
 import { sawValues } from './review-words.js';
 import { load, save } from '../score/entry.js';
@@ -278,7 +278,6 @@ export function startHead(app, o) {
   /** @param {any} f @param {boolean} removed */
   const remove = (f, removed) => {
     calls.add('/api/foul/remove', { foulId: f.foulId, matchKey: key(), version: f.version, removed }, `${words(f)}, ${removed ? 'removed' : 'put back'}`);
-    shut(TWICE_MS);
     redraw();
   };
   /** @param {any} f */
