@@ -56,7 +56,7 @@ function world(each: number, pack: any) {
       },
       ...patch,
     }),
-    season: { pack, profile: { programId: 'x', displayName: 'Demo', sides: [{ id: 'red', label: 'Red' }, { id: 'blue', label: 'Blue' }] } },
+    season: { pack, profile: { programId: readPack(pack.packId).programId, displayName: 'Demo', sides: [{ id: 'red', label: 'Red' }, { id: 'blue', label: 'Blue' }] } },
     events,
   });
   /** The live score with its game pieces: three digits, the most a match has. */
@@ -185,6 +185,15 @@ function states(each: number, pack: any): Record<string, Shown> {
     p.playoffs.bracket.series.find((x: any) => x.seriesId === 'M7').matchKeys = [];
     return p;
   };
+  /** The first final on the field, first to two wins. */
+  const finals = () => {
+    const p = bracket(null, true) as any;
+    p.playoffs.bracket.champion = null;
+    p.playoffs.bracket.series.forEach((x: any) => (x.matchKeys = []));
+    p.playoffs.bracket.series.filter((x: any) => x.column === 'finals').forEach((x: any, i: number) => Object.assign(x, { short: `F${i + 1}`, winner: null, status: i ? 'scheduled' : 'onField', scores: null, matchKeys: i ? [] : ['now'] }));
+    return p;
+  };
+  const every = { cards: { teams: Object.fromEntries(Array.from({ length: 24 }, (_, i) => [String(99900 + i), 'yellow' as const])), alliances: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((a) => [a, 'yellow' as const])) } };
   const mid = (p: any) => (p.startSec + p.endSec) / 2;
   const out: Record<string, Shown> = {
     'before the first match': show(later(40 * MIN)),
@@ -221,6 +230,9 @@ function states(each: number, pack: any): Record<string, Shown> {
     'alliance selection, finished': show([rec('now', 'posted', started(300))], selection('final')),
     'live, level': show([rec('now', 'running', started(5)), ...later(7 * MIN)], live(287, 287)),
     'live, playoff': show([rec('now', 'running', { ...started(5), ...M }), ...later(7 * MIN)], { ...live(), ...league }),
+    'live, played again': show([rec('now', 'running', { ...started(5), isReplay: true }), ...later(7 * MIN)], live()),
+    'live, final played again': show([rec('now', 'running', { ...started(5), level: 'final', set: 2, number: 2 }), ...later(7 * MIN)], { ...live(), ...league }),
+    'live, first of three finals': show([rec('now', 'running', { ...started(5), level: 'final', set: 1, number: 1 })], { ...live(), ...finals() }),
     'live, overtime': show([rec('now', 'running', { ...started(5), ...OT }), ...later(7 * MIN)], { ...live(), ...league }),
     'live, status card': show([rec('now', 'running', started(5)), ...later(7 * MIN)], { ...live(), ...card }),
     'live, next match tomorrow': show([rec('now', 'running', started(5)), ...later(24 * 60 * MIN)], live()),
@@ -251,6 +263,14 @@ function states(each: number, pack: any): Record<string, Shown> {
     'cards and four teams, final': marked(show([rec('now', 'posted', { ...posted, ...M7 })], { ...withCards(without(result(1264, 264, w.dq)), [{ side: 'red', team: null, card: 'yellow' }, { side: 'blue', team: null, card: 'red' }]), ...bracket(8, false, true) })),
     'cards of two teams, live': show([rec('now', 'running', started(5)), ...later(7 * MIN)], { ...live(), cards: { ...carried.cards, alliances: {} } }),
     'cards of two teams, final': show([rec('now', 'posted', posted), ...later(7 * MIN)], withCards(oneOut(result(287, 264), w.blue[1]!), [{ side: 'red', team: w.red[0]!, card: 'yellow' }, { side: 'blue', team: w.blue[1]!, card: 'red' }])),
+    // Every alliance and every team of the matches to come with a yellow card: the most a row can hold.
+    'cards on the matches to come': show([...w.pace, ...later(7 * MIN)], every),
+    'cards on the matches to come, late': show([...later(-60 * MIN)], every),
+    'cards on the matches to come, alliances': show([...w.pace, ...later(7 * MIN)], { ...league, ...every }),
+    'cards in the bracket': show([rec('past1', 'posted', { ...started(900), number: 126 })], { ...bracket(), ...every }),
+    'cards and four teams, up next': show([...w.pace, rec('m9', 'scheduled', { at: 7 * MIN, level: 'playoff', set: 5, number: 1, teams: [['99910', '99911', '99912'].slice(0, each), ['99940', '99941', '99942'].slice(0, each)] as never })], { ...fourNext(), ...every }),
+    'cards and four teams, late': show([...w.pace, rec('m9', 'scheduled', { at: -35 * MIN, level: 'playoff', set: 5, number: 1, teams: [['99910', '99911', '99912'].slice(0, each), ['99940', '99941', '99942'].slice(0, each)] as never })], { ...fourNext(), ...every }),
+    'cards and four teams, three digits': marked(show([rec('now', 'posted', { ...started(300), ...M7 })], { ...withCards(result(287, 264), [{ side: 'red', team: null, card: 'yellow' }, { side: 'blue', team: null, card: 'yellow' }]), ...bracket(8, false, true) })),
     'four teams, up next': show([...w.pace, rec('m9', 'scheduled', { at: 7 * MIN, level: 'playoff', set: 5, number: 1, teams: [['99910', '99911', '99912'].slice(0, each), ['99940', '99941', '99942'].slice(0, each)] as never })], fourNext()),
     'four teams, late': show([...w.pace, rec('m9', 'scheduled', { at: -35 * MIN, level: 'playoff', set: 5, number: 1, teams: [['99910', '99911', '99912'].slice(0, each), ['99940', '99941', '99942'].slice(0, each)] as never })], fourNext()),
     'four teams, champion': show([rec('now', 'posted', { ...started(300), ...M })], { ...result(287, 264), ...bracket(8, true, true) }),
@@ -346,6 +366,15 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
       const foot = document.querySelector('.fs-emergency-message').getBoundingClientRect();
       return { text: document.querySelector('.fs-emergency-kind').textContent, off: Math.max(0, ...off), wide: word.width / innerWidth, top: word.top, low: foot.top - word.bottom, foot: innerHeight - foot.bottom };
     })()`;
+    /** The words of the plate that stand on two lines. A link may break. */
+    const BROKEN = `[...document.querySelectorAll('.fs-emergency :is(.fs-emergency-kind, .fs-emergency-message)')].flatMap((e) => {
+      const out = []; const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) for (const m of n.data.matchAll(/\\S+/g)) {
+        const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+        if (!m[0].includes('://') && new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size > 1) out.push(m[0]);
+      }
+      return out;
+    })`;
     // The words the box starts with, and the longest message (100).
     const START = 'Please stay in your seats. The event crew is fixing the field and will be done soon.';
     const LONGEST = 'Stay inside, away from the windows. Follow staff directions. We will tell you when it is safe to go.';
@@ -374,6 +403,12 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
       expect(p.off, kind).toBeLessThan(2);
       if (kind !== 'custom') expect(p.wide, kind).toBeGreaterThan(0.6);
       expect(Math.min(p.top, p.low, p.foot), kind).toBeGreaterThanOrEqual(0);
+      // A pit screen on its side: no word breaks, and nothing leaves the screen.
+      if (message === OLD || message.startsWith('W')) continue;
+      const up = { width: 1080, height: 1920 };
+      await page.open({ ...shown, state: { ...(shown as any).state, alerts: { emergency: { kind, message }, statusCard: null } } } as never, up, '', 'pit');
+      found.push(...(await check(`emergency, pit on its side, ${kind}, ${message.length}`, [], [up])));
+      found.push(...(await page.run<string[]>(BROKEN)).map((x) => `${kind}: ${x} is broken`));
     }
     expect(found).toEqual([]);
   });
@@ -462,6 +497,36 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
     const late = w.show([...w.later(-10 * MIN)], {} as never);
     await page.open(late, UP, '', 'pit');
     expect((await gaps('#next .r:nth-child(2) :is(.w, .gv)'))[0]).toBeGreaterThan(14);
+  });
+
+  it('ends the line over video before the clock, and keeps the keys of the selection list in its panel', { timeout: 60_000 }, async () => {
+    const pack = readSeason('frc-2026-rebuilt');
+    for (const name of ['live, played again', 'live, final played again', 'live, first of three finals', 'live, playoff']) {
+      await page.open(states(3, pack)[name]!, HD, '&over=video');
+      const right = "Math.max(...['strip-title', 'strip-round'].map((id) => document.getElementById(id).getBoundingClientRect().right))";
+      expect(await page.run(right), name).toBeLessThan(770);
+    }
+    const team = (i: number) => String(25500 + i);
+    const at = new Date().toISOString();
+    for (const st of ['', 'no']) {
+      const screen = { phase: 'pick', size: 4, count: 8, down: [true, false, true], round: 1, now: 5, none: false, left: 26, alliances: [1, 2, 3, 4, 5, 6, 7, 8].map((a) => [team(a)]), wait: [], moved: {}, heirs: [team(9)], caps: [6, 7, 8].map((rank) => ({ team: team(rank), rank, st: st && 'captain' })), list: Array.from({ length: 26 }, (_, i) => ({ team: team(i + 9), rank: i + 9, st: i === 1 ? st : '' })), clock: { mode: 'pause', leftMs: 43_000, ofMs: 45_000, at }, invited: null, pickSec: 45, warnSec: 10, sound: false, backups: true, rollCall: null };
+      await page.open({ ...world(3, pack).show([]), state: stateWith([], { playoffs: { screen, bracket: null, byMatch: {} } as never }) }, HD);
+      const [panel, keys, n] = await page.run<[number, number, number]>("(() => { const b = (s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect().right); return [b('.as-list')[0], Math.max(...b('.as-list .key')), b('.as-list .key').length]; })()");
+      expect(keys, `${n} keys`).toBeLessThanOrEqual(panel - 20);
+      expect(await textProblems(page)).toEqual([]);
+    }
+  });
+
+  it('marks a carried yellow card as its program does: beside the number in FRC, on the number in FTC', { timeout: 60_000 }, async () => {
+    for (const [each, id, marks] of [[3, 'frc-2026-rebuilt', [2, 0]], [2, 'ftc-2026-27-biobuzz', [0, 2]]] as const) for (const program of ['ftc', 'frc']) {
+      const shown = states(each, readSeason(id))['cards of two teams, live']!;
+      // The program of the last event says nothing about this one.
+      (shown.state as any).meta.program = program;
+      for (const at of ['display', 'pit'] as const) {
+        await page.open(shown, HD, '', at);
+        expect(await page.run("['.tn .cd', '.tn[data-yellow]'].map((s) => [...document.querySelectorAll(s)].filter((e) => e.checkVisibility()).length)"), `${id}, ${at}`).toEqual(marks);
+      }
+    }
   });
 
   it('draws the calm ground of a delay card over the lines of the background', { timeout: 60_000 }, async () => {

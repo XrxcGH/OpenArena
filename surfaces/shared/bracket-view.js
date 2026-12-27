@@ -12,8 +12,8 @@ import { allianceTeams, matchOnField, upcomingMatches } from './model.js';
  * @typedef {import('./model.js').PublicState} PublicState
  * @typedef {'red' | 'blue'} Bside
  * @typedef {{ x: number[], rounds: string[], at: Record<string, [col: number, y: number]>, links: Array<[string, string, Bside]>, drop: Record<string, string>, upper: [number, number] | null, lower: [number, number] | null }} BracketLayout
- * @typedef {{ alliance: number | null, teams: string[], from: string, won: boolean, lost: boolean }} BoxRow
- * @typedef {{ id: string, name: string, x: number, y: number, note: string, scores: Array<{ name: string, red: number, blue: number, winner: Bside | null }>, next: boolean, champion: boolean, planned: boolean, red: BoxRow, blue: BoxRow }} BracketBox `planned`: it has a match, or is over.
+ * @typedef {{ alliance: number | null, teams: string[], from: string, won: boolean, lost: boolean, card: boolean }} BoxRow `card`: the alliance carries a yellow card into this match.
+ * @typedef {{ id: string, name: string, x: number, y: number, note: string, scores: Array<{ name: string, red: number, blue: number, winner: Bside | null }>, next: boolean, champion: boolean, planned: boolean, more: string, red: BoxRow, blue: BoxRow }} BracketBox `planned`: it has a match, or is over. `more`: the final still to play, when the scores are of the ones before it.
  * @typedef {{ d: string, tone: 'wait' | 'won' | 'gold' }} BracketLine
  * @typedef {{ layout: BracketLayout | null, boxes: BracketBox[], lines: BracketLine[], champion: { alliance: number, teams: string[], side: Bside, x: number } | null, cup: number | null }} BracketBoard
  */
@@ -82,7 +82,7 @@ export function bracketBoard(state) {
   /** @param {any} s @param {Bside} side @param {number | null} winner @returns {BoxRow} */
   const row = (s, side, winner) => {
     const n = typeof s?.[side] === 'number' ? s[side] : null;
-    return { alliance: n, teams: allianceTeams(state, n), from: n === null ? fromWord(s?.[`${side}From`]) : '', won: winner !== null && winner === n, lost: winner !== null && winner !== n };
+    return { alliance: n, teams: allianceTeams(state, n), from: n === null ? fromWord(s?.[`${side}From`]) : '', won: winner !== null && winner === n, lost: winner !== null && winner !== n, card: winner === null && n !== null && Boolean(state.cards?.alliances[n]) };
   };
   /** @param {any} s @returns {BracketBox['scores'][number][]} */
   const scoreOf = (s) => (s.scores ? [{ name: s.short ?? s.seriesId, red: s.scores.red, blue: s.scores.blue, winner: s.winner === null || s.winner === undefined ? null : s.winner === s.red ? 'red' : 'blue' }] : []);
@@ -104,6 +104,7 @@ export function bracketBoard(state) {
       next: s.matchKeys?.includes(nextKey) ?? false,
       champion: false,
       planned: winner !== null || Boolean(s.matchKeys?.length),
+      more: '',
       red: row(s, 'red', winner),
       blue: row(s, 'blue', winner),
     });
@@ -113,17 +114,20 @@ export function bracketBoard(state) {
     const wins = (/** @type {number | null} */ n) => finals.filter((s) => typeof s.winner === 'number' && s.winner === n).length;
     const byWins = finals.filter((s) => !/^OT/.test(s.seriesId)).length >= 3;
     const place = layout?.at[F];
-    const some = finals.some((s) => s.scores);
+    const ties = finals.filter((s) => s.status === 'tied').length;
+    const some = ties > 0 || finals.some((s) => s.scores);
+    const left = finals.findIndex((s) => s.status !== 'tied' && typeof s.winner !== 'number');
     boxes.push({
       id: F,
       name: byWins ? 'FINALS' : 'FINAL',
       x: place ? (layout?.x[place[0]] ?? 0) : rest.length ? 1600 : 811,
       y: 690,
-      note: '',
+      note: ties ? `${ties} ${ties > 1 ? 'TIES' : 'TIE'}` : '',
       scores: !some ? [] : byWins ? [{ name: 'FINALS', red: wins(first.red), blue: wins(first.blue), winner: champion === null ? null : champion === first.red ? 'red' : 'blue' }] : finals.flatMap(scoreOf),
       next: champion === null && finals.some((s) => s.matchKeys?.includes(nextKey)),
       champion: champion !== null,
       planned: champion !== null || finals.some((s) => s.matchKeys?.length),
+      more: champion === null && left > 0 && (ties > 0 || !byWins) ? `FINAL ${left + 1}` : '',
       red: row(first, 'red', champion),
       blue: row(first, 'blue', champion),
     });

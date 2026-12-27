@@ -24,7 +24,7 @@ type S = { id: string; red: number | null; blue: number | null; from?: [string, 
 function playoff(list: S[], patch: object = {}, champion: number | null = null) {
   const records: MatchRecord[] = list.filter((s) => s.at !== undefined).map((s) => {
     const r = record(1, s.state ?? 'scheduled', plays(s.red!), plays(s.blue!), s.state && s.state !== 'loaded' ? { startedAt: iso(T0 + s.at! * MIN), ...(s.state === 'posted' ? { postedAt: iso(T0 + s.at! * MIN) } : {}) } : {});
-    Object.assign(r.match, { matchKey: s.id, level: 'playoff', set: Number(s.id.slice(1)), scheduledStart: iso(T0 + s.at! * MIN) });
+    Object.assign(r.match, { matchKey: s.id, level: s.column === 'finals' ? 'final' : 'playoff', set: Number(s.id.slice(1)), scheduledStart: iso(T0 + s.at! * MIN) });
     return r;
   });
   const series = list.map((s) => ({ seriesId: s.id, short: s.id, column: s.column ?? 'upper', red: s.red, blue: s.blue, redFrom: s.from?.[0] ?? '', blueFrom: s.from?.[1] ?? '', status: s.winner ? 'decided' : 'waiting', scores: null, winner: s.winner ?? null, matchKeys: s.at === undefined ? [] : [s.id] }));
@@ -74,6 +74,33 @@ describe('an alliance of four teams', () => {
   });
 });
 
+describe('the yellow cards of the matches to come', () => {
+  it('stand beside the alliance in the playoffs and beside the team before that, on the pit rows and under up next', () => {
+    const state = playoff(two, { cards: { teams: {}, alliances: { 5: 'yellow' } } });
+    expect(pitNext(state, T0 - MIN, opts).rows.map((r) => r.sides.map((s) => s.card))).toEqual([[null, null], [null, 'yellow']]);
+    expect(nextFrame(state, T0 - MIN, opts).later[0]?.sides.map((s) => s.card)).toEqual([null, 'yellow']);
+    const quals = stateWith([1, 2].map((n) => record(n, 'scheduled', ['99901', '99902'], ['99903', '99904'])), { cards: { teams: { '99904': 'yellow' }, alliances: {} } });
+    expect(pitNext(quals, T0 - MIN, opts).rows[1]?.sides.map((s) => s.cards)).toEqual([[], ['99904']]);
+  });
+});
+
+describe('the final that is played, and the one behind it', () => {
+  const finals = (second: object): S[] => [{ id: 'F1', red: 1, blue: 2, at: 0, column: 'finals' }, { id: 'F2', red: 1, blue: 2, column: 'finals', ...second }];
+  it('has a number only once a second one is planned', () => {
+    expect(pitNext(playoff(finals({}).slice(0, 1)), T0 - MIN, opts).rows[0]?.code).toBe('FINAL');
+    expect(pitNext(playoff(finals({ at: 9 })), T0 - MIN, opts).rows.map((r) => r.code)).toEqual(['FINAL 1', 'FINAL 2']);
+  });
+});
+
+describe('the strip of an alliance in the pit', () => {
+  it('has the captain first, as the rows under it, and says that a match is played again', () => {
+    const state = playoff([{ ...two[0]!, state: 'running' }, two[1]!]);
+    expect(pitStrip(state, T0, opts)).toMatchObject({ small: 'ON FIELD', sides: [{ teams: [1, 2, 3].map((n) => ({ number: team(1, n) })), out: team(1, 4) }, {}] });
+    state.matches.byKey.M1!.match.number = 2;
+    expect(pitStrip(state, T0, opts)).toMatchObject({ small: 'PLAYED AGAIN' });
+  });
+});
+
 describe('the order of the matches to come', () => {
   const list: S[] = [
     { id: 'M4', red: 3, blue: 6, at: 0 }, { id: 'M5', red: 1, blue: 4, at: 6 },
@@ -104,6 +131,7 @@ describe('the order of the matches to come', () => {
     const f = nextFrame(playoff(list.map((s) => (s.id === 'M4' ? { ...s, state: 'posted', winner: 3 } : s))), T0 + 5 * MIN, opts);
     expect(f.code).toBe('M5');
     expect(f.later.map((r) => r.code)).toEqual(['M6', 'M7']);
+    expect(nextFrame(playoff(list.slice(1, 3)), T0, opts).later[0]?.time).toBe('TIME LATER');
     expect(f.later[0]?.sides.map((s) => [s.alliance, s.from])).toEqual([[2, ''], [null, 'LOSER M4']]);
   });
 });

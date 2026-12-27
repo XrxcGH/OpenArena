@@ -48,6 +48,9 @@
 .as-list .hl { position: absolute; inset: 192px 0 auto; height: 44px; padding: 0 22px; display: flex; align-items: center; gap: 10px; font-size: 27px; color: var(--as-mute); letter-spacing: 0.04em; white-space: nowrap; }
 .as-list .hl > :first-child { margin-right: auto; }
 .as-list .key { padding: 9px 12px; border-radius: 4px; font-size: 24px; line-height: 0.9; letter-spacing: 0.02em; }
+/* The narrow list beside alliances of four. */
+.as-list .hl[data-tight] { gap: 6px; letter-spacing: 0; }
+.as-list .hl[data-tight] .key { padding: 9px 7px; letter-spacing: -0.02em; }
 .as-list .g { height: 100%; display: grid; grid-auto-flow: column; gap: 7px 10px; }
 .as-list .g div { min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; gap: 0.28em; background: var(--as-panel); font-size: var(--f); }
 .as-list small { width: 1.22em; text-align: right; font-size: var(--r); font-weight: 700; color: var(--as-mute); }

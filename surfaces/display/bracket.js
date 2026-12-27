@@ -1,7 +1,7 @@
 // @ts-check
 /** Draws the playoff bracket (bracket-view.js) as boxes and lines on the board. */
 
-import { ink, same } from '../shared/board.js';
+import { cardMark, ink, same } from '../shared/board.js';
 import { BOX } from '../shared/bracket-view.js';
 import { h } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
@@ -29,6 +29,7 @@ function rowEl(row, side) {
     { class: 'row', 'data-side': side, 'data-won': row.won, 'data-lost': row.lost },
     h('div', { class: 'no' }, row.alliance === null ? '' : String(row.alliance)),
     row.alliance === null ? h('div', { class: 'from' }, row.from) : h('div', { class: 'tms', 'data-count': String(row.teams.length) }, ...row.teams.map((t) => h('span', {}, t))),
+    row.card ? cardMark('yellow') : null,
   );
 }
 
@@ -63,9 +64,12 @@ export function renderBracket(el, view) {
         h(
           'div',
           { class: 'mb', 'data-next': b.next, 'data-champion': b.champion },
-          // Two finals: each has its own line over the box.
-          ...(b.scores.length > 1
-            ? b.scores.map((s, i) => at(h('div', { class: 'tt' }, h('span', {}, s.name), scoreEl(s)), 0, -(38 + 32 * (b.scores.length - 1 - i))))
+          // Two finals: each has its own line over the box. So has the one still to play, after the score of the ones before it.
+          ...(b.scores.length > 1 || b.more
+            ? [
+                ...b.scores.map((s, i) => at(h('div', { class: 'tt' }, h('span', {}, s.name), b.more && b.note ? h('span', { class: 'drop' }, b.note) : null, scoreEl(s)), 0, -(38 + 32 * (b.scores.length - 1 - i + (b.more ? 1 : 0))))),
+                b.more ? h('div', { class: 'tt' }, h('span', { class: b.next ? 'tag' : undefined }, b.next ? `NEXT ${b.more}` : b.more)) : null,
+              ]
             : [h('div', { class: 'tt' }, b.next ? h('span', { class: 'tag' }, `NEXT ${b.name}`) : h('span', {}, b.name), b.note ? h('span', { class: 'drop' }, b.note) : null, b.scores[0] ? scoreEl(b.scores[0]) : null)]),
           rowEl(b.red, 'red'),
           rowEl(b.blue, 'blue'),

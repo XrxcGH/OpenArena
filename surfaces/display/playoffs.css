@@ -22,6 +22,9 @@
 .bracket .tms[data-count='3'], .bracket .tms[data-count='4'] { display: grid; grid-template-columns: auto auto; justify-content: space-evenly; gap: 0; font-size: calc(25 * var(--px)); line-height: calc(22 * var(--px)); }
 .bracket .tms[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }
 .bracket .from { padding-left: calc(12 * var(--px)); color: var(--b-mute); font-size: calc(24 * var(--px)); white-space: nowrap; }
+/* The yellow card an alliance carries, over the end of its row. */
+.bracket .row { position: relative; }
+.bracket .row .cd { --card: calc(36 * var(--px)); position: absolute; right: calc(-14 * var(--px)); top: calc(7 * var(--px)); z-index: 2; }
 .bracket .row[data-won] { background: var(--c); color: var(--b-paper); }
 .bracket .row[data-lost] { background: var(--b-gone); color: var(--b-gone-ink); }
 .bracket .row[data-lost] .no { background: var(--gone); }

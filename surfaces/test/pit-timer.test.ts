@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import type { Timing } from '../shared/clock.js';
 import type { MatchResult } from '../shared/model.js';
-import { PIT_NEXT, PIT_RANKS, lateTag, pitAlliances, pitListPages, pitNext, pitStrip, pitTurns, rankingsPages } from '../pit/pit-view.js';
+import { PIT_NEXT, PIT_RANKS, lateTag, noneLeft, pitAlliances, pitListPages, pitNext, pitStrip, pitTurns, rankingsPages } from '../pit/pit-view.js';
 import { stationView, timerView } from '../timer/timer-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -166,6 +166,25 @@ describe('the rankings and the alliances in the pit', () => {
     expect(out(null, series('lower', 3, 2, 2), series('finals', 1, 2, 1))).toEqual([false, false, true]);
     expect(out(1, series('lower', 3, 2, 2), series('finals', 1, 2, 1))).toEqual([false, true, true]);
     expect(pitAlliances(stateWith([]))).toEqual([]);
+    // A final that was a tie stays without a winner, also when the event is over.
+    const tied = { ...series('finals', 1, 2, null), status: 'tied' };
+    expect(out(null, tied, series('finals', 1, 2, 1))).toEqual([false, false, false]);
+    expect(out(1, series('lower', 3, 2, 2), tied, series('finals', 1, 2, 1), series('finals', 1, 2, 1))).toEqual([false, true, true]);
+  });
+
+  it('says NO MORE MATCHES only when nothing can follow', () => {
+    const q = (state: string, level = 'qualification') => stateWith([Object.assign(record(1, state, ['99901'], ['99902']), {})].map((r) => ({ ...r, match: { ...r.match, level } })));
+    expect(noneLeft(q('posted'))).toBe('QUALIFICATION DONE');
+    expect(noneLeft(q('running'))).toBe('LAST QUALIFICATION MATCH');
+    expect(noneLeft(q('posted', 'practice'))).toBe('PRACTICE DONE');
+    expect(noneLeft({ ...q('posted'), playoffs: { selection: { status: 'none' }, bracket: null, byMatch: {} } } as never)).toBe('QUALIFICATION DONE, PLAYOFFS NEXT');
+    expect(noneLeft(stateWith([]))).toBe('NO MORE MATCHES');
+    /** Match 1 is the final number `n` of these. */
+    const final = (state: string, n: number, ...winners: Array<number | null>) => noneLeft({ ...q(state, 'final'), playoffs: { bracket: { champion: null, series: winners.map((winner, i) => ({ seriesId: `F${i + 1}`, column: 'finals', winner, matchKeys: i === n - 1 ? ['demo:qm1'] : [] })) }, byMatch: {} } } as never);
+    expect(final('running', 1, null, null, null)).toBe('NEXT FINAL TO FOLLOW');
+    expect(final('running', 2, 1, null, null)).toBe('ONE MORE FINAL IF NEEDED');
+    expect(final('committed', 1, null, null)).toBe('ONE MORE FINAL IF NEEDED');
+    expect(final('posted', 1, 1, null, null)).toBe('NEXT MATCH TO FOLLOW');
   });
 });
 
@@ -206,7 +225,7 @@ describe('the field timer', () => {
     expect(v).toMatchObject({ state: 'waiting', title: 'UP NEXT', round: 'Q2', starts: { word: 'STARTS', time: 'T+7' }, bar: [], station: { label: 'BLUE 2', team: '99904', name: 'Demo Team 4' } });
     expect(timerView(waiting, season, T0)).toMatchObject({ station: null, plate: { clock: 'Q2', per: 'QUALIFICATION' } });
     expect(timerView(stateWith([]), season, T0).plate).toMatchObject({ clock: '', per: 'NO MATCH LOADED' });
-    expect(timerView(stateWith([record(1, 'posted', ['99901'], ['99902'])], { playoffs: { bracket: { series: [], champion: 1 }, byMatch: {} } as never }), season, T0).plate.per).toBe('ALL MATCHES PLAYED');
+    expect(timerView(stateWith([record(1, 'posted', ['99901'], ['99902'])], { playoffs: { bracket: { series: [], champion: 1 }, byMatch: {} } as never }), season, T0)).toMatchObject({ title: '', plate: { per: 'ALL MATCHES PLAYED' } });
   });
 
   it('shows no clock once the link is lost while a match runs, from three seconds on', () => {

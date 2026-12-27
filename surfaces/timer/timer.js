@@ -67,7 +67,8 @@ let toldOn = null;
 function showSound() {
   const state = cues.state;
   const up = performance.now() < buttonsUntil;
-  soundPrompt.classList.toggle('fs-hidden', state !== 'blocked');
+  // The clock of a running match stays alone: the call for a tap comes before and after it, or after a touch.
+  soundPrompt.classList.toggle('fs-hidden', state !== 'blocked' || (playing && !up));
   soundButton.classList.toggle('fs-hidden', state === 'blocked' || !(up || (state === 'off' && !playing)));
   soundButton.setAttribute('aria-pressed', String(state === 'on'));
   setText(soundButton, state === 'on' ? TIMER_WORDS.soundOn : TIMER_WORDS.soundOff);

@@ -43,6 +43,7 @@ describe.each([...formats])('the bracket board: %s', (_, format) => {
 });
 
 describe('the bracket as it is played', () => {
+  const firstFinal = [...formats.values()].find((f) => f.id === 'double-8')!.matches.find((m: any) => bracketColumn([...formats.values()].find((f) => f.id === 'double-8'), m.id) === 'finals').id;
   const format = [...formats.values()].find((f) => f.id === 'double-4' && f.matches.length === 7);
 
   it('says which match a side waits for, and marks a played match', () => {
@@ -53,6 +54,28 @@ describe('the bracket as it is played', () => {
     expect(box('M3').red.from).toMatch(/^LOSER M/);
     expect(lines.filter((l) => l.tone === 'won')).toHaveLength(1);
     expect(cup).not.toBeNull();
+  });
+
+  it('marks the yellow card an alliance carries in the matches it still plays, never in a match that is over', () => {
+    const s = state(format, (x) => (x.seriesId === 'M1' ? { winner: 1, status: 'decided', scores: { red: 9, blue: 5 } } : x.seriesId === 'M4' ? { red: 1 } : {}));
+    s.cards = { teams: {}, alliances: { 1: 'yellow' } };
+    const box = (id: string) => bracketBoard(s).boxes.find((b) => b.id === id)!;
+    expect(box('M1').red.card).toBe(false);
+    expect([box('M4').red.card, box('M4').blue.card, box('M2').red.card]).toEqual([true, false, false]);
+  });
+
+  it('keeps the score of the finals already played apart from the final still to play', () => {
+    const finals = (list: object[]) => {
+      let n = 0;
+      return bracketBoard(state(format, (s) => (s.column === 'finals' ? { short: `F${n + 1}`, red: 1, blue: 2, ...list[n++] } : {}))).boxes.at(-1)!;
+    };
+    const f1 = { winner: 2, status: 'decided', scores: { red: 3, blue: 10 }, matchKeys: ['f1'] };
+    expect(finals([f1, { status: 'scheduled', matchKeys: ['f2'] }])).toMatchObject({ more: 'FINAL 2', note: '', scores: [{ name: 'F1', red: 3, blue: 10 }] });
+    expect(finals([{ status: 'scheduled' }])).toMatchObject({ more: '', scores: [] });
+    // First to two wins, after a tie.
+    const frc = [...formats.values()].find((f) => f.id === 'double-8')!;
+    const tie = bracketBoard(state(frc, (s) => (s.column === 'finals' ? { red: 1, blue: 2, status: s.seriesId === firstFinal ? 'tied' : 'scheduled' } : {}))).boxes.at(-1)!;
+    expect(tie).toMatchObject({ more: 'FINAL 2', note: '1 TIE', scores: [{ name: 'FINALS', red: 0, blue: 0, winner: null }] });
   });
 
   it('names the champion only once the core has one', () => {

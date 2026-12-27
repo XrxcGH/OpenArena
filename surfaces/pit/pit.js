@@ -13,7 +13,7 @@
  * swaps the sides, `dwell=<seconds>` sets how long each page of rankings or pits stays up.
  */
 
-import { boardCredit, cardMark, ink, leftToRight, lineCells, outBox, renderBar, renderHead, renderPlate, same, scoreText, sideName } from '../shared/board.js';
+import { boardCredit, ink, leftToRight, lineCells, outBox, renderBar, renderHead, renderPlate, same, scoreText, sideName, teamNumber } from '../shared/board.js';
 import { finalsLine } from '../shared/board-view.js';
 import { bracketBoard } from '../shared/bracket-view.js';
 import { creditOn, h, setText, shortClock, syncCredit } from '../shared/dom.js';
@@ -23,7 +23,7 @@ import { idlePlan, showReconnecting } from '../shared/model.js';
 import { PIT_WORDS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator } from '../shared/views.js';
-import { PIT_LIST_COLUMNS, PIT_LIST_ROWS, lateTag, pitAlliances, pitListPages, pitNext, pitStrip, pitTurns, rankingsPages } from './pit-view.js';
+import { PIT_LIST_COLUMNS, PIT_LIST_ROWS, lateTag, pitAlliances, noneLeft, pitListPages, pitNext, pitStrip, pitTurns, rankingsPages } from './pit-view.js';
 
 /** Seconds each page of rankings or pits stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
 const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
@@ -41,7 +41,10 @@ function render(ctx) {
   const credit = creditOn(state, params);
   syncCredit(byId('credit'), credit, boardCredit);
 
-  const opts = { timing: season.pack, stopped: ctx.stopped, labels, lost: showReconnecting(ctx), clockText: shortClock };
+  const lost = showReconnecting(ctx);
+  // What this screen shows may be old: it goes grey, and no longer says ON TIME.
+  byId('venue').toggleAttribute('data-stale', lost);
+  const opts = { timing: season.pack, stopped: ctx.stopped, labels, lost, clockText: shortClock };
   const strip = pitStrip(state, now, opts);
   const next = pitNext(state, now, opts);
   const alliances = pitAlliances(state);
@@ -65,7 +68,7 @@ function render(ctx) {
   byId('back').dataset.back = list ? 'hall' : 'field';
   byId('now-view').classList.toggle('fs-hidden', Boolean(list));
   byId('list-view').classList.toggle('fs-hidden', !list);
-  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: list ? 'PIT LIST' : 'PIT', round: list?.area.toUpperCase(), tag: list ? null : lateTag(next.late, Boolean(state.alerts.statusCard)), event: state.event?.name });
+  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: list ? 'PIT LIST' : 'PIT', round: list?.area.toUpperCase(), tag: list || lost ? null : lateTag(next.late, Boolean(state.alerts.statusCard)), event: state.event?.name });
   setText(byId('wall'), shortClock(now));
 
   if (list) {
@@ -76,7 +79,7 @@ function render(ctx) {
   }
   const page = Number(turn.split(' ')[0]);
   renderStrip(byId('strip'), strip);
-  renderNext(byId('next'), next, labels, champion);
+  renderNext(byId('next'), next, labels, champion, noneLeft(state));
   if (alliances.length) renderAlliances(byId('ranks'), alliances);
   else renderRanks(byId('ranks'), ranks?.pages[page] ?? [], [ranks?.asOf ?? '', (ranks?.pages.length ?? 0) > 1 ? `${page + 1} OF ${ranks?.pages.length}` : '']);
   const live = strip.kind === 'field' ? strip : null;
@@ -98,13 +101,15 @@ function renderStrip(el, strip) {
   }
   const order = leftToRight(strip.sides);
   if (!same(el, [strip.kind, strip.small, strip.code, order])) {
+    // The label of a card reaches over a wide score. Then both scores step down, so they stay level.
+    const low = order.some((s) => s.given && (s.score ?? 0) > (s.teams.length > 2 ? 99 : 999));
     el.replaceChildren(
       h('div', { class: 'm', 'data-long': strip.code.length > 3, 'data-word': strip.code.length > 5 }, h('small', {}, strip.small), ink(strip.code)),
       ...order.map((side, i) => {
         // A posted score takes the room of a team that sat out.
         const out = side.out && side.score === null ? outBox(side.out, 'SITS OUT') : null;
-        const numbers = side.teams.map((t) => h('span', { class: 'tn' }, t.number, t.card === 'yellow' ? cardMark(t.card) : null));
-        const score = side.score === null ? null : h('span', { class: 'n pts', 'data-long': side.score > 999 && (side.teams.length > 2 || side.given) }, String(side.score));
+        const numbers = side.teams.map((t) => teamNumber(t.number, t.card));
+        const score = side.score === null ? null : h('span', { class: 'n pts', 'data-long': side.score > 999 && (side.teams.length > 2 || side.given), 'data-low': low }, String(side.score));
         const words = h('div', { class: 'who' }, sideName(side), h('div', { class: 'tm n', 'data-count': String(numbers.length + (out ? 1 : 0)) }, ...(i && out ? [out] : []), ...numbers, ...(!i && out ? [out] : [])));
         return h('div', { class: 'h', 'data-side': side.id, 'data-at': i ? 'right' : 'left' }, ...(i && score ? [score, words] : [words, score]));
       }),
@@ -121,9 +126,10 @@ function renderStrip(el, strip) {
  * @param {ReturnType<typeof pitNext>} next
  * @param {import('../shared/model.js').SideLabel[]} labels
  * @param {{ alliance: number, teams: string[], finals: ReturnType<typeof finalsLine> } | null} champion
+ * @param {string} none The words when no match is listed.
  */
-function renderNext(el, { rows, about }, labels, champion) {
-  if (same(el, [rows, about, labels, champion])) return;
+function renderNext(el, { rows, about }, labels, champion, none) {
+  if (same(el, [rows, about, labels, champion, none])) return;
   el.toggleAttribute('data-late', about);
   const heads = leftToRight(rows[0]?.sides.map((s) => s.id) ?? []);
   el.replaceChildren(
@@ -142,7 +148,7 @@ function renderNext(el, { rows, about }, labels, champion) {
       ? []
       : champion
         ? [h('div', { class: 'none-left won' }, h('b', {}, icon('cup'), 'CHAMPIONS'), h('div', { class: 'n' }, h('span', { class: 'an' }, String(champion.alliance)), ...champion.teams.map((t) => h('span', {}, t))), champion.finals ? h('small', {}, ...scoreText(`${champion.finals.word} ${champion.finals.score}`)) : null)]
-        : [h('p', { class: 'none-left' }, 'NO MORE MATCHES')]),
+        : [h('p', { class: 'none-left' }, none)]),
   );
 }
 

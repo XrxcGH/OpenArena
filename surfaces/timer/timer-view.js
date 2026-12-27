@@ -117,7 +117,7 @@ export function timerView(state, season, nowMs, opts = {}) {
     return {
       state: 'waiting',
       record: null,
-      title: 'UP NEXT',
+      title: up ? 'UP NEXT' : '',
       round: up ? codeOf(up.record.match) : '',
       tag: '',
       field: fieldTag(state, fieldId ?? up?.record.match.fieldId ?? ''),

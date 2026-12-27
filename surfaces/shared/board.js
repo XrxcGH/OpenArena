@@ -61,6 +61,16 @@ export function cardMark(color) {
   return h('i', { class: 'cd', 'data-card': color, role: 'img', 'aria-label': `${color} card` }, h('b', {}, color === 'yellow' ? 'Y' : 'R'));
 }
 
+/**
+ * A team number with its card. In FTC the number itself stands on yellow (game manual section 10), in FRC a card stands beside it.
+ * @param {string} number
+ * @param {'yellow' | 'red' | null} card
+ */
+export function teamNumber(number, card) {
+  const ground = card === 'yellow' && document.documentElement.dataset.program === 'ftc';
+  return h('span', { class: 'tn', 'data-yellow': ground, 'aria-label': ground ? `${number}, yellow card` : undefined }, number, card && !ground ? cardMark(card) : null);
+}
+
 /** A card from this match, in words. @param {'yellow' | 'red'} color */
 export function cardWord(color) {
   return h('i', { class: 'cw', 'data-card': color }, `${color.toUpperCase()} CARD`);
@@ -163,7 +173,7 @@ export function outBox(team, word) {
 }
 
 /** @param {BoardTeam} t */
-const teamNo = (t) => h('span', { class: 'tn' }, t.number, t.card ? cardMark(t.card) : null);
+const teamNo = (t) => teamNumber(t.number, t.card);
 
 /**
  * The two alliance halves of a live match, left to right.
@@ -206,12 +216,13 @@ export function renderAlarm(el, which, second = '') {
 
 /**
  * A match's teams in one slanted or square bar: the alliance number in the
- * playoffs, then the team numbers, or the words for a side not known yet.
- * @param {{ alliance: number | null, teams: string[], from?: string }} side
+ * playoffs, then the team numbers, each with the card it carries, or the words
+ * for a side not known yet.
+ * @param {{ alliance: number | null, teams: string[], from?: string, card?: 'yellow' | 'red' | null, cards?: string[] }} side `card` is the alliance's, `cards` are the teams with a yellow one.
  */
 export function lineCells(side) {
   if (!side.teams.length) return [h('span', { class: 'q' }, side.from ?? '')];
-  return [side.alliance === null ? null : h('span', { class: 'an' }, String(side.alliance)), h('span', { class: 'tts', 'data-count': String(side.teams.length) }, ...side.teams.map((t) => h('span', {}, t)))].filter((x) => x !== null);
+  return [side.alliance === null ? null : h('span', { class: 'an' }, String(side.alliance), side.card ? cardMark(side.card) : null), h('span', { class: 'tts', 'data-count': String(side.teams.length) }, ...side.teams.map((t) => (side.cards?.includes(t) ? teamNumber(t, 'yellow') : h('span', {}, t))))].filter((x) => x !== null);
 }
 
 const MARK = 'http://www.w3.org/2000/svg';
