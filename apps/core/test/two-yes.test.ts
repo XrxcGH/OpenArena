@@ -388,6 +388,18 @@ describe('counting the ranking again', () => {
     expect(e.state.event.settings!.eventTier).toBe('districtChampionship');
   }, 60_000);
 
+  it('takes a yes back when a new result moves other teams than the ones that were read', async () => {
+    const back = { kind: 'recount', change: { key: 'event.tier', value: 'standard' }, reason: 'It was right before' };
+    const moves = async () => ok(await e.on('desk').get('/api/recount')).choices.find((c: { value: unknown }) => c.value === 'standard').moves;
+    const read = await moves();
+    ok(await lead(e.on('desk'), back));
+    const q = (await pending())!;
+    await play(order.at(-1)!, { 's.red.teleopFuel': 150 }, { 's.blue.teleopFuel': 160 });
+    expect(await moves()).not.toEqual(read);
+    expect(await pending()).toBeUndefined();
+    no(await headTap(e.on('head'), q), 'changed');
+    expect(e.state.event.settings!.eventTier).toBe('districtChampionship');
+  }, 60_000);
   it('keeps the first PIN of an event with the desk: the head referee types an own one there, and it counts', async () => {
     const plain = new Event('first-pin');
     await plain.setUp('frc', 'frc-2026-rebuilt', 8, 6);

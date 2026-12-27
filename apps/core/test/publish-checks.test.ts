@@ -186,9 +186,8 @@ describe('what stops a schedule on its way out', () => {
     const asked = await move();
     expect([asked.status, asked.body.ask]).toEqual([409, 'keepTimes']);
     expect(asked.body.says).toBe(`${draft.matches.length} published matches are on 2027-03-13, outside the new dates. They keep their times.`);
-    // Dates that still hold every match are asked about too. Other settings go through.
-    const longer = await admin.post('/api/event/settings', { settings: { endDate: '2027-03-15' } });
-    expect([longer.status, longer.body.ask, longer.body.says]).toEqual([409, 'keepTimes', `All ${draft.matches.length} published matches keep their dates and times.`]);
+    // Dates that still hold every match change nothing for them, so nobody is asked.
+    expect((await admin.post('/api/event/settings', { settings: { endDate: '2027-03-15' } })).status).toBe(200);
     expect((await admin.post('/api/event/settings', { settings: { hostName: 'Fixture host' } })).status).toBe(200);
     expect((await move({ keepTimes: true })).status).toBe(200);
     expect((await move({ startDate: '2027-03-13', endDate: '2027-03-14', keepTimes: true })).status).toBe(200);

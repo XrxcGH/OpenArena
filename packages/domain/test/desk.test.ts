@@ -105,6 +105,10 @@ describe('team CSV', () => {
     // Nothing behind the name, all the commas, one space after each of them, or quotes: these are sure.
     for (const line of ['99901,Gears', '99901,Gears,,,', '99901,Gears,,Denver,', '99901, Gears, G, Denver,', '99901, "Smith, Jones and Co", Smith, Denver,']) expect(read(`${head}\n${line}`).problems, line).toEqual([]);
     expect(read('number;displayName;city\n99901;Smith; Jones').problems).toEqual([]);
+    // A program that leaves the last empty columns out does so in most lines. One value more is a cut name again.
+    const short = `${head}\n99902,Gears,G,Denver\n99903,Bolts,B,Austin\n99904,Cogs,C,Salem`;
+    expect(read(short)).toMatchObject({ problems: [], teams: [{ city: 'Denver' }, { city: 'Austin' }, { city: 'Salem' }] });
+    expect(read(`${short}\n99901,Smith,Jones and Co`).problems).toHaveLength(1);
   });
   it('reads semicolons, tabs, and column names in any letters', () => {
     for (const csv of ['number;displayName\n99901;A, B', 'Number\tDisplay Name\n99901\tA, B', 'sep=;\nNUMBER;displayname\n99901;"A, B"']) expect(read(csv)).toMatchObject({ problems: [], teams: [{ number: '99901', displayName: 'A, B' }], columns: ['number', 'displayName'] });
