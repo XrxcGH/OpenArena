@@ -358,7 +358,30 @@ describe('emergency banner', () => {
     await raise('f', { instead: ['e'], kind: 'shelter' });
     await raise('e');
     expect(core.state().alerts.emergency?.kind).toBe('shelter');
+    // Taking a change back leaves the banner that was up before it, with no moment without one.
+    const clears = () => core.log.events.filter((e) => e.type === 'emergency.cleared').length;
+    const cleared = clears();
+    await raise('g', { kind: 'hold' });
+    await raise('h', { kind: 'medical', instead: ['g'] });
+    expect((await call('/api/emergency/raise', { takeBack: ['h', 'g'] })).json).toMatchObject({ ok: true, up: true });
+    expect(core.state().alerts.emergency?.kind).toBe('shelter');
+    expect(clears()).toBe(cleared);
     await call('/api/emergency/clear', { confirm: true });
+  });
+  it('knows a banner that was sent before a restart', async () => {
+    const send = (body: object) => call('/api/emergency/raise', body);
+    const evacuate = { kind: 'evacuate', confirm: true };
+    await send({ ...evacuate, press: 'before-1' });
+    await core.close();
+    core = await startCore(config());
+    expect((await send({ takeBack: ['before-1'] })).json).toMatchObject({ ok: true, up: false });
+    expect(core.state().alerts.emergency).toBeNull();
+    await send({ ...evacuate, press: 'before-2' });
+    await core.close();
+    core = await startCore(config());
+    await call('/api/emergency/clear', { confirm: true });
+    expect((await send({ ...evacuate, press: 'before-2' })).json).toMatchObject({ ok: true, over: true });
+    expect(core.state().alerts.emergency).toBeNull();
   });
   it('needs a confirm, then latches on every surface until cleared', async () => {
     expect((await call('/api/emergency/raise', { kind: 'hold' })).status).toBe(400);

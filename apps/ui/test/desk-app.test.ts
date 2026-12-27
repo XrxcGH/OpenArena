@@ -450,6 +450,11 @@ describe.skipIf(!browser)('the desk window', () => {
     expect((await raises()).map((b) => b.press)).toEqual([first.press]);
     await open(given('running'));
     expect(await raises()).toEqual([]);
+    // A window that comes back much later, such as a tab the browser restored, never raises it by surprise.
+    await page.run("sessionStorage.setItem('openarena.banner', JSON.stringify({ kind: 'evacuate', message: 'Leave now.', id: 'old', instead: [], back: false, at: Date.now() - 3_600_000 }))");
+    await open(given('running'));
+    await until("document.body.innerText.includes('was never confirmed')");
+    expect(await raises()).toEqual([]);
   });
 
   it('changes a banner that is up in one step, never with a clear', { timeout: 60_000 }, async () => {
@@ -471,6 +476,47 @@ describe.skipIf(!browser)('the desk window', () => {
     await wait(700);
     await press('Yes, clear it');
     await until("window.posts.some((x) => x.path === '/api/emergency/clear')");
+  });
+
+  it('never says that a banner is up while the core does not answer', { timeout: 60_000 }, async () => {
+    const g = given('running');
+    g.state.alerts.emergency = raised as never;
+    await open(g);
+    await press('Emergency');
+    await until("document.querySelector('[role=dialog]').innerText.includes('Up now:')");
+    await page.run('window.given.hang = true');
+    await until("document.querySelector('.standby')?.checkVisibility()");
+    // Another desk may have cleared it since. A new one still goes out from here.
+    expect(await page.run("document.querySelector('[role=dialog]').getAttribute('aria-label')")).toBe('Raise the emergency banner');
+    expect(await page.run("document.querySelector('[role=dialog]').innerText")).not.toContain('Up now:');
+    await press('Raise banner');
+    await until("document.body.innerText.includes('Tell people by voice now.')");
+    expect(await raises()).toHaveLength(1);
+    await wait(700);
+    await press('Take it back');
+    await page.run('window.given.hang = false');
+    await until("document.body.innerText.includes('taken back.')");
+  });
+
+  it('never moves the window sideways with a match on the field, at 800 and 1024', { timeout: 60_000 }, async () => {
+    await open(given('running'));
+    for (const width of [800, 1024]) {
+      await page.resize({ width, height: 768 });
+      await wait(500);
+      expect(await page.run('(() => { scrollTo(99, 0); return scrollX; })()'), String(width)).toBe(0);
+    }
+    await page.resize(SIZE);
+  });
+
+  it('shows every kind of device to set up at 800', { timeout: 60_000 }, async () => {
+    const g = given('loaded');
+    Object.assign(g.desk.lan, { endpoints: [{ url: 'https://10.0.0.5:8911/', address: '10.0.0.5', port: 8911, label: 'Event', category: 'production', listening: true }], tls: { serverFingerprint: 'AA:BB', caFingerprint: 'CC:DD', createdAt: null, expiresAt: null } });
+    await open(g, 'Displays', "document.querySelector('.device-steps .tabs')");
+    await page.resize({ width: 800, height: 768 });
+    await wait(500);
+    const [needs, has] = await page.run<[number, number]>("(() => { const t = document.querySelector('.device-steps .tabs'); return [t.scrollWidth, t.clientWidth]; })()");
+    expect(needs).toBeLessThanOrEqual(has);
+    await page.resize(SIZE);
   });
 
   it('takes a quick press on Raise banner, and never the second half of a double tap', { timeout: 60_000 }, async () => {
@@ -523,15 +569,17 @@ describe.skipIf(!browser)('the desk window', () => {
     expect(await page.run("document.querySelector('.page').innerText")).toContain('Each asks for an Official sign-in');
   });
 
-  it('Emergency stays when the keys help or the hold dialog fails', { timeout: 90_000 }, async () => {
+  it('Emergency stays when the keys help, the hold dialog, or the abort question fails', { timeout: 90_000 }, async () => {
     const key = (k: string, code: string) => page.run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', code: '${code}', shiftKey: true, bubbles: true }))`);
     const break_ = (test: string) => page.run(`(() => { const map = Array.prototype.map; Array.prototype.map = function (...a) { if (${test}) throw new Error('this dialog failed'); return map.apply(this, a); }; })()`);
     const cases: Array<[string, () => Promise<unknown>]> = [
       ["this[0]?.key && this.some((r) => r?.key === 'Shift+A')", () => key('?', 'Slash')],
       ["this.length === 3 && this.includes('safety')", () => press('Event is held')],
+      // It measures its answers against the last press.
+      ["this[0]?.closest?.('.modal') && this.some((b) => b.textContent === 'Abort match')", async () => (await page.mouse(400, 400, 1), key('A', 'KeyA'))],
     ];
     for (const [test, openIt] of cases) {
-      const g = given('loaded');
+      const g = given(test.includes('Abort') ? 'running' : 'loaded');
       if (test.includes('safety')) g.state.hold = { heldBy: 'desk', reason: null, at: new Date().toISOString() } as never;
       await open(g);
       await break_(test);
@@ -597,7 +645,7 @@ describe.skipIf(!browser)('the desk window', () => {
     g.replies['/api/recount'] = { ok: true, waits: null, choices: [], alliances: null, behind: true } as never;
     await open(g, 'Results and rankings', named('Save the ranking'));
     // The answer takes the button away, and the next question moves up to where it stood.
-    await page.run(`(() => { const told = (n) => { window.given.state = { ...window.given.state, scoring: { ...window.given.state.scoring, recounts: [{ ...window.given.state.scoring.recounts[0], told: n }] } }; }; window.after = { '/api/recount/finish': () => { window.given.replies['/api/recount'] = { ...window.given.replies['/api/recount'], behind: false }; }, '/api/recount/told': () => told(true) }; })()`);
+    await page.run(`(() => { const told = (n) => { window.given.state = { ...window.given.state, scoring: { ...window.given.state.scoring, recounts: [{ ...window.given.state.scoring.recounts[0], told: n }] } }; }; window.after = { '/api/recount/finish': () => { window.given.replies['/api/recount'] = { ...window.given.replies['/api/recount'], behind: false }; }, '/api/recount/told': () => setTimeout(() => told(true), 400) }; })()`);
     const p = await page.run<{ x: number; y: number }>(`(() => { const e = ${named('Save the ranking')}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + 20, y: r.top + r.height / 2 }; })()`);
     await page.mouse(p.x, p.y, 1);
     await until(`!(${named('Save the ranking')})`);
@@ -609,6 +657,7 @@ describe.skipIf(!browser)('the desk window', () => {
     await wait(300);
     expect((await posts()).map((x) => x.path)).toEqual(['/api/recount/finish']);
     await wait(500);
+    // The answer is here before the page shows what it changed.
     await twice(named('Show it on the screens'), 90);
     expect((await posts()).slice(1).map((x) => [x.path, x.body.screens])).toEqual([['/api/recount/told', true]]);
   });

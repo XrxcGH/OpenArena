@@ -5,7 +5,7 @@
  * banner back: the core then refuses each copy that was still on its way.
  */
 
-import type { EmergencyKind } from '@openarena/domain';
+import { EMERGENCY_LABELS, type EmergencyKind } from '@openarena/domain';
 import { SEND_TIMEOUT_MS } from '../../../desktop/src/stopLoop.js';
 import { LINK_MS, deskShut, endAfter } from './link.js';
 import { withSignIn } from './signInAsk.js';
@@ -14,6 +14,8 @@ import { createStore } from './store.js';
 const RETRY_MS = 500;
 /** Kept for this window: a core that starts again loads the page again. */
 const KEPT = 'openarena.banner';
+/** A window that was gone for longer does not go on by itself: people may not want the banner any more. */
+const KEPT_MS = 10 * 60_000;
 
 export interface Banner {
   kind: EmergencyKind;
@@ -34,7 +36,7 @@ let last: { what: Sending; end: AbortController } | null = null;
 
 function keep(what: Sending | null): void {
   try {
-    if (what) sessionStorage.setItem(KEPT, JSON.stringify(what));
+    if (what) sessionStorage.setItem(KEPT, JSON.stringify({ ...what, at: Date.now() }));
     else sessionStorage.removeItem(KEPT);
   } catch {
     // It lasts until the page loads again.
@@ -46,7 +48,6 @@ async function send(what: Sending, onWaiting: () => void = () => {}): Promise<Ba
   last?.end.abort();
   const end = new AbortController();
   last = { what, end };
-  keep(what);
   // The bar never goes on speaking of the one before.
   if (bannerWaiting.get()) bannerWaiting.set(what);
   const wait = () => {
@@ -58,6 +59,7 @@ async function send(what: Sending, onWaiting: () => void = () => {}): Promise<Ba
   const untilAnswered = async () => {
     const timer = setTimeout(wait, SEND_TIMEOUT_MS);
     while (!end.signal.aborted) {
+      keep(what);
       try {
         const res = await fetch('/api/emergency/raise', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body, signal: endAfter(LINK_MS, end.signal) });
         const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -98,13 +100,18 @@ export async function takeBannerBack(): Promise<BannerAnswer | null> {
 
 /** Goes on with what this window was sending when its page was loaded again. */
 export async function resumeBanner(): Promise<BannerAnswer | null> {
-  let kept: Sending | null = null;
+  let kept: (Sending & { at?: number }) | null = null;
   try {
-    kept = JSON.parse(sessionStorage.getItem(KEPT) ?? 'null') as Sending | null;
+    kept = JSON.parse(sessionStorage.getItem(KEPT) ?? 'null') as (Sending & { at?: number }) | null;
   } catch {
     // Nothing was kept.
   }
   if (!kept || last) return null;
-  bannerWaiting.set(kept);
-  return send(kept);
+  const { at = 0, ...what } = kept;
+  if (!what.back && Date.now() - at > KEPT_MS) {
+    keep(null);
+    return { ok: false, says: `The ${EMERGENCY_LABELS[what.kind]} banner this window sent earlier was never confirmed. Raise it again if it is still needed.` };
+  }
+  bannerWaiting.set(what);
+  return send(what);
 }

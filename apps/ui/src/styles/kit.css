@@ -393,6 +393,11 @@ a:hover {
   max-width: var(--page-max, 1080px);
   margin-inline: auto;
 }
+/* As wide as the page it would stand past its edge, and the window would move sideways. */
+.page:not(.fill) > .sr-only {
+  width: 1px;
+  margin-inline: -1px;
+}
 /* <main class="page"> takes the focus only programmatically (tabIndex -1), as the fallback when the control that
    had it goes away; it is not a control, so it shows no ring. */
 .page:focus,
@@ -1329,6 +1334,7 @@ input[type='range']:focus-visible {
    ==================================================================================================== */
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
   width: fit-content;
