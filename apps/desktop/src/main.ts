@@ -279,7 +279,9 @@ async function askEndSimulation(): Promise<void> {
     message: 'End the simulation?',
     detail: 'Its windows close, and the made-up event is deleted. Your real events stay as they are.',
   });
-  if (!question.signal.aborted && r.response === 1) await simulation.end();
+  if (question.signal.aborted) return;
+  endQuestion = null;
+  if (r.response === 1) await simulation.end();
 }
 
 /** The programs the simulator has, as the page offers them. */
@@ -662,6 +664,8 @@ function openSimulationWindow(url: string): void {
     e.preventDefault();
     void askEndSimulation();
   });
+  // Gone without the question, such as closed by its own page. Nothing runs without its control window.
+  w.on('closed', () => void simulation.end());
 }
 
 interface AppWindow {

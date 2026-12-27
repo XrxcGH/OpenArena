@@ -264,6 +264,13 @@ it('asks in a window of its own before the control window closes, and then ends 
   expect(real().sent).toEqual([]);
 });
 
+it('never runs on without its control window', async () => {
+  const control = await simulate();
+  control.emit('closed');
+  await turn();
+  expect(fake.procs[SIM]!.sent.at(-1)).toEqual({ t: 'remove' });
+});
+
 it('ends when a real event opens', async () => {
   const control = await simulate();
   // The core asks for the restart that opens the event.
