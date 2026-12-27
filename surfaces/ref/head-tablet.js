@@ -483,8 +483,9 @@ export function startHead(app, o) {
       const total = withCount();
       middle = [
         h('section', { class: 'tl2', style: `--top:${at}px` }, ...m().sides.map((/** @type {any} */ s) => {
-          const t = total[s.id] ?? { minor: 0, major: 0 };
-          return h('div', { class: tone(s.id) }, h('h2', { class: 'num' }, h('span', {}, `FOULS BY ${s.id.toUpperCase()}`), h('span', { class: 'gv' }, `+${t.minor * m().points.minor + t.major * m().points.major} ${other(s.id).toUpperCase()}`)), ...(/** @type {const} */ (['minor', 'major'])).map((k) => h('div', { class: 'k4' }, h('span', { class: 'lab' }, k.toUpperCase()), repeats(named('One less', btn('gh', busy || t[k] < 1 ? null : () => void setTotal(s.id, k, t[k] - 1, t[k]), icon('minus'))), `${s.id} ${k} -1`), h('b', { class: 'num' }, String(t[k])), repeats(named('One more', btn('act', busy ? null : () => void setTotal(s.id, k, t[k] + 1, t[k]), icon('plus'))), `${s.id} ${k} +1`))));
+          const t = { minor: (total[s.id]?.minor ?? 0) + onWay(s.id, 'minor'), major: (total[s.id]?.major ?? 0) + onWay(s.id, 'major') };
+          const no = busy && busy !== 'total';
+          return h('div', { class: tone(s.id) }, h('h2', { class: 'num' }, h('span', {}, `FOULS BY ${s.id.toUpperCase()}`), h('span', { class: 'gv' }, `+${t.minor * m().points.minor + t.major * m().points.major} ${other(s.id).toUpperCase()}`)), ...(/** @type {const} */ (['minor', 'major'])).map((k) => h('div', { class: 'k4' }, h('span', { class: 'lab' }, k.toUpperCase()), repeats(named('One less', btn('gh', no || t[k] < 1 ? null : () => void addTotal(s.id, k, -1), icon('minus'))), `${s.id} ${k} -1`), h('b', { class: 'num' }, String(t[k])), repeats(named('One more', btn('act', no ? null : () => void addTotal(s.id, k, 1), icon('plus'))), `${s.id} ${k} +1`))));
         })),
       ];
     } else if (none && !inside.length) {
@@ -524,13 +525,37 @@ export function startHead(app, o) {
           c.count && !c.count.agrees ? note('warn', 'COUNTS DIFFER', 'bad') : null,
           blocks.length > 2 ? null : redCards(),
         ],
-        [free && !busy ? btn('go', submit, icon('send'), 'SUBMIT TO DESK') : locked(busy === 'submit' ? 'SENDING' : 'SUBMIT TO DESK')],
+        [free && !busy && !taps.length ? btn('go', submit, icon('send'), 'SUBMIT TO DESK') : locked(busy === 'submit' ? 'SENDING' : 'SUBMIT TO DESK')],
       ),
     ];
   };
-  const withCount = () => crew().count?.total ?? {};
-  /** @param {string} s @param {'minor' | 'major'} kind @param {number} value @param {number} saw */
-  const setTotal = (s, kind, value, saw) => act('total', '/api/foul/total', { matchKey: key(), startedAt: m().startedAt, side: s, kind, value, saw });
+  const withCount = () => crew()?.count?.total ?? {};
+  /** The taps on the totals that the core does not have yet. A tap never waits for the one before it. @type {Array<{ run: string, side: string, kind: 'minor' | 'major', by: number }>} */
+  let taps = [];
+  const runNow = () => `${key()}|${m()?.startedAt ?? ''}`;
+  const onWay = (/** @type {string} */ s, /** @type {string} */ kind) => taps.filter((t) => t.run === runNow() && t.side === s && t.kind === kind).reduce((n, t) => n + t.by, 0);
+  let counting = false;
+  /** @param {string} s @param {'minor' | 'major'} kind @param {number} by */
+  const addTotal = async (s, kind, by) => {
+    taps.push({ run: runNow(), side: s, kind, by });
+    redraw();
+    if (counting) return;
+    counting = true;
+    while (taps[0]) {
+      const { side, kind: k } = taps[0];
+      const sent = taps.filter((t) => t.side === side && t.kind === k);
+      const rest = () => { taps = taps.filter((t) => !sent.includes(t)); };
+      const sum = onWay(side, k);
+      const saw = withCount()[side]?.[k] ?? 0;
+      const value = Math.max(0, saw + sum);
+      if (sum === 0) rest();
+      else if (busy) await new Promise((done) => setTimeout(done, 50));
+      // One the core refuses takes the taps after it along: they were made on a number that is wrong.
+      else if (!(await act('total', '/api/foul/total', { matchKey: key(), startedAt: m().startedAt, side, kind: k, value, saw }, () => { Object.assign(withCount()[side] ?? {}, { [k]: value }); rest(); }))) taps = [];
+    }
+    counting = false;
+    redraw();
+  };
   const submit = () => void act('submit', '/api/review/submit', { matchKey: key(), fingerprint: crew().submit.fingerprint, allSeen: true });
 
   const donePage = (/** @type {'sent' | 'posted' | 'practice'} */ p) => {
@@ -741,7 +766,7 @@ export function startHead(app, o) {
       name: `${p}|${key()}|${m()?.state === 'aborted'}`,
       box: ui.box ? `${ui.box.kind}${ui.box.id ?? ''}` : '',
       cls: p === 'match' ? `${st ? 'al' : ''}${offline ? ' old' : ''}` : '',
-      key: [{ ...c, head: null, people: c?.people.map((/** @type {any} */ x) => ({ ...x, waitingSec: x.vote === 'waiting' ? x.waitingSec : 0 })) }, rv?.view && p === 'review' ? [rv.view.flat, rv.view.differences, rv.view.lostUnset, rv.view.sentFinal, rv.view.lost, rv.stations.map((/** @type {any} */ s) => [s.stationId, s.lastSeenMsAgo === null || s.lastSeenMsAgo > LOST_MS])] : null, crewPage?.fields?.map((/** @type {any} */ f) => [f.now, f.next, f.rotation, f.closed]), offline, busy, pubOf()?.state, pubOf()?.goalFirst, ui, calls.calls.map((x) => [x.body, x.sentAt === undefined]), refused, now?.periodId, now?.phase, Boolean(o.season()?.pack)],
+      key: [{ ...c, head: null, people: c?.people.map((/** @type {any} */ x) => ({ ...x, waitingSec: x.vote === 'waiting' ? x.waitingSec : 0 })) }, rv?.view && p === 'review' ? [rv.view.flat, rv.view.differences, rv.view.lostUnset, rv.view.sentFinal, rv.view.lost, rv.stations.map((/** @type {any} */ s) => [s.stationId, s.lastSeenMsAgo === null || s.lastSeenMsAgo > LOST_MS])] : null, crewPage?.fields?.map((/** @type {any} */ f) => [f.now, f.next, f.rotation, f.closed]), offline, busy, taps, pubOf()?.state, pubOf()?.goalFirst, ui, calls.calls.map((x) => [x.body, x.sentAt === undefined]), refused, now?.periodId, now?.phase, Boolean(o.season()?.pack)],
       body: () => [
         ...(p === 'idle' ? idlePage() : p === 'match' ? matchPage() : p === 'review' ? reviewPage() : p === 'replay' ? [top(), h('section', { class: 'said nt' }, icon('redo'), h('div', { class: 'num' }, 'REPLAY'), h('p', {}, `${m().short} starts again from zero.`)), foot([], [locked('WAIT', 'FOR THE FIELD')])] : donePage(p)),
         refused ? toast({ bad: true, text: `Not saved: ${refused.call.says}. ${refused.says}`, close: () => calls.read() }) : ui.line ? toast({ ...ui.line, close: () => { ui.line = null; redraw(); } }) : null,

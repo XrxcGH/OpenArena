@@ -8,8 +8,8 @@
  */
 
 /**
- * @typedef {{ attempt: string, values: Record<string, unknown>, rev?: number, unsent?: true }} Draft
- *   `rev`: the desk's revision the values came from. `unsent`: a value here has not reached the desk.
+ * @typedef {{ attempt: string, values: Record<string, unknown>, rev?: number, unsent?: true, station?: string }} Draft
+ *   `rev`: the desk's revision the values came from. `unsent`: a value here has not reached the desk. `station`: the one its last tap was made on.
  * @typedef {{ matchKey: string, stationId: string, device: string, seq: number, values: Record<string, unknown>, enteredAt: string, startedAt?: string, seenRev?: number, returns?: number, final?: true }} Queued
  * @typedef {{ meta: { eventKey: string | null }, matches: { byKey: Record<string, { state: string, startedAt: string | null } | undefined> } }} PubLike
  */
@@ -47,6 +47,16 @@ export function sameAttempt(draft, current) {
   const [ce] = split(current);
   if (de === '' && ds === '') return true;
   return de === ce && ds === '';
+}
+
+/**
+ * The drafts of a page that opens. One that does not name its run may be from
+ * an earlier one, so it is not used.
+ * @param {Record<string, Draft>} drafts
+ * @returns {Record<string, Draft>}
+ */
+export function savedDrafts(drafts) {
+  return Object.fromEntries(Object.entries(drafts).filter(([, d]) => split(d?.attempt ?? '').every((x) => x !== '')));
 }
 
 /**

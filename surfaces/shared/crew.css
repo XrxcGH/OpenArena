@@ -47,6 +47,8 @@
 * { box-sizing: border-box; margin: 0; padding: 0 }
 html, body { height: 100%; overflow: hidden; background: var(--bar) }
 body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; user-select: none; -webkit-user-select: none; touch-action: manipulation; overscroll-behavior: none }
+/* A thumb that moves a little on a counter still counts: the browser would take it, and the other one with it, for a scroll or a zoom. */
+[data-repeat] { touch-action: none }
 .fs-hidden { display: none !important }
 .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden }
 .stage .tab { width: 100%; height: 100% }

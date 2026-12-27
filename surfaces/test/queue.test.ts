@@ -21,6 +21,7 @@ import {
   entryStatus,
   heldKey,
   holdInto,
+  leftBehind,
   makeHeld,
   retryHeld,
   seenBy,
@@ -188,7 +189,7 @@ describe('the scorer page', () => {
   });
 
   it('sends each entry with the revision its values came from and the send back count it was made at', () => {
-    expect(src).toMatch(/\.\.\.seenBy\(context\?\.matches \?\? \[\], matchKey, station, d\?\.rev \?\? 0\)/);
+    expect(src).toMatch(/\.\.\.seenBy\(context\?\.matches \?\? \[\], matchKey, st, d\?\.rev \?\? 0\)/);
     expect(src).toMatch(/retryHeld\(\{ queue, held \}, key, nextSeq\(h\.item\.stationId\), seenRev\)/);
     expect(src).toMatch(/seenRev = seenBy\(context\?\.matches \?\? \[\], h\.item\.matchKey, h\.item\.stationId\)\.seenRev;/);
     const open = [{ matchKey: 'qm4', revs: { red: 3 }, returns: 1 }];
@@ -205,5 +206,40 @@ describe('the scorer page', () => {
     expect(src).not.toMatch(/import \{[^}]*\bredraw\b[^}]*\} from '\.\.\/shared\/count\.js'/);
     expect(src.match(/app\.replaceChildren\(/g)).toHaveLength(1);
     expect(src).toMatch(/function ensureParts\(\) \{\s*if \(parts\?\.bar\.isConnected\) return parts;\s*app\.replaceChildren\(\)/);
+  });
+});
+
+describe('taps left behind by the page before', () => {
+  const T1 = '2026-12-20T17:00:00.000Z';
+  const left = (draft: Record<string, unknown>, more: Record<string, unknown> = {}) => {
+    const drafts = { 'demo:qm1': { attempt: `demo|${T1}`, values: { a: 5 }, unsent: true, station: 'red', ...draft } } as any;
+    const o = { drafts, queue: [], held: [], matches: [{ matchKey: 'demo:qm1', state: 'running', myEntry: null }], attemptOf: () => `demo|${T1}`, stationId: 'red', ...more } as any;
+    const l = leftBehind(drafts);
+    return { l, o, first: l.take(o) };
+  };
+  const item = { matchKey: 'demo:qm1', stationId: 'red', values: { a: 5 } };
+
+  it('go out once, for the station that made them', () => {
+    const { l, o, first } = left({});
+    expect(first).toEqual([{ matchKey: 'demo:qm1', stationId: 'red' }]);
+    expect(l.take(o)).toEqual([]);
+    expect(left({}, { stationId: 'blue' }).first).toEqual([{ matchKey: 'demo:qm1', stationId: 'red' }]);
+  });
+  it('never go out from another run or event, or when the desk has them, they wait, or were refused', () => {
+    expect(left({ attempt: 'demo|2026-12-20T16:00:00.000Z' }).first).toEqual([]);
+    expect(left({ attempt: `other|${T1}` }).first).toEqual([]);
+    expect(left({ unsent: undefined }).first).toEqual([]);
+    expect(left({}, { matches: [{ matchKey: 'demo:qm1', state: 'running', myEntry: { flat: { a: 5 } } }] }).first).toEqual([]);
+    expect(left({}, { queue: [item] }).first).toEqual([]);
+    expect(left({}, { held: [{ item, code: 'staleEntry' }] }).first).toEqual([]);
+    // A tap after the refused entry is a new one.
+    expect(left({ values: { a: 6 } }, { held: [{ item, code: 'staleEntry' }] }).first).toHaveLength(1);
+  });
+  it('wait until the match is open and its start is known', () => {
+    const { l, o, first } = left({}, { matches: [] });
+    expect(first).toEqual([]);
+    const matches = [{ matchKey: 'demo:qm1', state: 'running', myEntry: null }];
+    expect(l.take({ ...o, matches, attemptOf: () => 'demo|' })).toEqual([]);
+    expect(l.take({ ...o, matches })).toHaveLength(1);
   });
 });

@@ -20,8 +20,9 @@ import { clockView } from '../shared/clock.js';
 import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
 import { cardGate, cardTotal, committedScore, confirmShown, endClockText, entryTotal, isEntered, missingRows, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
 import { CHECK_BAND, CLOSED_BAND, DONE_BAND, HELD_BAND, LIVE_BAND, REVIEW_BAND, SCORER_WORDS, TAKEN_BAND, checkMissingBand, missingAsk, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
-import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, unknownStationLine, waitingLine } from './drafts.js';
-import { DISCARD, DISCARD_CONFIRM, DISCARD_KEEP, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, makeHeld, retryHeld, seenBy, sentDraft, valueLines } from './queue.js';
+import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, savedDrafts, unknownStationLine, waitingLine } from './drafts.js';
+import { SEND_MS } from './entry.js';
+import { DISCARD, DISCARD_CONFIRM, DISCARD_KEEP, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, leftBehind, makeHeld, retryHeld, seenBy, sentDraft, valueLines } from './queue.js';
 
 restartOnError();
 
@@ -67,7 +68,8 @@ try {
   // Nothing to clear.
 }
 /** @type {Record<string, import('./drafts.js').Draft>} values by match key, each for one attempt */
-let drafts = load(DRAFTS_KEY, {});
+let drafts = savedDrafts(load(DRAFTS_KEY, {}));
+const left = leftBehind(drafts);
 let offline = false;
 /** @type {Array<import('./queue.js').Held>} Entries the desk refused, kept until sent again or discarded. */
 let held = load(HELD_KEY, []);
@@ -75,7 +77,7 @@ let held = load(HELD_KEY, []);
 let waitWhy = '';
 /** @type {string} The desk's sentence when another tablet holds this station, or ''. */
 let stationSays = '';
-/** @type {string | null} The match whose tap is saved but not yet queued (the 800 ms wait). */
+/** @type {string | null} The match whose tap is saved but not yet queued. */
 let pendingKey = null;
 /** @type {string | null} The held entry whose Discard was tapped once. */
 let confirmDiscard = null;
@@ -118,10 +120,11 @@ function nextSeq(stationId) {
  * Send final queues it with the final flag, even with nothing entered: zero is an answer.
  * @param {string} matchKey
  * @param {boolean} [final]
+ * @param {string | null} [st] the station that made it
  */
-function queueEntry(matchKey, final = false) {
-  if (!station) return;
-  queue = queue.filter((q) => q.matchKey !== matchKey || q.stationId !== station);
+function queueEntry(matchKey, final = false, st = station) {
+  if (!st) return;
+  queue = queue.filter((q) => q.matchKey !== matchKey || q.stationId !== st);
   const d = drafts[matchKey];
   if (d) {
     d.unsent = true;
@@ -130,14 +133,13 @@ function queueEntry(matchKey, final = false) {
   // The run this entry belongs to: the core refuses it if the match was set for replay since.
   const bar = d ? d.attempt.indexOf('|') : -1;
   const startedAt = d && bar >= 0 ? d.attempt.slice(bar + 1) : '';
-  queue.push({ matchKey, stationId: station, device, seq: nextSeq(station), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...seenBy(context?.matches ?? [], matchKey, station, d?.rev ?? 0), ...(final ? { final: /** @type {const} */ (true) } : {}) });
+  queue.push({ matchKey, stationId: st, device, seq: nextSeq(st), values: { ...(d?.values ?? {}) }, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...seenBy(context?.matches ?? [], matchKey, st, d?.rev ?? 0), ...(final ? { final: /** @type {const} */ (true) } : {}) });
   if (final) {
     // A new final answers a send-back: the tablet locks again.
     delete reviewSeen[matchKey];
     save('reviewSeen', reviewSeen);
   }
   // A new entry for this run replaces a refused one; an earlier run's card stays until the scorer reads it.
-  const st = station;
   held = held.filter((x) => !(x.item.matchKey === matchKey && x.item.stationId === st && x.code !== 'earlierRun'));
   save(HELD_KEY, held);
   save('queue', queue);
@@ -171,7 +173,7 @@ async function flush() {
   try {
     while (queue.length > 0) {
       const item = /** @type {typeof queue[number]} */ (queue[0]);
-      const r = await post('/api/score/entry', item);
+      const r = await post('/api/score/entry', item, true);
       // Only the desk taking it drops an entry; a refusal goes to the held list with its reason.
       const a = afterSend({ queue, held }, item, r, metaFor(item));
       queue = a.queue;
@@ -250,6 +252,11 @@ async function refresh() {
 /** Drops drafts from an earlier attempt and seeds from the desk's entry. Queued entries it takes out go to the held list, never away unseen. */
 function reconcile() {
   if (!context) return;
+  tidy();
+  if (!station || !tabletState()) return;
+  for (const x of left.take({ drafts, queue, held, matches: context.matches ?? [], attemptOf: currentAttempt, stationId: station })) if (x.matchKey !== pendingKey) queueEntry(x.matchKey, false, x.stationId);
+}
+function tidy() {
   const rc = reconcileDrafts(drafts, queue, context.matches ?? [], tabletState(), device);
   if (!rc.changed) return;
   drafts = rc.drafts;
@@ -312,16 +319,32 @@ function setValue(matchKey, path, value) {
   const prev = drafts[matchKey];
   // Values from another attempt never ride along with a new tap.
   const kept = prev && sameAttempt(prev.attempt, attempt) ? prev.values : {};
-  drafts[matchKey] = { attempt, values: { ...kept, [path]: value }, rev: prev && kept === prev.values ? (prev.rev ?? 0) : 0, unsent: true };
+  drafts[matchKey] = { attempt, values: { ...kept, [path]: value }, rev: prev && kept === prev.values ? (prev.rev ?? 0) : 0, unsent: true, ...(station ? { station } : {}) };
   save(DRAFTS_KEY, drafts);
+  if (pendingKey && pendingKey !== matchKey) queueEntry(pendingKey);
   pendingKey = matchKey;
   pressedAt = 0;
   render();
+  sendTimer ??= setTimeout(sendPending, SEND_MS);
+}
+
+/** Queues the taps that still wait for the next one. */
+function sendPending() {
   if (sendTimer) clearTimeout(sendTimer);
-  sendTimer = setTimeout(() => {
-    pendingKey = null;
-    queueEntry(matchKey);
-  }, 800);
+  sendTimer = null;
+  const key = pendingKey;
+  pendingKey = null;
+  if (key) queueEntry(key);
+}
+
+/** The page may never come back: what waits goes now. */
+function leave() {
+  if (!pendingKey) return;
+  const busy = flushing;
+  sendPending();
+  const last = queue.at(-1);
+  // The one before it may never get its answer here. The core counts each number once.
+  if (busy && last) void post('/api/score/entry', last, true);
 }
 
 /**
@@ -702,6 +725,7 @@ function confirmMissing(matchKey) {
 function sendFinal(matchKey) {
   if (sendTimer) clearTimeout(sendTimer);
   sendTimer = null;
+  if (pendingKey && pendingKey !== matchKey) queueEntry(pendingKey);
   pendingKey = null;
   const attempt = currentAttempt(matchKey);
   const prev = drafts[matchKey];
@@ -1072,6 +1096,11 @@ setInterval(() => void refresh(), 2000);
 setInterval(() => void heartbeat(), 5000);
 setInterval(tick, 250);
 window.addEventListener('online', () => void flush());
+window.addEventListener('pagehide', leave);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') leave();
+  else if (queue.length > 0) void flush();
+});
 // A draw waits for a tap in progress, so the tap lands on what was under the finger.
 app.addEventListener('pointerdown', () => {
   pressedAt = performance.now();
