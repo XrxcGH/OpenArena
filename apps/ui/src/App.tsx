@@ -410,11 +410,23 @@ export function App() {
       {ctx ? (
         <DeskContext.Provider value={ctx}>
           {body}
+          {/* On its own: another dialog that fails must not take Emergency away. */}
           <Fault
             fallback={(again) => (
               <DialogFault
                 onClose={() => {
                   setEmergencyOpen(null);
+                  again();
+                }}
+              />
+            )}
+          >
+            {emergencyDialog}
+          </Fault>
+          <Fault
+            fallback={(again) => (
+              <DialogFault
+                onClose={() => {
                   setCardOpen(false);
                   closeEventFlow();
                   again();
@@ -422,7 +434,6 @@ export function App() {
               />
             )}
           >
-            {emergencyDialog}
             {cardOpen ? <StatusCardDialog onClose={() => setCardOpen(false)} /> : null}
             {eventRequest && live && desk ? <EventFlow request={eventRequest} state={live} desk={desk} onClose={closeEventFlow} /> : null}
             <LogLossAsk />

@@ -3,7 +3,7 @@ import { linkDown } from '../lib/link.js';
 import { cssZoomFactor } from '../lib/uiScale.js';
 import { Icon } from './icons.js';
 import { Callout } from './pageKit.js';
-import { dropPress, moveClear, openingPress, useSettling } from './Settle.js';
+import { SETTLE_MS, dropPress, moveClear, openingPress, useSettling } from './Settle.js';
 
 interface OpenDialog {
   /** Emergency: over every other dialog, also over one that opens later. */
@@ -30,6 +30,9 @@ function coverRest(): void {
 
 /** The Esc press that closed a dialog. The page draws again before the next listener hears it, and the dialog under it is the top one then. */
 let escUsed: KeyboardEvent | null = null;
+
+/** When Emergency last closed. The dialog under it waits then too: the second half of a double tap on an answer of Emergency lands on it. */
+let uncovered = -SETTLE_MS;
 
 /** A held Enter or Space presses again and again: only the first press counts. */
 const dropRepeat = (e: KeyPress) => e.repeat && (e.key === 'Enter' || e.key === ' ') && (e.target as Element).closest?.('button') && e.preventDefault();
@@ -79,6 +82,7 @@ export function Modal({ title, onClose, actions, children, busy = false, wide = 
       // A dialog over this one opened from a button in it: that button is gone now.
       for (const d of openDialogs) if (back?.contains(d.before)) d.before = me.before;
       if (!top) return;
+      if (me.first) uncovered = performance.now();
       const under = topDialog();
       if (under && !under.back?.contains(me.before)) under.focus();
       else me.before?.focus?.();
@@ -92,7 +96,8 @@ export function Modal({ title, onClose, actions, children, busy = false, wide = 
   useEffect(() => {
     if (!busy && topDialog() === me && !ref.current?.contains(document.activeElement)) me.focus();
   }, [busy, me]);
-  const settling = useSettling(asks);
+  const fresh = useSettling(asks);
+  const settling = (e: { timeStamp: number }) => fresh(e) || e.timeStamp - uncovered < SETTLE_MS;
   useLayoutEffect(() => {
     const box = ref.current;
     const press = openingPress();

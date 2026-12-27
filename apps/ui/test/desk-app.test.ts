@@ -144,6 +144,39 @@ describe.skipIf(!browser)('the desk window', () => {
     expect((await posts()).map((x) => x.path)).toContain('/api/robot/stop-all');
   });
 
+  it('a double tap on an answer of Emergency never answers or closes the dialog under it, and the Stop All in that one never waits', { timeout: 60_000 }, async () => {
+    await open(given('running'));
+    await page.run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', code: 'KeyA', shiftKey: true, bubbles: true }))`);
+    await until("document.querySelector('[role=dialog]')");
+    const at = await spot('Emergency');
+    await page.mouse(at.x, at.y, 1);
+    await wait(700);
+    const cancel = await spot('Cancel');
+    await page.mouse(cancel.x, cancel.y, 2);
+    const stop = await page.run<{ x: number; y: number }>(`(() => { const r = document.querySelector('[role=dialog] .btn.stop').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await page.mouse(stop.x, stop.y, 1);
+    await wait(100);
+    expect(await page.run(`[...document.querySelectorAll('[role=dialog]')].map((d) => d.getAttribute('aria-label'))`)).toEqual(['Abort Q1?']);
+    expect((await posts()).map((x) => x.path)).toEqual(['/api/robot/stop-all']);
+  });
+
+  it('Emergency opens also while another dialog has failed', { timeout: 60_000 }, async () => {
+    await open(given('loaded'));
+    // Only the status card asks for these words.
+    await page.run(`(() => { const keys = Object.keys; Object.keys = (o) => { if (o && o.lunch && o.fieldReset) throw new Error('the status card failed'); return keys(o); }; })()`);
+    await page.run(`[...document.querySelectorAll('.tb-menu-btn')].find((b) => b.textContent.trim() === 'Event').click()`);
+    await until("document.querySelector('[role=menu]')");
+    const card = await spot('Show a status card…');
+    await page.mouse(card.x, card.y, 1);
+    await until("document.body.innerText.includes('A dialog stopped working')");
+    const at = await spot('Emergency');
+    await page.mouse(at.x, at.y, 1);
+    await wait(700);
+    const raise = await spot('Raise banner');
+    await page.mouse(raise.x, raise.y, 1);
+    await until("window.posts.some((x) => x.path === '/api/emergency/raise')");
+  });
+
   it('keeps Stop All at the far right, also when nothing else can be drawn', { timeout: 60_000 }, async () => {
     await open(given('loaded'));
     const right = `(() => { const all = [...document.querySelectorAll('.connbar-stop-slot button')]; const stop = document.querySelector('.connbar-stop-all').getBoundingClientRect(); return { last: all.at(-1).className.includes('stop-all'), left: Math.round(stop.left), right: Math.round(stop.right) }; })()`;
