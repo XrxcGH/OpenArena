@@ -46,7 +46,7 @@ describe('the desktop Stop All key', () => {
   it('says what the core answered, and never that a robot stopped', () => {
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [{ queued: true, says: 'STOP sent.' }] })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). Watch each robot tile.' });
     // No robot connected (always so on an FRC event): never points at robot tiles.
-    expect(stopAllOutcome('F13', 200, { ok: true, stops: [] })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). Any running match is stopped. No robot is connected to OpenArena, so drivers stop their own robots at their Driver Stations.' });
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [] })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). Any running match is stopped. OpenArena does not control the robots. Tell every drive team to stop its robot now.' });
     // On the Events home: what the press does to the match of the event that waits to open.
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [], waits: { saved: true, says: 'It stops Practice 1 in Shop A as soon as that event opens again.' } })).toEqual({ ok: true, says: 'Stop All sent from the desk key (F13). It stops Practice 1 in Shop A as soon as that event opens again.' });
     expect(stopAllOutcome('F13', 200, { ok: true, stops: [], saved: false, waits: { saved: false, says: 'This Stop All is not saved.' } })).toEqual({ ok: false, says: 'This Stop All is not saved.' });
@@ -59,6 +59,10 @@ describe('the desktop Stop All key', () => {
     const both = stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: ['Q1'], later: true });
     expect(both).toMatchObject({ ok: false, says: expect.stringContaining('It stopped what ran when you pressed the key.') });
     expect(both.says).toContain('press the key again');
+    // The core names what it stopped, and what was over already.
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: ['qm1'], stopped: 'Qualification 1' }).says).toBe('Stop All sent from the desk key (F13). Qualification 1 stopped. OpenArena does not control the robots. Tell every drive team to stop its robot now.');
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [{ queued: true }], aborted: [], note: 'Qualification 1 was over.' }).says).toBe('Stop All sent from the desk key (F13). Watch each robot tile. Qualification 1 was over.');
+    expect(stopAllOutcome('F13', 200, { ok: true, stops: [], aborted: ['qm1'], stopped: 'Qualification 1', later: true }).says).toContain('Qualification 1 stopped. What runs now');
   });
 });
 

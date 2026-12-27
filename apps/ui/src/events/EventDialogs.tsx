@@ -253,8 +253,31 @@ export function DeleteEvent({ target, state, onCancel, onDeleted, onGone }: { ta
   );
 }
 
+/** What a person has to know before the restart that a switch ends with, or null. */
+export function BeforeRestart({ done, onContinue }: { done: SwitchDone; onContinue: () => void }) {
+  if (done.robotStop === 'unconfirmed') return <UnconfirmedStop backupMissing={done.backupMissing} onContinue={onContinue} />;
+  return done.backupMissing ? (
+    <Modal
+      title="The event has no new backup"
+      onClose={onContinue}
+      actions={
+        <button type="button" className="btn primary" onClick={onContinue}>
+          Continue
+        </button>
+      }
+    >
+      <Callout kind="warn" role="alert">
+        {done.backupMissing}
+      </Callout>
+    </Modal>
+  ) : null;
+}
+
+/** True when BeforeRestart has something to show. */
+export const waitsForPerson = (r: SwitchDone): boolean => r.robotStop === 'unconfirmed' || Boolean(r.backupMissing);
+
 /** The robot did not confirm STOP. One way on: someone checked the robot. */
-export function UnconfirmedStop({ onContinue }: { onContinue: () => void }) {
+export function UnconfirmedStop({ onContinue, backupMissing }: { onContinue: () => void; backupMissing?: string | undefined }) {
   return (
     <Modal
       title="The robot did not confirm STOP"
@@ -273,6 +296,7 @@ export function UnconfirmedStop({ onContinue }: { onContinue: () => void }) {
       <Callout kind="warn" role="alert">
         OpenArena sent STOP and turned robot control off, but the robot did not confirm that its OpMode ended. Treat the robot as live. Switch the robot off, or press STOP on its Driver Hub if one is paired, before anyone goes near it.
       </Callout>
+      {backupMissing ? <Callout kind="warn">{backupMissing}</Callout> : null}
     </Modal>
   );
 }
@@ -354,7 +378,7 @@ export function OpenEventPicker({ desk, onPick, onCancel }: { desk: DeskInfo; on
 export function EventFlow({ request, state, desk, onClose }: { request: EventRequest; state: OpenArenaState; desk: DeskInfo; onClose: () => void }) {
   const [target, setTarget] = useState<EventSummary | null>(request.kind === 'open' ? (request.target ?? null) : null);
   const [needsPick, setNeedsPick] = useState(request.kind === 'open' && !request.target && !request.id);
-  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [done, setDone] = useState<SwitchDone | null>(null);
   const { list } = useEventsList();
 
   // An id from Recent events: find its row, or fall back to the picker.
@@ -383,7 +407,7 @@ export function EventFlow({ request, state, desk, onClose }: { request: EventReq
       />
     );
   }
-  if (unconfirmed) return <UnconfirmedStop onContinue={() => void restart()} />;
+  if (done) return <BeforeRestart done={done} onContinue={() => void restart()} />;
   if (request.kind === 'open' && needsPick && !target) return <OpenEventPicker desk={desk} onCancel={onClose} onPick={(e) => setTarget(e)} />;
   if (request.kind === 'open' && !target) return null;
   return (
@@ -394,7 +418,7 @@ export function EventFlow({ request, state, desk, onClose }: { request: EventReq
       desk={desk}
       onCancel={onClose}
       onDone={(r) => {
-        if (r.robotStop === 'unconfirmed') setUnconfirmed(true);
+        if (waitsForPerson(r)) setDone(r);
         else void restart();
       }}
     />

@@ -13,6 +13,7 @@ import { PRACTICE_LINE, STATE_WORDS, isPracticeMatch, matchName, says, type Matc
 import { requestPractice, takePracticeAsk, usePracticeAsk } from '../../lib/practice.js';
 import { Callout } from '../../shell/pageKit.js';
 import { Modal } from '../../shell/Modal.js';
+import { Settle } from '../../shell/Settle.js';
 import { notify } from '../../shell/toast.js';
 import { stopAll } from '../robotApi.js';
 import { get, useAction, type Reply } from './client.js';
@@ -226,7 +227,7 @@ function DiscardDialog({ record, onClose, onDiscard, busy }: { record: MatchReco
             Keep it
           </button>
           <button type="button" className="btn warn" onClick={onDiscard} disabled={busy}>
-            Discard
+            Yes, discard it
           </button>
         </>
       }
@@ -281,10 +282,12 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
       {robotOn && (record.state === 'loaded' || record.state === 'running') ? (
         <p className="aio-muted">Robot control (experimental and unverified) is not linked to this practice clock. Stop the match also sends Stop All.</p>
       ) : null}
+      {/* Start stands where Run again stood. */}
+      <Settle on={`${key} ${record.state}`}>
       <div className="aio-actions">
         {record.state === 'loaded' ? (
           <>
-            <button type="button" className="btn primary" disabled={act.busy || emergency} aria-describedby={emergency ? whyId : undefined} onClick={() => void act.run('/api/match/start', { matchKey: key })}>
+            <button type="button" className="btn primary" disabled={act.busy || emergency} aria-describedby={emergency ? whyId : undefined} onClick={() => void act.run('/api/match/start', { matchKey: key, stops: state.stops })}>
               Start match
             </button>
             {discardButton}
@@ -303,7 +306,7 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
             <button type="button" className="btn primary" disabled={act.busy || blockers.length > 0} onClick={() => void act.run('/api/review/commit', { matchKey: key })}>
               Show final score
             </button>
-            <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
+            <a className="btn" href="/s/ref/" target="_blank" rel="noreferrer">
               Open the head referee panel
             </a>
             {discardButton}
@@ -337,6 +340,7 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
           </>
         ) : null}
       </div>
+      </Settle>
       {record.state === 'loaded' && emergency ? (
         <p id={whyId} className="aio-check fail">
           {says('emergency.blocksStart')}

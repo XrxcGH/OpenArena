@@ -10,15 +10,18 @@
 
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { OpenArenaState } from '@openarena/domain';
+import { STATE_NOW_EVENT } from '../api.js';
 import { DeskContext } from '../desk.js';
 import { KEY_ROWS, ROBOT_ON_ABORT, actionForKey, blocked, isTypingTarget, keyField, keySettingsStore, keysPausedStore, matchName, planAction, type KeyAction } from '../lib/fieldKeys.js';
 import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
 import { useStore } from '../lib/store.js';
 import { post } from '../pages/allinone/client.js';
+import { OwnFault } from './Fault.js';
 import { Modal } from './Modal.js';
 import { pressStopAll } from './stopPress.js';
 import { notify } from './toast.js';
 import { usePad } from './usePad.js';
+import { Icon } from './icons.js';
 import './FieldKeys.css';
 
 /** The window event the Help menu sends to open the keys dialog. */
@@ -49,7 +52,7 @@ export function DialogStopAll({ state }: { state?: Pick<OpenArenaState, 'robot'>
       {...(robotUi ? {} : { title: STOP_MATCH_SAYS })}
       onClick={() => pressStopAll(robotUi ? undefined : STOP_MATCH_DONE)}
     >
-      <span aria-hidden="true">✕</span> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
+      <Icon name="stop" size={18} /> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
     </button>
   );
 }
@@ -96,7 +99,7 @@ export function KeyTable({ state }: { state?: Pick<OpenArenaState, 'robot'> | nu
                 <kbd className="kbd">{r.key}</kbd>
               </td>
               <td>{r.does}</td>
-              <td>{!robotUi && r.key === 'Shift+A' ? 'Asks first.' : r.when}</td>
+              <td>{robotUi ? r.when : r.key === 'Shift+A' ? 'Asks first.' : r.when.replace(' Robot control must be off.', '')}</td>
             </tr>
           ))}
         </tbody>
@@ -228,7 +231,9 @@ export function FieldKeys({ state }: { state: OpenArenaState }) {
     const bridge = window.openarena?.desktop?.stopKey;
     if (!bridge) return;
     return bridge.onPressed((p) => {
-      if (p.mode === 'armed') notify(p.says, p.ok ? 'info' : 'err');
+      if (p.mode !== 'armed') return;
+      window.dispatchEvent(new Event(STATE_NOW_EVENT));
+      notify(p.says, p.ok ? 'info' : 'err');
     });
   }, []);
 
@@ -250,8 +255,8 @@ export function FieldKeys({ state }: { state: OpenArenaState }) {
           </span>
         </div>
       ) : null}
-      {help ? <HelpDialog state={state} onClose={() => setHelp(false)} /> : null}
-      {ask ? <AbortDialog ask={ask} state={state} onClose={() => setAsk(null)} /> : null}
+      <OwnFault onClose={() => setHelp(false)}>{help ? <HelpDialog state={state} onClose={() => setHelp(false)} /> : null}</OwnFault>
+      <OwnFault onClose={() => setAsk(null)}>{ask ? <AbortDialog ask={ask} state={state} onClose={() => setAsk(null)} /> : null}</OwnFault>
     </>
   );
 }

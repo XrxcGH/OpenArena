@@ -10,12 +10,14 @@
  * URL settings: `station=<id>` (such as red1), `field=<id>`, `preview=1`.
  */
 
-import { fetchSeason } from '../shared/client.js';
+import { callStrip } from '../shared/call-desk.js';
+import { followSeason, scriptLost } from '../shared/client.js';
 import { h } from '../shared/dom.js';
 import { matchOnField, matchShort, matchTitle } from '../shared/model.js';
 import { LINKED_STANDBY, SAYS, STRIP_WORDS } from '../shared/says.js';
 import { emptyState, segmented, setBar, startTablet, yesNoControl } from '../shared/tablet.js';
 import { cardTotal, clockAt, entryTotal, previewPaths, scorerCards, stripWho } from './cards.js';
+import { load, save } from './entry.js';
 import { PREVIEW_WORDS, SCORER_WORDS } from './words.js';
 
 const params = new URLSearchParams(location.search);
@@ -130,9 +132,22 @@ function renderPreview(state, record, labels) {
 /** @type {any} */
 let lastState = null;
 
+/** Seasons counted by hand on pages drawn for them. */
+const DRAWN = ['frc-2026-rebuilt', 'ftc-2026-27-biobuzz'];
+let live = false;
+/** Opens entry: the drawn pages for a season that has them, else the list of values. @param {string} pack */
+function openLive(pack) {
+  if (live) return;
+  live = true;
+  save('pack', pack);
+  if (DRAWN.includes(pack) && params.get('look') !== 'list') void import('./hand.js').then((m) => m.startHand(), scriptLost);
+  else import('./scorer.js').catch(scriptLost);
+}
+
 /** @param {any} state */
 function paint(state) {
   lastState = state;
+  if (!preview) openLive(state.event?.seasonPackId ?? '');
   const labels = season.profile?.sides ?? [];
   const record = matchOnField(state, params.get('field'));
   setBar({ ...(preview ? { station } : {}), match: record ? matchShort(record.match) : null, labels });
@@ -155,14 +170,21 @@ function paint(state) {
   page.replaceChildren(emptyState(SAYS.tabletClosed));
 }
 
-startTablet({ onState: paint });
-if (!preview) void import('./scorer.js');
-
-fetchSeason()
-  .then((s) => {
-    season = s;
-    if (lastState) paint(lastState);
-  })
-  .catch(() => {
-    // Keep the shell; the preview waits for the season.
-  });
+// Without a season the shell stays, and the preview waits for it.
+const takeSeason = followSeason((s) => {
+  season = s;
+  if (lastState) paint(lastState);
+});
+startTablet({
+  onState: (state) => {
+    paint(state);
+    takeSeason(state);
+  },
+});
+if (location.hash?.startsWith('#join=')) location.replace(`/s/ref/${location.hash}`);
+else if (!preview) {
+  callStrip(() => station ?? load('station', null));
+  if (params.get('look') === 'list') openLive('');
+  // A page that never hears from the desk still opens what was saved on it.
+  else setTimeout(() => openLive(load('pack', '')), 4000);
+}

@@ -5,7 +5,6 @@
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer, connect as dial, type AddressInfo, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
@@ -13,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startCore, type RunningCore } from '../src/core.js';
 import { El } from '../../../surfaces/test/el.js';
 import { Device } from './device.js';
+import { Relay } from './relay.js';
 
 const CODE = 'gw-admin-71x';
 const SETTINGS = {
@@ -31,51 +31,6 @@ const SETTINGS = {
   hostName: 'Groundwork Robotics',
   fields: [{ fieldId: '1', label: 'Field 1' }],
 };
-
-/** Passes bytes both ways until `cut()`: from then on every open link, and every new one until `mend()`, drops all bytes in silence. */
-class Relay {
-  dead = false;
-  /** While set, the next link that asks for it goes silent, as an old connection a browser used again would. */
-  swallow: string | null = null;
-  #links = new Set<{ dead: boolean; ends: Socket[] }>();
-  #server: Server;
-  constructor(to: () => number) {
-    this.#server = createServer((a) => {
-      const link = { dead: this.dead, ends: [a, dial(to(), '127.0.0.1')] };
-      const b = link.ends[1]!;
-      this.#links.add(link);
-      for (const [from, other] of [[a, b], [b, a]] as const) {
-        from.on('data', (chunk) => {
-          if (this.swallow && !link.dead && String(chunk).includes(this.swallow)) {
-            this.swallow = null;
-            link.dead = true;
-          }
-          if (!link.dead) other.write(chunk);
-        });
-        from.on('error', () => undefined);
-        from.on('close', () => void (link.dead || other.destroy()));
-      }
-    });
-  }
-  async listen() {
-    await new Promise<void>((done) => this.#server.listen(0, '127.0.0.1', done));
-    return this;
-  }
-  get port() {
-    return (this.#server.address() as AddressInfo).port;
-  }
-  cut() {
-    this.dead = true;
-    for (const l of this.#links) l.dead = true;
-  }
-  mend() {
-    this.dead = false;
-  }
-  close() {
-    for (const l of this.#links) for (const end of l.ends) end.destroy();
-    this.#server.close();
-  }
-}
 
 let root: string;
 let core: RunningCore;
@@ -118,11 +73,24 @@ async function took(check: () => boolean | Promise<boolean>, ms: number): Promis
   return performance.now() - from;
 }
 
+/**
+ * How many beats of the core a link that works heard while `run` ran. The core ends a silent link by its beats, never by
+ * the time, so a busy computer, where every beat comes late, never ends a good one. A test in seconds fails there.
+ */
+const FORGET_BEATS = 7;
+async function beatsDuring(run: () => Promise<unknown>): Promise<number> {
+  const steady = new WebSocket(`ws://127.0.0.1:${core.port}/ws?surface=pit`);
+  await new Promise((r) => steady.once('open', r));
+  let beats = 0;
+  steady.on('message', (raw) => (beats += (JSON.parse(String(raw)) as { t: string }).t === 'beat' ? 1 : 0));
+  await run().finally(() => steady.close());
+  return beats;
+}
+
 const screens = async () => (await desk.get('/api/desk')).body.screens as Array<{ kind: string; sound?: boolean }>;
-const count = async () => (await desk.get('/api/desk')).body.health.screensConnected as number;
 
 describe('a link that goes silent and never closes', () => {
-  it('the timer keeps counting, says it lost the link, and shows the stop once the network is back', { timeout: 60_000 }, async () => {
+  it('the timer shows no clock, says it lost the link, and shows the stop once the network is back', { timeout: 60_000 }, async () => {
     const at = `127.0.0.1:${relay.port}`;
     class PageSocket extends WebSocket {
       constructor(url: string) {
@@ -141,7 +109,7 @@ describe('a link that goes silent and never closes', () => {
     expect((await desk.post('/api/match/start', { matchKey: 'pm1' })).status).toBe(200);
 
     const surface = (await import(/* @vite-ignore */ '../../../surfaces/shared/surface.js' as string)) as { startSurface: (o: unknown) => void };
-    const timer = (await import(/* @vite-ignore */ '../../../surfaces/timer/timer-view.js' as string)) as { timerView: (...a: unknown[]) => { state: string; clock: string; what: string; word: string } };
+    const timer = (await import(/* @vite-ignore */ '../../../surfaces/timer/timer-view.js' as string)) as { timerView: (...a: unknown[]) => { state: string; plate: { clock: string; dead: boolean } } };
     const band = new El('div');
     band.classList.add('fs-hidden');
     let view: ReturnType<typeof timer.timerView> | null = null;
@@ -151,28 +119,25 @@ describe('a link that goes silent and never closes', () => {
       seen.push(view.state);
     };
     surface.startSurface({ render, tick: render, reconnectStrip: band });
-    await took(() => view?.state === 'running' && view.clock !== '', 5000);
+    await took(() => view?.state === 'running' && view.plate.clock !== '', 5000);
     await took(async () => (await screens()).some((s) => s.kind === 'timer'), 2000);
     // A quiet link that still answers raises nothing.
     await new Promise((r) => setTimeout(r, 6000));
     expect(view!.state).toBe('running');
     expect(band.classList.contains('fs-hidden')).toBe(true);
-    const before = await count();
 
     relay.cut();
     expect((await official.post('/api/match/abort', { matchKey: 'pm1' })).status).toBe(200);
-    const [page, dropped] = await Promise.all([
+    const [page, beats] = await Promise.all([
       took(() => view!.state === 'lost' && !band.classList.contains('fs-hidden'), 9000),
-      took(async () => (await count()) < before, 9000),
+      beatsDuring(() => took(async () => !(await screens()).some((s) => s.kind === 'timer'), 20_000)),
     ]);
     expect(page).toBeLessThan(5500);
-    expect(dropped).toBeLessThan(7000);
+    expect(beats).toBeLessThanOrEqual(FORGET_BEATS);
     expect((await screens()).some((s) => s.kind === 'timer')).toBe(false);
-    // The clock still counts, and nothing says the match is in progress.
-    expect(`${view!.word} ${view!.what}`).not.toMatch(/in progress/i);
-    const clock = view!.clock;
-    expect(clock).toMatch(/^\d:\d\d$/);
-    await took(() => view!.clock !== clock, 3000);
+    // No clock to trust: the match was stopped, and this screen cannot know it.
+    expect(view!.plate.dead).toBe(true);
+    expect(view!.plate.clock).not.toMatch(/\d/);
 
     // The network is back: old sockets stay dead, and so does the first state request. The event brings the stop at once, and the next request the rest.
     relay.swallow = 'GET /api/public-state';
@@ -194,7 +159,7 @@ describe('a link that goes silent and never closes', () => {
     steady.on('message', (raw) => heard.push(JSON.parse(String(raw))));
     await took(async () => (await screens()).filter((s) => s.kind === 'pit' || s.kind === 'testcard').length === 2, 3000);
     relay.cut();
-    expect(await took(async () => !(await screens()).some((s) => s.kind === 'testcard'), 9000)).toBeLessThan(7000);
+    expect(await beatsDuring(() => took(async () => !(await screens()).some((s) => s.kind === 'testcard'), 20_000))).toBeLessThanOrEqual(FORGET_BEATS);
     expect((await screens()).some((s) => s.kind === 'pit')).toBe(true);
     // The regular message pages watch for: about one a second.
     expect(heard.filter((m) => m.t === 'beat').length).toBeGreaterThanOrEqual(3);

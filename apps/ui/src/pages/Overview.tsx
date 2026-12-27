@@ -1,4 +1,4 @@
-import { MATCH_STATE_LABELS, matchShort, modeBadge, matchPace, nextMatch } from '@openarena/domain';
+import { MATCH_STATE_LABELS, matchShort, modeBadge, matchPace, nextMatch, type MatchRecord } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { openSurface } from '../lib/openSurface.js';
@@ -8,6 +8,7 @@ import { ReadinessCard } from '../shell/Readiness.js';
 import { Callout, EmptyState, UrlText } from '../shell/pageKit.js';
 import { notify } from '../shell/toast.js';
 import { useNow } from './allinone/client.js';
+import { upcomingStart } from './allinone/console.js';
 import type { PageProps } from './index.js';
 
 /** Screens the Overview opens on this computer, in an app window in the desktop app. */
@@ -30,6 +31,11 @@ export function OverviewPage({ state }: PageProps) {
   const qual = state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === 'qualification');
   const played = qual.filter((k) => state.scoring.results[k]).length;
   const next = nextMatch(state);
+  // A playoff match past its time, and any match under a delay card, shows the same estimate as Matches and the screens.
+  const nextAt = (m: MatchRecord['match']) => {
+    const at = m.level === 'playoff' || m.level === 'final' || Date.parse(state.alerts.statusCard?.returnAt ?? '') > now ? (upcomingStart(state.matches, now, m.fieldId, m.matchKey, state.alerts.statusCard)?.atMs ?? null) : null;
+    return at === null ? m.scheduledStart : new Date(at).toISOString();
+  };
   const onLaterDay = next !== null && Date.parse(next.match.scheduledStart) > now && dateOf(next.match.scheduledStart, tz) !== dateOf(now, tz);
   const open = (path: string) =>
     void openSurface(path).then((says) => {
@@ -45,6 +51,7 @@ export function OverviewPage({ state }: PageProps) {
       <PageHeader title="Overview" sub="The event at a glance." />
       <div className="cards">
         <ReadinessCard state={state} />
+        <div className="cards-stack">
         <section className="card">
           <div className="card-head">Now</div>
           <div className="card-body">
@@ -60,7 +67,7 @@ export function OverviewPage({ state }: PageProps) {
                   'Not set up yet'
                 )}
               </dd>
-              <dt>Field system mode</dt>
+              <dt>Field system</dt>
               <dd>
                 <span className="badge info">{modeBadge(state.mode.fieldMode, fieldSystemLabel(desk, state.mode.fieldSystem))}</span>
               </dd>
@@ -68,20 +75,20 @@ export function OverviewPage({ state }: PageProps) {
               <dd>
                 {onField.length === 0
                   ? 'No match is loaded yet.'
-                  : onField.map(([field, key]) => `${fieldLabel(field)}: ${matchShort(state.matches.byKey[key!]!.match)} ${MATCH_STATE_LABELS[state.matches.byKey[key!]!.state]}`).join(', ')}
+                  : onField.map(([field, key]) => `${fieldLabel(field)}: ${matchShort(state.matches.byKey[key!]!.match)}, ${MATCH_STATE_LABELS[state.matches.byKey[key!]!.state].toLowerCase()}`).join('. ')}
               </dd>
               <dt>Next match</dt>
               <dd>
                 {qual.length === 0
                   ? 'No schedule published yet.'
                   : next
-                    ? `${[`${matchShort(next.match)} at ${startOf(next.match.scheduledStart, tz, now)}`, onLaterDay ? null : matchPace(next.match, state.mode.fieldMode, now)].filter(Boolean).join(', ')}`
+                    ? `${[`${matchShort(next.match)} at ${startOf(nextAt(next.match), tz, now)}`, onLaterDay ? null : matchPace(next.match, state.mode.fieldMode, now)].filter(Boolean).join(', ')}`
                     : 'Every scheduled match is played.'}
               </dd>
               <dt>Teams</dt>
-              <dd className="mono">{desk.teams.length}</dd>
+              <dd>{desk.teams.length}</dd>
               <dt>Qualification results</dt>
-              <dd className="mono">{`${played} of ${qual.length} played`}</dd>
+              <dd>{`${played} of ${qual.length} played`}</dd>
             </dl>
           </div>
         </section>
@@ -116,6 +123,7 @@ export function OverviewPage({ state }: PageProps) {
             </div>
           </div>
         </section>
+        </div>
       </div>
     </>
   );

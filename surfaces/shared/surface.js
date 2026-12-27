@@ -6,7 +6,9 @@
  * whenever state changes and four times a second while a clock may move.
  */
 
-import { SAYS, connect, fetchSeason, measureClockOffset, restartOnError, showEmergency, showStandby } from './client.js';
+import { SAYS, connect, fetchSeason, restartOnError, showEmergency, showStandby } from './client.js';
+import { startMs } from './clock.js';
+import { coreClock } from './core-clock.js';
 import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
 import { showReconnecting } from './model.js';
 
@@ -16,7 +18,7 @@ import { showReconnecting } from './model.js';
  * @typedef {import('./model.js').SideLabel} SideLabel
  * @typedef {{
  *   pack: { packId: string, gameName: string, fictional: boolean, periods: import('./clock.js').Period[], clockAxis: import('./clock.js').ClockAxis, stations: string[], scoringFields?: Array<Record<string, unknown>> } | null,
- *   profile: { programId: string, displayName: string, sides: SideLabel[] } | null,
+ *   profile: { programId: string, displayName: string, sides: SideLabel[], cardOn?: 'number' | null } | null,
  * }} Season
  * @typedef {{
  *   state: PublicState,
@@ -30,6 +32,9 @@ import { showReconnecting } from './model.js';
  *   params: URLSearchParams,
  * }} SurfaceContext
  */
+
+/** How often a screen draws, at the least. */
+const TICK_MS = 250;
 
 /** @param {string} id */
 export const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -60,10 +65,8 @@ export function startSurface(options) {
   restartOnError();
   const params = new URLSearchParams(location.search);
   applyDisplayParams(params);
-  let offset = 0;
-  /** True once the core's clock was measured; until then its hello sets the time. */
-  let measured = false;
-  /** Counts links, so a clock answer that sat on a dead one is dropped. */
+  const clock = coreClock();
+  /** Counts links, so the start of an older one ends there. */
   let links = 0;
   /** @type {PublicState | null} */
   let state = null;
@@ -75,14 +78,14 @@ export function startSurface(options) {
   const posted = {};
   /**
    * @type {Record<string, number>} When each match was stopped, in core ms, from the public match.aborted event,
-   * so a stopped clock shows the time left (clockView's stoppedAt). A screen that joined after the stop has none.
+   * so a stopped clock shows the time left (clockView's stoppedAt). A screen that joined after the stop has it from the match's own `stopped`, or none.
    */
   const stopped = {};
   /** @type {'connecting' | 'live' | 'reconnecting'} */
   let status = 'connecting';
   let lostAt = 0;
 
-  const now = () => Date.now() + offset;
+  const { now } = clock;
 
   /** @returns {SurfaceContext | null} */
   const ctx = () =>
@@ -105,19 +108,15 @@ export function startSurface(options) {
     // The safety plate first, before anything below can throw.
     if (options.emergency) showEmergency(options.emergency, c.state.alerts.emergency);
     applyEventTheme(eventThemeOf(c.state.display, c.params), toEventTheme(c.state.display?.theme));
+    // How this program marks a carried yellow card (board.js, teamNumber).
+    document.documentElement.dataset.cardOn = c.season.profile?.cardOn ?? '';
     options.render(c);
   };
 
   const sync = async () => {
     const mine = ++links;
-    try {
-      const o = await measureClockOffset();
-      if (mine !== links) return;
-      offset = o;
-      measured = true;
-    } catch {
-      // Keep the last offset.
-    }
+    await clock.measure();
+    if (mine !== links) return;
     try {
       season = await fetchSeason();
     } catch {
@@ -127,26 +126,31 @@ export function startSurface(options) {
   };
 
   const link = connect({
-    onClock: (o) => {
-      if (!measured) offset = o;
-    },
+    onClock: clock.hello,
     onState: (s) => {
       // A screen opened or reloaded mid-match shows the live score at once.
       if (s.live && typeof s.live === 'object') {
         // A committed match held under review keeps its last live score there until the desk posts it.
-        for (const k of Object.keys(live)) delete live[k];
+        // A stopped match keeps the last one this screen saw: the core drops it at the stop.
+        for (const k of Object.keys(live)) if (s.matches?.byKey?.[k]?.state !== 'aborted') delete live[k];
         Object.assign(live, s.live);
       }
       for (const [k, r] of Object.entries(s.matches?.byKey ?? {})) {
         const at = r.state === 'posted' ? Date.parse(r.postedAt ?? '') : NaN;
         if (Number.isFinite(at)) posted[k] = at;
+        // A core that keeps the time of the stop tells a screen that joined after it.
+        const stop = r.state === 'aborted' ? Date.parse(r.stopped?.at ?? '') : NaN;
+        if (Number.isFinite(stop)) stopped[k] = stop;
       }
+      const rules = state && s.event?.rulesSeq !== state.event?.rulesSeq;
       state = s;
       draw();
+      // The event changed its own lengths or points: read the season again, so the clock counts the new ones.
+      if (rules) fetchSeason().then((v) => { season = v; draw(); }, () => undefined);
     },
     onEvent: (ev) => {
       if (ev.type === 'score.realtime') {
-        const data = /** @type {{ matchKey: string, sides: Array<{ id: string, score: number }> }} */ (/** @type {unknown} */ (ev.data));
+        const data = /** @type {{ matchKey: string, sides: LiveScores[string] }} */ (/** @type {unknown} */ (ev.data));
         live[data.matchKey] = data.sides;
         draw();
         return;
@@ -187,10 +191,24 @@ export function startSurface(options) {
     },
   });
 
-  setInterval(() => {
+  /** Until the next draw: a quarter second, or less when a running match turns to its next second before that, so two screens side by side turn together. */
+  const untilTick = () => {
+    let ms = TICK_MS;
+    for (const key of Object.values(state?.matches?.onField ?? {})) {
+      const record = key ? state?.matches.byKey[key] : undefined;
+      const start = record?.state === 'running' ? startMs(record.startedAt) : NaN;
+      if (Number.isFinite(start)) ms = Math.min(ms, 1000 - ((((now() - start) % 1000) + 1000) % 1000) + 5);
+    }
+    return ms;
+  };
+  const beat = () => {
+    // Planned first, so a tick that throws never stops the clock.
+    setTimeout(beat, untilTick());
+    if (status === 'live') clock.watch();
     syncReconnect();
     const c = ctx();
     if (c && options.tick) options.tick(c);
-  }, 250);
+  };
+  setTimeout(beat, TICK_MS);
   return link;
 }

@@ -202,10 +202,10 @@ export const STATE_WORDS: Record<MatchState, string> = {
 /** Sentence-case words for a match's state in tables and badges. STATE_WORDS stays for sentences. */
 export const MATCH_STATE_LABELS: Record<MatchState, string> = {
   scheduled: 'Scheduled',
-  loaded: 'On the field',
+  loaded: 'Loaded',
   running: 'Running',
   scoring: 'Scoring',
-  underReview: 'Head referee review',
+  underReview: 'In review',
   committed: 'Committed',
   posted: 'Posted',
   aborted: 'Stopped',

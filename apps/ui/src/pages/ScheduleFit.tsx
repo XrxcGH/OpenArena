@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FitStop, OpenArenaState, QualityCheck, ScheduleBreakDefinition, ScheduleDraft, ScheduleFitFacts, ScheduleFitUsed, ScheduledMatch } from '@openarena/domain';
+import { coreNow } from '../lib/coreClock.js';
 import { clock, dateOf, eventNow, timeOf } from '../lib/time.js';
 import { AdminGate, useAdmin } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
@@ -45,11 +46,23 @@ function usualDay(date: string, last: boolean): DayForm {
 
 /** The usual day, or what is left of it when the event is today and the morning has gone. */
 function dayFrom(date: string, last: boolean, now: { date: string; min: number }): DayForm {
-  const day = usualDay(date, last);
-  const start = Math.ceil((now.min + 10) / 15) * 15;
-  if (date !== now.date || start <= 9 * 60 || start >= 23 * 60) return day;
-  const stop = Math.min(24 * 60 - 1, Math.max(last ? 15 * 60 : 17 * 60, start + 3 * 60));
-  return { ...day, start: clock(start), stop: clock(stop), ...(start >= 12 * 60 ? { lunchFrom: '', lunchTo: '' } : {}) };
+  return restOf(usualDay(date, last), now);
+}
+
+/** The first start a day can still have: ten minutes from now, on a quarter of an hour. */
+const nextStart = (now: { min: number }): number => Math.ceil((now.min + 10) / 15) * 15;
+
+/** Too late in the evening to start a day of matches. */
+const isLate = (now: { min: number }): boolean => nextStart(now) >= 23 * 60;
+
+/** What is left of a day when it is today and its start is too close or over. Breaks that began before the new start go. */
+function restOf(day: DayForm, now: { date: string; min: number }): DayForm {
+  const start = nextStart(now);
+  const from = clock(start);
+  if (day.date !== now.date || from <= day.start || isLate(now)) return day;
+  const [h, m] = day.stop.split(':').map(Number);
+  const stop = Math.min(24 * 60 - 1, Math.max(h! * 60 + m!, start + 3 * 60));
+  return { ...day, start: from, stop: clock(stop), ...(from >= day.lunchFrom ? { lunchFrom: '', lunchTo: '' } : {}), breaks: day.breaks.filter((b) => b.from > from) };
 }
 
 /** The form of the last draft, so a second try starts from the first, without its days that are over. Null when it was not made to fit these days. */
@@ -72,14 +85,14 @@ function formOfDraft(draft: ScheduleDraft | undefined, dates: string[], isOver: 
       };
     }),
     cycleMin: fit.cycleOffered ? null : minutesOf(draft.request.cycleTimeSec),
-    restMin: fit.turnaroundMin === undefined ? null : String(fit.turnaroundMin),
-    most: fit.maxMatchesPerTeam === undefined ? '' : String(fit.maxMatchesPerTeam),
+    restMin: fit.turnaroundMin === undefined || fit.turnaroundOffered ? null : String(fit.turnaroundMin),
+    most: fit.limitOffered ? null : fit.maxMatchesPerTeam === undefined ? '' : String(fit.maxMatchesPerTeam),
     takeTurns: fit.takeTurns === true,
   };
 }
 
 /** The form filled in from the event: one row for each of its days that is not over. */
-export function fitFormFor(state: OpenArenaState, now = new Date()): FitForm {
+export function fitFormFor(state: OpenArenaState, now = new Date(coreNow())): FitForm {
   const s = state.event.settings;
   const dates = [s?.startDate ?? ''];
   while (s && dates.length < MOST_DAYS && DATE.test(dates[0]!) && dates[dates.length - 1]! < s.endDate) dates.push(dayAfter(dates[dates.length - 1]!));
@@ -87,8 +100,12 @@ export function fitFormFor(state: OpenArenaState, now = new Date()): FitForm {
   const today = eventNow(s?.timeZone || undefined, now);
   const last = dates[dates.length - 1]!;
   // An event with every day behind it keeps them: its dates are wrong, or it is planned again on purpose.
-  const isOver = (date: string): boolean => date < today.date && last >= today.date;
-  return formOfDraft(draft, dates, isOver) ?? { days: dates.filter((d) => !isOver(d)).map((d) => dayFrom(d, d === last, today)), cycleMin: null, restMin: null, most: null, takeTurns: false };
+  // Late in the evening today is over too, when another day follows.
+  const isOver = (date: string): boolean => last >= today.date && (date < today.date || (date === today.date && date < last && isLate(today)));
+  const ofDraft = formOfDraft(draft, dates, isOver);
+  // A start of the draft that is still ahead stays as the host set it.
+  if (ofDraft) return { ...ofDraft, days: ofDraft.days.map((d) => (d.start <= clock(today.min) ? restOf(d, today) : d)) };
+  return { days: dates.filter((d) => !isOver(d)).map((d) => dayFrom(d, d === last, today)), cycleMin: null, restMin: null, most: null, takeTurns: false };
 }
 
 /** A number, or the text as typed: the core answers a wrong one with a sentence, and never takes it for an empty box. */
@@ -138,6 +155,8 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
   const { stop, more } = fitSentences(fit);
   const worst = (rule: QualityCheck['rule']) => quality?.find((q) => q.rule === rule)?.worst;
   const balance = worst('sideBalance');
+  // The core's own sentence for each day that gets no match.
+  const empty = fit.says.slice(1 + (fit.surrogates > 0 ? 1 : 0)).slice(0, fit.days.length).filter((_, i) => fit.days[i]!.matches === 0);
   return (
     <>
       <dl className="sf-tiles">
@@ -178,7 +197,7 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
               <tr key={i}>
                 <td>{d.firstStart ? dateOf(d.firstStart, timeZone) : `Day ${i + 1}`}</td>
                 <td className="num">{d.matches}</td>
-                <td>{d.firstStart ? timeOf(d.firstStart, timeZone) : 'Not needed'}</td>
+                <td>{d.firstStart ? timeOf(d.firstStart, timeZone) : d.why === 'time' ? 'Not one fits' : 'None left for this day'}</td>
                 <td>{d.lastStart ? timeOf(d.lastStart, timeZone) : ''}</td>
                 <td>{d.lastEnd ? timeOf(d.lastEnd, timeZone) : ''}</td>
               </tr>
@@ -186,6 +205,7 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
           </tbody>
         </table>
       </div>
+      {empty.length > 0 ? <Callout kind="warn">{empty.join(' ')}</Callout> : null}
       {stop ? <Callout className="aio-reply">{stop}</Callout> : null}
       <ul className="sf-more aio-muted">
         {more.map((line) => (

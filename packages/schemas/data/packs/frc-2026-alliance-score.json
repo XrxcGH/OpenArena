@@ -82,6 +82,7 @@
     "captainPromotion": true,
     "declinedCannotBePicked": true,
     "backups": true,
+    "selection": { "pickSec": [45, 90, 90], "breakBeforeSec": 480, "breakSec": 120, "skippedCaptains": false, "captainInMiddle": true },
     "allianceCountByTeams": [
       [6, 12, 2],
       [13, 24, 4],
@@ -163,6 +164,7 @@
     }
   ],
   "eventTiers": ["standard"],
+  "goalShifts": { "goal": "HUB", "periods": ["shift1", "shift2", "shift3", "shift4"], "inactiveFirst": "most", "onTie": "fieldPicks", "graceSec": 3, "ruleRef": "Game Manual 6.4.1 and 6.5" },
   "fieldResetSec": 180,
   "explainerSlides": [
     { "id": "how", "title": "Plain score order", "body": "Scorers enter each alliance's score after the match. Teams are listed by average alliance score, not by FRC ranking points." }
@@ -177,5 +179,5 @@
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "3ae523bf58eb95a6b398bf7e798bc894ff449289c3c6abd6ed1edd99091c52bc"
+  "digest": "c93d25bef440fcb89a313cb054db3de385881e409bd5f7b18361d671772011fc"
 }

@@ -6,7 +6,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import type { OpenArenaState } from '@openarena/domain';
-import { atomicWrite, type EventFolder } from './folder.js';
+import { atomicWrite, atomicWriteLater, type EventFolder, type Line } from './folder.js';
 import { streamFileName } from './log.js';
 
 export const SNAPSHOT_EVERY_EVENTS = 500;
@@ -25,6 +25,9 @@ export class Snapshotter {
   #lastSeq = 0;
   #lastAt = 0;
   #ok = true;
+  /** Where snapshots are written without holding up the core's thread; null while the core starts. */
+  #line: Line | null = null;
+  #writing = false;
 
   constructor(
     private readonly folder: EventFolder,
@@ -52,24 +55,39 @@ export class Snapshotter {
     return this.#ok;
   }
 
-  /** Writes a snapshot when due; returns true when written. Never throws: after a failure it waits SNAPSHOT_EVERY_MS and tries again. */
+  /** From here on no snapshot holds up this thread. */
+  runLater(line: Line): void {
+    this.#line = line;
+  }
+
+  /** Writes a snapshot when due; returns true when written, or on its way. Never throws: after a failure it waits SNAPSHOT_EVERY_MS and tries again. */
   maybeWrite(state: OpenArenaState, force = false): boolean {
     const stream = state.meta.stream;
-    if (!stream) return false;
+    if (!stream || this.#writing) return false;
     const elapsed = this.now() - this.#lastAt;
     // A clock set back leaves the last write in the future: due now, not once the clock catches up.
     const due = force || (this.#ok && state.meta.lastSeq - this.#lastSeq >= SNAPSHOT_EVERY_EVENTS) || elapsed < 0 || elapsed >= SNAPSHOT_EVERY_MS;
     if (!due || state.meta.lastSeq === this.#lastSeq) return false;
     const snap: Snapshot = { stream, throughSeq: state.meta.lastSeq, version: this.version, writtenAt: new Date(this.now()).toISOString(), state };
     this.#lastAt = this.now();
+    const wrote = (ok: boolean): boolean => {
+      this.#ok = ok;
+      if (ok) this.#lastSeq = snap.throughSeq;
+      return ok;
+    };
+    if (this.#line) {
+      this.#writing = true;
+      void this.#line
+        .add(() => atomicWriteLater(this.file(stream), JSON.stringify(snap)))
+        .then(() => wrote(true), () => wrote(false))
+        .finally(() => (this.#writing = false));
+      return true;
+    }
     try {
       atomicWrite(this.file(stream), JSON.stringify(snap));
     } catch {
-      this.#ok = false;
-      return false;
+      return wrote(false);
     }
-    this.#ok = true;
-    this.#lastSeq = state.meta.lastSeq;
-    return true;
+    return wrote(true);
   }
 }

@@ -5,21 +5,22 @@
  * value is never logged.
  */
 
-export type Role = 'viewer' | 'desk' | 'talent' | 'scorer' | 'official' | 'fieldLead' | 'judgeAdvisor' | 'admin';
+export type Role = 'viewer' | 'desk' | 'talent' | 'scorer' | 'referee' | 'official' | 'fieldLead' | 'judgeAdvisor' | 'admin';
 
-export const ROLES: readonly Role[] = ['viewer', 'desk', 'talent', 'scorer', 'official', 'fieldLead', 'judgeAdvisor', 'admin'];
+export const ROLES: readonly Role[] = ['viewer', 'desk', 'talent', 'scorer', 'referee', 'official', 'fieldLead', 'judgeAdvisor', 'admin'];
 
 /** Roles that sign in with the admin code. Viewer needs none. */
-export const CODED_ROLES: readonly Exclude<Role, 'viewer'>[] = ['desk', 'talent', 'scorer', 'official', 'fieldLead', 'judgeAdvisor', 'admin'];
+export const CODED_ROLES: readonly Exclude<Role, 'viewer'>[] = ['desk', 'talent', 'scorer', 'referee', 'official', 'fieldLead', 'judgeAdvisor', 'admin'];
 
 export const ROLE_LABELS: Record<Role, string> = {
   viewer: 'Viewer',
   desk: 'Desk',
   talent: 'Announcer',
   scorer: 'Scorer',
+  referee: 'Referee',
   official: 'Official',
   fieldLead: 'Field lead',
-  judgeAdvisor: 'Judge Advisor',
+  judgeAdvisor: 'Judge advisor',
   admin: 'Admin',
 };
 

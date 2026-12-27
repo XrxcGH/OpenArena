@@ -1,15 +1,26 @@
 /** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
 
-import type { FieldMode } from '@openarena/event-log';
-import { blankEvent, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
+import { canonicalize, type FieldMode } from '@openarena/event-log';
+import { blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
 import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
 import { LIBRARY_SAYS } from './library.js';
+import { updateRefusal } from '../update-hold.js';
 import { MAX_BODY, json, refuse, str, type Ctx, type Handler } from './request.js';
 
 /** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
 const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme', 'pitList'] as const;
+
+/** What a person calls these fields when another desk changed one. */
+const FIELD_NAMES: Record<(typeof EVENT_FIELDS)[number], string> = {
+  eventKey: 'event key', name: 'event name', shortName: 'short name', startDate: 'first day', endDate: 'last day', timeZone: 'time zone', programId: 'program', seasonPackId: 'season', eventTier: 'event level',
+  fieldSystemMode: 'field system', fieldSystemSource: 'field system', official: 'official or not', hostKind: 'host', hostName: 'host name', venueName: 'venue', playoffFormat: 'playoff format', allianceCount: 'alliances', fields: 'fields',
+  tables: 'tables', scorerStations: 'scorer stations', backupLocationLabel: 'backup place', groundworkCredit: 'credit on screens', eventTheme: 'event theme', pitList: 'pit list',
+};
+/** The ones whose value is words a person typed. */
+const SHOWN = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'hostName', 'venueName', 'backupLocationLabel'];
+const sameValue = (a: unknown, b: unknown): boolean => canonicalize(a ?? null) === canonicalize(b ?? null);
 
 function cleanTeam(t: Partial<Team>, programId: string): Team {
   const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -26,26 +37,32 @@ function cleanTeam(t: Partial<Team>, programId: string): Team {
   };
 }
 
-/** Imported rows replace teams with the same number and add the rest. */
-function mergeTeams(existing: Team[], incoming: Team[]): Team[] {
+/** Imported rows change only the file's columns of a team that is on the list, and add the rest. */
+function mergeTeams(existing: Team[], incoming: Team[], columns: ReadonlyArray<keyof Team>): Team[] {
   const byNumber = new Map(existing.map((t) => [t.number, t]));
-  for (const t of incoming) byNumber.set(t.number, t);
+  for (const t of incoming) {
+    const was = byNumber.get(t.number);
+    byNumber.set(t.number, was ? { ...was, programId: t.programId, ...Object.fromEntries(columns.map((c) => [c, t[c]])) } : t);
+  }
   return [...byNumber.values()];
 }
 
 export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen, stepUp, configChanged, setupChanged }: DeskKit): void {
-  on('POST', '/api/wizard/finish', (ctx) => {
+  on('POST', '/api/wizard/finish', async (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const event = deps.events.event;
     const missing = wizardMissing(event, deps.access.hasCode());
     if (missing.length > 0 || !event) return refuse(ctx, 400, missing[0] ?? 'Finish every step first.', { problems: missing });
-    if (!event.wizardCompletedAt) deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
+    if (!event.wizardCompletedAt) {
+      const since = await deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
+      if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
+    }
     configChanged('wizard', 'admin');
     setupChanged();
     json(ctx, 200, { ok: true, restartNeeded: true, says: 'Setup is done. OpenArena restarts its core to open the event log for this event.' });
   });
 
-  on('POST', '/api/event/settings', (ctx) => {
+  on('POST', '/api/event/settings', async (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const patch = (ctx.body.settings ?? {}) as Partial<StoredEvent>;
     if (typeof patch !== 'object' || patch === null) return refuse(ctx, 400, 'Send the settings to save.');
@@ -54,6 +71,14 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     for (const k of EVENT_FIELDS) if (k in patch) (next as unknown as Record<string, unknown>)[k] = (patch as Record<string, unknown>)[k];
     for (const k of Object.keys(patch)) {
       if (!(EVENT_FIELDS as readonly string[]).includes(k)) return refuse(ctx, 400, k === 'robotControl' ? 'Robot control is set on the Settings page, behind its own checks.' : `OpenArena does not know the setting "${k}".`);
+    }
+    // A page sends what each field was when it was typed over. A field that another desk changed since is not overwritten unseen.
+    const from = (ctx.body.from ?? {}) as Record<string, unknown>;
+    const now = current as unknown as Record<string, unknown>;
+    const changed = EVENT_FIELDS.filter((k) => k in patch && Object.hasOwn(from, k) && !sameValue(from[k], now[k]) && !sameValue((patch as Record<string, unknown>)[k], now[k]));
+    if (changed.length > 0) {
+      const list = changed.map((k) => `${FIELD_NAMES[k]}${SHOWN.includes(k) ? `, now ${now[k] ? `"${String(now[k])}"` : 'empty'}` : ''}`);
+      return refuse(ctx, 409, `Another desk changed this meanwhile: ${list.join('; ')}. Yours is not saved. Look at it, then save again to use yours.`, { code: 'settingsChanged', event: current });
     }
     if (next.fieldSystemMode !== null && next.fieldSystemMode !== 'linked' && next.fieldSystemMode !== 'allInOne') return refuse(ctx, 400, 'The field system mode is linked or all-in-one.');
     if (typeof next.official !== 'boolean') return refuse(ctx, 400, 'Official is yes or no.');
@@ -72,11 +97,34 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
       const problems = eventSettingsProblems(next);
       if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
     }
+    // The level and the season set what every match is worth, so they lock with the points.
+    if (current.wizardCompletedAt && (next.eventTier !== current.eventTier || next.seasonPackId !== current.seasonPackId)) {
+      const lock = settingLock({ lock: 'scoring' }, deps.state());
+      if (!lock.open) return refuse(ctx, 409, `${next.eventTier !== current.eventTier ? 'EVENT LEVEL' : 'SEASON'}: ${lock.says}`);
+    }
+    // The same lock as on the Event page, so this older way in cannot change the count of a selection that runs.
+    if (current.wizardCompletedAt && (next.allianceCount ?? null) !== (current.allianceCount ?? null)) {
+      const lock = settingLock({ lock: 'selection' }, deps.state());
+      if (!lock.open) return refuse(ctx, 409, `ALLIANCES: ${lock.says}`);
+    }
+    const locked = () => (current.wizardCompletedAt ? setupLocked(deps.state(), current, next) : null);
+    const why = locked();
+    if (why) return refuse(ctx, 409, why);
+    if (ctx.body.keepTimes !== true) {
+      const times = datesSay(deps.state(), current, next);
+      if (times) return refuse(ctx, 409, times, { ask: 'keepTimes' });
+    }
     const engineProblems = deps.settingsProblems(next);
     if (engineProblems.length > 0) return refuse(ctx, 400, engineProblems[0]!, { problems: engineProblems });
-    deps.events.saveEvent(next);
+    const follow = deps.watchRules();
+    const since = await deps.events.saveEvent(next, () => {
+      const now = locked();
+      return now ? [now] : deps.settingsProblems(next);
+    });
+    if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
     configChanged('event', 'admin');
     setupChanged();
+    follow('admin');
     json(ctx, 200, { ok: true, event: next });
   });
 
@@ -94,26 +142,24 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (!(await stepUp(ctx))) return;
     const state = deps.state();
     const lastPosted = [...state.matches.order].reverse().find((k) => state.matches.byKey[k]?.state === 'posted') ?? null;
-    // The file first, since a refusal there changes nothing. When the log refuses, the file goes back, so the switch can be sent again.
-    const next = deps.events.saveEvent({ ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem });
-    try {
+    // The file changes only once the log has the switch, so a refusal of either changes nothing.
+    const next: StoredEvent = { ...event, fieldSystemMode: target, fieldSystemSource: fieldSystem };
+    const [since] = await deps.events.saveMode(next, async () => {
+      const found = modeSwitchRefusal(deps.state(), event, target, fieldSystem, reason);
+      if (found) return [found];
       write('event.mode.set', { fieldMode: target, previous: event.fieldSystemMode, ...(fieldSystem ? { fieldSystem } : {}), official: event.official, reason }, 'public', 'admin');
       write('desk.mode.changed', { byRole: 'admin', afterMatch: lastPosted }, 'private', 'admin');
-    } catch (err) {
-      try {
-        deps.events.saveEvent(event);
-      } catch {
-        // The log's error is the one to report.
-      }
-      throw err;
-    }
+      await deps.saved();
+      return [];
+    });
+    if (since) return refuse(ctx, 409, since);
     setupChanged();
     json(ctx, 200, { ok: true, event: next });
   });
 
   const teamRule = () => {
     const profile = profileFor(deps.events.event?.programId ?? '');
-    return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, programId: profile.programId } : null;
+    return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, max: profile.teamNumber.max, programId: profile.programId } : null;
   };
 
   /** Null after refusing a list that frees a locked pit, or any pit with `askPits`, without a yes. Otherwise what to add to the answer about freed pits. */
@@ -124,6 +170,30 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
       return null;
     }
     return freed.length > 0 ? { says: text, pitsFreed: freed } : {};
+  };
+
+  /** Saves a checked list, unless a match or a pit changed meanwhile so that it no longer may be. Null after that refusal; otherwise as pitsAfter. */
+  const saveTeams = async (ctx: Ctx, teams: Team[]): Promise<Record<string, unknown> | null> => {
+    let refused = false;
+    let logged = false;
+    let pits: Record<string, unknown> | null = null;
+    // Logged in the same moment as it is checked, so no match and no pit can come between.
+    const problems = await deps.events.saveTeams(
+      teams,
+      async () => {
+        const list = deps.teamListProblems(teams);
+        if (list.length > 0) return list;
+        pits = pitsAfter(ctx, teams);
+        refused = pits === null;
+        if (refused) return [''];
+        logged = deps.logTeams(teams);
+        if (logged) await deps.saved();
+        return [];
+      },
+      () => logged,
+    );
+    if (!refused && problems.length > 0) refuse(ctx, 409, problems[0]!, { problems });
+    return problems.length > 0 ? null : pits;
   };
 
   /** With a pit layout, imported pits are places on it. Says what became of them. */
@@ -137,25 +207,26 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     return typedPitWords(r);
   };
 
-  on('POST', '/api/teams/import', (ctx) => {
+  on('POST', '/api/teams/import', async (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
-    const r = parseTeamsCsv(str(ctx.body.csv, MAX_BODY), rule.programId, rule.pattern, rule.rule);
+    const r = parseTeamsCsv(str(ctx.body.csv, MAX_BODY), rule.programId, rule.pattern, rule.rule, rule.max, deps.events.teams.map((t) => t.number));
     if (r.problems.length > 0) return refuse(ctx, 400, r.problems[0]!, { problems: r.problems, teams: r.teams });
-    const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams);
+    if (ctx.body.replace === true && typeof ctx.body.version === 'string' && ctx.body.version !== deps.events.teamsVersion && !deps.events.sameTeams(r.teams)) return refuse(ctx, 409, 'Another desk changed the team list after you opened this. Look at the list, then import again.', { code: 'teamsChanged', version: deps.events.teamsVersion });
+    const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams, r.columns);
     const listProblems = deps.teamListProblems(merged);
     if (listProblems.length > 0) return refuse(ctx, 409, listProblems[0]!, { problems: listProblems });
-    const pits = pitsAfter(ctx, merged);
+    if (!pitsAfter(ctx, merged)) return;
+    const pits = await saveTeams(ctx, merged);
     if (!pits) return;
-    const saved = deps.events.saveTeams(merged);
     configChanged('teams', 'admin');
     setupChanged();
     const text = `${(pits.says as string | undefined) ?? ''}${placeImported(r.teams)}`.trim();
-    json(ctx, 200, { ok: true, teams: saved, imported: r.teams.length, ...pits, ...(text ? { says: text } : {}) });
+    json(ctx, 200, { ok: true, teams: deps.events.teams, imported: r.teams.length, ...pits, ...(text ? { says: text } : {}) });
   });
 
-  on('POST', '/api/teams/save', (ctx) => {
+  on('POST', '/api/teams/save', async (ctx) => {
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
@@ -164,16 +235,18 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     // A page sends the version of the list it started from. The same list again, after a lost answer, changes nothing and goes through.
     if (typeof ctx.body.version === 'string' && ctx.body.version !== deps.events.teamsVersion && !deps.events.sameTeams(teams)) return refuse(ctx, 409, says('teams.changed'), { code: 'teamsChanged' });
     const problems = teams.flatMap((t) => teamProblems(t, rule.pattern, rule.rule).map((p) => (p === rule.rule ? `"${t.number}": ${p}` : p)));
+    const listed = deps.events.teams.map((t) => t.number);
+    problems.push(...teams.flatMap((t) => numberTooHigh(t.number, rule.max, listed)));
     const dup = duplicateNumbers(teams);
     if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
     problems.push(...deps.teamListProblems(teams));
     if (problems.length > 0) return refuse(ctx, 400, problems[0]!, { problems });
-    const pits = pitsAfter(ctx, teams);
+    if (!pitsAfter(ctx, teams)) return;
+    const pits = await saveTeams(ctx, teams);
     if (!pits) return;
-    const saved = deps.events.saveTeams(teams);
     configChanged('teams', 'admin');
     setupChanged();
-    json(ctx, 200, { ok: true, teams: saved, version: deps.events.teamsVersion, ...pits });
+    json(ctx, 200, { ok: true, teams: deps.events.teams, version: deps.events.teamsVersion, ...pits });
   });
 
   // Opening, making, and closing an event restart the core.
@@ -218,6 +291,15 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (!deps.eventsLib.info().restartPending && Object.values(byKey).some((m) => robotsMayRun(m.state))) return refuse(ctx, 409, says('core.restartMatch'));
     json(ctx, 200, { ok: true, startedAt: deps.startedAt });
     deps.restart();
+  });
+
+  // Changes nothing. The desktop app asks this with the page's own sign-in before an admin's update starts, or before
+  // it changes how OpenArena updates (settings: true), which a match does not hold.
+  on('POST', '/api/update/check', (ctx) => {
+    if (!needEventAdmin(ctx)) return;
+    const refusal = ctx.body.settings === true ? null : updateRefusal(deps.updateHold(), true);
+    if (refusal) return refuse(ctx, 409, refusal);
+    json(ctx, 200, { ok: true });
   });
 
   on('GET', '/api/events/details', (ctx) => {

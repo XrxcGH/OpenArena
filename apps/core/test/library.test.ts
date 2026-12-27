@@ -19,7 +19,8 @@ vi.mock('node:fs', async (original) => {
     if (from === locked.path) throw Object.assign(new Error('locked'), { code: 'EPERM' });
     fs.renameSync(from, to);
   };
-  return { ...fs, renameSync: rename };
+  const { laterToo } = await import('./disk.js');
+  return laterToo(fs, { renameSync: rename });
 });
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original<typeof import('node:fs/promises')>();
@@ -170,10 +171,10 @@ describe('resolveEventFolder', () => {
 describe('EventLibrary', () => {
   const lib = (now = () => new Date(2026, 11, 21, 9, 0)) => new EventLibrary({ root, machineDir: machine, now });
 
-  it('create() names folders by date and a count, with every part', () => {
+  it('create() names folders by date and a count, with every part', async () => {
     const l = lib();
-    const a = l.create();
-    const b = l.create();
+    const a = await l.create();
+    const b = await l.create();
     expect(a).toBe('2026-12-21-1');
     expect(b).toBe('2026-12-21-2');
     for (const part of ['logs', 'snapshots', 'audit', 'exports']) expect(existsSync(join(root, a, part))).toBe(true);
@@ -218,26 +219,26 @@ describe('EventLibrary', () => {
     expect(lib().firstEvent()).toBe(false);
   });
 
-  it('setCurrent() stamps the open time and a marker that only that event takes, once', () => {
+  it('setCurrent() stamps the open time and a marker that only that event takes, once', async () => {
     writeEvent('shop-a', readyEvent('shop-a'));
     writeEvent('shop-b', readyEvent('shop-b'));
     const l = lib();
-    l.setCurrent('shop-b', { fromEventKey: 'shop-a', byRole: 'admin' });
+    await l.setCurrent('shop-b', { fromEventKey: 'shop-a', byRole: 'admin' });
     expect(l.current()).toBe('shop-b');
     expect(l.list().find((e) => e.id === 'shop-b')).toMatchObject({ current: true, lastOpenedAt: expect.any(String) });
     expect(l.takeOpenMarker('shop-a')).toBeNull();
-    l.setCurrent('shop-b', { fromEventKey: 'shop-a', byRole: 'admin' });
+    await l.setCurrent('shop-b', { fromEventKey: 'shop-a', byRole: 'admin' });
     expect(l.takeOpenMarker('shop-b')).toEqual({ fromEventKey: 'shop-a', byRole: 'admin' });
     expect(l.takeOpenMarker('shop-b')).toBeNull();
-    l.setCurrent(null, { fromEventKey: 'shop-b', byRole: 'admin' });
+    await l.setCurrent(null, { fromEventKey: 'shop-b', byRole: 'admin' });
     expect(l.current()).toBeNull();
     expect(l.takeOpenMarker('shop-b')).toBeNull();
     expect(l.recent().map((r) => r.id)).toEqual(['shop-b']);
   });
 
-  it('a current event whose folder is gone opens the Events home', () => {
+  it('a current event whose folder is gone opens the Events home', async () => {
     writeEvent('shop-a', readyEvent('shop-a'));
-    lib().setCurrent('shop-a', null);
+    await lib().setCurrent('shop-a', null);
     rmSync(join(root, 'shop-a'), { recursive: true, force: true });
     expect(resolveEventFolder(libConfig()).home).toBe(true);
   });
@@ -248,32 +249,32 @@ describe('EventLibrary', () => {
     writeEvent('shop-a-2', readyEvent('shop-a-2'), 'B');
     writeEvent('shop-a-2-before-restore-1766000000000', readyEvent('shop-a-2'), 'B');
     const l = lib();
-    const made = l.create();
-    l.setCurrent('shop-a', { fromEventKey: null, byRole: 'admin' });
-    l.setCurrent('shop-a-2', null);
+    const made = await l.create();
+    await l.setCurrent('shop-a', { fromEventKey: null, byRole: 'admin' });
+    await l.setCurrent('shop-a-2', null);
     expect(l.list().find((e) => e.id === 'shop-a')!.restoreCopies).toBe(1);
-    const r = l.delete('shop-a');
+    const r = await l.delete('shop-a');
     expect(r).toMatchObject({ ok: true, eventKey: 'shop-a', copies: 1 });
     expect(l.list().map((e) => e.id)).toEqual([made, 'shop-a-2']);
     expect(await l.clearDeleted((r as { aside: string }).aside)).toBe(true);
     expect(readdirSync(root).sort()).toEqual([made, 'shop-a-2', 'shop-a-2-before-restore-1766000000000']);
     expect(l.recent().map((e) => e.id)).toEqual(['shop-a-2']);
-    expect(l.delete(made).ok).toBe(true);
+    expect((await l.delete(made)).ok).toBe(true);
     expect(JSON.parse(readFileSync(join(machine, 'library.json'), 'utf8')).roots[root]).toMatchObject({ current: 'shop-a-2', openedAt: { 'shop-a-2': expect.any(String) }, made: [], openMarker: null });
   });
 
-  it('delete() takes damaged and unfinished events, and refuses the current one, unknown ids, paths, and restore copies', () => {
+  it('delete() takes damaged and unfinished events, and refuses the current one, unknown ids, paths, and restore copies', async () => {
     writeEvent('open', readyEvent('open'), 'O');
     writeEvent('broken', '{ not json');
     writeEvent('half', readyEvent('', { wizardCompletedAt: null }));
     writeEvent('open-before-restore-1', readyEvent('open'), 'O');
     mkdirSync(join(root, 'not-an-event'));
     const l = lib();
-    l.setCurrent('open', null);
-    expect(l.delete('broken')).toMatchObject({ ok: true, eventKey: null });
-    expect(l.delete('half')).toMatchObject({ ok: true, eventKey: null });
-    expect(l.delete('open')).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.deleteOpen });
-    for (const bad of ['nope', '..', '../machine', '.', '', 'open-before-restore-1', 'not-an-event', 'Open']) expect(l.delete(bad), bad).toMatchObject({ ok: false, status: 404, says: LIBRARY_SAYS.unknown });
+    await l.setCurrent('open', null);
+    expect(await l.delete('broken')).toMatchObject({ ok: true, eventKey: null });
+    expect(await l.delete('half')).toMatchObject({ ok: true, eventKey: null });
+    expect(await l.delete('open')).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.deleteOpen });
+    for (const bad of ['nope', '..', '../machine', '.', '', 'open-before-restore-1', 'not-an-event', 'Open']) expect(await l.delete(bad), bad).toMatchObject({ ok: false, status: 404, says: LIBRARY_SAYS.unknown });
     expect(existsSync(join(machine, 'library.json'))).toBe(true);
     expect(existsSync(join(root, 'not-an-event'))).toBe(true);
     expect(existsSync(join(root, 'open-before-restore-1'))).toBe(true);
@@ -288,8 +289,8 @@ describe('EventLibrary', () => {
     symlinkSync(outside, join(root, 'shop-a', 'exports'), 'junction');
     symlinkSync(outside, join(root, 'shop-a-before-restore-1'), 'junction');
     const l = lib();
-    expect(l.delete('linked')).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.deleteLinked });
-    const r = l.delete('shop-a');
+    expect(await l.delete('linked')).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.deleteLinked });
+    const r = await l.delete('shop-a');
     expect(r).toMatchObject({ ok: true, copies: 0 });
     expect(await l.clearDeleted((r as { aside: string }).aside)).toBe(true);
     expect(existsSync(join(root, 'shop-a'))).toBe(false);
@@ -297,17 +298,17 @@ describe('EventLibrary', () => {
     expect(existsSync(join(outside, 'logs'))).toBe(true);
   });
 
-  it('a locked folder leaves the event, its copies, and library.json as they were', () => {
+  it('a locked folder leaves the event, its copies, and library.json as they were', async () => {
     writeEvent('shop-a', readyEvent('shop-a'), 'A');
     writeEvent('shop-a-before-restore-1', readyEvent('shop-a'), 'A');
     writeEvent('shop-a-before-restore-2', readyEvent('shop-a'), 'A');
     const l = lib();
-    l.setCurrent('shop-a', null);
-    l.setCurrent(null, null);
+    await l.setCurrent('shop-a', null);
+    await l.setCurrent(null, null);
     const before = readFileSync(join(machine, 'library.json'), 'utf8');
     for (const name of ['shop-a', 'shop-a-before-restore-2']) {
       locked.path = join(root, name);
-      expect(l.delete('shop-a'), name).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.deleteFailed });
+      expect(await l.delete('shop-a'), name).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.deleteFailed });
       expect(readdirSync(root).sort()).toEqual(['shop-a', 'shop-a-before-restore-1', 'shop-a-before-restore-2']);
       expect(readFileSync(join(machine, 'library.json'), 'utf8')).toBe(before);
     }
@@ -317,7 +318,7 @@ describe('EventLibrary', () => {
     writeEvent('shop-a', readyEvent('shop-a'));
     writeEvent('shop-b', readyEvent('shop-b'));
     const l = lib();
-    expect(l.delete('shop-a').ok).toBe(true);
+    expect((await l.delete('shop-a')).ok).toBe(true);
     mkdirSync(join(root, '.deleting-shop-b-abc123', 'shop-b-before-restore-1'), { recursive: true });
     mkdirSync(join(root, '.deleting'));
     expect(l.list().map((e) => e.id)).toEqual(['shop-b']);
@@ -327,17 +328,17 @@ describe('EventLibrary', () => {
 
   it('the next start removes what a delete left behind even when a new event took the folder name', async () => {
     const l = lib();
-    const id = l.create();
+    const id = await l.create();
     writeEvent(id, readyEvent('old'), 'A');
     writeEvent(`${id}-before-restore-1`, readyEvent('old'), 'A');
-    const r = l.delete(id) as { aside: string };
+    const r = (await l.delete(id)) as { aside: string };
     // Whichever part is stuck, the folder still shows that the delete went through.
     for (const stuck of [`${id}-before-restore-1`, id]) {
       locked.path = join(r.aside, stuck);
       expect(await l.clearDeleted(r.aside), stuck).toBe(false);
       expect(existsSync(join(r.aside, id)), stuck).toBe(true);
     }
-    expect(l.create()).toBe(id);
+    expect(await l.create()).toBe(id);
     writeEvent(id, readyEvent('new'));
     locked.path = '';
     await l.sweepDeleted();
@@ -348,7 +349,7 @@ describe('EventLibrary', () => {
   // Windows keeps a folder that a program runs in. Other systems let it go.
   it.runIf(process.platform === 'win32')('a folder still in use deep in the event does not hold the answer up', async () => {
     writeEvent('shop-a', readyEvent('shop-a'));
-    const r = lib().delete('shop-a') as { aside: string };
+    const r = (await lib().delete('shop-a')) as { aside: string };
     const deep = join(r.aside, 'shop-a', 'logs', 'a', 'b');
     mkdirSync(deep, { recursive: true });
     const holder = spawn(process.execPath, ['-e', "console.log('in'); setInterval(() => {}, 1000)"], { cwd: deep });
@@ -401,14 +402,14 @@ describe('EventLibrary', () => {
       expect(rows['meet-before-restore-2']).toMatchObject({ movedAside: true, keyClash: false });
       expect(rows['meet-before-restore-3']).toMatchObject({ movedAside: true, status: 'damaged' });
 
-      const r = l.delete('meet') as { ok: true; copies: number; aside: string };
+      const r = (await l.delete('meet')) as { ok: true; copies: number; aside: string };
       expect(r).toMatchObject({ ok: true, copies: 1 });
       expect(await l.clearDeleted(r.aside)).toBe(true);
       expect(readdirSync(root).sort()).toEqual(['meet-before-restore-1', 'meet-before-restore-2', 'meet-before-restore-3', 'meet-before-restore-4']);
       expect(l.list()).toHaveLength(4);
       // Each opens, or goes, on its own.
       expect(l.dirOf('meet-before-restore-1')).toBe(join(root, 'meet-before-restore-1'));
-      expect(l.delete('meet-before-restore-3')).toMatchObject({ ok: true, eventKey: null, copies: 0 });
+      expect(await l.delete('meet-before-restore-3')).toMatchObject({ ok: true, eventKey: null, copies: 0 });
       expect(l.list().map((e) => e.id)).not.toContain('meet-before-restore-3');
       expect(existsSync(join(root, 'meet-before-restore-1', 'event.json'))).toBe(true);
     });
@@ -424,25 +425,25 @@ describe('EventLibrary', () => {
       ]);
     });
 
-    it('is listed when it is the open event, and never blocks the event it came from', () => {
+    it('is listed when it is the open event, and never blocks the event it came from', async () => {
       writeEvent('shop-a', readyEvent('shop-a'), 'A');
       writeEvent('shop-a-before-restore-1', readyEvent('shop-a'), 'A');
       const l = lib();
-      l.setCurrent('shop-a-before-restore-1', null);
+      await l.setCurrent('shop-a-before-restore-1', null);
       expect(l.list().map((e) => [e.id, e.current, e.keyClash, e.restoreCopies])).toEqual([
         ['shop-a', false, false, 0],
         ['shop-a-before-restore-1', true, false, 0],
       ]);
-      expect(l.delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
+      expect(await l.delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
       expect(existsSync(join(root, 'shop-a-before-restore-1'))).toBe(true);
       expect(l.keyTaken('shop-a', null)).toBe(false);
     });
 
-    it('stays listed once it was opened, also after a restore inside it and after it is closed', () => {
+    it('stays listed once it was opened, also after a restore inside it and after it is closed', async () => {
       writeEvent('meet', readyEvent('regional'), 'R');
       writeEvent('meet-before-restore-1', readyEvent('league-meet'), 'L');
       const l = lib();
-      l.setCurrent('meet-before-restore-1', null);
+      await l.setCurrent('meet-before-restore-1', null);
       // Its own backup is restored in it: the folder in use is the first one, and the newer name is the older state.
       writeEvent('meet-before-restore-1-before-restore-2', readyEvent('league-meet'), 'L');
       const rows = () => l.list().map((e) => [e.id, e.restoreCopies]);
@@ -451,27 +452,27 @@ describe('EventLibrary', () => {
         ['meet-before-restore-1', 1],
       ];
       expect(rows()).toEqual(want);
-      l.setCurrent(null, null);
+      await l.setCurrent(null, null);
       expect(rows()).toEqual(want);
-      l.setCurrent('meet', null);
+      await l.setCurrent('meet', null);
       expect(rows()).toEqual(want);
       // The same with the record of what was opened gone.
       rmSync(join(machine, 'library.json'));
       expect(rows()).toEqual(want);
     });
 
-    it('is never a copy that goes with another event once a person opened it', () => {
+    it('is never a copy that goes with another event once a person opened it', async () => {
       writeEvent('shop-a', readyEvent('shop-a'), 'A');
       writeEvent('shop-a-before-restore-1', readyEvent('shop-a'), 'A');
       writeEvent('shop-a-before-restore-2', readyEvent('shop-a'), 'A');
       const l = lib();
-      l.setCurrent('shop-a-before-restore-1', null);
-      l.setCurrent(null, null);
+      await l.setCurrent('shop-a-before-restore-1', null);
+      await l.setCurrent(null, null);
       expect(l.list().map((e) => [e.id, e.restoreCopies])).toEqual([
         ['shop-a', 1],
         ['shop-a-before-restore-1', 0],
       ]);
-      expect(l.delete('shop-a')).toMatchObject({ ok: true, copies: 1 });
+      expect(await l.delete('shop-a')).toMatchObject({ ok: true, copies: 1 });
       expect(existsSync(join(root, 'shop-a-before-restore-1', 'event.json'))).toBe(true);
     });
 
@@ -536,11 +537,11 @@ describe('EventLibrary', () => {
     it('never goes with its event', async () => {
       withLog('shop-a', [opened, scored(1)]);
       withLog('shop-a-before-restore-1', [opened, scored(1), scored(2)]);
-      const r = lib().delete('shop-a') as { copies: number; aside: string };
+      const r = (await lib().delete('shop-a')) as { copies: number; aside: string };
       expect(r).toMatchObject({ ok: true, copies: 0 });
       expect(await lib().clearDeleted(r.aside)).toBe(true);
       expect(rows()).toEqual([['shop-a-before-restore-1', 2, 0]]);
-      expect(lib().delete('shop-a-before-restore-1')).toMatchObject({ ok: true });
+      expect(await lib().delete('shop-a-before-restore-1')).toMatchObject({ ok: true });
     });
 
     it('is told by what the logs say, not by how long or how new they are', () => {
@@ -568,7 +569,7 @@ describe('EventLibrary', () => {
       expect(rows()).toEqual([['shop-a', undefined, 1]]);
     });
 
-    it('is kept when it has a file or a team list the event lacks, though the logs are the same', () => {
+    it('is kept when it has a file or a team list the event lacks, though the logs are the same', async () => {
       const id = 'shop-a-before-restore-1';
       withLog('shop-a', [opened, scored(1)]);
       withLog(id, [opened, scored(1)]);
@@ -585,7 +586,7 @@ describe('EventLibrary', () => {
       expect(rows()[1], 'no team list').toEqual([id, 1, 0]);
       writeFileSync(join(root, 'shop-a', 'teams.json'), '[]');
       expect(rows()[1], 'an older team list').toEqual([id, 1, 0]);
-      expect(lib().delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
+      expect(await lib().delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
     });
 
     it('is still a copy when the team list or the settings of the event changed after the restore', () => {
@@ -632,7 +633,7 @@ describe('EventLibrary', () => {
       ]);
     });
 
-    it('sees a change at once, and a delete reads the logs again', () => {
+    it('sees a change at once, and a delete reads the logs again', async () => {
       withLog('shop-a', [opened, scored(1), scored(2)]);
       withLog('shop-a-before-restore-1', [opened, scored(1)]);
       const l = lib();
@@ -640,7 +641,7 @@ describe('EventLibrary', () => {
       const same = statSync(file('shop-a-before-restore-1'));
       withLog('shop-a-before-restore-1', [opened, scored(3)]);
       utimesSync(file('shop-a-before-restore-1'), same.atime, same.mtime);
-      expect(l.delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
+      expect(await l.delete('shop-a')).toMatchObject({ ok: true, copies: 0 });
       expect(l.list().map((e) => e.id)).toEqual(['shop-a-before-restore-1']);
     });
 

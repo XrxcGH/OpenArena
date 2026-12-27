@@ -15,7 +15,7 @@ function render(event: Record<string, unknown>): string {
   );
 }
 
-const checked = (html: string, label: string) => new RegExp(`aria-checked="true"[^>]*>${label}<`).test(html);
+const checked = (html: string, label: string) => new RegExp(`aria-checked="true"[^>]*>${label}`).test(html);
 
 describe('the event theme picker', () => {
   it('shows Iris for an event that never picked a theme', () => {
@@ -33,7 +33,7 @@ describe('the event theme picker', () => {
   it('says what the theme changes, with no dashes', () => {
     const html = render({});
     expect(html).toContain('Event theme');
-    expect(html).toContain('never show the glow');
+    expect(html).toContain('Open screens change at once.');
     expect(html).not.toMatch(/[\u2013\u2014]/);
   });
 });

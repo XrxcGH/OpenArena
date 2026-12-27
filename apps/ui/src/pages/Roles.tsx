@@ -4,8 +4,10 @@ import { post, useDesk } from '../desk.js';
 import { stampOf, timeOf } from '../lib/time.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Icon } from '../shell/icons.js';
+import { MainOnly, useSecondDesk } from '../shell/MainOnly.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Card, TableBox } from '../shell/pageKit.js';
+import { useSettling } from '../shell/Settle.js';
 import type { PageProps } from './index.js';
 
 /** The core's whole-network and this-computer lockout rows, in words. */
@@ -24,6 +26,7 @@ export function RolesPage(_props: PageProps) {
 
 function RolesBody() {
   const { desk, refresh, toast } = useDesk();
+  const second = useSecondDesk();
   const [changing, setChanging] = useState(false);
   const signOutRole = async (role: Role) => {
     const r = await post<{ ended: number }>('/api/codes/sign-out', { role });
@@ -31,21 +34,28 @@ function RolesBody() {
     toast(`Signed out ${r.ended} ${ROLE_LABELS[role]} sessions.`);
     await refresh();
   };
+  // One row for each device: Sign out ends every role it holds.
+  const devices = desk.sessions.filter((s, i, all) => all.findIndex((x) => x.ref === s.ref) === i).map((s) => ({ ...s, roles: desk.sessions.filter((x) => x.ref === s.ref).map((x) => x.role) }));
+  // The next device comes up where the one that went stood.
+  const settling = useSettling(devices.map((s) => s.ref).join(' '));
   return (
     <>
       <Card
         title="Admin code"
         actions={
-          <button type="button" className="btn small" onClick={() => setChanging(true)}>
-            Change code
-          </button>
+          second ? null : (
+            <button type="button" className="btn small" onClick={() => setChanging(true)}>
+              Change code
+            </button>
+          )
         }
       >
         <p className="muted">{desk.adminCode.isDefault ? says('access.defaultCodeHere') : 'Set. It belongs to this computer and every event on it.'}</p>
+        {second ? <MainOnly>{null}</MainOnly> : null}
       </Card>
       <Card title="Roles">
         <TableBox>
-          <table className="table">
+          <table className="table roles-table">
             <thead>
               <tr>
                 <th>Role</th>
@@ -85,7 +95,7 @@ function RolesBody() {
             <table className="table">
               <thead>
                 <tr>
-                  <th>Role</th>
+                  <th>Signed in as</th>
                   <th>Device</th>
                   <th>Address</th>
                   <th>Since</th>
@@ -94,15 +104,16 @@ function RolesBody() {
                 </tr>
               </thead>
               <tbody>
-                {desk.sessions.map((s) => (
+                {devices.map((s) => (
                   <tr key={s.ref}>
-                    <td>{ROLE_LABELS[s.role]}</td>
-                    <td className="mono">{s.device}</td>
+                    <td>{s.roles.map((r) => ROLE_LABELS[r]).join(', ')}</td>
+                    <td className={s.desk ? undefined : 'mono'}>{s.desk ?? s.device}</td>
                     <td className="mono">{s.address}</td>
                     <td>{timeOf(s.startedAt, desk.event?.timeZone)}</td>
                     <td>{timeOf(s.expiresAt, desk.event?.timeZone)}</td>
                     <td className="actions">
-                      <button type="button" className="btn small" onClick={async () => {
+                      <button type="button" className="btn small" onClick={async (e) => {
+                        if (settling(e)) return;
                         await post('/api/codes/sign-out', { ref: s.ref });
                         await refresh();
                       }}>
@@ -120,7 +131,7 @@ function RolesBody() {
         title="Locked-out devices"
         actions={
           desk.lockouts.length > 0 ? (
-            <button type="button" className="btn ghost small" onClick={async () => {
+            <button type="button" className="btn small" onClick={async () => {
               const r = await post<{ cleared: number }>('/api/codes/clear-lockouts', {});
               if (r.ok) toast(`Cleared ${r.cleared} locks.`);
               await refresh();
@@ -132,7 +143,7 @@ function RolesBody() {
         }
       >
         {desk.lockouts.length === 0 ? (
-          <p className="muted">No device is locked out. Five wrong codes lock one device for a minute, longer each time. Fifteen from one address in 10 minutes lock that address. After thirty in an hour from the network, new devices sign in more slowly. Signed-in devices and this computer are never locked out by others.</p>
+          <p className="muted">No device is locked out. After 5 wrong codes a device must wait a minute, and longer each time. Signed-in devices and this computer keep working.</p>
         ) : (
           <TableBox>
             <table className="table">
@@ -145,9 +156,9 @@ function RolesBody() {
               </thead>
               <tbody>
                 {desk.lockouts.map((l) => (
-                  <tr key={l.device}>
+                  <tr key={`${l.device} ${l.pin ? 'pin' : ''}`}>
                     {Object.prototype.hasOwnProperty.call(LOCKOUT_DEVICE_WORDS, l.device) ? <td>{LOCKOUT_DEVICE_WORDS[l.device]}</td> : <td className="mono">{l.device}</td>}
-                    <td>{l.misses}</td>
+                    <td>{l.misses}{l.pin ? ' (head referee PIN)' : ''}</td>
                     <td>{stampOf(l.until, desk.event?.timeZone)}</td>
                   </tr>
                 ))}
@@ -201,16 +212,16 @@ export function ChangeCodeDialog({ onClose }: { onClose: () => void }) {
       <Problems items={problems} />
       <p>Every other device is signed out, tablets included, and signs in again with the new code.</p>
       <div className="field-row">
+        <label htmlFor="rc-admin">Current admin code</label>
+        <input id="rc-admin" className="input" type="password" autoComplete="current-password" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
+      </div>
+      <div className="field-row">
         <label htmlFor="rc-code">New code (at least {MIN_CODE_LENGTH} characters)</label>
         <input id="rc-code" className="input" type="password" autoComplete="new-password" value={code} onChange={(e) => setCode(e.target.value)} />
       </div>
       <div className="field-row">
         <label htmlFor="rc-confirm">Type it again</label>
         <input id="rc-confirm" className="input" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-      </div>
-      <div className="field-row">
-        <label htmlFor="rc-admin">Current admin code</label>
-        <input id="rc-admin" className="input" type="password" autoComplete="current-password" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
       </div>
     </Modal>
   );

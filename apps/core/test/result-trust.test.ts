@@ -108,7 +108,7 @@ describe('a trustworthy committed result', () => {
     expect((await good(d.ref.get('/api/review'))).matchKey).toBe('qm1');
     await good(d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.blue.minorFouls': 2 }, reason: 'Blue pinned twice.' }));
     // The audience's live score moves at once.
-    await vi.waitFor(async () => expect((await d.viewer.get('/api/public-state')).body.live.qm1).toEqual([{ id: 'red', score: 10 }, { id: 'blue', score: 0 }]));
+    await vi.waitFor(async () => expect((await d.viewer.get('/api/public-state')).body.live.qm1).toEqual([{ id: 'red', score: 10, pieces: 0 }, { id: 'blue', score: 0, pieces: 0 }]));
     const closed = [
       await d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.red.autoGears': 1 }, reason: 'Saw one.' }),
       await d.ref.post('/api/review/adjust', { matchKey: 'qm1', values: { 's.red.autoGears': 1, 's.red.minorFouls': 1 }, reason: 'Saw one.' }),
@@ -189,6 +189,15 @@ describe('a trustworthy committed result', () => {
     const v = await view('qm1');
     expect(v.dqMarks).toEqual([redTeam('qm1')]);
     expect(v.foulsChecked).toBeNull();
+    // Pressed twice, it goes back once: no second pair of entries in the log.
+    const seq = core.state().meta.lastSeq;
+    for (const reason of ['Recount.', '']) {
+      const twice = await d.desk.post('/api/review/return', { matchKey: 'qm1', reason });
+      expect([twice.status, twice.body.says]).toEqual([200, 'Qualification 1 is with the scorers.']);
+    }
+    // The live score follows on its own timer and writes a line of its own.
+    expect(core.log.events.filter((ev) => ev.seq > seq && ev.type !== 'score.realtime').map((ev) => ev.type)).toEqual([]);
+    expect(core.state().scoring.returns?.qm1).toBe(1);
     for (const st of STATIONS) await good(send('qm1', st));
   });
 
@@ -200,7 +209,7 @@ describe('a trustworthy committed result', () => {
     expect(stale.body.says).toMatch(/disqualified teams changed/i);
     const asked = await d.desk.post('/api/review/commit', { matchKey: 'qm1', screen: 'desk', dq: [team] });
     expect(asked.status).toBe(409);
-    expect(asked.body).toMatchObject({ code: 'confirm', says: 'The fouls for this match are not marked as checked. Ask the head referee to press Fouls checked, or commit anyway.' });
+    expect(asked.body).toMatchObject({ code: 'confirm', says: 'The fouls for this match are not marked as checked. Ask the head referee to mark them, or commit anyway.' });
     expect(core.state().scoring.results.qm1).toBeUndefined();
     // Even with an Official signed in on the desk computer, the desk committed it.
     await good(d.desk.post('/api/session/sign-in', { role: 'official', code: CODE }));
@@ -265,7 +274,8 @@ describe('a trustworthy committed result', () => {
     const team = redTeam('qm3');
     await good(mark(d.ref, 'qm3', team));
     await good(check('qm3'));
-    const events = [...core.log.previous, ...core.log.events];
+    // A live score line can still be on its way to the disk.
+    const events = [...core.log.previous, ...core.log.events, ...core.log.waiting];
     expect(canonicalize(replay(events))).toBe(canonicalize(core.state()));
     await core.close();
     core = await boot('main');
@@ -325,7 +335,7 @@ describe('a recount against the head referee\'s own value', () => {
     expect(v.blockers).toEqual(['The head referee and a scorer differ on Red: Gears scored in AUTO (Head referee: 4, Red scorer: 6). Choose the value on the head referee panel.']);
     expect((await commit('qm1')).status).toBe(409);
     // The question follows from the log alone.
-    expect(canonicalize(replay([...core.log.previous, ...core.log.events]))).toBe(canonicalize(core.state()));
+    expect(canonicalize(replay([...core.log.previous, ...core.log.events, ...core.log.waiting]))).toBe(canonicalize(core.state()));
     // The same value again is an answer too.
     await good(set('qm1', { [GEARS]: 4 }));
     expect(await view('qm1')).toMatchObject({ differences: [], blockers: [], flat: { [GEARS]: 4 } });
@@ -364,10 +374,14 @@ describe('a recount against the head referee\'s own value', () => {
     await send('qm3', 'red', { [GEARS]: 6 });
     const stale = await set('qm3', { [GEARS]: 4 }, d.ref, { saw: { [GEARS]: { red: 3 } } });
     expect(stale.status).toBe(409);
-    expect(stale.body.says).toBe('A scorer sent a newer value for Red: Gears scored in AUTO. Check it, then set the value again.');
+    expect(stale.body.says).toBe('There is a newer value for Red: Gears scored in AUTO. Check it, then set the value again.');
     expect((await view('qm3')).flat[GEARS]).toBe(6);
     expect(stale.body.code).toBe('newerValue');
     await good(set('qm3', { [GEARS]: 4 }, d.ref, { saw: { [GEARS]: { red: 6 } } }));
+    // Another head referee page set 4 since: its value is never replaced unseen either.
+    const second = await set('qm3', { [GEARS]: 8 }, d.desk, { saw: { [GEARS]: { red: 6 } } });
+    expect([second.status, second.body.code]).toEqual([409, 'newerValue']);
+    expect((await view('qm3')).flat[GEARS]).toBe(4);
     // A drop has the same check: another panel's newer value, or a scorer's, is never dropped or let in unseen.
     const drop = (headReferee: number, red: number) => set('qm3', { [GEARS]: null }, d.desk, { saw: { [GEARS]: { headReferee, red } } });
     await good(set('qm3', { [GEARS]: 5 }));

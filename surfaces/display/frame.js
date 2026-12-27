@@ -1,111 +1,32 @@
 // @ts-check
 /**
  * What the audience display shows, worked out from public state: one view
- * per screen (a match on the field, up next, standby), each naming its
- * header, halves, center column, rail, says-why line, and foot. Pure, so
- * tests run it in Node; display.js turns it into elements with the shared
- * arena renderers.
+ * per screen (a match being played or checked, up next, the posted result,
+ * the delay card, standby). Pure, so tests run it in Node; display.js turns
+ * it into elements with the shared board renderers.
  */
 
-import { clockView } from '../shared/clock.js';
-import { laterDay, timeText } from '../shared/event-time.js';
-import {
-  isPlayoff,
-  isPractice,
-  lastResult,
-  matchTitle,
-  matchOnField,
-  matchViewKind,
-  minutesUntil,
-  nextPeriodLine,
-  nowPlaying,
-  nowPlayingLine,
-  plainSides,
-  queueRows,
-  railView,
-  reviewSteps,
-  saysFor,
-  shownScoreView,
-  sidePill,
-  statusTag,
-  finalHeadline,
-  breakdownView,
-  upcomingWithTimes,
-} from '../shared/model.js';
-import { championLine } from '../shared/playoffs.js';
-import { ARENA_WORDS, ESTIMATE, LATE, PRACTICE_LINE, SAYS, copyOfField, firstMatchLine, ofTotal, startsIn, withDay } from '../shared/says.js';
+import { AGAIN, barView, boardSides, boardTitle, clockTime, codeOf, dayTime, fieldTag, finalWords, isAgain, kindOf, numbersFinals, partOf, plateOf, resultView, roundOf, withPieces } from '../shared/board-view.js';
+import { isPractice, matchOnField, matchViewKind, shownScoreView, sideLabel, upcomingWithTimes } from '../shared/model.js';
+import { LATE_FROM_MIN, nextRows, publicTimes } from '../shared/next-rows.js';
+import { copyOfField } from '../shared/says.js';
 
 /**
  * @typedef {import('../shared/model.js').PublicState} PublicState
  * @typedef {import('../shared/model.js').MatchRecord} MatchRecord
- * @typedef {import('../shared/model.js').SideView} SideView
  * @typedef {import('../shared/model.js').SideLabel} SideLabel
  * @typedef {import('../shared/model.js').LiveScores} LiveScores
- * @typedef {import('../shared/model.js').MatchViewKind} MatchViewKind
- * @typedef {import('../shared/model.js').RailView} RailView
- * @typedef {import('../shared/model.js').BreakdownView} BreakdownView
  * @typedef {import('../shared/clock.js').Timing} Timing
- * @typedef {import('../shared/icons.js').IconName} IconName
- * @typedef {{ word: string, icon: IconName | null, tone: 'out' | 'inv' | 'fill' | 'stop' }} Tag
- * @typedef {{ score?: boolean, plain?: boolean, teamsOnly?: boolean, quiet?: boolean, pill?: { word: string, icon: IconName } | null, tag?: string }} HalfOptions
- * @typedef {{ side: SideView, opts: HalfOptions }} Half
- * @typedef {{ what: string, todo: string, icon?: IconName }} Says
- * @typedef {{
- *   mode: 'clock' | 'review' | 'final' | 'stop',
- *   phase: string, quiet: boolean, clock: string, sub: string,
- *   steps: Array<{ label: string, state: 'done' | 'now' | 'next' }> | null,
- *   label: string, headline: string, line: string,
- *   breakdown: BreakdownView | null,
- * }} Center
- * @typedef {{
- *   kind: MatchViewKind, title: string, of: string, tag: Tag | null, field: string,
- *   halves: Half[], center: Center, final: boolean, rail: RailView | null, says: Says, rec: string,
- * }} MatchFrame
+ * @typedef {import('../shared/board-view.js').BoardSide} BoardSide
+ * @typedef {import('../shared/board-view.js').PlateView} PlateView
+ * @typedef {import('../shared/board-view.js').BarPart} BarPart
+ * @typedef {{ word: string, tone?: 'late' | 'ok', icon?: import('../shared/icons.js').IconName }} Tag
+ * @typedef {{ title: string, round: string, tag: Tag | null, field: string }} Head
+ * @typedef {{ kind: 'board', head: Head, code: string, sides: BoardSide[], plate: PlateView, bar: BarPart[], alarm: 'stop' | 'link' | '' }} BoardFrame
+ * @typedef {{ code: string, time: string, sides: Array<import('../shared/next-rows.js').RowSide & { word: string }> }} LaterRow
+ * @typedef {{ kind: 'next', head: Head, code: string, when: string, sides: BoardSide[], later: LaterRow[], column: string }} NextFrame `column`: the heading over the times of the later matches.
+ * @typedef {{ kind: 'result', head: Head, view: import('../shared/board-view.js').ResultView }} ResultFrame
  */
-
-/** A start or wall time for the big clocks: "10:42", with no day period, so it fits the 600 px column. @param {number} ms */
-export function clockTime(ms) {
-  return timeText(ms).replace(/[^\d:]/g, '');
-}
-
-/** `clockTime`, with the weekday when that is a later day: "Mon 9:00". @param {number} ms @param {number} nowMs */
-export function dayTime(ms, nowMs) {
-  return [laterDay(ms, nowMs).split(',')[0], clockTime(ms)].filter(Boolean).join(' ');
-}
-
-/** "Field 1", from the event's field label when it has one. @param {PublicState} state @param {string | null | undefined} fieldId */
-export function fieldWord(state, fieldId) {
-  if (!fieldId) return '';
-  const fields = /** @type {Array<{ fieldId?: string, label?: string }> | undefined} */ (Array.isArray(state.event?.fields) ? state.event?.fields : undefined);
-  return fields?.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`;
-}
-
-/**
- * The note beside a match title: "of 48", the count of published matches
- * at its level. Practice, a single match, and the playoffs have none: the
- * bracket adds matches as it goes, so a count would be wrong.
- * @param {PublicState} state
- * @param {MatchRecord} record
- */
-export function matchOf(state, record) {
-  if (isPractice(record.match) || isPlayoff(record.match.level)) return '';
-  const level = record.match.level;
-  const total = state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === level).length;
-  return total > 1 ? ofTotal(total) : '';
-}
-
-/**
- * The header tag: the match view's status, or "Copy of Field 1" on a screen
- * that copies a field system's display (linked mode).
- * @param {PublicState} state
- * @param {MatchViewKind} kind
- * @param {MatchRecord | null} record
- * @returns {Tag | null}
- */
-export function headTag(state, kind, record) {
-  if (state.mode.fieldMode === 'linked' && record) return { word: copyOfField(fieldWord(state, record.match.fieldId)), icon: null, tone: 'out' };
-  return statusTag(kind, { practice: record ? isPractice(record.match) : false, state: record?.state });
-}
 
 /**
  * The desk's second projector thumb, opened with `preview=1&as=posted`: a
@@ -125,178 +46,118 @@ export function asPostedPreview(state, params) {
 }
 
 /**
- * The audience display's view of a match on its field (or a posted result
- * inside its hold): setting up, live, review, final, or stopped.
+ * The audience display's view of a match on its field, or of a posted result
+ * inside its hold: up next until it starts, the board while it is played and
+ * checked, and the result once the desk posted it.
  * @param {PublicState} state
  * @param {MatchRecord} record
- * @param {{ live?: LiveScores, labels?: SideLabel[], timing?: Timing | null, nowMs: number, stoppedAt?: number }} opts
- * @returns {MatchFrame}
+ * @param {{ live?: LiveScores, labels?: SideLabel[], pack?: (Timing & import('../shared/board-view.js').BoardPack) | null, nowMs: number, stoppedAt?: number, lost?: boolean }} opts
+ *   `lost` is true once the link has been down too long to trust the clock.
+ * @returns {BoardFrame | NextFrame | ResultFrame}
  */
 export function matchFrame(state, record, opts) {
-  const timing = opts.timing ?? null;
+  const labels = opts.labels ?? [];
+  const pack = opts.pack ?? null;
   // A committed match held for the post shows the last live score, not the committed one.
-  const view = shownScoreView(state, record, opts.live ?? {}, opts.labels ?? []);
+  const view = shownScoreView(state, record, opts.live ?? {}, labels);
   const kind = matchViewKind(record, view, state);
+  if (kind === 'setup' || kind === 'replay') return nextFrame(state, opts.nowMs, { record, labels, fieldId: record.match.fieldId });
+
   const practice = isPractice(record.match);
-  const clock = clockView(timing, record, opts.nowMs, opts.stoppedAt);
-  const hasScore = view.kind !== 'none';
-  const result = state.results[record.match.matchKey] ?? null;
+  const field = fieldTag(state, record.match.fieldId);
+  const linked = state.mode.fieldMode === 'linked';
+  /** @param {string} word @returns {Head} */
+  const head = (word) => ({ title: boardTitle(state, record.match), round: roundOf(state, record), tag: practice ? { word: 'PRACTICE' } : { word, ...(word === 'OFFICIAL' ? { icon: 'check' } : {}) }, field: linked ? copyOfField(field || `Field ${record.match.fieldId}`) : field });
 
-  /** @type {Center} */
-  const center = { mode: 'clock', phase: '', quiet: false, clock: clock.text, sub: '', steps: null, label: '', headline: '', line: '', breakdown: null };
-  /** @type {(side: SideView) => HalfOptions} */
-  let half = () => ({ teamsOnly: true });
+  const result = state.results[record.match.matchKey];
+  if (kind === 'final' && result) return { kind: 'result', head: head(linked ? 'FINAL' : 'OFFICIAL'), view: resultView(state, record, result, view.sides, { labels, pack, clockText: clockTime }) };
 
-  switch (kind) {
-    case 'setup':
-    case 'replay':
-      center.phase = ARENA_WORDS.settingUp;
-      center.quiet = true;
-      center.sub = timing ? ARENA_WORDS.matchLength : '';
-      break;
-    case 'live':
-      if (clock.phase === 'over') {
-        center.phase = ARENA_WORDS.matchOver;
-        center.quiet = true;
-      } else {
-        center.phase = clock.periodLabel;
-        center.sub = practice ? ARENA_WORDS.practiceScore : nextPeriodLine(timing, record, opts.nowMs);
-      }
-      half = (side) => (hasScore ? { score: true, pill: sidePill(side) } : { teamsOnly: true });
-      break;
-    case 'review':
-      center.mode = 'review';
-      center.phase = ARENA_WORDS.matchOver;
-      center.quiet = true;
-      // A committed match waiting for the desk's post: scorers and the head referee are done, the final score is next.
-      center.steps = reviewSteps(record.state);
-      half = () => (hasScore ? { score: true, plain: true, tag: ARENA_WORDS.unofficial } : { plain: true, teamsOnly: true });
-      break;
-    case 'final': {
-      center.mode = 'final';
-      const words = finalHeadline(view, result);
-      center.label = words?.label ?? ARENA_WORDS.finalScore;
-      center.headline = words?.headline ?? '';
-      center.line = words?.line ?? '';
-      center.breakdown = breakdownView(result, timing, record.match.level);
-      half = (side) => ({ score: true, pill: sidePill(side) });
-      break;
-    }
-    case 'stopped':
-      center.mode = 'stop';
-      // Time left on a clock that counts down; a count-up clock shows the time played with no word under it.
-      center.sub = clock.text && timing?.clockAxis.direction === 'down' ? ARENA_WORDS.timeLeft : '';
-      half = () => ({ plain: true, teamsOnly: true });
-      break;
-    default:
-      break;
-  }
-
-  const rail = kind === 'final' ? null : railView(timing, record, opts.nowMs, opts.stoppedAt);
-  const isUnofficial = view.kind === 'unofficial';
-  // The final that decides the bracket also says who won the event.
-  const champion = kind === 'final' && isPlayoff(record.match.level) ? championLine(state) : '';
+  const stopped = kind === 'stopped';
+  // Only a running clock can be wrong: with no link a screen cannot know whether the match still runs.
+  const lost = Boolean(opts.lost) && record.state === 'running';
+  // A stopped match keeps the last live score this screen saw.
+  const live = opts.live?.[record.match.matchKey] ?? null;
+  const own = state.mode.fieldMode === 'allInOne' && ['running', 'scoring', 'underReview'].includes(record.state);
+  // Nobody has sent a score yet, so it is 0. A field this screen only copies may have one that did not get here.
+  const scores = stopped ? live : view.kind !== 'none' ? view.sides : own ? record.match.sides.map((s) => ({ id: s.id, score: 0 })) : null;
+  // A match that just started has no count yet: it starts from 0, as its score does.
+  const counted = live ?? (record.state === 'running' && state.mode.fieldMode === 'allInOne' ? record.match.sides.map((s) => ({ id: s.id, pieces: 0 })) : null);
   return {
-    kind,
-    title: matchTitle(record.match),
-    of: matchOf(state, record),
-    tag: headTag(state, kind, record),
-    // On a copy, the tag names the field.
-    field: state.mode.fieldMode === 'linked' ? '' : fieldWord(state, record.match.fieldId),
-    // Held for the post, a committed score shows no Winner outline yet.
-    halves: view.sides.map((side) => (kind === 'review' && side.word ? { ...side, word: /** @type {const} */ ('') } : side)).map((side) => ({ side, opts: half(side) })),
-    center,
-    final: kind === 'final',
-    rail: rail && rail.segments.length > 0 ? rail : null,
-    says: champion ? { what: champion, todo: '', icon: 'check' } : saysFor(kind, { practice, state: record.state }),
-    rec: practice ? PRACTICE_LINE : kind === 'final' || isUnofficial ? view.label : state.event?.name ?? '',
+    kind: 'board',
+    head: head(lost ? 'LAST KNOWN' : 'UNOFFICIAL'),
+    code: codeOf(record.match),
+    sides: withPieces(boardSides(state, record, labels, scores), pack, record, counted, lost ? null : opts.nowMs),
+    plate: plateOf(pack, record, opts.nowMs, { stoppedAt: opts.stoppedAt, lost }),
+    bar: barView(pack, record, opts.nowMs, opts.stoppedAt),
+    alarm: lost ? 'link' : stopped ? 'stop' : '',
   };
 }
 
-/**
- * @typedef {{
- *   title: string, tag: Tag, field: string,
- *   halves: Half[],
- *   startsLabel: string, time: string, sub: string,
- *   rows: ReturnType<typeof queueRows>,
- *   says: Says | null, rec: string,
- * }} UpNextFrame
- */
+/** A row of the matches to come. @param {import('../shared/next-rows.js').NextRow} r @param {number} nowMs @param {SideLabel[]} labels @param {boolean} bracket In the playoffs a time that nobody knows yet says so, as in the pit. @returns {LaterRow} */
+function laterRow(r, nowMs, labels, bracket) {
+  return { code: r.code.replace(/ AGAIN$/, ''), time: r.shown === null ? (bracket ? 'TIME LATER' : '') : dayTime(r.shown, nowMs).toUpperCase(), sides: r.sides.map((s) => ({ ...s, word: sideLabel(s.id, labels).toUpperCase() })) };
+}
 
 /**
- * Up next: the next match's teams on the halves, when it starts, then the
- * On deck and Then rows. Null when nothing is left to play.
+ * Up next: the match's teams on the two sides, when it starts, and the two
+ * matches after it. With no `record`, the first match still to play. Null
+ * when nothing is left.
  * @param {PublicState} state
  * @param {number} nowMs
- * @param {{ fieldId?: string | null, labels?: SideLabel[] }} [opts]
- * @returns {UpNextFrame | null}
+ * @param {{ record?: MatchRecord, fieldId?: string | null, labels?: SideLabel[] }} [opts]
+ * @returns {NextFrame}
  */
-export function upNextFrame(state, nowMs, opts = {}) {
-  const fieldId = opts.fieldId ?? null;
-  const up = upcomingWithTimes(state, nowMs, fieldId)[0];
-  if (!up) return null;
-  const timed = up.atMs !== null;
-  const day = laterDay(up.atMs, nowMs);
-  const playing = nowPlaying(state, fieldId)[0];
-  const last = lastResult(state, fieldId, opts.labels ?? []).line;
+export function nextFrame(state, nowMs, opts = {}) {
+  const labels = opts.labels ?? [];
+  const list = publicTimes(state, nowMs, opts.fieldId);
+  const key = (opts.record ?? list[0]?.record)?.match.matchKey;
+  const up = list.find((u) => u.record.match.matchKey === key);
+  const record = /** @type {MatchRecord} */ (up?.record ?? opts.record);
+  const late = up?.late ?? 0;
+  const isLate = late >= LATE_FROM_MIN;
+  const again = isAgain(record);
+  // A match that waits for a result and comes before this one is not after it.
+  const { rows } = nextRows(state, nowMs, { fieldId: opts.fieldId });
+  const at = rows.findIndex((r) => r.key === key);
+  const later = rows.filter((r, i) => i > at || (i < at && r.record)).slice(0, 2);
   return {
-    title: matchTitle(up.record.match),
-    tag: { word: ARENA_WORDS.upNext, icon: 'clock', tone: 'out' },
-    field: fieldWord(state, up.record.match.fieldId),
-    halves: plainSides(state, up.record, opts.labels ?? []).map((side) => ({ side, opts: { teamsOnly: true } })),
-    startsLabel: !timed ? ARENA_WORDS.upNext : up.label === LATE ? ARENA_WORDS.scheduledFor : ARENA_WORDS.startsAt,
-    time: up.atMs !== null ? clockTime(up.atMs) : '',
-    sub: up.atMs === null ? '' : day ? withDay(up.label, day) : startsIn(up.label, minutesUntil(up.atMs, nowMs)),
-    // On another day the weekday stands where "On deck" would.
-    rows: queueRows(state, nowMs, { fieldId, skip: up.record.match.matchKey, count: 3 }).map((r) => ({ ...r, word: laterDay(r.atMs, nowMs).split(',')[0] || r.word })),
-    says: timed ? { ...(up.label === ESTIMATE ? SAYS.upNextEstimated : SAYS.upNextScheduled), icon: 'clock' } : null,
-    rec: last || (playing ? nowPlayingLine(state, playing) : ''),
+    kind: 'next',
+    head: {
+      title: 'UP NEXT',
+      round: kindOf(state, record),
+      tag: again ? { word: AGAIN, tone: 'late' } : isLate ? { word: late > 90 ? 'RUNNING LATE' : `${late} MIN LATE`, tone: 'late' } : null,
+      field: fieldTag(state, record.match.fieldId),
+    },
+    code: finalWords(codeOf(record.match), numbersFinals(state)),
+    when: up?.given === null || !up ? 'TIMES WILL FOLLOW' : `${isLate ? 'SCHEDULED' : 'STARTS'} ${dayTime(up.given, nowMs).toUpperCase()}`,
+    sides: boardSides(state, record, labels),
+    later: later.map((r) => laterRow(r, nowMs, labels, Boolean(state.playoffs?.bracket))),
+    column: later.some((r) => r.about) ? 'ABOUT' : later.some((r) => r.shown !== null) ? 'STARTS' : '',
   };
+}
+
+/** The next match for the strip under a delay card, or null. @param {PublicState} state @param {number} nowMs @param {string | null} fieldId @param {SideLabel[]} labels @returns {LaterRow | null} */
+export function comingUp(state, nowMs, fieldId, labels) {
+  const row = nextRows(state, nowMs, { fieldId }).rows.find((r) => r.record);
+  return row ? laterRow(row, nowMs, labels, Boolean(state.playoffs?.bracket)) : null;
+}
+
+/** What the audience reads under the event's name before the first match. @param {PublicState} state @param {number} nowMs @param {string | null} fieldId */
+export function firstMatchWords(state, nowMs, fieldId) {
+  const up = publicTimes(state, nowMs, fieldId)[0];
+  return up && up.shown !== null && up.atMs !== null && up.atMs > nowMs ? `First match: ${up.about ? 'about ' : ''}${dayTime(up.shown, nowMs)}` : 'The first match comes soon.';
+}
+
+/** The part of the event a delay card stands in: QUALIFICATION or PLAYOFFS. @param {PublicState} state @param {number} nowMs @param {string | null} fieldId @param {MatchRecord} [record] The match that is loaded. */
+export function delayPart(state, nowMs, fieldId, record) {
+  return partOf(state, (record ?? upcomingWithTimes(state, nowMs, fieldId)[0]?.record)?.match.level);
 }
 
 /**
  * True before the first match is ever loaded: every published match is
- * still only scheduled. Standby then shows the first match card.
+ * still only scheduled.
  * @param {PublicState} state
  */
 export function beforeFirstMatch(state) {
   return state.matches.order.length > 0 && state.matches.order.every((k) => state.matches.byKey[k]?.state === 'scheduled');
-}
-
-/**
- * @typedef {{
- *   event: string, game: string, field: string,
- *   first: { title: string, sides: Array<{ id: string, label: string, teams: string[] }>, time: string, label: string, day: string } | null,
- *   says: Says,
- * }} StandbyFrame
- */
-
-/**
- * Standby with an event open: the event and game names, the time now, and
- * the first match card before play begins. Audience copy only.
- * @param {PublicState} state
- * @param {number} nowMs
- * @param {{ fieldId?: string | null, labels?: SideLabel[], game?: string, standby: { what: string, todo: string } }} opts
- * @returns {StandbyFrame}
- */
-export function standbyFrame(state, nowMs, opts) {
-  const fieldId = opts.fieldId ?? null;
-  const up = beforeFirstMatch(state) ? upcomingWithTimes(state, nowMs, fieldId)[0] : undefined;
-  const first = up
-    ? {
-        title: matchTitle(up.record.match),
-        sides: plainSides(state, up.record, opts.labels ?? []).map((s) => ({ id: s.id, label: s.label, teams: s.teams.map((t) => t.number) })),
-        time: up.atMs !== null ? clockTime(up.atMs) : '',
-        label: up.atMs !== null ? up.label : '',
-        day: laterDay(up.atMs, nowMs),
-      }
-    : null;
-  return {
-    event: state.event?.name ?? '',
-    // With no event open, the season is only the default one.
-    game: opts.standby === SAYS.noEvent ? '' : (opts.game ?? ''),
-    field: fieldWord(state, fieldId ?? up?.record.match.fieldId ?? null),
-    first,
-    says: { ...(first?.label === LATE ? SAYS.firstMatchLate : first?.time ? firstMatchLine(first.day ? `${first.time} on ${first.day}` : first.time) : opts.standby), icon: 'clock' },
-  };
 }

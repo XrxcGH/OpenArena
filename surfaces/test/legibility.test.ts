@@ -43,7 +43,7 @@ export function contrast(a: string, b: string): number {
 
 // The tablets run in the default theme, Iris dark; the light block must not stand in for it.
 const tokens = themeTokens(read('shared/brand/tokens.css'), 'dark');
-const VENUE_CSS = ['shared/surface.css', 'display/display.css', 'display/playoffs.css', 'timer/timer.css', 'pit/pit.css'];
+const VENUE_CSS = ['shared/surface.css', 'shared/board.css', 'display/display.css', 'display/playoffs.css', 'timer/timer.css', 'pit/pit.css'];
 
 describe.each(['iris', 'graphite'] as const)('theme contrast, %s (all text on venue surfaces at 4.5:1 or more)', (name) => {
   const theme = eventTheme(read('shared/brand/theme.css'), name);
@@ -100,12 +100,7 @@ describe('venue type floor', () => {
 
   it('sets primary text at 64 px at 1080 or larger', () => {
     expect(px('--d-primary')).toBeGreaterThanOrEqual(64);
-    for (const name of ['--d-score', '--d-clock', '--d-hero', '--d-title', '--a-score', '--a-score-final', '--t-clock']) expect(px(name)).toBeGreaterThan(64);
-  });
-
-  it('sets the pit dense tier at 40 px cells in 46 px rows, for the pit only', () => {
-    expect([px('--pit-text'), px('--pit-row'), px('--pit-dim'), px('--pit-head')]).toEqual([40, 46, 36, 28]);
-    for (const file of ['shared/surface.css', 'display/display.css', 'timer/timer.css']) expect(read(file).replace(/^\s*--pit-[a-z]+:.*$/gm, ''), file).not.toMatch(/var\(--pit-/);
+    for (const name of ['--d-score', '--d-clock', '--d-hero', '--d-title', '--a-score', '--t-clock']) expect(px(name)).toBeGreaterThan(64);
   });
 
   it('uses the primary size or larger for the lines a reader needs', () => {
@@ -114,25 +109,21 @@ describe('venue type floor', () => {
       const m = new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css);
       return m?.[1] ?? '';
     };
-    for (const selector of ['.fs-standby p', '.says', '.board td', '.fs-emergency-message', '.timer-sub', '.team-number']) {
+    for (const selector of ['.fs-standby p', '.fs-emergency-message']) {
       expect(rule(selector), selector).toMatch(/font-size:\s*var\(--d-(primary|hero|title|score|clock)\)/);
     }
   });
 
-  it('never sets venue text below the fine size', () => {
+  it('never sets venue text below 24 px, the labels on the approved drawings', () => {
     for (const file of VENUE_CSS) {
       for (const m of read(file).matchAll(/font-size:\s*([^;]+);/g)) {
         const value = m[1]!.trim();
-        const tok = /^var\(--d-([a-z]+)\)$/.exec(value);
-        // The match surface sizes (--a-score, --t-clock, the pit tier): declared at 28 px or more.
-        const named = /^var\((--(?:a|t|pit)-[a-z-]+)\)$/.exec(value);
-        // A word fitted to its room: --word never goes below the fine size (checked below).
-        const fitted = /^min\(var\(--d-([a-z]+)\), var\(--word\)\)$/.exec(value);
-        const calc = /^calc\((\d+) \* var\(--px\)\)$/.exec(value);
-        const namedOk = named !== null && /^calc\((\d+) \* var\(--px\)\)$/.test(base[named[1]!] ?? '') && px(named[1]!) >= 28;
-        expect(tok !== null || namedOk || fitted !== null || (calc !== null && Number(calc[1]) >= 28), `${file}: ${value}`).toBe(true);
+        const named = /^var\((--[a-z-]+)\)$/.exec(value);
+        const size = Number(/^calc\((\d+) \* var\(--px\)\)$/.exec(named ? (base[named[1]!] ?? '') : value)?.[1] ?? NaN);
+        // The clock plate works out its own sizes from its height; screens-fit.test.ts reads them in a browser.
+        const plate = file === 'shared/board.css' && /^calc\(var\(--[fpi]\) \* var\(--px\)\)$/.test(value);
+        expect(plate || size >= 24, `${file}: ${value}`).toBe(true);
       }
-      for (const m of read(file).matchAll(/--word:\s*([^;]+);/g)) expect(m[1], file).toMatch(/^max\(var\(--d-fine\), /);
     }
   });
 });

@@ -4,11 +4,15 @@ import { post, useDesk } from '../desk.js';
 import { encodeQr, qrSvgPath } from '../lib/qr.js';
 import { setupKey, useKept } from '../lib/kept.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
+import { MainOnly } from '../shell/MainOnly.js';
 import { Callout, Card, Segmented, Switch, UrlText } from '../shell/pageKit.js';
 import { Problems } from '../shell/Modal.js';
-import { certificateNote } from '../shell/status.js';
+import { Settle } from '../shell/Settle.js';
+import { certificateNote, dayOf } from '../shell/status.js';
 import { notify } from '../shell/toast.js';
 import type { PageProps } from './index.js';
+import { SecondDeskCard } from './SecondDeskCard.js';
+import { Icon } from '../shell/icons.js';
 
 /** The QR code for an address, drawn as one SVG path with its quiet zone. */
 export function QrCode({ text, label }: { text: string; label: string }) {
@@ -30,13 +34,16 @@ export function DisplaysPage(_props: PageProps) {
     <>
       <PageHeader title="Displays" sub="Screens and tablets on the event network open OpenArena at one of these addresses. This computer keeps the operator view." />
       {lan.endpoints.length === 0 ? <Callout>{says('net.loopbackOnly')}</Callout> : null}
+      {lan.endpoints.length > 0 ? (
       <div className="cards">
         {lan.endpoints.map((e) => (
           <section className="card" key={e.address}>
             <div className="card-head">
               {NETWORK_CATEGORY_LABELS[e.category].split(' (')[0]}
               <span className="spacer" />
-              <span className={`badge ${e.listening ? 'ok' : 'err'}`}>{e.listening ? '✓ Serving' : '✕ Not serving'}</span>
+              <span className={`badge ${e.listening ? 'ok' : 'err'}`}>
+                <Icon name={e.listening ? 'check' : 'x'} size={14} /> {e.listening ? 'Serving' : 'Not serving'}
+              </span>
             </div>
             <div className="card-body">
               {e.listening ? (
@@ -60,6 +67,7 @@ export function DisplaysPage(_props: PageProps) {
           </section>
         ))}
       </div>
+      ) : null}
       <Card title="Screens and tablets">
         <p>Open the audience display, field timer, pit display, or test card on this computer, or get a join code for each tablet.</p>
         <div className="actions">
@@ -68,14 +76,17 @@ export function DisplaysPage(_props: PageProps) {
           </button>
         </div>
       </Card>
+      <SecondDeskCard />
       {listening.length > 0 ? <CertificateSteps /> : null}
       <Card title="Networks">
-        <AdminGate what="pick the networks OpenArena serves">
-          <NetworkPicker />
-        </AdminGate>
+        <MainOnly>
+          <AdminGate what="pick the networks OpenArena serves">
+            <NetworkPicker />
+          </AdminGate>
+        </MainOnly>
       </Card>
       {desk.event ? (
-        <Card title="Screens">
+        <Card title="Look of the big screens">
           <AdminGate what="change what the screens show">
             <ScreenCredit />
             <ScreenTheme />
@@ -98,15 +109,17 @@ function ScreenCredit() {
     setBusy(false);
     if (!r.ok) return setProblem(r.says);
     setProblem(null);
-    toast(next ? 'The credit is on. Screens show it in the footer and on the standby plate.' : 'The credit is off. Screens no longer show the Groundwork mark or name.');
+    toast(next ? 'The credit is on. Screens show it in the footer and on the waiting screen.' : 'The credit is off. Screens no longer show the Groundwork mark or name.');
     await refresh();
   };
   return (
     <>
-      <Switch checked={on} label="Software credit on screens" disabled={busy} onChange={(v) => void set(v)} />
+      {/* The other desk may turn it just before a press here. */}
+      <Settle on={on}>
+        <Switch checked={on} label="Software credit on screens" disabled={busy} onChange={(v) => void set(v)} />
+      </Settle>
       <p className="hint">
-        The audience and pit screens show OPENARENA · A GROUNDWORK ROBOTICS PROJECT with the Groundwork mark at the bottom right, away from sponsors. It never shows on emergency
-        plates, station plates, or the field timer. Turn it off and no screen shows the Groundwork mark or name.
+        A small OpenArena line with the Groundwork mark at the bottom right, away from sponsors. It never shows on emergency screens or the field timer.
       </p>
       {problem ? <Problems items={[problem]} /> : null}
     </>
@@ -138,14 +151,13 @@ export function ScreenTheme() {
           disabled={busy}
           onChange={(v) => void set(v)}
           options={[
-            { value: 'iris', label: 'Iris' },
-            { value: 'graphite', label: 'Graphite' },
+            { value: 'iris', label: 'Iris (purple)' },
+            { value: 'graphite', label: 'Graphite (gray)' },
           ]}
         />
       </div>
       <p className="hint">
-        The audience, pit, and field timer screens use this theme. Iris is purple with a soft glow behind the page. Graphite is neutral gray and flat. Open screens change at once. Station
-        plates, emergency plates, and the test card never show the glow. This computer&apos;s own theme is under Settings, Appearance.
+        For the audience, pit, and field timer screens. Open screens change at once. The colors of this computer are under Settings, Appearance.
       </p>
       {problem ? <Problems items={[problem]} /> : null}
     </>
@@ -213,9 +225,11 @@ function CertificateSteps() {
           <p>{note}</p>
           {tls.authorityReplacedAt ? (
             <div className="actions">
-              <button type="button" className="btn" onClick={() => void done()}>
-                Every device is set up
-              </button>
+              <MainOnly>
+                <button type="button" className="btn" onClick={() => void done()}>
+                  Every device is set up
+                </button>
+              </MainOnly>
             </div>
           ) : null}
         </Callout>
@@ -242,11 +256,11 @@ function CertificateSteps() {
         <dt>Server fingerprint (SHA-256)</dt>
         <dd className="fingerprint">{tls.serverFingerprint}</dd>
         <dt>Server certificate good until</dt>
-        <dd className="mono">{tls.expiresAt ? new Date(tls.expiresAt).toLocaleDateString() : 'Unknown'}</dd>
+        <dd className="mono">{tls.expiresAt ? dayOf(tls.expiresAt, desk) : 'Unknown'}</dd>
         {tls.authorityExpiresAt ? (
           <>
             <dt>Certificate good until</dt>
-            <dd className="mono">{new Date(tls.authorityExpiresAt).toLocaleDateString()}</dd>
+            <dd className="mono">{dayOf(tls.authorityExpiresAt, desk)}</dd>
           </>
         ) : null}
       </dl>

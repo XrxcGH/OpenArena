@@ -7,6 +7,7 @@ import { EmergencyDialog, EmergencyStrip, bannerReach } from '../src/shell/alert
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
 import { ReportsPage, RestoreSummary, backupNotes, restoreRows, stagedSays } from '../src/pages/Reports.js';
+import { AboutPage } from '../src/pages/About.js';
 import { SourcesPage } from '../src/pages/Sources.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
 import { certificateNote, restartWaits } from '../src/shell/status.js';
@@ -33,9 +34,20 @@ const sources = (desk: DeskInfo) => render(<SourcesPage state={initialState()} /
 describe('Sources and health', () => {
   it('warns Slow only while the worst lag in the window is high', () => {
     const slow = sources(stubDesk({ maxLoopLagMs: 562 }));
-    expect(slow).toContain('! Slow');
-    expect(slow).toContain('worst in the last 10 minutes');
-    expect(sources(stubDesk({ maxLoopLagMs: 50 }))).not.toContain('! Slow');
+    expect(slow).toContain('</svg> Slow');
+    expect(slow).toContain('Longest wait in the last 10 minutes');
+    expect(sources(stubDesk({ maxLoopLagMs: 50 }))).not.toContain('</svg> Slow');
+  });
+
+  it('names the OpenArena computer on a second desk, which is another one', () => {
+    const here = { secondDesk: { on: true, here: null } } as Partial<DeskInfo>;
+    const away = { secondDesk: { on: true, here: 'Scorer table' } } as Partial<DeskInfo>;
+    const lan = { loopbackUrl: 'http://127.0.0.1:8720/' } as DeskInfo['lan'];
+    const about = (over: Partial<DeskInfo>) => render(<AboutPage state={initialState()} />, stubDesk({}, { lan, event: null, ...over }));
+    expect(sources(stubDesk({}, here))).toContain('how this computer is doing');
+    expect(sources(stubDesk({}, away))).not.toMatch(/this computer/i);
+    expect(about(here)).toContain('Address on this computer');
+    expect(about(away)).toContain('Address on the OpenArena computer');
   });
 
   it('shows its times by the event clock, as the top bar does', () => {
@@ -47,7 +59,7 @@ describe('Sources and health', () => {
 
   it('says when the event log is not writing', () => {
     const html = sources(stubDesk({ logOk: false }));
-    expect(html).toContain('Not writing');
+    expect(html).toContain('Not saving');
     expect(html).toContain('The last write to the event log failed');
   });
 
@@ -77,7 +89,7 @@ describe('disk and certificate notices', () => {
 
   it('names a damaged log file and its last good entry, on the page and in the status bar', () => {
     expect(flat(sources(damaged))).toContain('The event log file openarena%3Ashop.ndjson is damaged after entry 41');
-    expect(bar(damaged)).toContain('✕ Event log damaged');
+    expect(bar(damaged)).toContain('Event log damaged');
     expect(bar(stubDesk())).not.toContain('damaged');
   });
 
@@ -86,6 +98,8 @@ describe('disk and certificate notices', () => {
     const text = flat(sources(stubDesk({ logDamage: [{ ...lost, backup: { name: 'b', path: 'D:/backups/b', writtenAt: null, throughSeq: 58 } }] })));
     expect(text).toContain('is damaged after entry 41. It had entries up to 60,');
     expect(text).toContain('These results are missing or older: Q3, Q4. The backup in D:/backups/b still has entries up to 58. Before the next match, open Reports, check that backup, and restore it.');
+    expect(text).not.toContain('make those changes again');
+    expect(flat(sources(stubDesk({ logDamage: [{ ...lost, backup: { name: 'b', path: 'D:/backups/b', writtenAt: null, throughSeq: 58 }, setupChanged: true }] })))).toContain('and restore it. OpenArena keeps the damaged file. The team list or the event settings are not the same as in that backup');
     const alone = flat(sources(stubDesk({ logDamage: [{ ...lost, missingMatches: [], backup: null }] })));
     expect(alone).not.toContain('These results');
     expect(alone).toContain('OpenArena found no backup that has them. Check the results against the paper score sheets');
@@ -107,30 +121,34 @@ describe('disk and certificate notices', () => {
   it('names a damaged setup file and where it is kept, on the page and in the status bar', () => {
     const repaired = stubDesk({ setupRepairs: [{ file: 'event.json', keptAs: 'event-damaged-1.json', fromLog: true }] });
     expect(flat(sources(repaired))).toContain('The damaged file is kept in the event folder as event-damaged-1.json.');
-    expect(bar(repaired)).toContain('! Event file damaged');
+    expect(bar(repaired)).toContain('Event file damaged');
     const missing = stubDesk({ setupRepairs: [{ file: 'teams.json', keptAs: null, fromLog: true }] });
     expect(flat(sources(missing))).toContain('The team list file, teams.json, was missing or empty');
-    expect(bar(missing)).toContain('! Event file missing');
+    expect(bar(missing)).toContain('Event file missing');
+    const level = stubDesk({ setupRepairs: [{ file: 'event.json', keptAs: null, fromLog: true, level: { was: 'DISTRICT CHAMP', now: 'REGIONAL OR DISTRICT' } }] });
+    expect(flat(sources(level))).toContain('so OpenArena uses REGIONAL OR DISTRICT again. If DISTRICT CHAMP is right, open Results and rankings and count the ranking again.');
+    expect(flat(sources(level))).not.toContain('Event file damaged');
+    expect(bar(level)).toContain('Event level set back');
   });
 
   it('says a start file that failed loses no score', () => {
     const html = flat(sources(stubDesk({ snapshotOk: false })));
     expect(html).toContain('Every score is still in the event log.');
-    expect(html).not.toContain('Not writing');
-    expect(bar(stubDesk({ snapshotOk: false }))).toContain('! Disk write failed');
+    expect(html).not.toContain('Not saving');
+    expect(bar(stubDesk({ snapshotOk: false }))).toContain('Disk write failed');
   });
 
   it('says when OpenArena made a new certificate', () => {
     const desk = tls({ authorityReplacedAt: '2027-01-10T00:00:00Z', authorityRenewsAt: '2028-01-10T00:00:00Z' });
     expect(certificateNote(desk, NOW)).toContain('OpenArena made a new security certificate');
     expect(flat(sources(desk))).toContain('OpenArena made a new security certificate');
-    expect(bar(desk)).toContain('! New certificate');
+    expect(bar(desk)).toContain('New certificate');
   });
 
   it.each([
-    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'upgraded' }, 'set up before refuse to connect', '! New certificate'],
-    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'lost' }, 'missing or damaged', '! New certificate'],
-    [{ oldAuthorityUntil: '2027-01-12T00:00:00Z' }, 'A new or changed network address ends it sooner.', '! Old certificate'],
+    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'upgraded' }, 'set up before refuse to connect', 'New certificate'],
+    [{ authorityReplacedAt: '2026-10-01T00:00:00Z', authorityWhy: 'lost' }, 'missing or damaged', 'New certificate'],
+    [{ oldAuthorityUntil: '2027-01-12T00:00:00Z' }, 'A new or changed network address ends it sooner.', 'Old certificate'],
     [{ authorityHeld: true, authorityExpiresAt: '2027-01-20T12:00:00Z', authorityRenewsAt: '2026-12-21T12:00:00Z' }, 'keeps its security certificate for this event', null],
   ])('says what changed or ends: %o', (over, words, inBar) => {
     const desk = tls(over);
@@ -140,11 +158,11 @@ describe('disk and certificate notices', () => {
   });
 
   it('says when an old key could not be removed', () => {
-    expect(bar(tls({ oldKeyLeft: true }))).toContain('! Old certificate key');
+    expect(bar(tls({ oldKeyLeft: true }))).toContain('Old certificate key');
   });
 
   it('shows the root to install, who refused it, and how to remove an old one', () => {
-    const displays = (over: object) => flat(render(<DisplaysPage state={initialState()} />, { ...tls(over), app: { port: 8731, bindings: [] }, wizard: { needed: false, missing: [] } } as unknown as DeskInfo));
+    const displays = (over: object) => flat(render(<DisplaysPage state={initialState()} />, { ...tls(over), app: { port: 8731, bindings: [] }, sessions: [], adminCode: { set: true, isDefault: false }, wizard: { needed: false, missing: [] } } as unknown as DeskInfo));
     const html = displays({ authorityName: 'OpenArena local root (2027-01-10 AB12)', authorityReplacedAt: '2027-01-09T00:00:00Z', authorityWhy: 'upgraded', refused: ['10.0.0.31', '10.0.0.32'] });
     expect(html).toContain('<dd>OpenArena local root (2027-01-10 AB12)</dd>');
     expect(html).toContain('do not trust the certificate yet: 10.0.0.31, 10.0.0.32.');

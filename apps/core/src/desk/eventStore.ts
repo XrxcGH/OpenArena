@@ -6,9 +6,10 @@
  */
 
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { canonicalize, type DeskTeamsSet } from '@openarena/event-log';
 import { blankEvent, initialState, says, type EventSettings, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
-import type { EventFolder } from '../folder.js';
+import { Line, atomicWriteLater, jsonText, prepareLater, removeLater, type EventFolder } from '../folder.js';
 import { readStreamFile, readStreams } from '../log.js';
 import { replay } from '../state/reduce.js';
 
@@ -24,6 +25,19 @@ export class SetupWriteError extends Error {
   constructor(cause: unknown) {
     super(says('setup.notSaved'), { cause });
   }
+}
+
+/** The log has the change and it is in force, but its file is still the old one. */
+export class FileBehindError extends SetupWriteError {
+  constructor(cause: unknown) {
+    super(cause);
+    this.message = says('setup.fileBehind');
+  }
+}
+
+/** The team list the log carries: no private notes, no program id. */
+export function loggedTeams(teams: readonly Team[]): DeskTeamsSet['teams'] {
+  return teams.map((t) => ({ number: t.number, displayName: t.displayName, shortName: t.shortName, pronunciation: t.pronunciation, city: t.city, region: t.region, pitLocation: t.pitLocation }));
 }
 
 export const isSettings = (v: unknown): v is Partial<StoredEvent> => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -85,6 +99,8 @@ export class EventStore {
   #teams: Team[];
   /** The files this start found damaged, missing, or empty, and replaced. */
   readonly repairs: SetupRepair[] = [];
+  /** The saves of both files, one after another. */
+  readonly line = new Line();
 
   /** Throws DamagedEventError when event.json is damaged with no copy in the log, and the disk's error when a file cannot be read or replaced. */
   constructor(private readonly folder: EventFolder) {
@@ -166,25 +182,119 @@ export class EventStore {
     return Boolean(this.#event?.wizardCompletedAt);
   }
 
-  /** The file first: a change the disk refuses is not in memory either, so no later save or log line carries it. */
-  #write(name: string, value: unknown): void {
-    try {
-      this.folder.writeJson(name, value);
-    } catch (err) {
-      throw new SetupWriteError(err);
-    }
+  /**
+   * The file first: a change the disk refuses is not in memory either, so no later save or log line carries it. The
+   * core goes on meanwhile, so a match may load or start: `problems` asks the rules again once all of the change is on
+   * the disk beside the file. Only a change without problems takes the file's place. They are asked once more after that
+   * one step, since `inForce` must run at once after an answer; the old file goes back in the rare case of a problem.
+   *
+   * `logged`: whether `problems` also put the change in the log. Then it is in force from there on, and the next start
+   * takes it from the log, so nothing is asked again and no file goes back. `next` is asked once the saves before this
+   * one are over. `behind` gets the disk's error if the file does not follow.
+   */
+  #save(name: string, next: () => unknown, old: () => unknown, problems: () => string[] | Promise<string[]>, inForce: () => void, logged: () => boolean = () => false, behind: (err: Error) => void = () => undefined): Promise<string[]> {
+    return this.line.add(async () => {
+      const refused = (err: unknown): never => {
+        throw new SetupWriteError(err);
+      };
+      const file = this.folder.path(name);
+      const ready = await prepareLater(file, jsonText(next())).catch(refused);
+      let found: string[];
+      try {
+        found = await problems();
+      } catch (err) {
+        await ready.drop();
+        throw err;
+      }
+      if (found.length > 0) {
+        await ready.drop();
+        return found;
+      }
+      if (logged()) {
+        inForce();
+        await ready.place().catch((err: Error) => {
+          console.warn(`OpenArena could not write ${name}. The next start takes the change from the event log. (${err.message})`);
+          behind(err);
+        });
+        return found;
+      }
+      await ready.place().catch(refused);
+      found = await problems();
+      if (found.length > 0) {
+        await (old() === null ? removeLater(file) : atomicWriteLater(file, jsonText(old()))).catch(refused);
+        return found;
+      }
+      inForce();
+      return found;
+    });
   }
 
-  saveEvent(next: StoredEvent): StoredEvent {
-    this.#write('event.json', next);
-    this.#event = next;
-    return next;
+  /** Resolves with the problems that kept it from being saved, or with none once it is on the disk and in force. */
+  saveEvent(next: StoredEvent, problems: () => string[] = () => []): Promise<string[]> {
+    return this.#save('event.json', () => next, () => this.#event, problems, () => (this.#event = next));
   }
 
-  saveTeams(teams: Team[]): Team[] {
+  /** Puts the event level of a recount in the file, on top of whatever is saved before it, once the log has the recount. Rejects when the disk refused that. */
+  async saveLevel(eventTier: string, saved: () => Promise<void>): Promise<void> {
+    const logged = saved();
+    logged.catch(() => undefined);
+    let next: StoredEvent;
+    await this.#save('event.json', () => (next = { ...this.#event!, eventTier }), () => this.#event, () => logged.then(() => []), () => (this.#event = next), () => true);
+  }
+
+  /**
+   * saveEvent for a new mode, which the log has too. `log` asks the rules, logs the mode, and resolves once that is
+   * saved; it rejects when the disk refused it, and then the file is as it was. From then on the log decides (takeMode).
+   */
+  saveMode(next: StoredEvent, log: () => Promise<string[]>): Promise<string[]> {
+    return this.#save('event.json', () => next, () => this.#event, log, () => (this.#event = next), () => true);
+  }
+
+  /** At a start: the mode in the log is the event's. event.json has another one when the disk refused one of the two. */
+  takeMode({ fieldMode, fieldSystem }: Pick<OpenArenaState['mode'], 'fieldMode' | 'fieldSystem'>): void {
+    const event = this.#event;
+    if (!event?.wizardCompletedAt || !fieldMode) return;
+    // An older log may not name the field system.
+    if (event.fieldSystemMode === fieldMode && (!fieldSystem || event.fieldSystemSource === fieldSystem)) return;
+    this.#event = { ...event, fieldSystemMode: fieldMode, fieldSystemSource: fieldSystem };
+    this.#rewrite();
+  }
+
+  /**
+   * takeMode for the event level, once results count by it: it can no longer change without a line in the log.
+   * `recounted`: the last change of it by a recount. A file from before that only did not follow. Any other one means
+   * that the log lacks what set it, so the desk is told.
+   */
+  takeLevel(level: string, label: (tier: string) => string, recounted?: { from: string; at: string }): void {
+    const event = this.#event;
+    const was = event?.eventTier || 'standard';
+    if (!event?.wizardCompletedAt || was === (level || 'standard')) return;
+    if (was !== recounted?.from || statSync(this.folder.path('event.json')).mtimeMs > Date.parse(recounted.at)) this.repairs.push({ file: 'event.json', keptAs: null, fromLog: true, level: { was: label(was), now: label(level) } });
+    this.#event = { ...event, eventTier: level };
+    this.#rewrite();
+  }
+
+  /** Writes what a start took from the log. The next start finds the same when the disk refuses it. */
+  #rewrite(): void {
+    this.#save('event.json', () => this.#event, () => this.#event, () => [], () => undefined).catch(() => undefined);
+  }
+
+  /** See saveEvent, and saveMode for a list that `problems` logs, which `logged` then says. Rejects with FileBehindError when only the log has it: the notes are in the file alone. */
+  saveTeams(teams: Team[], problems: () => string[] | Promise<string[]> = () => [], logged?: () => boolean): Promise<string[]> {
     const next = sorted(teams);
-    this.#write('teams.json', next);
-    this.#teams = next;
-    return next;
+    return this.#save('teams.json', () => next, () => this.#teams, problems, () => (this.#teams = next), logged, (err) => {
+      throw new FileBehindError(err);
+    });
+  }
+
+  /** takeMode for the team list. The notes, which the log does not have, stay. */
+  takeTeams({ order, byNumber }: OpenArenaState['teams']): void {
+    if (!this.setupComplete || order.length === 0) return;
+    const logged = order.map((n) => byNumber[n]!);
+    if (canonicalize(logged) === canonicalize(loggedTeams(this.#teams))) return;
+    const { programId } = this.#event!;
+    const notes = new Map(this.#teams.map((t) => [t.number, t.notes]));
+    this.#teams = logged.map((t) => ({ ...t, programId, notes: notes.get(t.number) ?? '' }));
+    this.saveTeams(this.#teams).catch(() => undefined);
   }
 }

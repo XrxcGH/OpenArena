@@ -18,7 +18,8 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
+import { statSync, unlinkSync } from 'node:fs';
+import { mkdir, realpath, stat } from 'node:fs/promises';
 import { connect, createServer, type Server } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
@@ -35,15 +36,15 @@ export interface FolderHold {
 }
 
 /** The folder's own name for the system: the same by any path to it, and kept when it is moved. */
-function folderId(dir: string): string {
-  const s = statSync(dir, { bigint: true });
+async function folderId(dir: string): Promise<string> {
+  const s = await stat(dir, { bigint: true });
   // Some drives give no file number; the path without its links is the next best name.
-  return s.ino > 0n ? `${s.dev}:${s.ino}` : realpathSync.native(dir).toLowerCase();
+  return s.ino > 0n ? `${s.dev}:${s.ino}` : (await realpath(dir)).toLowerCase();
 }
 
 /** Where the lock for a folder listens. */
-export function lockAddress(dir: string, platform: NodeJS.Platform = process.platform): string {
-  const name = createHash('sha256').update(folderId(dir)).digest('hex').slice(0, 32);
+export async function lockAddress(dir: string, platform: NodeJS.Platform = process.platform): Promise<string> {
+  const name = createHash('sha256').update(await folderId(dir)).digest('hex').slice(0, 32);
   return platform === 'win32' ? `\\\\.\\pipe\\openarena-${name}` : `/tmp/openarena-${name}.sock`;
 }
 
@@ -107,13 +108,13 @@ const close = (server: Server) => new Promise<void>((resolve) => void server.clo
 
 /** Takes the lock on a folder, waiting up to `waitMs` for a core that is closing. Null: another core has it. */
 export async function holdFolder(dir: string, waitMs = HOLD_WAIT_MS): Promise<FolderHold | null> {
-  mkdirSync(dir, { recursive: true });
+  await mkdir(dir, { recursive: true });
   const until = Date.now() + waitMs;
   let server: Server | null = null;
   let address = '';
   for (;;) {
     // Read again each time: a restore in the other core puts a new folder here.
-    address = lockAddress(dir);
+    address = await lockAddress(dir);
     try {
       server = await take(address);
     } catch (err) {
@@ -127,7 +128,7 @@ export async function holdFolder(dir: string, waitMs = HOLD_WAIT_MS): Promise<Fo
   }
   return {
     async follow() {
-      const next = lockAddress(dir);
+      const next = await lockAddress(dir);
       if (next === address) return true;
       const taken = await take(next);
       if (!taken) return false;

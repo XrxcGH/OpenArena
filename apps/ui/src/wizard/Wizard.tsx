@@ -27,6 +27,8 @@ import { NetworkPicker } from '../pages/Displays.js';
 import { ChangeCodeDialog } from '../pages/Roles.js';
 import { Callout } from '../shell/pageKit.js';
 import { TeamImport } from '../pages/Teams.js';
+import { Icon } from '../shell/icons.js';
+import { Settle } from '../shell/Settle.js';
 
 /** Shown wherever linked mode is chosen or in use: this beta has no field adapter. */
 export function LinkedNotice() {
@@ -51,6 +53,8 @@ export function Wizard() {
   const [keptStep, setStep] = useKept<WizardStep>(setupKey(desk, 'step'), () => (adminSet && desk.event && desk.session?.role === 'admin' ? 'host' : 'adminCode'));
   const step = adminSet ? keptStep : 'adminCode';
   const [draft, setDraft] = useKept<StoredEvent>(setupKey(desk, 'draft'), () => desk.event ?? blankEvent());
+  /** The event as this page last saw it saved, so another desk's setup is not overwritten unseen. */
+  const [base, setBase] = useKept<StoredEvent>(setupKey(desk, 'base'), () => desk.event ?? blankEvent());
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   // Whose event has no default: nothing is picked until the person picks it (event.json exists after the first save).
@@ -60,14 +64,22 @@ export function Wizard() {
 
   const save = async (fields: Array<keyof StoredEvent>): Promise<boolean> => {
     const settings: Record<string, unknown> = {};
-    for (const f of fields) settings[f] = draft[f];
+    const from: Record<string, unknown> = {};
+    for (const f of fields) {
+      settings[f] = draft[f];
+      from[f] = base[f] ?? null;
+    }
+    // Only the fields of this step: what another desk changed in a later one is still told there.
+    const seen = (now: StoredEvent) => setBase((b) => ({ ...b, ...Object.fromEntries(fields.map((f) => [f, now[f]])) }));
     setBusy(true);
-    const r = await post('/api/event/settings', { settings });
+    const r = await post<{ event: StoredEvent }>('/api/event/settings', { settings, from });
     setBusy(false);
     if (!r.ok) {
+      if (r.code === 'settingsChanged') seen(r.body!.event as StoredEvent);
       setProblems(r.problems ?? [r.says]);
       return false;
     }
+    seen(r.event);
     setProblems([]);
     await refresh();
     return true;
@@ -92,6 +104,8 @@ export function Wizard() {
   const program = desk.programs.find((p) => p.programId === draft.programId) ?? null;
   const packs = desk.packs.filter((p) => p.programId === draft.programId);
 
+  // What another desk changed is told first: Save and continue then means yours.
+  const asks = `${step} ${problems.join()}`;
   let content;
   switch (step) {
     case 'adminCode':
@@ -113,14 +127,14 @@ export function Wizard() {
             ))}
           </div>
           <div className="field-row" style={{ marginTop: 16 }}>
-            <label htmlFor="host-name">Host name (an organization or team, shown on the About card)</label>
+            <label htmlFor="host-name">Host name (an organization or team)</label>
             <input id="host-name" className="input" maxLength={80} value={draft.hostName} onChange={(e) => set({ hostName: e.target.value })} />
           </div>
           <label className="checkbox">
             <input type="checkbox" checked={draft.official} onChange={(e) => set({ official: e.target.checked, ...(e.target.checked && draft.fieldSystemMode === 'allInOne' ? { fieldSystemMode: null } : {}) })} />
-            <span>This is an official event (FIRST official status). Official events run linked only.</span>
+            <span>This is an official event (FIRST official status). Its own field system scores the matches, and OpenArena only shows them.</span>
           </label>
-          <Nav busy={busy} onBack={back} onNext={async () => {
+          <Nav busy={busy} asks={asks} onBack={back} onNext={async () => {
             if (!hostChosen) return setProblems(['Choose whose event this is.']);
             if (await save(['hostKind', 'hostName', 'official'])) next();
           }} />
@@ -156,8 +170,8 @@ export function Wizard() {
               {packs.length === 0 ? <span className="hint">No season pack is installed for this program yet.</span> : null}
             </div>
           ) : null}
-          <fieldset className="field-row" style={{ border: 0, padding: 0, margin: '8px 0 16px' }}>
-            <legend style={{ marginBottom: 8, fontWeight: 600 }}>
+          <fieldset className="field-row question">
+            <legend>
               Is a field system, such as {program?.fieldSystems[0]?.label ?? 'the official scoring system'}, running the matches?
             </legend>
             <div className="choice-list">
@@ -190,7 +204,7 @@ export function Wizard() {
             </div>
           ) : null}
           <p className="hint">The mode can change later between matches with Switch mode on the Event page, with the admin code and a reason.</p>
-          <Nav busy={busy} onBack={back} onNext={async () => {
+          <Nav busy={busy} asks={asks} onBack={back} onNext={async () => {
             if (packs.length > 0 && !draft.seasonPackId) return setProblems(['Choose the season pack.']);
             if (await save(['programId', 'seasonPackId', 'fieldSystemMode', 'fieldSystemSource'])) next();
           }} />
@@ -203,6 +217,7 @@ export function Wizard() {
           <EventFields draft={draft} set={set} keyLocked={false} />
           <Nav
             busy={busy}
+            asks={asks}
             onBack={back}
             onNext={async () => {
               const p = eventSettingsProblems(draft);
@@ -258,7 +273,7 @@ export function Wizard() {
 
   return (
     <>
-      <div className="page-header">
+      <div className="page-header wizard-head">
         <h1>{adminSet && desk.library?.enabled && !desk.library.firstEvent ? 'Set up a new event' : `Set up ${PRODUCT_NAME}`}</h1>
         <div className="page-sub">{says('setup.wizardNeeded')}</div>
         {desk.library?.enabled ? <BackToEvents /> : null}
@@ -267,7 +282,7 @@ export function Wizard() {
         <ol className="wizard-steps" aria-label="Setup steps">
           {WIZARD_STEPS.map((s, i) => (
             <li key={s} className={s === step ? 'current' : i < index ? 'done' : ''} aria-current={s === step ? 'step' : undefined}>
-              <span className="num">{i + 1}</span>
+              <span className="num">{i < index ? <Icon name="check" size={14} /> : i + 1}</span>
               {WIZARD_STEP_LABELS[s]}
             </li>
           ))}
@@ -277,23 +292,26 @@ export function Wizard() {
             Step {index + 1} of {WIZARD_STEPS.length}: {WIZARD_STEP_LABELS[step]}
           </div>
           {step !== 'teams' ? <Problems items={problems} /> : null}
-          {content}
+          {/* The way on of the next step comes up where the one of this step stood. */}
+          <Settle on={step}>{content}</Settle>
         </section>
       </div>
     </>
   );
 }
 
-function Nav({ busy, onBack, onNext }: { busy: boolean; onBack: () => void; onNext: () => void | Promise<unknown> }) {
+function Nav({ busy, asks, onBack, onNext }: { busy: boolean; asks: string; onBack: () => void; onNext: () => void | Promise<unknown> }) {
   return (
     <div className="actions" style={{ marginTop: 16 }}>
-      <button type="button" className="btn" onClick={onBack} disabled={busy}>
-        Back
-      </button>
-      <span className="spacer" />
-      <button type="button" className="btn primary" onClick={() => void onNext()} disabled={busy}>
-        Save and continue
-      </button>
+      <Settle on={asks}>
+        <button type="button" className="btn" onClick={onBack} disabled={busy}>
+          Back
+        </button>
+        <span className="spacer" />
+        <button type="button" className="btn primary" onClick={() => void onNext()} disabled={busy}>
+          Save and continue
+        </button>
+      </Settle>
     </div>
   );
 }
@@ -408,7 +426,7 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
           onChange={(e) => set({ name: e.target.value, ...(!keyLocked && !keyTouched ? { eventKey: suggestEventKey(e.target.value) } : {}) })}
         />
       </div>
-      <div className="field-row">
+      <div className="field-row wide">
         <label htmlFor="ev-key">Event key</label>
         <input id="ev-key" className="input mono" maxLength={40} value={draft.eventKey} disabled={keyLocked} onChange={(e) => {
           setKeyTouched(true);
@@ -417,9 +435,10 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
         <span className="hint">{keyLocked ? 'Fixed: the event log is named for it.' : 'Lowercase letters, digits, and dashes. It names the event log and cannot change later.'}</span>
       </div>
       <div className="field-row">
-        <label htmlFor="ev-short">Short name (score bars, at most 12)</label>
+        <label htmlFor="ev-short">Short name (12 characters or fewer)</label>
         <input id="ev-short" className="input" maxLength={12} value={draft.shortName} onChange={(e) => set({ shortName: e.target.value })} />
       </div>
+      <div className="field-pair">
       <div className="field-row">
         <label htmlFor="ev-start">First day</label>
         <input id="ev-start" className="input" type="date" value={draft.startDate} onChange={(e) => set({ startDate: e.target.value, ...(!draft.endDate ? { endDate: e.target.value } : {}) })} />
@@ -427,6 +446,7 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
       <div className="field-row">
         <label htmlFor="ev-end">Last day</label>
         <input id="ev-end" className="input" type="date" value={draft.endDate} onChange={(e) => set({ endDate: e.target.value })} />
+      </div>
       </div>
       <div className="field-row wide">
         <label htmlFor="ev-tz">Time zone</label>
@@ -443,7 +463,7 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
         ) : null}
       </div>
       <div className="field-row wide">
-        <label htmlFor="ev-venue">Venue (optional, kept off the air by default)</label>
+        <label htmlFor="ev-venue">Venue (optional, not shown on screens)</label>
         <input id="ev-venue" className="input" maxLength={80} value={draft.venueName ?? ''} onChange={(e) => set({ venueName: e.target.value || null })} />
       </div>
     </div>

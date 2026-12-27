@@ -35,6 +35,7 @@ async function tablet(first: Record<string, number>, saved: Record<string, unkno
     down: false,
     state: 'running',
     final: false,
+    listed: true,
     sentBack: null as { reason: string } | null,
     sent: [] as Array<{ device: string; seq: number; seenRev: number; values: Record<string, number> }>,
   };
@@ -46,7 +47,7 @@ async function tablet(first: Record<string, number>, saved: Record<string, unkno
     if (desk.signedOut) return { status: 401, body: { ok: false, says: 'Sign in first.' } };
     if (url.startsWith('/api/score/context')) {
       const m = { ...match, state: desk.state, paths: { [AUTO]: count('AUTO gears'), [TELEOP]: count('TELEOP gears') }, myEntry: { ...desk.entry, enteredAt: T1, ...(desk.final ? { final: true } : {}) }, sentBack: desk.sentBack, revs: { red: desk.entry.rev }, returns: 0 };
-      return { status: 200, body: { ok: true, packName: 'Demo', stations: [{ stationId: 'red', label: 'Red scorer', side: 'red' }], matches: [m], says: null, stationClaim: desk.claim, stationSays: desk.claim === 'other' ? 'Another tablet has it.' : null } };
+      return { status: 200, body: { ok: true, packName: 'Demo', stations: [{ stationId: 'red', label: 'Red scorer', side: 'red' }], matches: desk.listed ? [m] : [], says: null, stationClaim: desk.claim, stationSays: desk.claim === 'other' ? 'Another tablet has it.' : null } };
     }
     if (url === '/api/score/entry') {
       const item = JSON.parse(body ?? '{}') as (typeof desk.sent)[number];
@@ -89,7 +90,7 @@ async function tablet(first: Record<string, number>, saved: Record<string, unkno
     return { ok: r.status < 400, status: r.status, json: async () => structuredClone(r.body) };
   });
   const actual = await vi.importActual<typeof import('../shared/tablet.js')>('../shared/tablet.js');
-  const pub = { meta: { eventKey: 'demo' }, matches: { byKey: { [KEY]: { state: 'running', startedAt: T1, period: null } } }, teams: {}, results: {} };
+  const pub = { meta: { eventKey: 'demo' }, matches: { byKey: { [KEY]: { match, state: 'running', startedAt: T1, period: null } } as Record<string, unknown> & { [KEY]: { state: string } }, onField: { 1: KEY } }, teams: {}, results: {} };
   vi.doMock('../shared/tablet.js', () => ({ ...actual, tabletState: () => pub }));
   await import('../score/scorer.js');
   await vi.advanceTimersByTimeAsync(10);
@@ -106,6 +107,11 @@ async function tablet(first: Record<string, number>, saved: Record<string, unkno
     desk,
     /** What the live feed says about the match, which can be ahead of the last poll. */
     feed: (state: string) => void (pub.matches.byKey[KEY].state = state),
+    /** The match after it was on the field and was stopped, while this tablet missed that it was loaded. */
+    nextStopped: () => {
+      pub.matches.byKey['demo:qm5'] = { match: { ...match, matchKey: 'demo:qm5', number: 5 }, state: 'aborted' };
+      pub.matches.onField[1] = 'demo:qm5';
+    },
     send: () => ids.get('send')!,
     poll: () => vi.advanceTimersByTimeAsync(2000),
     /** The other tablet's newest entry reaches the desk. */
@@ -195,7 +201,7 @@ describe('a spare scorer tablet', () => {
     t.desk.taken = false;
     await t.poll();
     await t.press('Discard');
-    await t.press('Tap again to discard');
+    await t.press('Yes, throw these away');
     expect(t.shown()).toEqual(['6', '0']);
     await t.more('AUTO gears');
     expect(t.desk.entry.flat).toEqual({ [AUTO]: 7 });
@@ -275,6 +281,24 @@ describe('the end of the match', () => {
   });
 });
 
+describe('a final that is committed', () => {
+  it('stays on the page until the next match, and makes way when that one was stopped', async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    t.desk.state = 'scoring';
+    t.desk.final = true;
+    t.feed('scoring');
+    await t.poll();
+    t.desk.listed = false;
+    t.feed('committed');
+    await t.poll();
+    expect(t.shown()).toEqual(['1', '0']);
+    t.nextStopped();
+    await t.poll();
+    expect(t.shown()).toEqual([]);
+    expect(t.text()).toContain('This match was stopped.');
+  });
+});
+
 describe('a match sent back', () => {
   const back = async (reason: string, saved: Record<string, unknown> = {}) => {
     const t = await tablet({ [AUTO]: 1, [TELEOP]: 2 }, saved);
@@ -340,14 +364,16 @@ describe('a match sent back', () => {
 });
 
 describe('a tap on the bottom button', () => {
-  /** Everything is entered and one change is unsent, so the button says Send now while the match runs. */
+  /** Everything is entered, and the change the page before did not send goes out by itself while the match runs. */
   const unsent = async () => {
     const t = await tablet({ [AUTO]: 1, [TELEOP]: 2 }, { 'drafts.v2': { [KEY]: { attempt: `demo|${T1}`, values: { [AUTO]: 1, [TELEOP]: 3 }, rev: 1, unsent: true } } });
-    expect(t.send().textContent).toBe('Send now');
+    expect(t.desk.sent).toMatchObject([{ values: { [AUTO]: 1, [TELEOP]: 3 } }]);
+    expect(t.desk.sent[0]).not.toHaveProperty('final');
+    expect(t.send().textContent).toBe('You can send at 0:00');
     return t;
   };
 
-  it('started as Send now never sends the final when the match ends under the finger', async () => {
+  it('started on the old words never sends the final when the match ends under the finger', async () => {
     const t = await unsent();
     // The next poll lands while the finger is down.
     await vi.advanceTimersByTimeAsync(1000);
@@ -355,13 +381,11 @@ describe('a tap on the bottom button', () => {
     t.desk.state = 'scoring';
     t.feed('scoring');
     await vi.advanceTimersByTimeAsync(1400);
-    expect(t.send().textContent).toBe('Send now');
+    expect(t.send().textContent).toBe('You can send at 0:00');
     t.send().click();
     t.up();
     await t.poll();
     expect(t.desk.sent).toHaveLength(1);
-    expect(t.desk.sent[0]).toMatchObject({ values: { [AUTO]: 1, [TELEOP]: 3 } });
-    expect(t.desk.sent[0]).not.toHaveProperty('final');
     // The next tap, on the new words, does send it.
     t.down(t.footer);
     t.send().click();
@@ -380,11 +404,12 @@ describe('a tap on the bottom button', () => {
     t.send().click();
     t.up();
     await t.poll();
-    expect(t.desk.sent).toEqual([]);
+    expect(t.desk.sent).toHaveLength(1);
     // A key press has no finger under it and still works.
     t.send().click();
     await t.poll();
-    expect(t.desk.sent).toMatchObject([{ final: true }]);
+    expect(t.desk.sent).toHaveLength(2);
+    expect(t.desk.sent[1]).toMatchObject({ final: true });
   });
 
   it('opens the list at once when values are missing', async () => {

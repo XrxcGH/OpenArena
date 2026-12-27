@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
+import type { StopVia } from '@openarena/event-log';
 import { initialState, type MatchRecord } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { RobotService } from '../src/robot.js';
@@ -154,11 +155,12 @@ describe('a stopped match on the core computer', () => {
     expect((await d.tablets.red.post('/api/score/entry', { matchKey: 'qm1', stationId: 'red', device: 'tablet-red', seq: 1, values: {} })).status).toBe(200);
     expect(core.state().scoring.entries.qm1).toBeDefined();
     const r = core.engine.stopAllAborts('desk');
+    await core.log.heldSettled();
     expect(r).toEqual({ aborted: ['qm1'], overrides: ['qm1'], failed: 0 });
     expect(core.state().matches.byKey.qm1!.state).toBe('aborted');
     const ev = lastOf(core, 'match.aborted', 'qm1')!;
     expect(ev.by).toBe('desk');
-    expect(ev.data).toEqual({ matchKey: 'qm1', cause: 'stopAll', officialOverride: true });
+    expect(ev.data).toEqual({ matchKey: 'qm1', cause: 'stopAll', officialOverride: true, stoppedBy: { role: 'desk', device: 'THIS COMPUTER' } });
     const view = await d.desk.get('/api/match/console?match=qm1');
     expect(view.body.stopped).toMatchObject({ cause: 'stopAll', by: 'desk', officialOverride: true });
     expect(view.body.start).toBeNull();
@@ -194,10 +196,10 @@ describe('a stopped match on the core computer', () => {
     expect(out.status).toBe(200);
     expect(out.body.roles).toEqual(['desk']);
     expect((await d.desk.post('/api/match/start', { matchKey: 'qm1' })).status).toBe(200);
+    // The desk stops any match at once. What happens with it then is the Official's.
     const abort = await d.desk.post('/api/match/abort', { matchKey: 'qm1' });
-    expect(abort.status).toBe(403);
-    expect(abort.body.signIn).toBe('official');
-    expect(core.engine.stopAllAborts('desk').aborted).toEqual(['qm1']);
+    expect(abort.status, JSON.stringify(abort.body)).toBe(200);
+    expect(core.state().matches.byKey.qm1!.stopped).toMatchObject({ role: 'desk', device: 'THIS COMPUTER' });
     const unload = await d.desk.post('/api/match/unload', { matchKey: 'qm1' });
     expect(unload.status).toBe(403);
     expect(unload.body.signIn).toBe('official');
@@ -340,6 +342,7 @@ describe('a team-hosted practice', () => {
     expect(override.data).toMatchObject({ byRole: 'desk', missing: ['red', 'blue', 'field'] });
     expect(override.by).toBe('desk');
     const r = core.engine.stopAllAborts('desk');
+    await core.log.heldSettled();
     expect(r).toEqual({ aborted: ['qm1'], overrides: [], failed: 0 });
     expect(lastOf(core, 'match.aborted', 'qm1')!.data).toMatchObject({ cause: 'stopAll', officialOverride: false });
     const unload = await d.desk.post('/api/match/unload', { matchKey: 'qm1' });
@@ -364,6 +367,7 @@ describe('a practice match stopped by Stop All', () => {
     const key = open.body.result.matchKey as string;
     expect((await d.desk.post('/api/match/start', { matchKey: key })).status).toBe(200);
     const r = core.engine.stopAllAborts('desk');
+    await core.log.heldSettled();
     expect(r).toEqual({ aborted: [key], overrides: [], failed: 0 });
     expect(lastOf(core, 'match.aborted', key)!.data).toMatchObject({ cause: 'stopAll', officialOverride: false });
     expect((await d.desk.post('/api/match/resume', { matchKey: key })).status).toBe(200);
@@ -389,7 +393,7 @@ describe('RobotService.stopAll and the engine aborts', () => {
     return s;
   }
 
-  function service(abortRunning?: (byRole: string, via?: 'desktopKey', cause?: 'stopAll' | 'eventClosed') => { aborted: string[]; overrides: string[]; failed: number }) {
+  function service(abortRunning?: (byRole: string, via?: StopVia, cause?: 'stopAll' | 'eventClosed') => { aborted: string[]; overrides: string[]; failed: number }) {
     const state = running();
     const appended: Array<{ type: string; data: Record<string, unknown> }> = [];
     const svc = new RobotService({

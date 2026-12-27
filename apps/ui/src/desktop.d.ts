@@ -9,6 +9,14 @@ interface OpenArenaDesktopBridge {
   setTheme?(theme: 'dark' | 'light', colors?: 'iris' | 'graphite'): Promise<void>;
   /** The desktop Stop All key (F13 to F24), read by the main process even when OpenArena is not in front. */
   stopKey?: OpenArenaStopKeyBridge;
+  /** The Stop All button: the app goes on with a press when this page has no answer or is taken away. */
+  stopAll?: {
+    press(press: { id: string; at: number }): Promise<void>;
+    /** This page has its answer. */
+    done(id: string): Promise<void>;
+    get(): Promise<OpenArenaStopNews>;
+    onNews(cb: (news: OpenArenaStopNews) => void): () => void;
+  };
   /** Opens one of OpenArena's own /s/ screens in an app window, full screen on a picked display. */
   openSurface?(path: string, displayId?: number | null): Promise<{ ok: boolean; says?: string }>;
   /** Displays a screen can open full screen on. The one holding the main window is left out. */
@@ -19,10 +27,52 @@ interface OpenArenaDesktopBridge {
   showSaved?(path?: string): Promise<void>;
   /** Every file the app saved, or could not. Returns the unsubscribe. */
   onSaved?(cb: (file: { ok: boolean; path: string; name: string; folder: string }) => void): () => void;
+  /** Updates of OpenArena itself. The app checks who asks, and the core checks the admin's sign-in before an install. */
+  updates?: OpenArenaUpdateBridge;
   /** Pastes into the field that has the focus. */
   paste?(): Promise<void>;
   /** Opens a CSV through a window that leaves the main one working. */
   openCsv?(): Promise<{ ok: true; text: string } | { ok: false; says?: string }>;
+}
+
+/** What the updater says (apps/desktop/src/updater.ts). */
+interface OpenArenaUpdateView {
+  version: string;
+  newest: string | null;
+  checkedAt: string | null;
+  state: 'notHere' | 'notChecked' | 'checking' | 'upToDate' | 'available' | 'loading' | 'ready' | 'waits' | 'failed';
+  percent: number | null;
+  /** A match on the field holds the download. */
+  paused: boolean;
+  /** Why it waits, with state `waits`. */
+  waitsFor: string | null;
+  says: string | null;
+  /** It installs by itself when OpenArena closes. */
+  auto: boolean;
+  byItself: boolean;
+  betas: boolean;
+  /** Update now makes a backup of the open event first. */
+  backsUp: boolean;
+}
+
+/** Every answer is null for a page that is not the operator page. */
+interface OpenArenaUpdateBridge {
+  get(): Promise<OpenArenaUpdateView | null>;
+  check(): Promise<OpenArenaUpdateView | null>;
+  /** Downloads the newest version, also with updates by themselves turned off. */
+  load(): Promise<void>;
+  /** Installs the loaded version now. Resolves only when that was refused, or as the app closes. */
+  now(): Promise<{ ok: boolean; says?: string } | null>;
+  set(patch: { byItself?: boolean; betas?: boolean }): Promise<OpenArenaUpdateView | null>;
+  whatsNew(): Promise<void>;
+  /** Returns the unsubscribe. */
+  onChanged(cb: (view: OpenArenaUpdateView) => void): () => void;
+}
+
+/** Whether a Stop All still waits for the core, and the last answer the app got for a button press that waited. */
+interface OpenArenaStopNews {
+  waiting: boolean;
+  said: { id: string; ok: boolean; says: string } | null;
 }
 
 interface OpenArenaStopKeySnapshot {

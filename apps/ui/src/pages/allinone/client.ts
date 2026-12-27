@@ -5,6 +5,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { coreNow } from '../../lib/coreClock.js';
+import { endAfter, linkBack, linkDown, pollSignal, readSignal, saveSignal } from '../../lib/link.js';
+import { withLossAsk } from '../../lib/lossAsk.js';
 import { withSignIn } from '../../lib/signInAsk.js';
 
 export interface Reply {
@@ -27,20 +30,35 @@ async function read(res: Response): Promise<Reply> {
   return { ...body, status: res.status, ok: res.ok && body.ok !== false } as Reply;
 }
 
-export async function post(path: string, body: unknown = {}): Promise<Reply> {
+const NO_ANSWER = (): Reply => ({ status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' });
+
+/** `limitMs`: for a save that may go twice. No answer by then counts as none: the browser can have used a dead connection. */
+export async function post(path: string, body: unknown = {}, limitMs?: number): Promise<Reply> {
   try {
-    return await withSignIn(async () => read(await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })));
+    if (linkDown.get()) return NO_ANSWER();
+    const send = (to: string, what: unknown) => withSignIn(async () => read(await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what), signal: limitMs ? endAfter(limitMs, saveSignal()) : saveSignal() })));
+    return await withLossAsk(() => send(path, body), () => send('/api/log/loss', { action: 'goOn' }));
   } catch {
-    return { status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' };
+    return NO_ANSWER();
   }
 }
 
-export async function get(path: string): Promise<Reply> {
+/** One read, for a poll: a later one makes up for it. */
+export async function getOnce(path: string, signal = pollSignal()): Promise<Reply> {
   try {
-    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
+    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal });
     return await read(res);
   } catch {
-    return { status: 0, ok: false, says: 'OpenArena did not answer. Check that it is still running.' };
+    return NO_ANSWER();
+  }
+}
+
+/** A read that a page makes only once. The page stays while the link is lost, so the read is made again when it is back. */
+export async function get(path: string): Promise<Reply> {
+  for (;;) {
+    await linkBack();
+    const r = await getOnce(path, readSignal());
+    if (r.status !== 0 || !linkDown.get()) return r;
   }
 }
 
@@ -62,7 +80,7 @@ export function useAction() {
   return { busy, reply, run, retry, clear };
 }
 
-/** Polls a GET route while the page is open. */
+/** Polls a GET route while the page is open. `askedAt` (performance.now()) tells whether an answer is older than a save. */
 export function usePoll(path: string | null, everyMs = 1000): Reply | null {
   const [reply, setReply] = useState<Reply | null>(null);
   useEffect(() => {
@@ -71,9 +89,16 @@ export function usePoll(path: string | null, everyMs = 1000): Reply | null {
       return undefined;
     }
     let cancelled = false;
+    // One question at a time: a browser keeps few open, and a hanging core must leave room for Stop All.
+    let asking = false;
     const tick = async () => {
-      const r = await get(path);
-      if (!cancelled) setReply(r);
+      if (asking || linkDown.get()) return;
+      asking = true;
+      const askedAt = performance.now();
+      const r = { ...(await getOnce(path)), askedAt };
+      asking = false;
+      // The page keeps the last answer while the link is lost.
+      if (!cancelled && !(r.status === 0 && linkDown.get())) setReply(r);
     };
     void tick();
     const t = setInterval(tick, everyMs);
@@ -85,11 +110,11 @@ export function usePoll(path: string | null, everyMs = 1000): Reply | null {
   return reply;
 }
 
-/** Ticks once a second so clocks redraw. */
+/** The core's time, read again every `everyMs` so clocks redraw. */
 export function useNow(everyMs = 250): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(coreNow);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), everyMs);
+    const t = setInterval(() => setNow(coreNow()), everyMs);
     return () => clearInterval(t);
   }, [everyMs]);
   return now;

@@ -1,0 +1,17 @@
+/* EMERGENCY on the referee and scorer tablets (call-desk.js): always the foot of the screen, never scaled with the page. */
+.call-strip { position: fixed; left: 0; right: 0; bottom: 0; height: 56px; z-index: 60; display: flex; align-items: center; gap: 18px; padding: 0 12px 0 4px; background: #111; color: #fff; user-select: none; -webkit-user-select: none; touch-action: manipulation }
+.call-strip .cs-call { flex: none; height: 48px; min-width: 190px; padding: 0 22px; border: 3px solid #fff; border-radius: 10px; background: #b3121e; color: #fff; font: 800 22px var(--font-head, sans-serif); letter-spacing: .04em; cursor: pointer }
+.call-strip .cs-says { font: 700 18px/1.15 var(--font-ui, sans-serif); letter-spacing: .03em; min-width: 0 }
+.call-strip[data-tone=called] .cs-says, .call-strip[data-tone=bad] .cs-says { color: #ffe14a }
+.call-strip[data-tone=answered] .cs-says { color: #7ff0b4 }
+/* The older tablet look has its own foot; it moves up. */
+.has-call-strip body.tablet { padding-bottom: 56px }
+.has-call-strip .tb-actions { bottom: 56px }
+
+/* A made-up event: on every tablet page, in both looks. It takes no taps. */
+.tb-simulation {
+  position: fixed; top: 0; left: 50%; z-index: 50; transform: translateX(-50%); pointer-events: none;
+  padding: 2px 10px 3px; border-radius: 0 0 6px 6px; background: #ffb000; color: #000; font: 700 11px/1.2 var(--font-mono); letter-spacing: 0.08em;
+}
+/* On a phone the whole sentence fits. */
+@media (max-width: 500px) { .call-strip .cs-says { font-size: 14px; line-height: 1.1 } }

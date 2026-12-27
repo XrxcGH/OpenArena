@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
+import { useDesk } from '../desk.js';
 import { keyField, keyFields, keySettingsStore, keysPausedStore, setKeySettings } from '../lib/fieldKeys.js';
 import { padLearnStore, padPageOpenStore, padStatusStore, padStatusWords, padTestStore } from '../lib/gamepad.js';
+import { coreNow } from '../lib/coreClock.js';
 import { useStore } from '../lib/store.js';
+import { stampOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { KeyTable, useStopKeyLine, useStopLabel } from '../shell/FieldKeys.js';
+import { Settle } from '../shell/Settle.js';
 import { Callout, Card, Switch } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import './FieldTools.css';
@@ -42,7 +46,7 @@ export function FieldToolsPage({ state }: PageProps) {
         <StopKeySection label={label} />
         <p className="hint">
           {label === 'Stop All'
-            ? 'The on-screen Stop All button is the main path. This key is an extra.'
+            ? 'Always use the Stop All button at the top right first. A key is only an extra.'
             : 'On this event the key is the same press as the Stop match button at the top right: it stops the match clock only. It does not stop robots.'}
         </p>
       </Card>
@@ -56,12 +60,15 @@ export function FieldToolsPage({ state }: PageProps) {
 const MODIFIER_CODES = new Set(['ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'CapsLock', 'NumLock']);
 const LEARN_TIMEOUT_MS = 10_000;
 
-function timeWords(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+function timeWords(at: number, timeZone: string | undefined): string {
+  // The desktop app counts by this computer's clock.
+  return stampOf(at + coreNow() - Date.now(), timeZone);
 }
 
+/** Each step's buttons stand where the last step's stood: a second tap on Arm this key must not press Test again. */
 function StopKeySection({ label }: { label: string }) {
   const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop?.stopKey;
+  const tz = useDesk().desk.event?.timeZone || undefined;
   const [snap, setSnap] = useState<OpenArenaStopKeySnapshot | null>(null);
   const [learning, setLearning] = useState(false);
   const [quiet, setQuiet] = useState(false);
@@ -111,11 +118,13 @@ function StopKeySection({ label }: { label: string }) {
       <>
         <p>Press the key or USB button now. Use F13 to F24: most keyboards do not have them, so they do not collide with typing.</p>
         {quiet ? <Callout kind="warn">No key reached OpenArena. Another program may own that key.</Callout> : null}
-        <div className="actions">
-          <button type="button" className="btn" onClick={() => setLearning(false)}>
-            Cancel
-          </button>
-        </div>
+        <Settle on={learning ? 'learning' : snap.state}>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => setLearning(false)}>
+              Cancel
+            </button>
+          </div>
+        </Settle>
       </>
     );
   }
@@ -128,20 +137,22 @@ function StopKeySection({ label }: { label: string }) {
         </p>
         {last && last.mode === 'test' ? (
           <p className="ft-press" role="status">
-            Pressed at {timeWords(last.at)}. OpenArena was {last.focused ? 'in front' : 'behind another window'}.
+            Pressed at {timeWords(last.at, tz)}. OpenArena was {last.focused ? 'in front' : 'behind another window'}.
           </p>
         ) : null}
-        <div className="actions">
-          <button type="button" className="btn primary" onClick={() => void bridge.arm().then(setSnap)}>
-            Arm this key
-          </button>
-          <button type="button" className="btn" onClick={pickAnother}>
-            Pick another key
-          </button>
-          <button type="button" className="btn" onClick={() => void bridge.off().then(setSnap)}>
-            Turn off
-          </button>
-        </div>
+        <Settle on={learning ? 'learning' : snap.state}>
+          <div className="actions">
+            <button type="button" className="btn primary" onClick={() => void bridge.arm().then(setSnap)}>
+              Arm this key
+            </button>
+            <button type="button" className="btn" onClick={pickAnother}>
+              Pick another key
+            </button>
+            <button type="button" className="btn" onClick={() => void bridge.off().then(setSnap)}>
+              Turn off
+            </button>
+          </div>
+        </Settle>
       </>
     );
   }
@@ -155,17 +166,19 @@ function StopKeySection({ label }: { label: string }) {
         </p>
         {last && last.mode === 'armed' ? (
           <p className="ft-press" role="status">
-            {timeWords(last.at)}: {last.says}
+            {timeWords(last.at, tz)}: {last.says}
           </p>
         ) : null}
-        <div className="actions">
-          <button type="button" className="btn" onClick={() => void bridge.test().then(setSnap)}>
-            Test again
-          </button>
-          <button type="button" className="btn" onClick={() => void bridge.off().then(setSnap)}>
-            Turn off
-          </button>
-        </div>
+        <Settle on={learning ? 'learning' : snap.state}>
+          <div className="actions">
+            <button type="button" className="btn" onClick={() => void bridge.test().then(setSnap)}>
+              Test again
+            </button>
+            <button type="button" className="btn" onClick={() => void bridge.off().then(setSnap)}>
+              Turn off
+            </button>
+          </div>
+        </Settle>
       </>
     );
   }
@@ -174,11 +187,13 @@ function StopKeySection({ label }: { label: string }) {
     <>
       {snap.state === 'refused' && snap.says ? <Callout kind="warn">{snap.says}</Callout> : null}
       <p>{`No ${label} key is set. The ${label} button at the top right always works.`}</p>
-      <div className="actions">
-        <button type="button" className="btn primary" onClick={() => setLearning(true)}>
-          {snap.state === 'refused' ? 'Pick another key' : 'Set a key'}
-        </button>
-      </div>
+      <Settle on={learning ? 'learning' : snap.state}>
+        <div className="actions">
+          <button type="button" className="btn primary" onClick={() => setLearning(true)}>
+            {snap.state === 'refused' ? 'Pick another key' : 'Set a key'}
+          </button>
+        </div>
+      </Settle>
     </>
   );
 }
@@ -218,7 +233,7 @@ function PadSection({ label }: { label: string }) {
                 <td className="mono">{learning === r.id ? `Press the button for ${r.id === 'start' ? 'Start' : 'Load the next match'} now.` : pad && pad[r.id] !== null ? `Button ${pad[r.id]}` : 'Not set'}</td>
                 <td className="ft-actions">
                   <button type="button" className="btn small" disabled={!status.id} onClick={() => padLearnStore.set(learning === r.id ? null : r.id)}>
-                    {learning === r.id ? 'Cancel' : 'Learn'}
+                    {learning === r.id ? 'Cancel' : 'Set button'}
                   </button>
                   <button type="button" className="btn small" disabled={!pad || pad[r.id] === null} onClick={() => pad && setKeySettings({ pad: { ...pad, [r.id]: null } })}>
                     Clear
@@ -243,7 +258,7 @@ function PadSection({ label }: { label: string }) {
         </div>
       ) : null}
       <Callout kind="warn">
-        {`A gamepad works only while OpenArena is in front, so it never carries ${label}. Use the on-screen ${label} button or the ${label} key. Do not use a gamepad from the Driver Hub here.`}
+        {`A gamepad works only while OpenArena is in front, so it cannot press ${label}. Use the ${label} button at the top right.${label === 'Stop All' ? ' Do not use a gamepad from the Driver Hub here.' : ''}`}
       </Callout>
     </>
   );

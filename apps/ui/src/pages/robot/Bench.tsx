@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { BENCH_NOTES_MAX, BENCH_RULES, BENCH_TESTS, ROLE_LABELS, benchFields, benchTest, benchVariant, framesToMs, type BenchField, type Role } from '@openarena/domain';
+import { useDesk } from '../../desk.js';
+import { timeOf } from '../../lib/time.js';
 import { Callout } from '../../shell/pageKit.js';
 import { BENCH_MARK_WORDS, BENCH_STATUS_WORDS, benchAction, formatFor, type BenchMark, type BenchPanel, type BenchGatePanel, type BenchRunPanel, type BenchValue } from '../robotApi.js';
+import { Icon } from '../../shell/icons.js';
 
 type Act = (action: string, body?: Record<string, unknown>) => Promise<string | null>;
 
@@ -11,11 +14,11 @@ type Act = (action: string, body?: Record<string, unknown>) => Promise<string | 
  * result form, and the report. Stop test and the stop presses never ask to
  * confirm or sign in.
  */
-export function BenchView({ bench, gate, fieldLead }: { bench: BenchPanel; gate: BenchGatePanel | null | undefined; fieldLead: boolean }) {
+export function BenchView({ bench, gate, fieldLead, stops }: { stops?: string; bench: BenchPanel; gate: BenchGatePanel | null | undefined; fieldLead: boolean }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [pick, setPick] = useState<{ test: string; variant: string } | null>(null);
   const act: Act = async (action, body = {}) => {
-    const r = await benchAction(action, body);
+    const r = await benchAction(action, { ...body, stops });
     setProblem(r.says);
     if (r.report) saveFile(r.report);
     return r.says;
@@ -99,11 +102,6 @@ export function BenchView({ bench, gate, fieldLead }: { bench: BenchPanel; gate:
 }
 
 const UNIT_PLURAL = { Trial: 'trials', Cycle: 'cycles', Run: 'runs', Pairing: 'pairings', Match: 'matches' } as const;
-
-/** A time on this computer's wall clock, as people in the shop read it. */
-function clockTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-}
 
 function saveFile(report: { name: string; mime: string; text: string }): void {
   const url = URL.createObjectURL(new Blob([report.text], { type: report.mime }));
@@ -261,6 +259,7 @@ function HubCard({ bench, act, fieldLead }: { bench: BenchPanel; act: Act; field
 function RulesCard({ bench, act, fieldLead }: { bench: BenchPanel; act: Act; fieldLead: boolean }) {
   const [ticked, setTicked] = useState<string[]>([]);
   const rules = bench.rules;
+  const tz = useDesk().desk.event?.timeZone || undefined;
   return (
     <section className="card bench" aria-label="Bench rules">
       <div className="card-head">
@@ -269,7 +268,7 @@ function RulesCard({ bench, act, fieldLead }: { bench: BenchPanel; act: Act; fie
       <div className="card-body">
         {rules?.valid ? (
           <Callout kind="ok">
-            {`Confirmed by ${ROLE_LABELS[rules.byRole as Role] ?? rules.byRole} at ${clockTime(rules.at)}. They hold until ${clockTime(rules.until)}.`}
+            {`Confirmed by ${ROLE_LABELS[rules.byRole as Role] ?? rules.byRole} at ${timeOf(rules.at, tz)}. They hold until ${timeOf(rules.until, tz)}.`}
           </Callout>
         ) : (
           <p>Tick every rule before a bench test sends anything. They hold for 2 hours.</p>
@@ -298,7 +297,7 @@ function GateCard({ bench, gate }: { bench: BenchPanel; gate: BenchGatePanel | n
       <div className="card-head">
         <h2 className="card-title truncate">Practice matches with this hub</h2>
         <span className="spacer" />
-        <span className={`badge ${gate.open ? 'ok' : 'off'}`}>{gate.open ? '✓ Allowed' : 'Locked'}</span>
+        <span className={`badge ${gate.open ? 'ok' : 'off'}`}>{gate.open ? <><Icon name="check" size={14} /> Allowed</> : 'Locked'}</span>
       </div>
       <div className="card-body">
         {gate.open ? (

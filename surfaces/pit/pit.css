@@ -1,130 +1,207 @@
-/* Pit display: one page, read at 2 to 4 m. The arena frame (surface.css)
-   with a 120 px now strip of two cards, then the rankings beside the
-   schedule at the pit's dense tier: 46 px rows with 40 px cells. */
-.arena.pit { grid-template-rows: var(--a-head) calc(120 * var(--px)) minmax(0, 1fr) var(--a-foot); }
+/* Pit display (shared/board.css), at 1920 by 1080, read from 2 to 4 m. */
+.pit .hb .ev { max-width: calc(760 * var(--px)); }
+.pnow { position: absolute; left: calc(60 * var(--px)); right: calc(60 * var(--px)); top: calc(122 * var(--px)); height: calc(158 * var(--px)); display: flex; box-shadow: 0 0 0 calc(8 * var(--px)) var(--b-paper), var(--b-shade); }
+.pnow .m { width: calc(208 * var(--px)); flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(12 * var(--px)); padding-top: calc(7 * var(--px)); background: var(--b-ink); color: var(--b-paper); font-size: calc(66 * var(--px)); }
+.pnow .m[data-long] { font-size: calc(58 * var(--px)); }
+.pnow .m[data-word] { font-size: calc(44 * var(--px)); }
+.pnow .m small { font-size: calc(24 * var(--px)); letter-spacing: 0; white-space: nowrap; }
+.pnow .h { flex: 1; min-width: 0; background: var(--c); color: var(--b-paper); display: flex; align-items: center; justify-content: space-between; gap: calc(20 * var(--px)); padding: calc(4 * var(--px)) calc(215 * var(--px)) 0 calc(28 * var(--px)); }
+.pnow .h[data-at='right'] { padding: calc(4 * var(--px)) calc(28 * var(--px)) 0 calc(215 * var(--px)); }
+/* Two rows of one height on both sides, whatever stands in them: a card mark, or a team that sits out. */
+.pnow .who { flex: 1; min-width: 0; display: grid; grid-template: calc(34 * var(--px)) calc(80 * var(--px)) / minmax(0, 1fr); }
+.pnow .lab { font-size: calc(28 * var(--px)); --card: calc(34 * var(--px)); }
+.pnow .h[data-at='right'] .lab { justify-self: end; }
+.pnow .cw { font-size: calc(24 * var(--px)); padding: 0.18em 0.3em; }
+.pnow .h:has(.pts) .lab:has(.cw) { font-size: calc(25 * var(--px)); letter-spacing: 0; gap: calc(9 * var(--px)); }
+.pnow .tm { background: none; justify-content: flex-start; gap: calc(60 * var(--px)); font-size: calc(46 * var(--px)); --card: calc(38 * var(--px)); }
+.pnow .h[data-at='right'] .tm { justify-content: flex-end; }
+/* A card takes room beside the clock, so the numbers of both sides stand closer. */
+.pnow:where(:has(.tm .cd)) .tm { gap: calc(44 * var(--px)); }
+.pnow .tm[data-count='4'] { gap: calc(16 * var(--px)); font-size: calc(37 * var(--px)); }
+.pnow .out { flex-direction: column; gap: calc(5 * var(--px)); font-size: calc(32 * var(--px)); padding: calc(7 * var(--px)) calc(10 * var(--px)); }
+.pnow .pts { font-size: calc(92 * var(--px)); flex: none; }
+.pnow .pts[data-long] { font-size: calc(66 * var(--px)); }
+/* Clear of a card label, which reaches over the score. */
+.pnow .pts[data-low] { font-size: calc(66 * var(--px)); align-self: flex-end; margin-bottom: calc(14 * var(--px)); }
+.pnow .pts ~ .who .tm, .pnow .who:has(~ .pts) .tm { gap: calc(16 * var(--px)); font-size: calc(34 * var(--px)); }
+.pnow .pts ~ .who .tm:has(.cd), .pnow .who:has(~ .pts) .tm:has(.cd) { gap: calc(12 * var(--px)); font-size: calc(32 * var(--px)); --card: calc(30 * var(--px)); }
+/* Four numbers beside a score: two rows of two. */
+.pnow .pts ~ .who .tm[data-count='4'], .pnow .who:has(~ .pts) .tm[data-count='4'] { display: grid; grid-template-columns: auto auto; align-content: center; justify-items: start; gap: calc(6 * var(--px)) calc(26 * var(--px)); font-size: calc(35 * var(--px)); letter-spacing: -0.02em; }
+.pnow .plate { left: calc(1004 * var(--px)); top: calc(79 * var(--px)); }
+.pnow[data-kind='card'], .pnow[data-kind='none'] { align-items: center; gap: calc(46 * var(--px)); padding: 0 calc(46 * var(--px)); background: var(--b-gold); color: var(--b-ink); font-size: calc(54 * var(--px)); white-space: nowrap; }
+.pnow[data-kind='none'] { background: var(--b-ink); color: var(--b-lil); justify-content: center; }
+.pnow[data-kind='card'] b { display: flex; align-items: center; gap: calc(22 * var(--px)); font-weight: 800; }
+.pnow p { margin: 0; flex: 1; min-width: 0; font-family: var(--theme-font-body); font-size: calc(42 * var(--px)); font-weight: 700; line-height: 1.15; }
+.pnow p[data-long] { font-size: calc(34 * var(--px)); white-space: normal; text-wrap: balance; }
+.pnow > span { font-size: calc(46 * var(--px)); margin-left: auto; }
 
-/* A long event name takes two smaller lines. */
-.pit .head h1:has(#title[data-long]) { font-size: calc(40 * var(--px)); line-height: 1.1; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.sch { left: calc(60 * var(--px)); width: calc(1200 * var(--px)); top: calc(318 * var(--px)); bottom: calc(124 * var(--px)); padding: calc(14 * var(--px)) calc(22 * var(--px)) calc(22 * var(--px)); display: grid; grid-template-rows: calc(32 * var(--px)) repeat(5, minmax(0, 1fr)); gap: calc(10 * var(--px)); white-space: nowrap; --stripe: calc(12 * var(--px)); }
+.sch .r { display: grid; grid-template-columns: calc(124 * var(--px)) calc(136 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); gap: calc(12 * var(--px)); }
+.sch .r > div { display: flex; align-items: center; justify-content: center; min-width: 0; }
+.sch .m { font-size: calc(46 * var(--px)); }
+.sch .m[data-four] { font-size: calc(40 * var(--px)); }
+.sch .m[data-long] { font-size: calc(30 * var(--px)); white-space: normal; text-align: center; }
+.sch .w { font-size: calc(38 * var(--px)); color: var(--b-mute); }
+.sch .w[data-long] { font-size: calc(30 * var(--px)); white-space: normal; text-align: center; }
+.sch .tts:has(.cd) { --card: calc(30 * var(--px)); font-size: calc(30 * var(--px)); }
+.sch .sides { font-size: calc(24 * var(--px)); letter-spacing: 0.06em; }
+.sch .sides [data-side] { color: var(--c); }
+/* The stripe of a row is not part of the room its numbers stand in. */
+.sch .sides > :nth-last-child(2) { padding-left: var(--stripe); }
+.sch .sides > :last-child { padding-right: var(--stripe); }
+.sch .st { color: var(--b-mute); }
+.sch .sd { background: var(--t); font-size: calc(38 * var(--px)); }
+.sch .sd:nth-last-child(2) { border-left: var(--stripe) solid var(--c); }
+.sch .sd:last-child { border-right: var(--stripe) solid var(--c); }
+.sch .an { font-size: calc(44 * var(--px)); margin-left: calc(24 * var(--px)); }
+/* A late day: when each match is expected, and the time the teams were given. */
+.sch[data-late] .r { grid-template-columns: calc(124 * var(--px)) calc(136 * var(--px)) calc(104 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); }
+.sch[data-late] .w { color: var(--b-vio); }
+.sch[data-late] .w:not([data-long]) { font-size: calc(46 * var(--px)); }
+.sch[data-late] .st { color: var(--b-vio); }
+.sch .gv { font-size: calc(34 * var(--px)); color: var(--b-mute); }
+.sch .sides .gv { font-size: calc(24 * var(--px)); }
+.sch .gv[data-long] { font-size: calc(26 * var(--px)); text-align: center; }
+.sch .tts[data-count='4'] { display: grid; grid-template-columns: auto auto; justify-content: center; gap: calc(12 * var(--px)) calc(36 * var(--px)); font-size: calc(36 * var(--px)); }
+.sch .an + .tts[data-count='3'] { display: grid; grid-template-columns: auto auto; justify-content: center; gap: calc(12 * var(--px)) calc(36 * var(--px)); font-size: calc(36 * var(--px)); }
+.sch .an + .tts[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }
+.sch[data-late] .tts[data-count='3'] { display: grid; grid-template-columns: auto auto; justify-content: center; gap: calc(12 * var(--px)) calc(36 * var(--px)); font-size: calc(36 * var(--px)); }
+.sch[data-late] .tts[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }
+.sch[data-late] .an + .tts[data-count] { column-gap: calc(18 * var(--px)); margin-left: calc(12 * var(--px)); }
+/* The card already keeps the numbers off the alliance number. */
+.sch[data-late] .an:has(.cd) + .tts[data-count] { column-gap: calc(14 * var(--px)); margin-left: 0; }
+/* Two large numbers fill the narrow column to its edge. */
+.sch[data-late] .an + .tts[data-count='2'] { font-size: calc(36 * var(--px)); column-gap: 0; margin-left: 0; }
+.sch[data-late] .an:has(.cd) + .tts[data-count='2'] { font-size: calc(34 * var(--px)); }
+.sch .q { color: var(--b-mute); font-size: calc(34 * var(--px)); }
+.sch [data-first] .m { background: var(--b-ink); color: var(--b-paper); }
+.sch [data-first] .q { color: inherit; }
+.sch [data-first] .w { flex-direction: column; gap: calc(9 * var(--px)); color: var(--b-vio); }
+.sch .w small { font-size: calc(30 * var(--px)); }
+.sch [data-first] .sd { background: var(--c); color: var(--b-paper); border-color: var(--d); }
+.brd .none-left { grid-row: 2 / -1; margin: 0; display: grid; place-items: center; font-size: calc(46 * var(--px)); color: var(--b-mute); }
 
-/* Now strip: what is on the field (or the last result), and the match on deck. */
-.pit .pit-now { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: calc(40 * var(--px)); min-height: 0; }
-.pit .pit-now[data-single] { grid-template-columns: minmax(0, 1fr); }
-.pit .nowcard {
-  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; align-items: center;
-  background: var(--theme-surface-alt); border-radius: var(--d-corner);
-  padding: calc(12 * var(--px)) calc(28 * var(--px));
-  min-width: 0; overflow: hidden;
-}
-.pit .nowcard .nl { font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--pit-head); letter-spacing: var(--a-track); text-transform: uppercase; line-height: 1.4; color: var(--theme-ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* A long line sets its letters close. */
-.pit .nowcard .nl[data-long] { letter-spacing: 0; }
-/* A long short name ("M13 replay") takes two small lines, so the scores and the clock keep their room. */
-.pit .nowcard .qt[data-long] { font-size: var(--d-fine); white-space: normal; max-width: 5em; }
-/* The last result can say who won by disqualification: closer letters keep it on one line. */
-.pit .nowcard[data-kind='last'] .nl { letter-spacing: 0.05em; }
-.pit .nowcard .nr { display: flex; align-items: center; justify-content: space-between; gap: calc(16 * var(--px)); min-width: 0; white-space: nowrap; }
-.pit .nowcard .qt { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-primary); line-height: 1; flex: none; }
-.pit .nowcard .lbl { white-space: nowrap; }
-.pit .nowcard .pt { display: inline-flex; align-items: baseline; gap: calc(14 * var(--px)); flex: none; }
-.pit .nowcard .pt b { font-family: var(--theme-font-mono); font-size: var(--d-primary); font-weight: 700; line-height: 1; }
-.pit .nowcard .nline { flex: 1; min-width: 0; font-size: var(--d-secondary); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.pit .nowcard .nline[data-long] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; font-size: var(--pit-head); line-height: 1.1; }
-.pit .mini-score { display: flex; align-items: center; gap: calc(10 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-primary); line-height: 1; }
-.pit .mini-score .chipbar { display: inline-flex; }
-.pit .mini-score .chipbar::before { content: ''; width: calc(12 * var(--px)); height: calc(56 * var(--px)); border-radius: var(--d-corner-hair); background: var(--side-color); }
-.pit .mini-score .vsep { width: var(--d-rule); height: calc(56 * var(--px)); background: var(--theme-ink-muted); margin: 0 calc(6 * var(--px)); }
+/* After the last match: who won the event. */
+.brd .won { grid-column: 1 / -1; align-content: center; justify-items: center; gap: calc(44 * var(--px)); color: var(--b-ink); }
+.won b { display: flex; align-items: center; gap: calc(26 * var(--px)); background: var(--b-gold); padding: calc(24 * var(--px)) calc(44 * var(--px)); font-size: calc(92 * var(--px)); font-weight: 900; }
+.won > .n { display: flex; align-items: center; gap: calc(38 * var(--px)); font-size: calc(76 * var(--px)); }
+.won .an { margin: 0; font-size: calc(76 * var(--px)); }
+.won > .n:has(> :nth-child(5)) { gap: calc(30 * var(--px)); font-size: calc(64 * var(--px)); }
+.won small { font-size: calc(46 * var(--px)); color: var(--b-mute); }
 
-/* The software credit at the far right of the foot. */
-.pit .foot > #credit { margin-left: auto; }
+.rnk { right: calc(60 * var(--px)); width: calc(560 * var(--px)); top: calc(318 * var(--px)); bottom: calc(124 * var(--px)); padding: calc(14 * var(--px)) calc(22 * var(--px)) calc(12 * var(--px)); display: grid; grid-template-rows: calc(42 * var(--px)) repeat(8, minmax(0, 1fr)) calc(32 * var(--px)); white-space: nowrap; }
+.rnk .r { display: grid; grid-template-columns: calc(100 * var(--px)) minmax(0, 1fr) calc(150 * var(--px)); align-items: center; text-align: center; font-size: calc(46 * var(--px)); }
+.rnk .r:nth-child(even) { background: var(--b-panel); }
+.rnk .hd { font-size: calc(24 * var(--px)); color: var(--b-mute); align-items: start; padding-top: calc(4 * var(--px)); }
+.rnk .p { font-size: calc(38 * var(--px)); font-weight: 700; }
+.rnk .k { width: calc(60 * var(--px)); height: calc(50 * var(--px)); margin: auto; display: grid; place-items: center; font-size: calc(36 * var(--px)); background: var(--b-ink); color: var(--b-paper); }
+.rnk .foot { grid-row: 10; display: flex; align-items: end; justify-content: space-between; font-size: calc(24 * var(--px)); color: var(--b-mute); }
+.rnk[data-alliances] .r { grid-template-columns: calc(80 * var(--px)) minmax(0, 1fr); font-size: calc(40 * var(--px)); }
+.rnk[data-alliances] .hd { display: block; font-size: calc(24 * var(--px)); letter-spacing: 0.04em; }
+.rnk .ts { display: flex; align-items: center; justify-content: space-evenly; }
+.rnk .ts[data-count='4'] { font-size: calc(31 * var(--px)); }
+.rnk [data-out] { color: var(--b-mute); }
+.rnk [data-out] .ts { font-size: calc(32 * var(--px)); }
+.rnk [data-out] .ts[data-count='4'] { font-size: calc(25 * var(--px)); letter-spacing: -0.03em; }
+.rnk .ts b { background: var(--b-mute); color: var(--b-paper); font-size: calc(24 * var(--px)); letter-spacing: 0.02em; padding: calc(5 * var(--px)) calc(9 * var(--px)); }
+.rnk [data-out] .k { opacity: 0.6; }
 
-/* Two columns: rankings, then the schedule. */
-.pit .pit-cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: calc(40 * var(--px)); min-height: 0; overflow: hidden; }
-.pit .pit-col { min-width: 0; min-height: 0; }
-.pit .col-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--a-gap); margin-bottom: calc(2 * var(--px)); white-space: nowrap; }
-.pit .col-h h2 { margin: 0; font-family: var(--theme-font-display); font-weight: 800; font-size: var(--pit-text); letter-spacing: -0.01em; line-height: 1.1; }
-#sched-note { letter-spacing: 0.05em; }
-.pit .col-h .lbl { font-size: var(--d-fine); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.pit .pit-empty { margin: calc(24 * var(--px)) 0 0; font-size: var(--d-secondary); color: var(--theme-ink-muted); }
+/* With no match on the field there is no period bar, so the panels reach down to the edge. */
+.pit:not([data-stale]) .fb:has(#bar.fs-hidden) { display: none; }
+.pit:not([data-stale]):has(#bar.fs-hidden) :is(.sch, .rnk) { bottom: calc(40 * var(--px)); }
+/* No link: what the screen shows may be old. The band takes the place of the period bar. */
+.pit[data-stale] :is(.back, .pnow, .sheet, .plist) { filter: grayscale(1) brightness(0.62); }
+body:has(.pit[data-stale]) .fs-reconnect { min-height: calc(96 * var(--px)); display: flex; align-items: center; padding: 0 var(--d-margin); }
 
-/* Dense tables. */
-.pit .tbl { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
-.pit .tbl th {
-  font-family: var(--theme-font-mono); font-weight: 500; font-size: var(--pit-head); letter-spacing: var(--a-track); text-transform: uppercase;
-  color: var(--theme-ink-muted); text-align: left; white-space: nowrap; overflow: hidden;
-  padding: 0 calc(12 * var(--px)) calc(6 * var(--px));
-  border-bottom: var(--d-rule) solid var(--theme-rule);
-}
-.pit .tbl td {
-  font-size: var(--pit-text); height: var(--pit-row); line-height: 1;
-  padding: 0 calc(12 * var(--px));
-  border-bottom: var(--d-rule) solid var(--theme-rule);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.pit .tbl td.m { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--pit-text); }
-/* A replay's name ("M13 R") steps down to stay on its line. */
-.pit .tbl td.m[data-long] { font-size: var(--d-fine); }
-.pit .tbl td.r, .pit .tbl th.r { text-align: right; }
-.pit .tbl td.dim { text-align: left; color: var(--theme-ink-muted); font-size: var(--pit-dim); }
-.pit .tbl .mono { font-family: var(--theme-font-mono); }
-.pit .tbl td .rkc { display: inline-grid; place-items: center; min-width: calc(60 * var(--px)); height: calc(40 * var(--px)); border-radius: var(--d-corner-xs); }
-.pit .tbl td .rkc[data-top] { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }
-#rank-table col.c-rank { width: 12%; }
-#rank-table col.c-team { width: 20%; }
-#rank-table col.c-score { width: 16%; }
-#rank-table col.c-record { width: 22%; }
+/* The pit list: where every team is. */
+.plist { position: absolute; left: calc(60 * var(--px)); right: calc(60 * var(--px)); top: calc(120 * var(--px)); bottom: calc(84 * var(--px)); display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: calc(14 * var(--px)); }
+.plist > div { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); }
+/* The three parts of every row share the column's lines, so one long pit label moves the whole edge. */
+.plist p { margin: 0; min-width: 0; background: var(--b-paper); display: grid; grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-columns: subgrid; align-items: center; gap: calc(14 * var(--px)); padding-left: calc(14 * var(--px)); font-size: calc(42 * var(--px)); box-shadow: inset 0 calc(-2 * var(--px)) 0 var(--b-lines); }
+.plist p:nth-child(even) { background: var(--b-panel); }
+.plist b { font-weight: 800; }
+.plist small { font-size: calc(24 * var(--px)); color: var(--b-mute); text-align: center; }
+.plist .nm { font-family: var(--theme-font-body); font-size: calc(28 * var(--px)); font-weight: 600; text-align: start; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.15; overflow-wrap: anywhere; }
+.plist strong { min-width: calc(74 * var(--px)); padding: 0 calc(9 * var(--px)); height: 100%; display: grid; place-items: center; background: var(--b-vio); color: var(--b-paper); font-weight: 800; box-shadow: inset 0 calc(-2 * var(--px)) 0 var(--b-vio-l); }
+.plist strong:has(em) { align-content: center; gap: calc(8 * var(--px)); }
+.plist em { font-style: normal; font-size: calc(24 * var(--px)); letter-spacing: 0.04em; }
+.plist strong[data-long] { font-size: calc(30 * var(--px)); }
+.plist strong[data-wrap] { max-width: calc(116 * var(--px)); padding: 0 calc(4 * var(--px)); font-size: calc(24 * var(--px)); letter-spacing: -0.02em; }
+.plist p[data-tight] { gap: calc(6 * var(--px)); padding-left: calc(8 * var(--px)); }
+.plist p[data-tight] strong { padding: 0 calc(5 * var(--px)); font-size: calc(24 * var(--px)); letter-spacing: -0.02em; }
+.brd .missing { position: absolute; left: 0; right: 0; bottom: calc(24 * var(--px)); margin: 0; text-align: center; font-size: calc(34 * var(--px)); color: var(--b-paper); }
 
-/* The schedule: the on-deck row in the accent fill; each side's teams behind its bar. */
-#sched-table col.c-match { width: 15%; }
-#sched-table col.c-time { width: 18%; }
-.pit .tbl tr[data-here] td { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }
-.pit .tbl tr[data-here] td:first-child { border-radius: var(--d-corner-xs) 0 0 var(--d-corner-xs); }
-.pit .tbl tr[data-here] td:last-child { border-radius: 0 var(--d-corner-xs) var(--d-corner-xs) 0; }
-.pit .tbl .sd { display: inline-flex; align-items: center; gap: calc(10 * var(--px)); font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--pit-dim); }
-.pit .tbl .sd::before { content: ''; flex: none; width: calc(10 * var(--px)); height: calc(32 * var(--px)); border-radius: var(--d-corner-hair); background: var(--side-color); }
-.pit .tbl .sd .sn + .sn { margin-left: 0.3em; }
-/* Three teams a side (FRC): the time columns narrow and the numbers step down to the pit's head size, so three five-digit numbers fit. */
-#sched-table[data-teams='3'] col.c-match { width: 13%; }
-#sched-table[data-teams='3'] col.c-time { width: 17%; }
-#sched-table[data-teams='3'] td, #sched-table[data-teams='3'] th { padding-left: calc(6 * var(--px)); padding-right: calc(6 * var(--px)); }
-#sched-table[data-teams='3'] th { letter-spacing: 0.1em; }
-#sched-table[data-teams='3'] .sd { font-size: var(--pit-head); gap: calc(6 * var(--px)); }
-#sched-table[data-teams='3'] .sd .sn + .sn { margin-left: 0; }
-/* Playoffs: the side's bar widens into a chip that carries its alliance, in plate ink on the alliance color (bold at
-   28 px, large text). The schedule's teams step down to the pit's head size to make room for "A1"; with three teams a
-   side the chip carries the number alone. The now strip's chip carries the number, beside the side word. The now
-   strip's gaps leave room for two three-digit scores, the chips, and the clock at 1080. */
-.pit .mini-score .chipbar[data-alliance]::before, .pit .tbl .sd[data-alliance]::before {
-  width: auto; display: inline-grid; place-items: center; padding: 0 calc(5 * var(--px));
-  font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--pit-head); line-height: 1; letter-spacing: 0; color: var(--plate-ink);
-}
-.pit .mini-score .chipbar[data-alliance]::before { content: attr(data-alliance); }
-.pit .tbl .sd[data-alliance]::before { content: attr(data-alliance); }
-.pit .tbl .sd[data-alliance] { font-size: var(--pit-head); gap: calc(8 * var(--px)); }
-#sched-table[data-teams='3'] .sd[data-alliance]::before { content: attr(data-alliance-n); padding: 0 calc(2 * var(--px)); }
-#sched-table[data-teams='3'] .sd[data-alliance] { gap: calc(5 * var(--px)); }
-#sched-table[data-teams='3'] td:has(.sd[data-alliance]) { padding: 0 calc(3 * var(--px)); }
-
-/* The pit list takes turns with the rankings: numbers and pits at 48 px, to read from 5 m. */
-.pit .pit-cols:has(> #sched-col.fs-hidden) { grid-template-columns: minmax(0, 1fr); }
-/* The heading names the area when there are several. */
-.pit[data-list] #rank-title + .lbl { flex: none; }
-#rank-title[data-long] { font-size: var(--pit-head); line-height: calc(44 * var(--px)); }
-#pit-table col { font-size: var(--pit-list); }
-#pit-table col.c-team { width: 3.9em; }
-#pit-table col.c-pit { width: 5.1em; }
-#pit-table td { height: var(--pit-listrow); }
-#pit-table td.m { font-size: var(--pit-list); }
-#pit-table .pit-no:not(:last-child) { border-right: var(--d-rule) solid var(--theme-rule); }
-#pit-table .pit-no + * { padding-left: calc(28 * var(--px)); }
-.pit .pit-missing { margin: calc(8 * var(--px)) 0 0; font-size: var(--pit-head); line-height: 1.1; color: var(--theme-ink-muted); }
-
-/* A screen on its side with the pit list on: the schedule goes below, and both parts grow into the width. */
+/* A screen on its side: the same parts under each other, in larger type. */
 @media (max-aspect-ratio: 3/4) {
-  .pit[data-list] .pit-col {
-    --pit-text: calc(64 * var(--px)); --pit-row: calc(74 * var(--px)); --pit-dim: calc(58 * var(--px)); --pit-head: calc(45 * var(--px));
-    --pit-list: calc(77 * var(--px)); --pit-listrow: calc(85 * var(--px));
+  :root {
+    --px: min(calc(100vw / 1080), calc(100vh / 1920));
+    /* The emergency plate's words on the narrow screen, so none breaks. */
+    --a-plate: calc(280 * var(--px)); --a-plate-long: calc(150 * var(--px)); --a-plate-text: calc(92 * var(--px));
   }
-  .pit[data-list] .tbl td .rkc { min-width: calc(96 * var(--px)); height: calc(64 * var(--px)); }
-  .pit[data-list] #sched-table[data-teams='3'] .sd { gap: calc(20 * var(--px)); }
-  .pit[data-list] .pit-cols { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .pit { --edge: max(calc(40 * var(--px)), calc(50vw - calc(500 * var(--px)))); --tall: max(0px, calc(50vh - calc(960 * var(--px)))); }
+  .pit .stage { width: calc(1080 * var(--px)); height: calc(1920 * var(--px)); margin: calc(-960 * var(--px)) 0 0 calc(-540 * var(--px)); }
+  .pit .hb { gap: calc(20 * var(--px)); }
+  .pit .hb .ev { font-size: calc(24 * var(--px)); line-height: 1.15; white-space: normal; text-wrap: balance; text-align: right; }
+  /* A long event name takes the room of the word beside the mark. */
+  .pit .hb:has(.ev[data-long]) .brand span { display: none; }
+  .pit .hb:has(.rd[data-long]) .ev { display: none; }
+  .pit .hb .rd[data-long] { max-width: calc(380 * var(--px)); font-size: calc(24 * var(--px)); }
+  .pnow { left: calc(40 * var(--px)); right: calc(40 * var(--px)); height: calc(250 * var(--px)); }
+  .pnow:not([data-kind='card'], [data-kind='none']) { flex-wrap: wrap; align-content: stretch; }
+  .pnow .m { width: 100%; height: calc(90 * var(--px)); flex-direction: row; justify-content: flex-start; padding: 0 calc(28 * var(--px)); gap: calc(24 * var(--px)); font-size: calc(60 * var(--px)); }
+  .pnow .h, .pnow .h[data-at='right'] { height: calc(160 * var(--px)); padding: calc(16 * var(--px)) calc(28 * var(--px)) 0; }
+  .pnow .tm, .pnow .tm[data-count='4'] { gap: calc(20 * var(--px)); font-size: calc(44 * var(--px)); justify-content: space-between; }
+  .pnow .tm[data-count='4'] { font-size: calc(34 * var(--px)); gap: calc(8 * var(--px)); }
+  .pnow .out { padding: calc(5 * var(--px)); font-size: calc(28 * var(--px)); }
+  /* Card marks take room: smaller numbers. Beside a team that sits out the numbers stand two over one. */
+  .pnow .tm:has(.cd) { font-size: calc(34 * var(--px)); gap: calc(14 * var(--px)); --card: calc(30 * var(--px)); }
+  .pnow .tm[data-count='4']:has(.cd, .out) { display: grid; grid-template: repeat(2, calc(36 * var(--px))) / repeat(3, auto); align-content: center; align-items: center; gap: calc(6 * var(--px)) calc(16 * var(--px)); font-size: calc(33 * var(--px)); }
+  .pnow .tm[data-count='4']:has(.cd):not(:has(.out)) { grid-template-columns: auto auto; }
+  /* A side of three beside it stands the same way, so the rows meet. */
+  .pnow:not(:has(.pts)):has(.tm[data-count='4'] :is(.cd, .out)) .tm[data-count='3'] { display: grid; grid-template: repeat(2, calc(36 * var(--px))) / auto auto; align-content: center; align-items: center; justify-content: start; gap: calc(6 * var(--px)) calc(16 * var(--px)); font-size: calc(33 * var(--px)); }
+  .pnow:not(:has(.pts)):has(.tm[data-count='4'] :is(.cd, .out)) .h[data-at='right'] .tm[data-count='3'] { justify-content: end; }
+  .pnow .tm .out { grid-row: 1 / 3; grid-column: 3; }
+  .pnow .h[data-at='right'] .tm .out { grid-column: 1; }
+  /* Clear of the alliance's card over it. */
+  .pnow:has(.lab .cd) .tm .out { position: relative; top: calc(6 * var(--px)); }
+  .pnow .pts { font-size: calc(66 * var(--px)); }
+  .pnow .pts[data-long] { font-size: calc(56 * var(--px)); }
+  .pnow .pts[data-low] { font-size: calc(52 * var(--px)); margin-bottom: calc(24 * var(--px)); }
+  .pnow .pts ~ .who .tm, .pnow .who:has(~ .pts) .tm { font-size: calc(28 * var(--px)); gap: calc(20 * var(--px)); }
+  .pnow .pts ~ .who .tm:has(.cd), .pnow .who:has(~ .pts) .tm:has(.cd) { font-size: calc(26 * var(--px)); gap: calc(12 * var(--px)); }
+  .pnow .pts ~ .who .tm[data-count='4'], .pnow .who:has(~ .pts) .tm[data-count='4'] { gap: calc(6 * var(--px)) calc(16 * var(--px)); font-size: calc(35 * var(--px)); }
+  .pnow .h[data-at='left'] .tm[data-count='4'], .pnow .who:has(~ .pts) .tm { justify-content: start; }
+  .pnow .h[data-at='right'] .tm[data-count='4'] { justify-content: end; }
+  .pnow .plate { left: calc(800 * var(--px)); top: calc(45 * var(--px)); }
+  .pnow[data-kind='card'] { flex-direction: column; align-items: flex-start; justify-content: center; gap: calc(18 * var(--px)); }
+  .pnow[data-kind='card'] p { flex: none; }
+  .pnow > span { margin-left: 0; }
+  .sch { left: calc(40 * var(--px)); width: calc(1000 * var(--px)); top: calc(410 * var(--px)); bottom: auto; height: calc(670 * var(--px)); }
+  .rnk { right: calc(40 * var(--px)); width: calc(1000 * var(--px)); top: calc(1106 * var(--px)); bottom: calc(124 * var(--px)); }
+  .sch .r { grid-template-columns: calc(108 * var(--px)) calc(116 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); gap: calc(8 * var(--px)); }
+  .sch[data-late] .r { grid-template-columns: calc(108 * var(--px)) calc(116 * var(--px)) calc(96 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); }
+  .sch[data-late] .w:not([data-long]) { font-size: calc(38 * var(--px)); }
+  .sch .r:not(.sides) .gv:not([data-long]) { font-size: calc(30 * var(--px)); }
+  /* Two numbers over one, as in the playoffs: three in a row read as one long number here. */
+  .sch .tts[data-count='3'], .sch .an + .tts[data-count='3'], .sch .tts[data-count='4'] { display: grid; grid-template-columns: auto auto; justify-content: center; gap: calc(10 * var(--px)) calc(44 * var(--px)); font-size: calc(42 * var(--px)); }
+  .sch .tts[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }
+  .sch .an ~ .tts[data-count='3'], .sch .an ~ .tts[data-count='4'] { font-size: calc(38 * var(--px)); column-gap: calc(24 * var(--px)); }
+  .sch[data-late] .tts[data-count='3'], .sch[data-late] .tts[data-count='4'] { font-size: calc(38 * var(--px)); column-gap: calc(22 * var(--px)); }
+  .sch[data-late] .an ~ .tts[data-count='3'], .sch[data-late] .an ~ .tts[data-count='4'] { font-size: calc(33 * var(--px)); column-gap: calc(12 * var(--px)); margin-left: 0; }
+  .sch[data-late] .an ~ .tts[data-count='2'] { font-size: calc(32 * var(--px)); }
+  .sch .tts[data-count]:has(.cd) { font-size: calc(32 * var(--px)); column-gap: calc(22 * var(--px)); }
+  .sch[data-late] .tts[data-count]:has(.cd) { font-size: calc(29 * var(--px)); column-gap: calc(14 * var(--px)); }
+  .sch .an:has(.cd) ~ .tts[data-count] { font-size: calc(34 * var(--px)); column-gap: calc(16 * var(--px)); }
+  .sch[data-late] .an:has(.cd) ~ .tts[data-count] { font-size: calc(29 * var(--px)); column-gap: calc(10 * var(--px)); margin-left: 0; }
+  .sch .m, .sch .m[data-four] { font-size: calc(35 * var(--px)); }
+  .sch .an { font-size: calc(38 * var(--px)); margin-left: calc(12 * var(--px)); }
+  .rnk .r:not(.hd) { font-size: calc(52 * var(--px)); }
+  .rnk .r { grid-template-columns: calc(200 * var(--px)) minmax(0, 1fr) calc(250 * var(--px)); }
+  .rnk .p { font-size: calc(46 * var(--px)); }
+  .rnk[data-alliances] .r:not(.hd), .rnk .ts[data-count='4'] { font-size: calc(48 * var(--px)); }
+  .rnk [data-out] .ts, .rnk [data-out] .ts[data-count='4'] { font-size: calc(40 * var(--px)); }
+  .won b { font-size: calc(84 * var(--px)); }
+  .won > .n, .won > .n:has(> :nth-child(5)) { gap: calc(26 * var(--px)); font-size: calc(54 * var(--px)); }
+  .won .an { font-size: calc(54 * var(--px)); }
+  .plist { left: calc(40 * var(--px)); right: calc(40 * var(--px)); }
 }

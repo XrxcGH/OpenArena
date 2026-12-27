@@ -7,9 +7,8 @@
  * small, and real screens get every event.
  */
 
-import fs, { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { get as httpGet } from 'node:http';
-import { syncBuiltinESMExports } from 'node:module';
 import { connect as dial, type AddressInfo, type Socket } from 'node:net';
 import { connect as tlsDial } from 'node:tls';
 import { tmpdir } from 'node:os';
@@ -109,21 +108,14 @@ async function flood(mode: string, links: number): Promise<Worker> {
   return w;
 }
 
-/**
- * The time so far, in ms, that the core waited for the disk to save an event. A slow disk takes seconds at times, with
- * or without a flood, so the times below leave it out.
- */
-let saving = 0;
-const fsync = fs.fsyncSync;
-
 /** The longest gaps, in ms, between turns of a 10 ms timer on the core's thread, and memory, while `during` runs. */
 async function worst<T>(during: () => Promise<T>): Promise<{ stall: number; grewMb: number; value: T }> {
-  let last = performance.now() - saving;
+  let last = performance.now();
   let stall = 0;
   const before = process.memoryUsage();
   let grew = 0;
   const timer = setInterval(() => {
-    const at = performance.now() - saving;
+    const at = performance.now();
     stall = Math.max(stall, at - last - 10);
     last = at;
     const m = process.memoryUsage();
@@ -165,22 +157,13 @@ const liveScore = (score: number) =>
   core.append({ program: 'ftc', eventKey: 'shop-flood', source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'score.realtime', data: { matchKey: 'pm1', sides: [{ id: 'red', score }, { id: 'blue', score: 0 }] } } as never);
 
 beforeAll(async () => {
-  fs.fsyncSync = (fd) => {
-    const from = performance.now();
-    try {
-      fsync(fd);
-    } finally {
-      saving += performance.now() - from;
-    }
-  };
-  syncBuiltinESMExports();
   root = mkdtempSync(join(tmpdir(), 'openarena-flood-'));
   core = await startCore({ dataDir: join(root, 'data'), settingsDir: join(root, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'shop-flood', program: 'ftc', version: 'test' }, { loopbackIsDesk: false });
   const admin = new Device(base);
   expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
   expect((await admin.post('/api/event/settings', { settings: SETTINGS })).status).toBe(200);
   expect((await admin.post('/api/wizard/finish')).status).toBe(200);
-  core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
+  await core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
   const on = await admin.post('/api/robot/setting', { value: 'test', transport: 'sim', reason: 'Bench run', acknowledgeUnverified: true, adminCode: CODE, team: '99901', fieldLeadConfirmed: true });
   expect(on.status, JSON.stringify(on.body)).toBe(200);
   desk = new Device(base);
@@ -190,6 +173,7 @@ beforeAll(async () => {
     // The loop turns now and then. If it stood still for seconds, the next request could go out on a connection the core is just closing.
     if (i % 100 === 0) await wait(0);
   }
+  await core.saved();
 }, 120_000);
 
 afterEach(async () => {
@@ -200,8 +184,6 @@ afterEach(async () => {
 
 afterAll(async () => {
   await core?.close();
-  fs.fsyncSync = fsync;
-  syncBuiltinESMExports();
   rmSync(root, { recursive: true, force: true });
 }, 60_000);
 
@@ -220,9 +202,9 @@ async function holds(mode: string, links: number, floodMs = 1500): Promise<void>
     const caughtUp = await s.ready;
     const link = core.robot.view().stations[0]?.link;
     // Links from the same address may be refused in a storm, so Stop All goes over HTTP as the desk sends it.
-    const from = performance.now() - saving;
+    const from = performance.now();
     const stop = await desk.post('/api/robot/stop-all', {});
-    const stopMs = performance.now() - saving - from;
+    const stopMs = performance.now() - from;
     await wait(500);
     s.ws.terminate();
     return { caughtUp, stop: stop.status, stopMs, seqs: s.seqs, link };

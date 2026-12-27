@@ -30,23 +30,45 @@ export interface Shown {
   season: unknown;
   /** Feed events the core sends once the page is linked, such as a stop. */
   events?: Array<{ type: string; at: string; data: Record<string, unknown> }>;
+  /** What the core answers to a tablet. Null: the link is down. */
+  api?(path: string, body: any): { status: number; body: unknown } | null;
+  /** Files that do not arrive now. */
+  loses?(path: string): boolean;
 }
 
-/** The pages with no operator, by their folder. */
-export type Page = 'display' | 'pit' | 'timer';
+/** The pages by their folder: three with no operator, and the tablets. */
+export type Page = 'display' | 'pit' | 'timer' | 'ref' | 'score';
 type Size = { width: number; height: number };
 
 export interface Display {
   /** Opens a page on `shown` at a screen size, and waits until its fonts are in and it has drawn. */
   open(shown: Shown, size: Size, query?: string, page?: Page): Promise<void>;
+  /** Opens a page of a real core as the device with these cookies, and waits until `ready` is true in it. */
+  visit(url: string, size: Size, ready: string, cookies: ReadonlyMap<string, string>): Promise<void>;
+  /** The cookies the page has now. */
+  cookies(): Promise<Map<string, string>>;
   /** Opens a page made of this HTML. */
   openHtml(html: string, size: Size): Promise<void>;
   /** Changes the screen size of the open page. */
   resize(size: Size): Promise<void>;
   /** Cuts the page's link to the core, and waits for its Reconnecting band. */
   drop(): Promise<void>;
+  /** Presses the middle of an element with the mouse, as a person does. */
+  press(selector: string): Promise<void>;
+  /** A tap of a finger at this point of the page. */
+  tap(x: number, y: number): Promise<void>;
+  /** Fingers on the glass, each with its own id: the ones that are down now, and for `touchEnd` the ones that lift, or none for all of them. */
+  touch(type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', fingers: Array<{ x: number; y: number; id: number }>): Promise<void>;
+  /** A tap of a pen at this point of the page. */
+  pen(x: number, y: number): Promise<void>;
+  /** Presses Enter on what has the focus. */
+  enter(): Promise<void>;
+  /** Loads the open page again, and waits until `ready` is true in it. */
+  reload(ready: string): Promise<void>;
   /** Runs an expression in the page. */
   run<T>(expression: string): Promise<T>;
+  /** Real presses of the mouse at a place, one after the other as fast as a hand can. */
+  mouse(x: number, y: number, presses: number): Promise<void>;
   screenshot(): Promise<Buffer>;
   close(): Promise<void>;
 }
@@ -61,7 +83,18 @@ export async function startDisplay(browser: string): Promise<Display> {
     if (path === '/api/public-state') return json(shown.state);
     if (path === '/api/public-season') return json(shown.season);
     if (path === '/api/time') return json({ now: Date.now() });
+    if (path.startsWith('/api/') && shown.api) {
+      let text = '';
+      req.on('data', (d) => (text += String(d)));
+      req.on('end', () => {
+        const a = shown.api!(req.url!, text ? JSON.parse(text) : null);
+        if (!a) return void req.socket.destroy();
+        res.writeHead(a.status, { 'Content-Type': 'application/json' }).end(JSON.stringify(a.body));
+      });
+      return;
+    }
     if (path === '/html') return void res.writeHead(200, { 'Content-Type': TYPES.html! }).end(html);
+    if (shown.loses?.(path)) return void req.socket.destroy();
     const file = join(SURFACES, path.replace(/^\/s\//, '').replace(/\/$/, '/index.html'));
     if (!path.startsWith('/s/') || path.includes('..') || !existsSync(file)) return void res.writeHead(404).end();
     res.writeHead(200, { 'Content-Type': TYPES[file.split('.').pop()!] ?? 'application/octet-stream' }).end(readFileSync(file));
@@ -127,7 +160,7 @@ export async function startDisplay(browser: string): Promise<Display> {
         if (${ready}) {
           await document.fonts.ready;
           requestAnimationFrame(() => requestAnimationFrame(done));
-        } else if (Date.now() - from > 10000) fail(new Error('The page never drew.'));
+        } else if (Date.now() - from > 10000) fail(new Error('The page never drew: ' + location.href + ' ' + document.body?.innerText));
         else setTimeout(look, 20);
       };
       look();
@@ -136,11 +169,36 @@ export async function startDisplay(browser: string): Promise<Display> {
   return {
     run,
     async open(next, size, query = '', page = 'display') {
+      // The page before goes first: on the answers of the next desk it could move on by itself.
+      // A tablet sends and keeps its last taps when it goes, and they belong to the desk before.
+      await run('window.fetch = () => new Promise(() => undefined); Storage.prototype.setItem = () => undefined; true');
+      await send('Page.navigate', { url: 'about:blank' });
+      await until("location.href === 'about:blank'");
       shown = next;
       cut = false;
       await setSize(size);
       await send('Page.navigate', { url: `${base}/s/${page}/?motion=none${query}` });
-      await until(`location.pathname === '/s/${page}/' && [...document.querySelectorAll('.arena')].some((el) => !el.classList.contains('fs-hidden'))`);
+      const ready = page === 'ref' || page === 'score' ? '.stage .tb, .fs-work .totals, .fs-work .sc-match, .fs-work .empty-sub, .fs-signin' : '.arena, #selection';
+      await until(`location.pathname === '/s/${page}/' && (location.search.includes('over=video') ? document.getElementById('standby')?.classList.contains('fs-hidden') : [...document.querySelectorAll('${ready}')].some((el) => !el.classList.contains('fs-hidden')))`);
+    },
+    async visit(url, size, ready, cookies) {
+      await send('Page.navigate', { url: 'about:blank' });
+      await until("location.href === 'about:blank'");
+      // The core's own certificate, which this browser was never set up for.
+      if (url.startsWith('https:')) await send('Security.setIgnoreCertificateErrors', { ignore: true });
+      await send('Network.clearBrowserCookies');
+      if (cookies.size > 0) await send('Network.setCookies', { cookies: [...cookies].map(([name, value]) => ({ name, value, url: new URL(url).origin })) });
+      await setSize(size);
+      await send('Page.navigate', { url });
+      // A page may go to another one first, which ends whatever runs in it.
+      for (let left = 100; !(await run(`Boolean(${ready})`).catch(() => false)); left -= 1) {
+        if (left === 0) throw new Error(`The page never drew: ${await run('document.body?.innerText')}`);
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      await run('document.fonts.ready.then(() => true)');
+    },
+    async cookies() {
+      return new Map((await send('Network.getCookies')).cookies.map((c: { name: string; value: string }) => [c.name, c.value]));
     },
     async openHtml(next, size) {
       html = next;
@@ -156,6 +214,42 @@ export async function startDisplay(browser: string): Promise<Display> {
       cut = true;
       for (const ws of feed.clients) ws.terminate();
       await until("!document.getElementById('reconnect').classList.contains('fs-hidden')");
+    },
+    async press(selector) {
+      const at = await run(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+    },
+    async tap(x, y) {
+      // Both at once: a finger does not wait for a busy page before it lifts.
+      await Promise.all(['mousePressed', 'mouseReleased'].map((type) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })));
+    },
+    async touch(type, touchPoints) {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      await send('Input.dispatchTouchEvent', { type, touchPoints });
+    },
+    async pen(x, y) {
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, pointerType: 'pen' });
+    },
+    async enter() {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    },
+    async reload(ready) {
+      await run('window.old = true');
+      await send('Page.reload');
+      for (let left = 100; !(await run(`!window.old && Boolean(${ready})`).catch(() => false)); left -= 1) {
+        if (left === 0) throw new Error(`The page never drew: ${await run('document.body?.innerText')}`);
+        await new Promise((done) => setTimeout(done, 100));
+      }
+    },
+    async mouse(x, y, presses) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      for (let n = 1; n <= presses; n += 1) {
+        const at = { x, y, button: 'left', clickCount: n };
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
+        if (n < presses) await new Promise((done) => setTimeout(done, 90));
+      }
     },
     async screenshot() {
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');

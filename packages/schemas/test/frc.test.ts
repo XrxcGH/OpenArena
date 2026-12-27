@@ -54,6 +54,20 @@ describe('both FRC packs', () => {
 const PLAYOFF_REST = { 'frc-2026-rebuilt': 15, 'frc-2026-alliance-score': 15, 'ftc-2026-27-biobuzz': 8 };
 
 describe('the REBUILT 2026 pack', () => {
+  it('says how the HUBs take turns: the alliance with more AUTO FUEL is inactive first, and a tie is picked by the field', () => {
+    expect(rebuilt().goalShifts).toEqual({ goal: 'HUB', periods: ['shift1', 'shift2', 'shift3', 'shift4'], countField: 'autoFuel', inactiveFirst: 'most', onTie: 'fieldPicks', graceSec: 3, ruleRef: 'Game Manual 6.4.1 and 6.5' });
+    // Without a count of AUTO FUEL a person says it.
+    expect(allianceScore().goalShifts?.countField).toBeUndefined();
+    const wrong = (change: object) => validatePackForProfile({ ...rebuilt(), digest: undefined, goalShifts: { ...rebuilt().goalShifts, ...change } }, frc()).filter((p) => p.path.startsWith('goalShifts')).map((p) => p.path);
+    expect(wrong({})).toEqual([]);
+    expect(wrong({ periods: ['shift1', 'shift9'] })).toEqual(['goalShifts.periods[1]']);
+    expect(wrong({ periods: [] })).not.toEqual([]);
+    expect(wrong({ countField: 'towerLevel' })).toEqual(['goalShifts.countField']);
+    expect(wrong({ inactiveFirst: 'red' })).toEqual(['goalShifts.inactiveFirst']);
+    expect(wrong({ onTie: 'red' })).toEqual(['goalShifts.onTie']);
+    expect(wrong({ graceSec: -1 })).toEqual(['goalShifts.graceSec']);
+  });
+
   it.each(Object.entries(PLAYOFF_REST))('%s gives an alliance the rest of its manual in the playoffs', (id, min) => {
     expect((load(`packs/${id}.json`) as SeasonPack).schedule.playoffMinTurnaroundMin).toBe(min);
   });

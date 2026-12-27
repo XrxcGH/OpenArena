@@ -43,7 +43,7 @@ describe('field tools pages', () => {
     expect(html).toContain('Keys act on Field 1.');
     expect(html).toContain('Open OpenArena from the desktop app to set a Stop All key.');
     expect(html).toContain('Stop All: no key. Use the Stop All button at the top right.');
-    expect(html).toContain('it never carries Stop All');
+    expect(html).toContain('it cannot press Stop All');
     expect(html).toContain('Ctrl+Enter');
     expect(html).not.toMatch(/\u2014|\u2013/);
   });
@@ -53,7 +53,7 @@ describe('field tools pages', () => {
     w.window!.openarena = { desktop: { version: 't', platform: 'win32', stop: async () => {}, stopKey: { get: () => snap, learn: () => snap, arm: () => snap, test: () => snap, off: () => snap, onPressed: () => () => {} } } };
     const html = render(<FieldToolsPage state={oneField()} />, desk([]));
     expect(html).toContain('Stop All key');
-    expect(html).toContain('The on-screen Stop All button is the main path. This key is an extra.');
+    expect(html).toContain('Always use the Stop All button at the top right first. A key is only an extra.');
     delete w.window!.openarena;
   });
 

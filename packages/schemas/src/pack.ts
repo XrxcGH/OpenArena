@@ -176,6 +176,8 @@ export interface ScheduleRules {
 export interface AllianceRules {
   /** Teams on an alliance, including the captain. */
   size: number;
+  /** How many of them play in a match, at an event whose alliances are bigger than the season's. Never in a pack file. Absent: all of them. */
+  playing?: number;
   picksPerAlliance: number;
   captainPromotion: boolean;
   /** A team that declines cannot be picked later. */
@@ -187,6 +189,17 @@ export interface AllianceRules {
   allianceCountByTeams: Array<[number, number, number]>;
   /** [minTeams, maxTeams, allianceCount] rows where the manual forms a count this pack has no playoff format for. */
   manualCountsWithoutBracket?: Array<[number, number, number]>;
+  /** The pick clock and the skip rules of the manual. Absent: no pick clock, and a team has no skip rule to break (FTC). */
+  selection?: {
+    /** Seconds for each pick, by round. */
+    pickSec: number[];
+    breakBeforeSec: number;
+    breakSec: number;
+    /** False: a captain whose own time ran out in this round cannot be invited by another skipped alliance (FRC T605). */
+    skippedCaptains: boolean;
+    /** The captain stands in the middle until its alliance says otherwise (FRC 10.6.4). */
+    captainInMiddle: boolean;
+  };
 }
 
 export type SlotRef = { seed: number } | { winnerOf: string } | { loserOf: string };
@@ -239,6 +252,26 @@ export interface PlayoffFormat {
   ruleRef?: string;
 }
 
+/**
+ * A season whose two goals take turns: in each of `periods` one alliance's goal is active and the other's is not, and
+ * the next one swaps them. In every other period both are active.
+ */
+export interface GoalShifts {
+  /** What the game calls the goal, such as "HUB". */
+  goal: string;
+  /** Period ids in order. */
+  periods: string[];
+  /** The side count that says who is inactive first. Absent: a person says it. */
+  countField?: string;
+  /** Which alliance's goal is inactive in the first of `periods`: the one with the most or the fewest of `countField`. */
+  inactiveFirst: 'most' | 'fewest';
+  /** Level counts: the field picks one, so OpenArena never works it out and a person says what the field shows. */
+  onTie: 'fieldPicks';
+  /** What goes in still counts this long after a goal closes. */
+  graceSec: number;
+  ruleRef?: string;
+}
+
 export interface SeasonPack {
   packId: string;
   programId: string;
@@ -266,6 +299,8 @@ export interface SeasonPack {
   playoffTiebreakers?: PlayoffTiebreaker[];
   /** Event tiers the thresholds know, `standard` first. */
   eventTiers: string[];
+  /** Goals that take turns being active. Absent when every goal always counts. */
+  goalShifts?: GoalShifts;
   fieldResetSec: number;
   explainerSlides?: Array<{ id: string; title: string; body: string }>;
   triviaBankRef?: string | null;

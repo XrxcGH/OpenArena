@@ -5,7 +5,8 @@
  * Messages to the parent: {t:'ready', port, url, dataDir}, {t:'heartbeat', ...},
  * {t:'fatal', says, retry?} (retry: only the disk stopped it, so a later start may work), {t:'restart'} (stop this core and start it again),
  * {t:'restoring', from} (this start copies a backup and sends nothing until {t:'restored'}, however long it takes).
- * From the parent: {t:'stop'}. With no parent, or one that does not answer,
+ * From the parent: {t:'stop'}, or {t:'stop', update:'auto'|'asked'} before an update of OpenArena: the core answers
+ * {t:'updateRefused', says, running} and goes on, or backs up the event, answers {t:'updateReady'}, and stops. With no parent, or one that does not answer,
  * the core restarts inside this process.
  */
 
@@ -91,7 +92,7 @@ async function main(): Promise<void> {
     console.error(`OpenArena core caught an unexpected error and kept running: ${reason instanceof Error ? reason.message : String(reason)}`);
   });
 
-  const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq, () => core.restartLoses(), () => runningMatches(core.state()));
+  const stopBeat = startHeartbeat(toParent, monitor, () => core.state().meta.lastSeq, () => core.restartLoses(), () => runningMatches(core.state()), 1000, () => core.updateHold());
 
   const announce = () => {
     toParent({ t: 'ready', port: core.port, url: core.url, dataDir: config.dataDir });
@@ -143,8 +144,22 @@ async function main(): Promise<void> {
     setTimeout(here, PARENT_RESTART_MS).unref();
   };
 
+  /** Backs up and checks, then answers. The last check and the stop are one step, so no match is loaded in between. */
+  const stopForUpdate = async (asked: boolean) => {
+    const refused = (says: string) => toParent({ t: 'updateRefused', says, running: runningMatches(core.state()) });
+    if (restarting) return refused(sayLine('core.restarting'));
+    const from = core;
+    const says = await from.prepareUpdate(asked).catch(() => sayLine('update.noBackup'));
+    if (stopping) return;
+    if (says !== null || restarting || core !== from) return refused(says ?? sayLine('core.restarting'));
+    toParent({ t: 'updateReady' });
+    await stop(undefined, true);
+  };
+
   onParent((message) => {
-    if ((message as { t?: unknown })?.t === 'stop') void stop(undefined, true);
+    const m = message as { t?: unknown; update?: unknown } | null;
+    if (m?.t !== 'stop') return;
+    void (m.update === 'auto' || m.update === 'asked' ? stopForUpdate(m.update === 'asked') : stop(undefined, true));
   });
   process.on('SIGINT', () => void stop(undefined, true));
   process.on('SIGTERM', () => void stop());

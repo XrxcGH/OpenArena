@@ -10,12 +10,15 @@ import { realpathSync, statSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { formatAt, type AnyEnvelope } from '@openarena/event-log';
-import { computeSideScores, publicPits, publicPlayoffs, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { HERE_ONLY, MAIN_ONLY, type SecondDesk, type SecondRefusal } from './desk/second-desk.js';
+import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
+import { computeSideScores, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type CommitPack, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
+import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
+import { cardPoints } from './score-cards.js';
 import { contentType, readStatic, resolveInside } from './static.js';
 import type { PublicSeason } from './season.js';
 
@@ -25,6 +28,8 @@ export interface RequestActor {
   /** The log's role: the session's highest role, or `loopback`. */
   label: string;
   device?: string;
+  /** The desk of a second computer. */
+  second?: boolean;
 }
 
 /** The robot-control service as the server sees it (see robot.ts). */
@@ -78,6 +83,9 @@ const WAITING_READS = 3;
 const TURNED_AWAY_MS = 10_000;
 const LONGEST_AWAY_MS = 120_000;
 const FORGIVEN_MS = 600_000;
+/** Connections an address with a second desk may still open for its stops while it is turned away, and per second after that. Its open pages ask about twice a second each, and must not use them all up. */
+const STOP_CONNECTIONS = 20;
+const STOP_CONNECTIONS_PER_S = 20;
 /** What arrives on a connection is read this much at a time, so a pile of requests is dropped before most of it is read. */
 const SIP_BYTES = 512;
 /** A browser sends about 20. */
@@ -94,8 +102,10 @@ export interface ServerDeps {
   uiDir: string | null;
   bus: EventBus;
   getState: () => OpenArenaState;
+  /** What a page sends back with a start, so one from before a stop is refused (stop-count.ts). */
+  getStops?: () => string;
   /** The last live score per open match (side totals only). Absent: screens get no live score in public state. */
-  getLive?: () => Record<string, Array<{ id: string; score: number }>>;
+  getLive?: () => Record<string, LiveSides>;
   getStream: () => string;
   /** When this core started: screens reload when it changes, since a new core may serve another event's log under the same stream. */
   startedAt?: string;
@@ -104,6 +114,8 @@ export interface ServerDeps {
   /** The event's scoring pack, so public results carry points by period. Absent or null: results have no parts. */
   getPack?: () => SeasonPack | null;
   now?: () => Date;
+  /** How far the clock was set since a match started, by its start (clock-set.ts). */
+  getMoved?: () => Record<string, number>;
   /** Serve HTTPS with this certificate (LAN endpoints); plain HTTP when absent (this computer). */
   tls?: { cert: string; key: string };
   /** POST and desk routes (apps/core/src/desk/api.ts). */
@@ -114,6 +126,8 @@ export interface ServerDeps {
   screens?: Map<object, ScreenSeen>;
   /** Experimental robot control (see robot.ts). Absent: the robot routes say it is not part of this build. */
   robot?: RobotApi;
+  /** The desk on a second computer. Absent: none gets in. */
+  secondDesk?: SecondDesk;
   /** Resolves who sent a request (the session cookie); robot actions log this role, never one from the body. */
   actorOf?: (req: IncomingMessage) => RequestActor;
 }
@@ -225,15 +239,21 @@ export function publicTeams(state: OpenArenaState): Record<string, string> {
  * a team whose disqualification a correction took back.
  * A result with no breakdown (copied from a field system) gets no parts.
  */
-export function publicResults(results: Record<string, MatchResult>, pack: SeasonPack | null | undefined): Record<string, MatchResult> {
+export function publicResults(results: Record<string, MatchResult>, pack: SeasonPack | null | undefined, playoffs?: OpenArenaState['playoffs']): Record<string, MatchResult> {
   const out: Record<string, MatchResult> = {};
   for (const [k, { wasThere: _wasThere, ...r }] of Object.entries(results)) {
     if (!pack || Object.keys(r.breakdown?.sides ?? {}).length === 0) {
-      out[k] = r;
+      out[k] = publicResult(playoffs, r);
       continue;
     }
     const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
-    out[k] = { ...r, sides: r.sides.map((s) => (scores[s.id] ? { ...s, parts: scores[s.id]!.parts } : s)) };
+    const zero = zeroedSides(playoffs, k, r);
+    const withParts = r.sides.map((s) => {
+      if (!scores[s.id]) return s;
+      const points = cardPoints(pack, scores[s.id]!.contributions);
+      return { ...s, parts: scores[s.id]!.parts, cardPoints: zero.includes(s.id) ? points.map(() => 0) : points };
+    });
+    out[k] = publicResult(playoffs, { ...r, sides: withParts });
   }
   return out;
 }
@@ -242,25 +262,27 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
  * State a viewer may see: no scorer entries, corrections, or robot state. Live scores are side totals of matches not
  * posted yet, the last ones shown before the commit. A committed result, and the rankings and bracket it changes, wait until the desk posts it; `unposted` shows them.
  */
-export function publicState(full: OpenArenaState, live: Record<string, Array<{ id: string; score: number }>> = {}, pack: SeasonPack | null = null, unposted = false) {
+export function publicState(full: OpenArenaState, live: Record<string, LiveSides> = {}, pack: SeasonPack | null = null, unposted = false) {
   const state = unposted ? full : withoutUnposted(full, pack);
   const settings = state.event.settings;
   const pits = publicPits(state);
+  const cards = publicCards(state);
   const waiting = unpostedMatches(full);
-  const openLive: Record<string, Array<{ id: string; score: number }>> = {};
+  const openLive: Record<string, LiveSides> = {};
+  const moves = rankMoves(state, pack);
   for (const [k, sides] of Object.entries(live)) {
     const s = state.matches.byKey[k]?.state;
-    if (s === 'running' || s === 'scoring' || s === 'underReview' || waiting.has(k)) openLive[k] = sides.map((x) => ({ id: x.id, score: x.score }));
+    if (s === 'running' || s === 'scoring' || s === 'underReview' || waiting.has(k)) openLive[k] = sides.map((x) => ({ id: x.id, score: x.score, ...(x.pieces !== undefined ? { pieces: x.pieces } : {}) }));
   }
   return {
     meta: { stream: state.meta.stream, lastSeq: state.meta.lastSeq, eventKey: state.meta.eventKey, program: state.meta.program },
     mode: state.mode,
     matches: state.matches,
-    results: publicResults(state.scoring.results, pack),
-    rankings: state.rankings,
+    results: publicResults(state.scoring.results, pack, state.playoffs),
+    rankings: { ...state.rankings, ...(moves ? { moves } : {}) },
     alerts: state.alerts,
     event: state.event.settings
-      ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, timeZone: state.event.settings.timeZone, fields: state.event.settings.fields }
+      ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, timeZone: state.event.settings.timeZone, fields: state.event.settings.fields, ...(state.event.rulesSeq ? { rulesSeq: state.event.rulesSeq } : {}) }
       : null,
     // Team numbers and team names only.
     teams: publicTeams(state),
@@ -268,9 +290,11 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
     display: { credit: settings?.groundworkCredit !== false, theme: settings?.eventTheme === 'graphite' ? ('graphite' as const) : ('iris' as const) },
     live: openLive,
     // Alliances and the bracket: alliance and team numbers only.
-    playoffs: publicPlayoffs(state),
+    playoffs: publicPlayoffs(state, pack),
     // Each team's area and pit label, only while the host has the pit list on. Absent otherwise.
     ...(pits ? { pits } : {}),
+    // The yellow cards posted results left. Absent without a crew.
+    ...(cards ? { cards } : {}),
   };
 }
 
@@ -279,11 +303,44 @@ export function publicState(full: OpenArenaState, live: Record<string, Array<{ i
  * are the reviewer's own words and may name a person, so they stay in the log
  * and off the feed. The scorer tablets get a send back's reason from their own route.
  */
-export function forViewers(e: AnyEnvelope): AnyEnvelope {
+export function forViewers(e: AnyEnvelope, playoffs?: OpenArenaState['playoffs']): AnyEnvelope {
+  if (e.type === 'score.final' || e.type === 'score.corrected') e = withoutPlayed(e, playoffs);
   if (e.type !== 'score.corrected' && e.type !== 'score.review.decided') return e;
   if (!('reason' in (e.data as object))) return e;
   const { reason: _reason, ...data } = e.data as unknown as Record<string, unknown>;
   return { ...e, data } as unknown as AnyEnvelope;
+}
+
+/** A result event with 0 for a disqualified playoff alliance, and never the score it had. */
+function withoutPlayed(e: AnyEnvelope, playoffs?: OpenArenaState['playoffs']): AnyEnvelope {
+  const data = e.data as unknown as ScoreFinal;
+  const { playedScores, ...pack } = (data.pack ?? {}) as Partial<CommitPack>;
+  const zero = zeroedSides(playoffs, data.matchKey, { sides: data.sides.map((s) => ({ ...s, disqualified: pack.dq?.[s.id] ?? [] })), ...(pack.cards ? { cards: pack.cards } : {}), ...(playedScores ? { playedScores } : {}) });
+  if (zero.length === 0) return playedScores ? ({ ...e, data: { ...data, pack } } as unknown as AnyEnvelope) : e;
+  const without = <T,>(by: Record<string, T> | undefined) => Object.fromEntries(Object.entries(by ?? {}).filter(([id]) => !zero.includes(id)));
+  const sides = data.sides.map((s) => (zero.includes(s.id) ? { ...s, score: 0 } : s));
+  const { breakdown: _breakdown, ...rest } = pack;
+  return { ...e, data: { ...data, sides, ...(data.result ? { result: resultFlag(Object.fromEntries(sides.map((s) => [s.id, s]))) } : {}), pack: { ...rest, aggregates: without(pack.aggregates), rp: without(pack.rp) } } } as unknown as AnyEnvelope;
+}
+
+/**
+ * How the last posted qualification match moved its teams: the rank each of them had without it. A team with no match
+ * before it had no rank to move from. Kept until a result changes.
+ */
+let lastMoves: { results: unknown; matchKey: string; pack: SeasonPack; moves: { matchKey: string; before: Record<string, number> } } | null = null;
+export function rankMoves(state: OpenArenaState, pack: SeasonPack | null): { matchKey: string; before: Record<string, number> } | null {
+  if (!pack || !state.rankings.standings || state.mode.fieldMode !== 'allInOne') return null;
+  let last: OpenArenaState['matches']['byKey'][string] | null = null;
+  for (const r of Object.values(state.matches.byKey)) if (r.postedSeq !== undefined && (last?.postedSeq ?? 0) < r.postedSeq) last = r;
+  const matchKey = last?.match.matchKey;
+  if (!last || !matchKey || last.match.level !== 'qualification' || !state.scoring.results[matchKey]) return null;
+  if (lastMoves && lastMoves.results === state.scoring.results && lastMoves.matchKey === matchKey && lastMoves.pack === pack) return lastMoves.moves;
+  const { [matchKey]: _last, ...results } = state.scoring.results;
+  const rows = qualificationStandings(state, results, pack, state.event.settings?.eventKey ?? state.meta.eventKey ?? '').rows;
+  const mine = new Set(last.match.sides.flatMap((s) => s.teams));
+  const moves = { matchKey, before: Object.fromEntries(rows.filter((r) => mine.has(r.team) && r.matchesCounted > 0).map((r) => [r.team, r.rank])) };
+  lastMoves = { results: state.scoring.results, matchKey, pack, moves };
+  return moves;
 }
 
 /**
@@ -305,30 +362,42 @@ export function heldFromViewers(e: AnyEnvelope, state: OpenArenaState): boolean 
 }
 const HELD_TYPES = new Set(['score.final', 'score.corrected', 'rankings.updated', 'playoff.bracket.advanced', 'playoff.match.dropped', 'match.scheduled']);
 
-/** Private events that may change where a team's pit is. */
-const PIT_CHANGES = new Set(['desk.pits.set', 'desk.schedule.edited']);
+/** Whether two values from the state are the same. Parts an event did not touch are the same object, so this is quick. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => k in b && same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
 
-/** Private events that always change what public state shows: setup, team names, and a stopped match that goes on to scoring. */
-const PUBLIC_CHANGES = new Set(['desk.event.set', 'desk.teams.set', 'desk.match.resumed']);
+/**
+ * Whether each private event changed what public state shows, so screens must load it again. Worked out from the state
+ * before and after it, never from its type, so a new type cannot be forgotten. Shared by every server of this core.
+ */
+const changedPublic = new WeakMap<AnyEnvelope, boolean>();
 
-/** Whether a private event changes what public state shows. Pits count only while the pit list is on. */
-function changesPublicState(e: AnyEnvelope, state: OpenArenaState): boolean {
-  return PUBLIC_CHANGES.has(e.type) || (state.event.settings?.pitList === true && PIT_CHANGES.has(e.type));
+/** Everything a page may be shown of a state: what screens get, and the desk's preview of a result that waits. Without the live scores, which are events of their own, and the seq, which every event moves. */
+function shownOf(state: OpenArenaState, pack: SeasonPack | null): unknown {
+  const view = (unposted: boolean) => {
+    const { meta, ...shown } = publicState(state, {}, pack, unposted);
+    return { ...shown, meta: { ...meta, lastSeq: 0 } };
+  };
+  return [view(false), unpostedMatches(state).size > 0 ? view(true) : null];
 }
 
 /** Public events after `afterSeq`. Resume points count every event in the stream, public or not. */
 function feed(bus: EventBus, state: OpenArenaState, stream: string, afterSeq: number): { ok: true; events: AnyEnvelope[] } | { ok: false; reason: string } {
   const r = bus.since(stream, afterSeq);
   if (!r.ok) return { ok: false, reason: r.reason };
-  return { ok: true, events: r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, state)).map(forViewers) };
+  return { ok: true, events: r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, state)).map((e) => forViewers(e, state.playoffs)) };
 }
 
 /** Each event's text as viewers get it, made once and shared by every link. */
 const viewerTexts = new WeakMap<AnyEnvelope, string>();
-function viewerText(e: AnyEnvelope): string {
+function viewerText(e: AnyEnvelope, state: OpenArenaState): string {
   let text = viewerTexts.get(e);
   if (text === undefined) {
-    text = JSON.stringify(forViewers(e));
+    text = JSON.stringify(forViewers(e, state.playoffs));
     viewerTexts.set(e, text);
   }
   return text;
@@ -400,10 +469,30 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   const now = deps.now ?? (() => new Date());
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES, autoPong: false });
   const feedReads = new Allowance(FEED_READS_PER_S, FEED_READS_PER_S);
-  const addresses = new Map<string, { open: number; opens: Allowance; reads: Allowance; awayUntil: number; timesAway: number; connections: number }>();
+  const addresses = new Map<string, { open: number; opens: Allowance; reads: Allowance; awayUntil: number; timesAway: number; connections: number; stops: Allowance }>();
   const waiting = new WeakMap<object, number>();
   let feedsOpen = 0;
+  /** The state as of the last event, and what it showed once that was needed. */
+  let before: { state: OpenArenaState; shown?: unknown } = { state: deps.getState() };
   let publicBody: { state: OpenArenaState; lastSeq: number; pack: SeasonPack | null; body: Buffer } | null = null;
+
+  // Before any link hears of the event.
+  const stopWatching = deps.bus.subscribe((e) => {
+    const last = before;
+    before = { state: deps.getState() };
+    if (e.visibility === 'public' || changedPublic.has(e)) return;
+    const { state } = before;
+    if ((Object.keys(state) as Array<keyof OpenArenaState>).every((k) => k === 'meta' || state[k] === last.state[k])) {
+      before.shown = last.shown;
+      changedPublic.set(e, false);
+      return;
+    }
+    const pack = deps.getPack?.() ?? null;
+    before.shown = shownOf(state, pack);
+    changedPublic.set(e, !same(last.shown ?? shownOf(last.state, pack), before.shown));
+  });
+  /** Whether a page must load the state again for an event it is not sent. Tablets also show settings that are not in public state. */
+  const needsReload = (e: AnyEnvelope): boolean => e.type === 'desk.event.set' || changedPublic.get(e) === true;
 
   const listener = (req: IncomingMessage, res: ServerResponse) => {
     try {
@@ -436,10 +525,18 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     return deps.actorOf?.(req).roles.some((r) => r === 'desk' || r === 'official') ?? false;
   }
 
+  /** Stop All or the emergency banner from a second desk: never turned back for what else its address asked for. */
+  function stopsFromDesk(req: IncomingMessage): boolean {
+    const path = (req.url ?? '').split('?')[0]!;
+    if (req.method !== 'POST' || (path !== '/api/emergency/raise' && matchRoute('POST', path)?.secondDesk?.may !== 'stop')) return false;
+    return deps.secondDesk?.mayStop(req) === true;
+  }
+
   function handle(req: IncomingMessage, res: ServerResponse): void {
     const { socket } = req;
     const ahead = waiting.get(socket) ?? 0;
     if (dropped.has(socket)) return;
+    if (turnedAway(socket.remoteAddress) && !stopsFromDesk(req)) return drop(socket);
     if (ahead >= WAITING_READS) {
       turnAway(addressOf(socket.remoteAddress ?? ''));
       return drop(socket);
@@ -451,7 +548,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       // A page always says how long its request is. One sent in endless tiny parts costs far more to read than to send.
       if (req.headers['transfer-encoding'] !== undefined) return drop(socket);
       res.setTimeout(UNREAD_MS, () => socket.destroy());
-      if (!addressOf(socket.remoteAddress ?? '').reads.take()) {
+      if (!addressOf(socket.remoteAddress ?? '').reads.take() && !stopsFromDesk(req)) {
         res.setHeader('Connection', 'close');
         return sendText(res, 429, says('net.busy'));
       }
@@ -465,9 +562,13 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const rule = matchRoute(method, path);
     if (!rule) return sendText(res, 404, 'There is nothing at this address on OpenArena.');
     // LAN endpoints (HTTPS) never answer this-computer-only routes, whoever asks.
-    if (rule.loopbackOnly && (deps.tls || !isLoopback(req.socket.remoteAddress))) {
-      return sendText(res, 403, 'This page opens only on the OpenArena computer.');
-    }
+    // Only a second desk gets in, by its own sign-in and what each route says of it.
+    const away = rule.loopbackOnly && (deps.tls || !isLoopback(req.socket.remoteAddress)) ? rule.secondDesk : null;
+    const refusal = (): SecondRefusal | null => away && (deps.secondDesk ? deps.secondDesk.refusal(req, away) : { status: 403, says: HERE_ONLY });
+    const turnBack = ({ status, says: why, mayStop }: SecondRefusal) =>
+      path.startsWith('/api/') ? sendJson(res, status, { ok: false, says: why, ...(mayStop === undefined ? {} : { mayStop }) }) : sendText(res, status, why);
+    const no = refusal();
+    if (no) return turnBack(no);
     if (deps.api?.handles(method, path)) {
       deps.api.handle(req, res, url).catch(() => {
         if (!res.headersSent) sendText(res, 500, 'OpenArena hit an error answering this request. Try again.');
@@ -479,12 +580,16 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     if (path === '/api/health') return sendJson(res, 200, { ok: true, version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq });
     if (path === '/api/time') {
       const t = now();
-      return sendJson(res, 200, { now: t.getTime(), at: formatAt(t) });
+      const moved = deps.getMoved?.() ?? {};
+      return sendJson(res, 200, { now: t.getTime(), at: formatAt(t), ...(Object.keys(moved).length > 0 ? { moved } : {}) });
     }
     if (path === '/api/state') {
       // Any program on this computer may read this, so pits (locks, reasons, seed) come only from /api/pits, after a sign-in.
-      const { pits: _pits, ...state } = deps.getState();
-      return sendJson(res, 200, state);
+      // The crew's fouls, answers, and cards stay out too.
+      const { pits: _pits, crew: _crew, ...state } = deps.getState();
+      // The desk page counts its clocks by the core's own time.
+      res.setHeader('Date', now().toUTCString());
+      return sendJson(res, 200, { ...state, ...(deps.getStops ? { stops: deps.getStops() } : {}) });
     }
     if (path === '/api/public-state') {
       // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.
@@ -498,7 +603,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       if (!deps.robot) return sendJson(res, 404, { ok: false, says: 'Robot control is not part of this build.' });
       return sendJson(res, 200, deps.robot.view());
     }
-    if (method === 'POST' && path.startsWith('/api/robot/')) return void robotAction(req, res, path.slice('/api/robot/'.length));
+    if (method === 'POST' && path.startsWith('/api/robot/')) return void robotAction(req, res, path.slice('/api/robot/'.length), (body) => (away?.may === 'yes' && body.value !== 'off' ? MAIN_ONLY : refusal()));
     if (path === '/api/feed') {
       const stream = url.searchParams.get('stream') ?? deps.getStream();
       const afterSeq = Number.parseInt(url.searchParams.get('afterSeq') ?? '0', 10);
@@ -529,7 +634,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     return sendText(res, 404, 'There is nothing at this address on OpenArena.');
   }
 
-  async function robotAction(req: IncomingMessage, res: ServerResponse, action: string): Promise<void> {
+  async function robotAction(req: IncomingMessage, res: ServerResponse, action: string, refusal: (body: Record<string, unknown>) => SecondRefusal | null): Promise<void> {
     if (!deps.robot) return sendJson(res, 404, { ok: false, says: 'Robot control is not part of this build.' });
     // A page from another site may not post here: JSON only, and the same origin when the browser says one.
     const origin = req.headers.origin;
@@ -550,6 +655,9 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       return sendJson(res, 400, { ok: false, says: 'That request is not valid JSON.' });
     }
     if (typeof body !== 'object' || body === null || Array.isArray(body)) return sendJson(res, 400, { ok: false, says: 'That request is not a JSON object.' });
+    // Asked again with all of it here: the main desk may have ended the sign-in meanwhile.
+    const no = refusal(body as Record<string, unknown>);
+    if (no) return sendJson(res, no.status, { ok: false, says: no.says });
     const actor = deps.actorOf ? deps.actorOf(req) : { roles: [], label: 'loopback' };
     try {
       const r = await deps.robot.act(action, body as Record<string, unknown>, actor);
@@ -568,6 +676,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   }
 
   const turnedAway = (address = '') => !isLoopback(address) && (addresses.get(address)?.awayUntil ?? 0) > performance.now();
+  /** A second desk is at this address, so its connections are read up to the first request that is no stop. */
+  const stopsComeFrom = (address = '') => deps.tls !== undefined && deps.secondDesk?.usedFrom(address) === true;
   function turnAway(from: ReturnType<typeof addressOf>): void {
     const at = performance.now();
     if (from.awayUntil > at) return;
@@ -581,7 +691,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const address = socket.remoteAddress ?? '';
     if (isLoopback(address)) return;
     const from = addressOf(address);
-    if (turnedAway(address) || from.connections >= ADDRESS_CONNECTIONS || connections >= ALL_CONNECTIONS) return void socket.destroy();
+    if ((turnedAway(address) && !(stopsComeFrom(address) && from.stops.take())) || from.connections >= ADDRESS_CONNECTIONS || (connections >= ALL_CONNECTIONS && !deps.secondDesk?.usedFrom(address))) return void socket.destroy();
     from.connections += 1;
     connections += 1;
     socket.once('close', () => {
@@ -596,7 +706,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const [read] = socket.listeners('data') as Array<(chunk: Buffer) => void>;
     if (!read || socket.destroyed) return;
     const take = (chunk: Buffer) => {
-      if (turnedAway(socket.remoteAddress)) return drop(socket);
+      if (turnedAway(socket.remoteAddress) && !stopsComeFrom(socket.remoteAddress)) return drop(socket);
       for (let at = 0; at < chunk.length && !socket.destroyed; at += SIP_BYTES) {
         // The reader has enough for now: the rest waits until it goes on.
         if (socket.isPaused()) return void socket.unshift(chunk.subarray(at));
@@ -621,7 +731,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     if (!from) {
       // Forget addresses with nothing open and full allowances, so the list stays small.
       if (addresses.size > ALL_LINKS) for (const [k, a] of addresses) if (a.open === 0 && a.connections === 0 && a.opens.full() && a.reads.full() && (a.awayUntil === 0 || a.awayUntil + FORGIVEN_MS < performance.now())) addresses.delete(k);
-      addresses.set(address, (from = { open: 0, opens: new Allowance(NEW_LINKS, NEW_LINKS_PER_S), reads: new Allowance(READS, READS_PER_S), awayUntil: 0, timesAway: 0, connections: 0 }));
+      addresses.set(address, (from = { open: 0, opens: new Allowance(NEW_LINKS, NEW_LINKS_PER_S), reads: new Allowance(READS, READS_PER_S), awayUntil: 0, timesAway: 0, connections: 0, stops: new Allowance(STOP_CONNECTIONS, STOP_CONNECTIONS_PER_S) }));
     }
     return from;
   }
@@ -662,6 +772,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       return refuse('403 Forbidden');
     }
     const address = req.socket.remoteAddress ?? '';
+    if (turnedAway(address)) return void socket.destroy();
     // The page tries again on its own, a little later each time.
     if (!enter(address)) return refuse('503 Service Unavailable');
     socket.once('close', () => leave(address));
@@ -700,7 +811,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
      * Sends the events after `afterSeq` a few at a time, in the shared turns, each lot once the last has left. New
      * events wait for their place at the end, so a screen gets every event once and in order.
      */
-    const resend = (stream: string, afterSeq: number, first: boolean): void =>
+    const resend = (stream: string, afterSeq: number, first: boolean, reload = false): void =>
       deps.bus.turns.add(() => {
         if (ws.readyState !== ws.OPEN) return;
         const r = stream === deps.getStream() ? deps.bus.since(stream, afterSeq, RESEND_EVENTS) : { ok: false as const, reason: 'otherStream' };
@@ -710,13 +821,17 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
           resending = false;
         }
         if (!r.ok) return send({ t: 'reload', reason: r.reason });
+        const sent = r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, deps.getState()));
+        // A change the page is not sent may be newer than the state it loaded: it loads it again, after the last lot.
+        const owes = reload || r.events.some((e) => (e.visibility === 'public' ? preview && heldFromViewers(e, deps.getState()) : needsReload(e)));
         const next = () => {
-          if (!last) resend(stream, r.events.at(-1)!.seq, false);
+          if (!last) resend(stream, r.events.at(-1)!.seq, false, owes);
         };
-        const texts = r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, deps.getState())).map(viewerText);
+        const texts = sent.map((e) => viewerText(e, deps.getState()));
         // The last lot goes out even when empty: a screen waits for it to know where the missed events end.
         if (texts.length === 0 && !first && !last) return next();
         sendText(`{"t":"events","stream":${JSON.stringify(stream)},${last ? '' : '"more":true,'}"events":[${texts.join(',')}]}`, next);
+        if (last && owes) send({ t: 'reload', reason: 'setup' });
       });
     /** Answers the resume asked for: the first at once, repeats at most once a beat. */
     const answer = () => {
@@ -728,14 +843,20 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       resending = true;
       resend(stream, afterSeq, true);
     };
-    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, ...(deps.startedAt ? { startedAt: deps.startedAt } : {}) });
-    const unsubscribe = deps.bus.subscribe((event) => {
+    const { rewrites } = deps.bus;
+    // A page from before `rewrites` loads everything when the core's start is another one, so it names that here too.
+    const startedAt = deps.startedAt && (rewrites === 0 ? deps.startedAt : `${deps.startedAt}/${rewrites}`);
+    send({ t: 'hello', version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq, now: now().getTime(), beatMs: BEAT_MS, rewrites, ...(startedAt ? { startedAt } : {}) });
+    const unsubscribe = deps.bus.subscribe((event, late) => {
+      // A link counts by seq, so it would leave this one out: it loads the state again. Also one that has not asked for
+      // anything yet: its hello was from before this.
+      if (late) return void ((event.visibility === 'public' || needsReload(event)) && send({ t: 'reload', reason: 'late' }));
       if ((live || resending) && event.visibility === 'public' && heldFromViewers(event, deps.getState())) {
         // The desk's preview of the screen after the post shows the held result, so it loads again. A reload tells nothing of the result.
         if (preview) send({ t: 'reload', reason: 'unposted' });
-      } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event)}}`);
-      // Setup changes are private, but screens show some of what they set (names, the credit, the event theme): ask them to reload public state.
-      else if ((live || resending) && changesPublicState(event, deps.getState())) send({ t: 'reload', reason: 'setup' });
+      } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event, deps.getState())}}`);
+      // Setup changes and some of the desk's are private, but screens show some of what they set: ask them to reload public state. While missed events go out, the last lot does.
+      else if (live && event.visibility !== 'public' && needsReload(event)) send({ t: 'reload', reason: 'setup' });
     });
     let missed = 0;
     // A message that is too large or malformed ends the link.
@@ -774,7 +895,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       bytes = read;
       answered = false;
       answer();
-      send({ t: 'beat' });
+      send({ t: 'beat', now: now().getTime() });
       if (ws.readyState === ws.OPEN) ws.ping();
     }, BEAT_MS);
     ws.on('close', () => {
@@ -785,11 +906,17 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     });
   }
 
+  // Links connect again and start from the core's seq.
+  deps.bus.onRenumber(() => {
+    for (const client of wss.clients) client.terminate();
+  });
+
   // A server waits for its open links before it closes, so they end first; else one screen would hold up a restart.
   const close = server.close.bind(server);
   server.close = (done) => {
     for (const client of wss.clients) client.terminate();
     wss.close();
+    stopWatching();
     return close(done);
   };
   return server;

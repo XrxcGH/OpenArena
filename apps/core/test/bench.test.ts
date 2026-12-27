@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BENCH_RULES, benchGateVariants, benchTest, benchVariant, blankEvent, initialState, type BenchResultRecord, type EventSettings } from '@openarena/domain';
 import { FakeClock, SimNet } from '@openarena/robocol';
 import { adminCodeVerifierFor, robotBuildVersion, RobotService } from '../src/robot.js';
-import { BenchStore } from '../src/bench/store.js';
+import type { BenchStore } from '../src/bench/store.js';
 import type { WifiInfo } from '../src/bench/wifi.js';
 
 const CODE = 'bench-only-test-code-7319';
@@ -16,7 +16,7 @@ const VERSION = 'test+robot.abc';
 const dirs: string[] = [];
 
 afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 5 });
 });
 
 type Appended = { type: string; data: Record<string, unknown> };
@@ -81,13 +81,16 @@ function pumpUntil(svc: RobotService, pred: () => boolean, maxMs = 120_000): boo
   return pred();
 }
 
+/** The bench store the service itself uses: it keeps what it read. */
+const storeOf = (svc: RobotService): BenchStore => (svc as unknown as { benchSvc: { store: BenchStore } }).benchSvc.store;
+
 /** Writes a passing record for every gate variant with the full plan, as people would after a full bench. */
-function passEverything(machineDir: string, hubKey: string, over: Partial<BenchResultRecord> = {}): void {
-  const store = new BenchStore(machineDir);
+async function passEverything(svc: RobotService, hubKey: string, over: Partial<BenchResultRecord> = {}): Promise<void> {
+  const store = storeOf(svc);
   const hub = store.hub(hubKey)!;
   for (const g of benchGateVariants()) {
     const v = benchVariant(benchTest(g.test)!, g.variant)!;
-    store.appendResult(hubKey, {
+    await store.appendResult(hubKey, {
       at: new Date().toISOString(),
       test: g.test,
       variant: g.variant,
@@ -109,9 +112,9 @@ function passEverything(machineDir: string, hubKey: string, over: Partial<BenchR
 }
 
 /** Fills the hub card's versions, as a B2 run on that hub would. */
-function b2Read(machineDir: string, hubKey: string): void {
-  const store = new BenchStore(machineDir);
-  store.saveHub({ ...store.hub(hubKey)!, sdk: '11.0, built June 2025', robocolVersion: 124 });
+async function b2Read(svc: RobotService, hubKey: string): Promise<void> {
+  const store = storeOf(svc);
+  await store.saveHub({ ...store.hub(hubKey)!, sdk: '11.0, built June 2025', robocolVersion: 124 });
 }
 
 async function saveHubWithRules(svc: RobotService): Promise<string> {
@@ -243,7 +246,7 @@ describe('bench tests in the core', () => {
     const beforeB2 = await svc.act('bench-start', { test: 'B3', variant: '', trials: 2 }, FL);
     expect(!beforeB2.ok && beforeB2.says).toMatch(/Run B2 first/);
     expect(bound).toEqual([]);
-    b2Read(machineDir, svc.view().bench!.hub!.hubKey);
+    await b2Read(svc, svc.view().bench!.hub!.hubKey);
     const manual = await svc.act('bench-start', { test: 'B0', variant: '' }, FL);
     expect(!manual.ok && manual.says).toMatch(/Enter its results by hand/);
     expect((await svc.act('bench-start', { test: 'B3', variant: '', trials: 2 }, FL)).ok).toBe(true);
@@ -266,7 +269,7 @@ describe('bench tests in the core', () => {
     const { svc, wifi, machineDir, bound } = service();
     await svc.act('setting', on('udp'));
     const hubKey = await saveHubWithRules(svc);
-    b2Read(machineDir, hubKey);
+    await b2Read(svc, hubKey);
     wifi.current = { ...wifi.current!, bssid: 'aa:bb:cc:dd:ee:02' };
     const start = await svc.act('bench-start', { test: 'B3', variant: '', trials: 2 }, FL);
     expect(!start.ok && start.says).toMatch(/different hub/);
@@ -283,7 +286,7 @@ describe('bench tests in the core', () => {
     const { svc, machineDir } = service();
     await svc.act('setting', on('udp'));
     const hubKey = await saveHubWithRules(svc);
-    b2Read(machineDir, hubKey);
+    await b2Read(svc, hubKey);
     for (const action of ['disable', 'team-stop']) {
       expect((await svc.act('bench-start', { test: 'B3', variant: '', trials: 2 }, FL)).ok, action).toBe(true);
       expect(svc.active()).toBe(true);
@@ -336,7 +339,7 @@ describe('bench tests in the core', () => {
     const hubKey = await saveHubWithRules(svc);
     const early = await svc.act('bench-result', { test: 'B0', variant: '', result: 'fail', notes: 'Before B2.' }, FL);
     expect(!early.ok && early.says).toMatch(/Run B2 first/);
-    b2Read(machineDir, hubKey);
+    await b2Read(svc, hubKey);
     const long = await svc.act('bench-result', { test: 'B0', variant: '', result: 'fail', notes: 'x'.repeat(501) }, FL);
     expect(!long.ok && long.says).toMatch(/500 characters/);
     const auto = await svc.act('bench-result', { test: 'B3', variant: '', result: 'pass', trials: 50 }, FL);
@@ -367,7 +370,7 @@ describe('bench tests in the core', () => {
     const locked = await svc.act('setting', on('udp', { purpose: 'practice' }));
     expect(!locked.ok && locked.says).toMatch(/Practice matches with this hub are locked/);
     expect(bound).toEqual([]);
-    passEverything(machineDir, hubKey);
+    await passEverything(svc, hubKey);
     expect(svc.view().gate).toMatchObject({ open: true });
     expect(svc.view().benchTestsPending).not.toContain('B3');
     expect((await svc.act('setting', on('udp', { purpose: 'practice' }))).ok).toBe(true);
@@ -391,7 +394,7 @@ describe('bench tests in the core', () => {
       const { svc, wifi, machineDir, bound, log } = service();
       await svc.act('setting', on('udp'));
       const hubKey = await saveHubWithRules(svc);
-      passEverything(machineDir, hubKey);
+      await passEverything(svc, hubKey);
       let release!: () => void;
       wifi.hold = new Promise<void>((r) => {
         release = r;
@@ -417,7 +420,7 @@ describe('bench tests in the core', () => {
     const { svc, wifi, machineDir } = service();
     await svc.act('setting', on('udp'));
     const hubKey = await saveHubWithRules(svc);
-    passEverything(machineDir, hubKey);
+    await passEverything(svc, hubKey);
     expect((await svc.act('setting', on('udp', { purpose: 'practice' }))).ok).toBe(true);
     // A read that never finishes does not hold up the press while the last read is fresh.
     wifi.hold = new Promise<void>(() => undefined);
@@ -429,7 +432,7 @@ describe('bench tests in the core', () => {
     const { svc, machineDir } = service();
     await svc.act('setting', on('udp'));
     const hubKey = await saveHubWithRules(svc);
-    passEverything(machineDir, hubKey, { openArenaVersion: 'test+robot.old' });
+    await passEverything(svc, hubKey, { openArenaVersion: 'test+robot.old' });
     const gate = svc.view().gate!;
     expect(gate.open).toBe(false);
     expect(gate.says.join(' ')).toMatch(/OpenArena changed version/);

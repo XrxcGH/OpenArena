@@ -35,9 +35,10 @@ export function ReplyLine({ reply, done = 'Saved.', onRetry }: { reply: Reply | 
 /** A card with an Iris Deep head: the shared Card, under the name these pages use. */
 export { Card as Section } from '../../shell/pageKit.js';
 
-export function Labeled({ label, children }: { label: string; children: ReactNode }) {
+/** `wide`: two tracks of a .field-grid, for a path, a reason, or a team with its name. */
+export function Labeled({ label, wide = false, children }: { label: string; wide?: boolean; children: ReactNode }) {
   return (
-    <label className="aio-field">
+    <label className={`aio-field${wide ? ' wide' : ''}`}>
       <span>{label}</span>
       {children}
     </label>

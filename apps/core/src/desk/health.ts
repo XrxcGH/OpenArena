@@ -50,7 +50,7 @@ export function sourceRows(state: OpenArenaState, event: StoredEvent | null, rec
     state: mode === 'allInOne' ? 'live' : 'off',
     says:
       mode === 'allInOne'
-        ? 'Console entries arrive at the head referee panel as one more scorer station.'
+        ? 'Scores typed at the desk count as one more scorer.'
         : mode === 'linked'
           ? 'This beta has no manual entry in linked mode.'
           : 'Manual entry opens once the event has a field system mode.',

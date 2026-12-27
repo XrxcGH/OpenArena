@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  emptyTeam,
   initialState,
   looksLikeFieldNetwork,
   modeSwitchRefusal,
@@ -8,6 +9,7 @@ import {
   parseTeamsCsv,
   suggestEventKey,
   teamsToCsv,
+  toCsv,
   wizardMissing,
   blankEvent,
   type OpenArenaState,
@@ -73,6 +75,76 @@ describe('team CSV', () => {
     expect(r.teams[0]!.displayName).toBe('Gears, "Inc."');
     const again = parseTeamsCsv(teamsToCsv(r.teams), 'ftc', FTC.pattern, FTC.rule);
     expect(again.teams[0]!.displayName).toBe('Gears, "Inc."');
+  });
+  it('guards names a spreadsheet would run, in both exports, and imports both back unchanged', () => {
+    const names = ['+1 Robotics', '=Equal', '@Home', '-dash', "'Tis", '-5'];
+    const teams = names.map((displayName, i) => ({ ...emptyTeam(String(99901 + i), 'ftc'), displayName }));
+    const own = teamsToCsv(teams);
+    expect(own).toContain("99901,'+1 Robotics");
+    expect(own).toContain('99906,-5');
+    const reports = toCsv([['number', 'displayName'], ...teams.map((t) => [t.number, t.displayName])]);
+    for (const csv of [own, reports]) expect(parseTeamsCsv(csv, 'ftc', FTC.pattern, FTC.rule).teams.map((t) => t.displayName)).toEqual(names);
+  });
+  const read = (csv: string, max?: number) => parseTeamsCsv(csv, 'ftc', FTC.pattern, FTC.rule, max);
+  it('reads a quoted name with a comma, a line break, or a space before the quote', () => {
+    expect(read('number,displayName\r\n99901, "Smith, Jones and Co"\r\n99902,"Two\nlines"\r\n99903,5" Wheels').teams.map((t) => t.displayName)).toEqual(['Smith, Jones and Co', 'Two lines', '5" Wheels']);
+  });
+  it('refuses a comma in a name without quotes, and a quote that never closes, by line', () => {
+    const r = read('number,displayName\n"99901","A\nB"\n99902,Smith, Jones and Co');
+    expect(r.problems).toEqual(['Line 4 has more values than columns: "99902", "Smith", "Jones and Co". Put a name with a comma in quotes, such as "Smith, Jones and Co".']);
+    expect(read('number,displayName\n99901,"Smith\n99902,B').problems).toEqual(['Line 2 opens a quote (") that never closes. Close it, then import again.']);
+  });
+  it('says it when a comma in a name may have moved into a spare column, and never cuts the name', () => {
+    const head = 'number,displayName,shortName,city,notes';
+    for (const line of ['99901,Smith, Jones and Co', '99901,Smith,Jones and Co', '99901,Smith, Jones and Co,,', '99901,Smith,Jones and Co,,,,']) {
+      const r = read(`${head}\n${line}\n99902,Gears,Gears,Denver,`);
+      expect(r.problems, line).toHaveLength(1);
+      expect(r.problems[0], line).toMatch(/^Line 2 may have a comma inside a name: "99901", "Smith", "Jones and Co"/);
+      expect(r.teams.map((t) => t.number), line).toEqual(['99902']);
+    }
+    // Nothing behind the name, all the commas, one space after each of them, or quotes: these are sure.
+    for (const line of ['99901,Gears', '99901,Gears,,,', '99901,Gears,,Denver,', '99901, Gears, G, Denver,', '99901, "Smith, Jones and Co", Smith, Denver,']) expect(read(`${head}\n${line}`).problems, line).toEqual([]);
+    expect(read('number;displayName;city\n99901;Smith; Jones').problems).toEqual([]);
+    // A program that leaves the last empty columns out does so in most lines. One value more is a cut name again.
+    const short = `${head}\n99902,Gears,G,Denver\n99903,Bolts,B,Austin\n99904,Cogs,C,Salem`;
+    expect(read(short)).toMatchObject({ problems: [], teams: [{ city: 'Denver' }, { city: 'Austin' }, { city: 'Salem' }] });
+    expect(read(`${short}\n99901,Smith,Jones and Co`).problems).toHaveLength(1);
+  });
+  it('reads semicolons, tabs, and column names in any letters', () => {
+    for (const csv of ['number;displayName\n99901;A, B', 'Number\tDisplay Name\n99901\tA, B', 'sep=;\nNUMBER;displayname\n99901;"A, B"']) expect(read(csv)).toMatchObject({ problems: [], teams: [{ number: '99901', displayName: 'A, B' }], columns: ['number', 'displayName'] });
+  });
+  it('skips the empty rows and columns a spreadsheet leaves', () => {
+    const r = read('number,displayName,\n99901,A,\n,,\n , ,\n99902,B,,,\n,,\n');
+    expect(r.problems).toEqual([]);
+    expect(r.teams.map((t) => t.number)).toEqual(['99901', '99902']);
+    expect(read('number,\n99901,A').problems[0]).toBe('Column 2 has values and no name. Name it, or leave it out.');
+  });
+  it('refuses a column named twice, a file with no teams, and one that does not name its columns', () => {
+    expect(read('number,displayName,Displayname\n99901,A,B').problems).toEqual(['The first line names the same column twice: "displayName", "Displayname". Leave one out.']);
+    expect(read('number,displayName\n,\n').problems).toEqual(['The file names the columns and has no teams, so nothing was imported.']);
+    expect(read('99901,Alpha').problems[0]).toMatch(/^The first line must name the columns, for example/);
+  });
+  it('holds a team number to the highest one of the program, except for teams that are on the list already', () => {
+    expect(read('number\n99901', 25599).problems[0]).toContain('above the highest number this program allows (25599)');
+    expect(parseTeamsCsv('number\n99901', 'frc', FTC.pattern, FTC.rule, 25599, ['99901']).problems).toEqual([]);
+  });
+  it('reads the names people see on the page as the columns', () => {
+    const r = parseTeamsCsv('Number,Team name,Say it as,Pit\n99901,Gears,Geers,A1', 'ftc', FTC.pattern, FTC.rule);
+    expect(r.problems).toEqual([]);
+    expect(r.teams[0]).toMatchObject({ number: '99901', displayName: 'Gears', pronunciation: 'Geers', pitLocation: 'A1' });
+    const twice = parseTeamsCsv('number,Team name,displayName\n99901,a,b', 'ftc', FTC.pattern, FTC.rule);
+    expect(twice.teams).toEqual([]);
+    expect(twice.problems[0]).toMatch(/same column twice/);
+  });
+  it('reads rows copied from a spreadsheet, and columns with nothing in their head', () => {
+    const r = parseTeamsCsv('Number\tTeam name\n99901\tGears, Inc.', 'ftc', FTC.pattern, FTC.rule);
+    expect(r.problems).toEqual([]);
+    expect(r.teams[0]).toMatchObject({ number: '99901', displayName: 'Gears, Inc.' });
+    const empty = parseTeamsCsv('Number,Team name,,\n99901,Gears,,', 'ftc', FTC.pattern, FTC.rule);
+    expect(empty.problems).toEqual([]);
+    expect(empty.teams[0]).toMatchObject({ number: '99901', displayName: 'Gears' });
+    // A value under such a head would be lost without a word.
+    expect(parseTeamsCsv('Number,Team name,\n99901,Gears,x', 'ftc', FTC.pattern, FTC.rule).problems[0]).toBe('Column 3 has values and no name. Name it, or leave it out.');
   });
   it('refuses unknown columns by name, before reading any row', () => {
     const r = parseTeamsCsv('number,studentName\n99901,x', 'ftc', FTC.pattern, FTC.rule);

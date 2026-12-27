@@ -1,7 +1,8 @@
 /** The public part of the season, for screens and tablets. Game rules only; nothing about an event, a team, or a person. */
 
-import type { ProgramProfile, ScoringField, SeasonPack } from '@openarena/schemas';
+import type { GoalShifts, ProgramProfile, ScoringField, SeasonPack } from '@openarena/schemas';
 import { BUILTIN, defaultPackFor } from './packs.js';
+import { pieceCounter, rpGoals, scoreCards, type PieceCounter, type RpGoal, type ScoreCard } from './score-cards.js';
 
 export interface PublicSeason {
   pack: {
@@ -19,8 +20,16 @@ export interface PublicSeason {
      * that nothing scores while the owner is None.
      */
     scoringFields: Array<Pick<ScoringField, 'id' | 'label' | 'scope' | 'kind' | 'min' | 'max' | 'choices' | 'instances' | 'period' | 'entry' | 'points'> & { credit: { to: ScoringField['credit']['to']; ownerField?: string } }>;
+    /** The score cards of a posted result, in the order of each side's `cards` points. */
+    cards: ScoreCard[];
+    /** What a side needs for each ranking point beside the win, at this event's tier. */
+    rpGoals: RpGoal[];
+    /** The game piece the live score counts, or null. */
+    pieces: PieceCounter | null;
+    /** The rule for goals that take turns, or null when every goal always counts. */
+    goalShifts: GoalShifts | null;
   } | null;
-  profile: { programId: string; displayName: string; sides: Array<{ id: string; label: string }> } | null;
+  profile: { programId: string; displayName: string; sides: Array<{ id: string; label: string }>; cardOn: 'number' | null } | null;
 }
 
 const PROFILES: ProgramProfile[] = Object.values(BUILTIN.profiles);
@@ -32,7 +41,7 @@ function sidesOf(profile: ProgramProfile): Array<{ id: string; label: string }> 
 }
 
 /** Public season data for a program, from the pack with `packId`, else the program's default pack, else its first pack. */
-export function publicSeason(programId: string, packId?: string | null, packs: SeasonPack[] = PACKS): PublicSeason {
+export function publicSeason(programId: string, packId?: string | null, packs: SeasonPack[] = PACKS, tier = 'standard'): PublicSeason {
   const profile = PROFILES.find((p) => p.programId === programId) ?? null;
   const fallbackId = defaultPackFor(programId)?.packId;
   const pack =
@@ -64,8 +73,12 @@ export function publicSeason(programId: string, packId?: string | null, packs: S
             ...(f.choices !== undefined ? { choices: f.choices } : {}),
             ...(f.instances !== undefined ? { instances: f.instances } : {}),
           })),
+          cards: scoreCards(pack),
+          rpGoals: rpGoals(pack, tier),
+          pieces: pieceCounter(pack),
+          goalShifts: pack.goalShifts ?? null,
         }
       : null,
-    profile: profile ? { programId: profile.programId, displayName: profile.displayName, sides: sidesOf(profile) } : null,
+    profile: profile ? { programId: profile.programId, displayName: profile.displayName, sides: sidesOf(profile), cardOn: profile.cardOn ?? null } : null,
   };
 }

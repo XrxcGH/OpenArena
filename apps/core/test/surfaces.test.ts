@@ -27,7 +27,7 @@ describe('public season', () => {
     expect(season.pack?.clockAxis.playSeconds).toBe(150);
     expect(season.pack?.scoringFields.find((f) => f.id === 'park')).toMatchObject({ scope: 'robot', kind: 'boolean', entry: 'endOfMatch' });
     // Game rules only: no rankings, cards, or schedule settings.
-    expect(Object.keys(season.pack ?? {}).sort()).toEqual(['clockAxis', 'fictional', 'gameName', 'packId', 'periods', 'scoringFields', 'sounds', 'stations']);
+    expect(Object.keys(season.pack ?? {}).sort()).toEqual(['cards', 'clockAxis', 'fictional', 'gameName', 'goalShifts', 'packId', 'periods', 'pieces', 'rpGoals', 'scoringFields', 'sounds', 'stations']);
   });
 
   it('is empty for a program with no built-in pack', () => {

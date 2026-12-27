@@ -278,7 +278,7 @@ describe('the clock gate', () => {
     expect(endClockText(TIMING)).toBe('0:00');
     expect(endClockText({ ...TIMING, clockAxis: { ...TIMING.clockAxis, direction: 'up' as const } })).toBe('2:30');
     expect(endClockText(null)).toBe('0:00');
-    expect(sendFinalOpensAt('0:00')).toBe('Send final opens at 0:00');
+    expect(sendFinalOpensAt('0:00')).toBe('You can send at 0:00');
   });
 });
 
@@ -343,7 +343,7 @@ describe('tablet states', () => {
   it('steps through sent, reviewing, and the final score', () => {
     expect(sentSteps('sent').map((s) => s.state)).toEqual(['done', 'now', 'next']);
     const done = sentSteps('committed', 'Red 87');
-    expect(done.map((s) => s.state)).toEqual(['done', 'done', 'now']);
+    expect(done.map((s) => s.state)).toEqual(['done', 'done', 'done']);
     expect(done[2]!.label).toBe('Final score: Red 87');
     expect(committedScore({ sides: [{ id: 'red', score: 87 }, { id: 'blue', score: 64 }] }, 'red', LABELS)).toBe('Red 87');
     expect(committedScore({ sides: [{ id: 'red', score: 87 }, { id: 'blue', score: 64 }] }, 'field', LABELS)).toBe('Red 87 \u00b7 Blue 64');

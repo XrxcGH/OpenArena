@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent, initialState, type BackupCompare, type DeskInfo, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { confirmNotes, ConfirmSwitch, deletedSays, DeleteEvent, deleteNotes, DeleteSummary, UnconfirmedStop } from '../src/events/EventDialogs.js';
+import { confirmNotes, ConfirmSwitch, deletedSays, DeleteEvent, deleteNotes, DeleteSummary, UnconfirmedStop, BeforeRestart, waitsForPerson } from '../src/events/EventDialogs.js';
 import { cannotOpen, DeleteButton, EventsHome, EventTable, rowBadges } from '../src/events/EventsHome.js';
 import { deleteEvent, restartForSwitch, restartFromBrowser } from '../src/events/eventsApi.js';
 import { eventMenuItems } from '../src/events/menu.js';
@@ -188,6 +188,13 @@ describe('the confirm dialog', () => {
     expect(t).toContain('I checked the robot, continue');
     expect(t).toContain('Stop All');
     expect(t).not.toMatch(DASH);
+  });
+
+  it('says before the restart that the event closed without a backup', () => {
+    const done = { robotStop: 'none', matchesAborted: [], sessionsEnded: 0, id: null } as const;
+    expect([waitsForPerson({ ...done, matchesAborted: [] }), waitsForPerson({ ...done, matchesAborted: [], backupMissing: 'No backup.' })]).toEqual([false, true]);
+    expect(text(render(stubDesk(), <BeforeRestart done={{ ...done, matchesAborted: [], backupMissing: 'No backup.' }} onContinue={() => undefined} />))).toContain('No backup.');
+    expect(text(render(stubDesk(), <BeforeRestart done={{ ...done, robotStop: 'unconfirmed', matchesAborted: [], backupMissing: 'No backup.' }} onContinue={() => undefined} />))).toMatch(/did not confirm STOP.*No backup\./s);
   });
 });
 

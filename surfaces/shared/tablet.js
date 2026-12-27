@@ -7,8 +7,10 @@
  * scoring pages that use these builders.
  */
 
-import { connect, fetchSeason, measureClockOffset, showEmergency } from './client.js';
+import { connect, fetchSeason, showEmergency } from './client.js';
+import { coreClock } from './core-clock.js';
 import { h } from './dom.js';
+import { TWICE_MS, guardPresses, shut } from './guard.js';
 import { icon } from './icons.js';
 import { stationLabel, sideLabel } from './model.js';
 import { SAYS } from './says.js';
@@ -168,6 +170,14 @@ export function yesNoControl(onPick, label) {
   };
 }
 
+/** Says that a made-up event of the simulator is not real, over any page. Its name starts with this word. @param {any} state */
+function markSimulation(state) {
+  const on = typeof state.event?.name === 'string' && state.event.name.startsWith('SIMULATION');
+  const mark = document.getElementById('tb-simulation');
+  if (on && !mark) document.body.append(h('div', { id: 'tb-simulation', class: 'tb-simulation' }, 'SIMULATION'));
+  else if (!on) mark?.remove();
+}
+
 /** @type {any} The last public state the tablet shell saw, or null before the first. */
 let tabletPub = null;
 /** @type {Set<(state: any) => void>} */
@@ -175,8 +185,7 @@ const tabletListeners = new Set();
 
 /** @type {import('./model.js').LiveScores} The last live score per open match, from public state and `score.realtime`. */
 let tabletLiveScores = {};
-/** The core's clock minus this tablet's, in ms. */
-let offset = 0;
+const clock = coreClock();
 /** @type {{ pack: any, profile: any }} The season's timing and side labels, for the clock strip. */
 let season = { pack: null, profile: null };
 /** @type {string | null} The side the clock strip marks as this tablet's. */
@@ -189,7 +198,7 @@ export function tabletLive() {
 
 /** The core's clock, in ms. */
 export function tabletNow() {
-  return Date.now() + offset;
+  return clock.now();
 }
 
 /** Marks a side's chip on the clock strip as this tablet's. The field station marks none. @param {string | null} side */
@@ -223,13 +232,17 @@ export function startTablet(options) {
   let status = 'connecting';
   /** @type {any} */
   let last = null;
+  guardPresses(document);
   const emergency = document.getElementById('emergency');
   /** @param {any} state */
   const show = (state) => {
+    // The band pushes the page down or lets it up again: no tap counts just then.
+    if (last && JSON.stringify(last.alerts?.emergency ?? null) !== JSON.stringify(state.alerts?.emergency ?? null)) shut(TWICE_MS);
     last = state;
     tabletPub = state;
     // The safety band first, before anything below can throw.
     if (emergency) showEmergency(emergency, state.alerts.emergency);
+    markSimulation(state);
     options.onState(state, status);
     for (const fn of tabletListeners) {
       try {
@@ -240,9 +253,13 @@ export function startTablet(options) {
     }
   };
   connect({
+    onClock: clock.hello,
     onState: (state) => {
       if (state.live && typeof state.live === 'object') tabletLiveScores = { ...state.live };
+      const rules = last && state.event?.rulesSeq !== last.event?.rulesSeq;
       show(state);
+      // The event changed its own lengths or points: read the season again.
+      if (rules) fetchSeason().then((v) => { season = v; if (last) show(last); }, () => undefined);
     },
     onUrgent: (change) => {
       if (last) show(change(last));
@@ -252,7 +269,7 @@ export function startTablet(options) {
       const k = typeof ev.data?.matchKey === 'string' ? ev.data.matchKey : null;
       if (!k) return;
       if (ev.type === 'score.realtime') {
-        tabletLiveScores = { ...tabletLiveScores, [k]: /** @type {Array<{ id: string, score: number }>} */ (ev.data.sides) };
+        tabletLiveScores = { ...tabletLiveScores, [k]: /** @type {Array<{ id: string, score: number, pieces?: number }>} */ (ev.data.sides) };
       } else if (ev.type === 'match.loaded' || ev.type === 'match.started') {
         const { [k]: _gone, ...rest } = tabletLiveScores;
         tabletLiveScores = rest;
@@ -262,12 +279,16 @@ export function startTablet(options) {
       status = s;
       setBar({ status: s });
       if (s === 'live') {
-        measureClockOffset().then((o) => { offset = o; }, () => undefined);
+        void clock.measure();
         fetchSeason().then((v) => { season = v; }, () => undefined);
       }
       if (last) options.onState(last, status);
     },
   });
+
+  setInterval(() => {
+    if (status === 'live') clock.watch();
+  }, 250);
 
   // The clock strip paints on its own tick, never inside onState, so the emergency band always comes first.
   const el = document.getElementById('tb-strip');

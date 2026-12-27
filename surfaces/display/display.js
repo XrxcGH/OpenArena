@@ -1,96 +1,83 @@
 // @ts-check
 /**
- * Audience display, in the arena frame: two alliance halves around a center
- * column (the clock, review steps, the final breakdown, or STOP), the period
- * rail, and a says-why row under them. Between matches it turns through Up
- * next and the rankings; with nothing to show it stands by with the event
- * name and the first match. Team numbers and team names only. It always
- * says why.
+ * Audience display: the match on the field on two solid alliance halves with
+ * the clock between them, up next, the posted result, the champion, and
+ * between matches the rankings or the bracket in turn. With nothing to show
+ * it stands by with the event name. Team numbers only, large.
  *
- * The software credit shows in the footer unless the host turned it off on
+ * The software credit shows in the header unless the host turned it off on
  * the Displays page. Standby carries the name-only line instead.
  *
- * URL settings: `field=<id>` picks a field, `reversed=1` swaps the sides,
- * `credit=off` hides the software credit on this screen, `motion=none` removes fades,
- * `dwell=<seconds>` sets how long each panel stays up, `hold=<seconds>` (0 to
- * 300) sets how long a posted final score stays up after the desk posts it.
+ * URL settings: `field=<id>` picks a field, `over=video` draws a running
+ * match as a strip on a see-through page for a camera picture, `reversed=1`
+ * swaps the sides, `credit=off` hides the software credit on this screen,
+ * `motion=none` removes fades, `dwell=<seconds>` sets how long each panel
+ * stays up, `hold=<seconds>` (0 to 300) sets how long a posted final score
+ * stays up after the desk posts it.
  */
 
-import { creditOn, h, setFitText, setMono, setText, STARTUP_CREDIT, syncCredit, wallClock } from '../shared/dom.js';
+import { boardCredit, cardWord, ink, leftToRight, lineCells, outBox, renderAlarm, renderBar, renderHalves, renderHead, renderPlate, same, scoreText, sideName, teamNumber } from '../shared/board.js';
+import { AGAIN, afterMatch, cardFrame, finalsLine } from '../shared/board-view.js';
+import { bracketBoard } from '../shared/bracket-view.js';
+import { creditOn, h, setText, STARTUP_CREDIT, syncCredit } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
-import { RANK_PAGE, displayRecord, idlePlan, pages, queueRows, rankingsView, resultHoldMs, returnLine, showReconnecting } from '../shared/model.js';
-import { allianceRows, bracketColumns, championLine, lastAnswerLine, playoffPanels, renderAllianceTable, renderBracket, selectionHead } from '../shared/playoffs.js';
-import { ARENA_WORDS, LATE, STATUS_CARD_LABELS, withDay } from '../shared/says.js';
+import { RANK_PAGE, displayRecord, idlePlan, pages, rankingsView, resultHoldMs, showReconnecting } from '../shared/model.js';
+import { allianceRows, lastAnswerLine, playoffPanels } from '../shared/playoffs.js';
 import { byId, startSurface } from '../shared/surface.js';
-import { Rotator, renderBreakdown, renderHalf, renderQueueRow, renderRail, renderSaysWhy, renderSteps, renderTag, renderTicker, showPanel } from '../shared/views.js';
-import { asPostedPreview, beforeFirstMatch, clockTime, dayTime, matchFrame, standbyFrame, upNextFrame } from './frame.js';
+import { Rotator, showPanel } from '../shared/views.js';
+import { hideSelection, renderSelection } from './selection.js';
+import { asPostedPreview, beforeFirstMatch, comingUp, delayPart, firstMatchWords, matchFrame, nextFrame } from './frame.js';
+import { renderBracket } from './bracket.js';
 
+const PARAMS = new URLSearchParams(location.search);
 /** Seconds each panel stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
-const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
+const DWELL_MS = Math.min(Math.max(Number(PARAMS.get('dwell')) || 14, 5), 60) * 1000;
+/** Over a camera picture: the match is a strip, and nothing else covers the picture. */
+const OVER_VIDEO = PARAMS.get('over') === 'video';
+document.documentElement.toggleAttribute('data-over-video', OVER_VIDEO);
 
-/** A status card message longer than this steps down a size, so it stays inside the panel. */
-const LONG_MESSAGE = 40;
-/** A foot line or an event name longer than this steps down a size, so it stays whole. */
-const LONG_LINE = 48;
-/** The header holds this many letters of a match's name beside the tag and the field. */
-const LONG_TITLE = 24;
-
-/** The center column holds this many letters of the period word, and of the line under the clock, on one line. */
-const LONG_PHASE = 11;
-const LONG_SUB = 25;
+/** A host's line longer than this steps down a size, so it stays on the screen. */
+const LONG_LINE = 60;
 
 const panels = {
   match: byId('match-view'),
+  strip: byId('strip-view'),
   next: byId('next-view'),
+  result: byId('result-view'),
+  champion: byId('champion-view'),
   rankings: byId('rank-view'),
-  card: byId('card-view'),
   alliances: byId('alliance-view'),
   bracket: byId('bracket-view'),
+  card: byId('card-view'),
+  idle: byId('idle-view'),
 };
 const rotator = new Rotator(DWELL_MS);
 
 /** @typedef {import('../shared/surface.js').SurfaceContext} SurfaceContext */
 /** @typedef {import('../shared/model.js').SideLabel} SideLabel */
+/** @typedef {import('../shared/icons.js').IconName} IconName */
+/** @typedef {{ kind: string, message: string, returnAt: string | null }} StatusCard */
 
-/** Which frame is up: the arena, standby with the event, or neither (the connecting plate). @param {'arena' | 'idle'} which */
-function showFrame(which) {
-  byId('arena').classList.toggle('fs-hidden', which !== 'arena');
-  byId('idle').classList.toggle('fs-hidden', which !== 'idle');
+/**
+ * Shows one panel on its background, with or without the header.
+ * @param {keyof typeof panels} panel
+ * @param {'field' | 'hall' | 'calm' | 'stop' | 'off' | 'rays-red' | 'rays-blue'} back
+ * @param {{ title: string, round?: string, tag?: import('./frame.js').Tag | null, field?: string } | null} head
+ * @param {string} event
+ */
+function show(panel, back, head, event) {
   byId('standby').classList.add('fs-hidden');
+  byId('arena').classList.remove('fs-hidden');
+  showPanel(panels, panel);
+  byId('back').dataset.back = back;
+  byId('head').classList.toggle('fs-hidden', !head);
+  if (head) renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { ...head, event: [head.field, event].filter(Boolean).join(' \u00b7 ') });
 }
 
-/**
- * The frame's optional rows: the period rail, the says-why line, and the
- * up-next ticker (which takes the says-why row's place).
- * @param {{ rail?: boolean, says?: boolean, ticker?: boolean }} rows
- */
-function setRows(rows) {
-  const arena = byId('arena');
-  byId('rail').classList.toggle('fs-hidden', !rows.rail);
-  byId('says').classList.toggle('fs-hidden', !rows.says);
-  byId('ticker').classList.toggle('fs-hidden', !rows.ticker);
-  const mid = Number(Boolean(rows.rail)) + Number(Boolean(rows.says || rows.ticker));
-  arena.classList.toggle('no-rail', mid < 2);
-  arena.classList.toggle('no-says', mid < 1);
-}
-
-/**
- * The header: the title and its note, then the page dots and page note, the status tag, and the field.
- * @param {{ title: string, of?: string, tag?: import('./frame.js').Tag | null, field?: string, page?: { at: number, of: number } | null, note?: string }} head
- */
-function setHead(head) {
-  setFitText(byId('title'), head.title, LONG_TITLE);
-  setText(byId('of'), head.of ?? '');
-  renderTag(byId('tag'), head.tag ?? null);
-  setText(byId('field'), head.field ?? '');
-  setText(byId('head-note'), head.note ?? '');
-  const pager = byId('pager');
-  const page = head.page && head.page.of > 1 ? head.page : null;
-  const key = page ? `${page.at}/${page.of}` : '';
-  if (pager.dataset.key !== key) {
-    pager.dataset.key = key;
-    pager.replaceChildren(...(page ? Array.from({ length: page.of }, (_, i) => h('i', { 'data-on': i === page.at })) : []));
-  }
+/** Over a camera picture with no match being played: only the picture. The emergency plate still covers it. */
+function showNothing() {
+  byId('standby').classList.add('fs-hidden');
+  byId('arena').classList.add('fs-hidden');
 }
 
 /** @param {SurfaceContext} live */
@@ -99,227 +86,326 @@ function render(live) {
   const ctx = { ...live, state: asPostedPreview(live.state, live.params) };
   const { state, season, params } = ctx;
   const labels = season.profile?.sides ?? [];
+  const event = state.event?.name ?? '';
+  const fieldId = params.get('field');
+  const now = ctx.now();
   const credit = creditOn(state, params);
-  syncCredit(byId('credit'), credit);
-  setText(byId('idle-credit'), credit ? STARTUP_CREDIT : '');
-  // Once the feed has been down past the threshold the last picture stays up and the clock dims; surface.js shows the band.
-  byId('arena').toggleAttribute('data-stale', showReconnecting(ctx));
-  byId('says').toggleAttribute('data-card', Boolean(state.alerts.statusCard));
-  byId('says').toggleAttribute('data-long', (state.alerts.statusCard?.message.length ?? 0) > LONG_MESSAGE);
+  syncCredit(byId('credit'), credit, boardCredit);
+  const lost = showReconnecting(ctx);
+  const card = state.alerts.statusCard;
+  byId('arena').toggleAttribute('data-stale', lost);
 
   // The match on the field, or a posted final score inside its hold, which beats a match that is only loaded.
-  const shown = displayRecord(state, ctx.posted, ctx.now(), resultHoldMs(state, params), params.get('field'));
-  if (shown) {
-    renderMatch(ctx, shown, labels);
+  const record = displayRecord(state, ctx.posted, now, resultHoldMs(state, params), fieldId);
+  // The match, a posted result, a delay card, and a camera picture come before alliance selection.
+  if (record || card || OVER_VIDEO) hideSelection();
+  if (record) {
+    const f = matchFrame(state, record, { live: ctx.live, labels, pack: /** @type {any} */ (season.pack), nowMs: now, stoppedAt: ctx.stopped[record.match.matchKey], lost });
+    byId('arena').toggleAttribute('data-offline', f.kind === 'board' && f.alarm === 'link');
+    if (OVER_VIDEO && f.kind !== 'board') showNothing();
+    else if (f.kind === 'board') renderBoard(f, card, event, now);
+    else if (f.kind === 'result') {
+      show('result', 'field', f.head, event);
+      renderResult(f.view);
+      renderNote(byId('result-note'), card, now);
+    } else if (card) {
+      // A delay beats a match that is only loaded: its start time would be wrong.
+      renderCard(card, { code: f.code, time: '', sides: f.sides.map((s) => ({ id: s.id, word: s.word, alliance: s.alliance, teams: s.teams.map((t) => t.number), from: '', card: s.card, cards: s.teams.filter((t) => t.card).map((t) => t.number) })) }, delayPart(state, now, fieldId, record), event, now);
+    } else {
+      show('next', 'field', f.head, event);
+      renderNext(f);
+    }
+    return;
+  }
+  byId('arena').removeAttribute('data-offline');
+  if (OVER_VIDEO) {
+    showNothing();
     return;
   }
 
-  // Nothing on the field: a status card, else up next and the rankings in turn.
-  const card = state.alerts.statusCard;
+  // Nothing on the field: a status card, else what is next and the standings in turn.
   if (card) {
-    showFrame('arena');
-    showPanel(panels, 'card');
-    const kind = STATUS_CARD_LABELS[card.kind] ?? 'Announcement';
-    setHead({ title: kind });
-    setText(byId('card-kind'), kind);
-    setText(byId('card-message'), card.message);
-    byId('card-message').toggleAttribute('data-long', card.message.length > LONG_MESSAGE);
-    setText(byId('card-return'), returnLine(card, ctx.now(), wallClock));
-    setText(byId('record-line'), '');
-    setRows({});
+    renderCard(card, comingUp(state, now, fieldId, labels), delayPart(state, now, fieldId), event, now);
     return;
   }
 
-  const fieldId = params.get('field');
+  // Roll call and alliance selection hold the screen with a page of their own.
+  if (renderSelection(ctx, credit)) {
+    byId('standby').classList.add('fs-hidden');
+    byId('arena').classList.add('fs-hidden');
+    return;
+  }
+
   const plan = idlePlan(state, fieldId);
   const ranks = rankingsView(state);
   const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
   /** @type {string[]} */
   const list = [];
-  // Alliance selection holds the screen; once the bracket is out it takes the rankings' turn.
+  // The alliances hold the screen after a selection without a page of its own; once the bracket is out it takes the rankings' turn.
   const extra = playoffPanels(state);
+  const champion = extra.includes('bracket') ? bracketBoard(state).champion : null;
   if (extra.includes('alliances')) list.push('alliances');
-  else if (!beforeFirstMatch(state)) {
+  else if (!beforeFirstMatch(state) || extra.includes('bracket')) {
+    if (champion) list.push('champion');
     if (plan.panels.includes('next')) list.push('next');
     if (extra.includes('bracket')) list.push('bracket');
     else rankPages.forEach((_, i) => list.push(`rank:${i}`));
-  }
-  const active = rotator.current(list, ctx.now());
-  if (!active) {
-    renderStandby(ctx, labels, plan.standby);
-    return;
-  }
-  showFrame('arena');
+  } else if (plan.panels.includes('next')) list.push('idle', 'next');
+  const active = rotator.current(list, now) ?? 'idle';
 
   if (active === 'next') {
-    const f = upNextFrame(state, ctx.now(), { fieldId, labels });
-    if (!f) return;
-    showPanel(panels, 'next');
-    setHead({ title: f.title, of: ARENA_WORDS.upNext, tag: f.tag, field: f.field });
-    const [a, b] = f.halves;
-    if (a) renderHalf(byId('next-a'), a.side, a.opts);
-    if (b) renderHalf(byId('next-b'), b.side, b.opts);
-    setText(byId('next-label'), f.startsLabel);
-    setText(byId('next-time'), f.time);
-    setMono(byId('next-sub'), f.sub, LONG_SUB);
-    const qrows = byId('qrows');
-    const key = JSON.stringify(f.rows.map((r) => [r.record.match.matchKey, r.word, r.atMs === null ? '' : clockTime(r.atMs), r.record.match.sides]));
-    if (qrows.dataset.key !== key) {
-      qrows.dataset.key = key;
-      qrows.replaceChildren(...f.rows.map((r) => renderQueueRow(r, labels, clockTime)));
-    }
-    if (f.says) renderSaysWhy(byId('says'), f.says);
-    setFitText(byId('record-line'), f.rec, LONG_LINE);
-    setRows({ says: Boolean(f.says) });
-    return;
+    const f = nextFrame(state, now, { fieldId, labels });
+    show('next', 'field', f.head, event);
+    renderNext(f);
+  } else if (active === 'alliances') {
+    show('alliances', 'field', { title: 'ALLIANCE SELECTION', round: lastAnswerLine(state).replace(/\.$/, '').toUpperCase() }, event);
+    renderAlliances(byId('alliances'), state);
+  } else if (active === 'bracket') {
+    show('bracket', 'hall', { title: 'PLAYOFFS' }, event);
+    renderBracket(byId('bracket'), bracketBoard(state));
+  } else if (active === 'champion' && champion) {
+    show('champion', champion.side === 'red' ? 'rays-red' : 'rays-blue', null, event);
+    renderChampion(byId('champ'), champion, finalsLine(state));
+  } else if (active.startsWith('rank:')) {
+    const page = Number(active.slice('rank:'.length));
+    show('rankings', 'field', { title: 'RANKINGS' }, event);
+    renderRanks(byId('rank-board'), rankPages[page] ?? []);
+    setText(byId('rank-after'), afterMatch(state));
+    setText(byId('rank-page'), rankPages.length > 1 ? `PAGE ${page + 1} OF ${rankPages.length}` : '');
+  } else {
+    show('idle', 'calm', null, event);
+    const el = byId('idle');
+    const lines = [event || 'OpenArena', event ? (beforeFirstMatch(state) ? firstMatchWords(state, now, fieldId) : plan.standby.what) : [plan.standby.what, plan.standby.todo].filter(Boolean).join(' '), credit ? STARTUP_CREDIT : ''];
+    if (!same(el, lines)) el.replaceChildren(h('b', { 'data-long': (lines[0]?.length ?? 0) > 34 }, lines[0]), h('span', {}, lines[1]), ...(lines[2] ? [h('small', {}, lines[2])] : []));
   }
-
-  if (active === 'alliances') {
-    showPanel(panels, 'alliances');
-    setHead({ title: 'Alliance selection', note: selectionHead(state) });
-    const choosing = state.playoffs?.selection?.onClock?.alliance ?? null;
-    renderAllianceTable(/** @type {HTMLTableElement} */ (byId('alliance-table')), allianceRows(state), choosing);
-    const line = lastAnswerLine(state);
-    if (line) renderSaysWhy(byId('says'), { what: line, todo: '' });
-    setText(byId('record-line'), '');
-    setRows({ says: Boolean(line) });
-    return;
-  }
-
-  if (active === 'bracket') {
-    showPanel(panels, 'bracket');
-    setHead({ title: championLine(state).replace('.', '') || 'Playoff bracket', note: state.playoffs?.bracket?.label ?? '' });
-    renderBracket(byId('bracket-grid'), bracketColumns(state));
-    setFitText(byId('record-line'), championLine(state), LONG_LINE);
-    setRows({});
-    return;
-  }
-
-  const page = Number(active.slice('rank:'.length));
-  showPanel(panels, 'rankings');
-  setHead({ title: 'Rankings', of: ranks?.asOf ?? '', page: { at: page, of: rankPages.length }, note: rankPages.length > 1 ? `Page ${page + 1} of ${rankPages.length}` : '' });
-  renderRankBoard(byId('rank-board'), rankPages[page] ?? []);
-  const next = queueRows(state, ctx.now(), { fieldId, count: 3 });
-  if (next.length) renderTicker(byId('ticker'), next, (ms) => dayTime(ms, ctx.now()));
-  setFitText(byId('record-line'), ranks?.label ?? '', LONG_LINE);
-  setRows({ ticker: next.length > 0 });
 }
 
 /**
- * The rankings board: a head row, then a row per team with its rank cell
- * (accent-filled for the top 3) and an accent edge for the teams that just played.
- * @param {HTMLElement} el
- * @param {Array<{ rank: number, team: string, name: string, score: string, record: string, matchesCounted: number, top?: boolean, played?: boolean }>} rows
+ * The status card over the whole screen, with the next match under it.
+ * @param {StatusCard} card
+ * @param {import('./frame.js').LaterRow | null} next
+ * @param {string} part QUALIFICATION or PLAYOFFS.
+ * @param {string} event
+ * @param {number} now
  */
-function renderRankBoard(el, rows) {
-  const key = JSON.stringify(rows);
-  if (el.dataset.key === key) return;
-  el.dataset.key = key;
-  const head = h('div', { class: 'rank-row h' }, h('span', { class: 'c1' }, 'Rank'), h('span', {}, 'Team'), h('span', {}, 'Name'), h('span', { class: 's' }, 'Score'), h('span', { class: 'r' }, 'W-L-T'), h('span', { class: 'p' }, 'Played'));
-  el.replaceChildren(
-    head,
-    ...rows.map((r) =>
-      h(
-        'div',
-        { class: 'rank-row', 'data-played': Boolean(r.played) },
-        h('span', { class: 'rk', 'data-top': Boolean(r.top) }, String(r.rank)),
-        h('span', { class: 't' }, r.team),
-        h('span', { class: 'n' }, r.name),
-        h('span', { class: 's' }, r.score),
-        h('span', { class: 'r' }, r.record),
-        h('span', { class: 'p' }, String(r.matchesCounted)),
-      ),
-    ),
+function renderCard(card, next, part, event, now) {
+  show('card', 'field', { title: part }, event);
+  const c = cardFrame(card, now);
+  const el = byId('card');
+  if (!same(el, c)) {
+    const line = c.message ? h('p', { 'data-long': c.message.length > LONG_LINE }, c.message) : null;
+    el.replaceChildren(h('b', { 'data-long': c.kind.length > 9 }, icon('clock'), c.kind), ...(c.back ? [h('span', {}, c.back)] : []), ...(line ? [line] : []));
+  }
+  renderComing(byId('card-next'), next);
+}
+
+/** The status card as one gold line, beside a match or a result that keeps the screen. @param {HTMLElement} el @param {StatusCard | null} card @param {number} now */
+function renderNote(el, card, now) {
+  const c = card ? cardFrame(card, now) : null;
+  const words = c ? [c.kind, c.message, c.back].filter(Boolean).join('  \u00b7  ') : '';
+  setText(el, words);
+  el.toggleAttribute('data-long', words.length > LONG_LINE);
+}
+
+/**
+ * A match being played, checked, or stopped.
+ * @param {import('./frame.js').BoardFrame} f
+ * @param {StatusCard | null} card A status card raised meanwhile: the stands still see it.
+ * @param {string} event
+ * @param {number} now
+ */
+function renderBoard(f, card, event, now) {
+  const small = f.alarm !== '';
+  const link = f.alarm === 'link';
+  const playoff = f.sides.some((s) => s.alliance !== null);
+  if (OVER_VIDEO) {
+    show('strip', 'field', null, event);
+    // A match played again has a longer line: its short code, so the line ends before the clock.
+    const again = f.head.round.endsWith(AGAIN);
+    setText(byId('strip-title'), again ? f.code : f.head.title);
+    setText(byId('strip-round'), again ? AGAIN : f.head.round);
+    setText(byId('strip-tag'), f.head.tag?.word ?? '');
+    renderHalves(byId('strip-halves'), f.sides, { outWord: 'OUT', stale: link });
+    renderPlate(byId('strip-plate'), f.plate, { w: 400, h: 188, p: 26 });
+    renderBar(byId('strip-bar'), f.bar, link);
+    renderAlarm(byId('strip-alarm'), f.alarm);
+    return;
+  }
+  show('match', link ? 'off' : f.alarm === 'stop' ? 'stop' : 'field', f.head, event);
+  const big = byId('big');
+  big.toggleAttribute('data-small', small);
+  big.toggleAttribute('data-playoff', playoff);
+  renderHalves(byId('halves'), f.sides, { outWord: 'SITS OUT', stale: link });
+  renderPlate(byId('plate'), f.plate, small ? { w: 490, h: 300, p: 36 } : { w: 580, h: 370, p: 40 });
+  renderAlarm(byId('alarm'), f.alarm);
+  renderBar(byId('bar'), f.bar, link);
+  byId('note').toggleAttribute('data-high', small);
+  renderNote(byId('note'), card, now);
+}
+
+/** @param {import('./frame.js').NextFrame} f */
+function renderNext(f) {
+  const el = byId('next');
+  const order = leftToRight(f.sides);
+  if (!same(el, [order, f.code, f.when])) {
+    const plate = h('div', {});
+    renderPlate(plate, { clock: f.code, icon: 'clock', per: f.when, sec: '', dark: false, dead: false }, { w: 520, h: 330, p: 42, gap: 0.09, bare: true });
+    el.replaceChildren(
+      ...order.map((side, i) => {
+        const four = side.teams.length + (side.out ? 1 : 0) > 3;
+        return h(
+          'section',
+          { class: 'half', 'data-side': side.id, 'data-at': i ? 'right' : 'left', 'aria-label': side.word },
+          h('div', { class: 'hd' }, sideName(side)),
+          h(
+            'div',
+            { class: 'ts n', 'data-four': four },
+            ...side.teams.map((t, n) => h('div', { class: 't' }, side.hidden ? null : h('div', { class: 'pos', 'aria-label': `${side.word} ${n + 1}` }, String(n + 1)), teamNumber(t.number, t.card))),
+            side.out ? h('div', { class: 't o' }, h('small', {}, 'SITS OUT'), h('span', {}, side.out)) : null,
+          ),
+        );
+      }),
+      plate,
+    );
+  }
+  const later = byId('later');
+  later.classList.toggle('fs-hidden', f.later.length === 0);
+  if (same(later, [f.later, f.column, order.map((s) => s.id)])) return;
+  later.replaceChildren(
+    h('div', { class: 'r sides' }, h('span', {}), h('span', { class: 'st' }, f.column), ...order.map((s) => h('span', {}, s.word))),
+    ...f.later.map((r) => h('div', { class: 'r' }, h('span', { 'data-long': r.code.length > 4 }, r.code), h('span', { class: 'w', 'data-long': r.time.length > 5 }, r.time), ...leftToRight(r.sides).map(lineBar))),
   );
 }
 
-/**
- * @param {SurfaceContext} ctx
- * @param {import('../shared/model.js').MatchRecord} record
- * @param {SideLabel[]} labels
- */
-function renderMatch(ctx, record, labels) {
-  const { state } = ctx;
-  const f = matchFrame(state, record, { live: ctx.live, labels, timing: ctx.season.pack, nowMs: ctx.now(), stoppedAt: ctx.stopped[record.match.matchKey] });
-  showFrame('arena');
-  showPanel(panels, 'match');
-  setHead({ title: f.title, of: f.of, tag: f.tag, field: f.field });
+/** A slanted bar with one side of a later match. @param {{ id: string, alliance: number | null, teams: string[], from: string }} side */
+function lineBar(side) {
+  return h('div', { class: 's', 'data-side': side.id }, ...lineCells(side));
+}
 
-  const [a, b] = f.halves;
-  if (a) renderHalf(byId('half-a'), a.side, a.opts);
-  if (b) renderHalf(byId('half-b'), b.side, b.opts);
-  byId('stage').classList.toggle('final', f.final);
+/** The next match under a delay card. @param {HTMLElement} el @param {import('./frame.js').LaterRow | null} row */
+function renderComing(el, row) {
+  el.classList.toggle('fs-hidden', !row);
+  if (!row || same(el, row)) return;
+  el.replaceChildren(h('small', {}, 'NEXT'), h('b', { class: 'n' }, row.code), ...leftToRight(row.sides).map((s) => h('div', { class: 's', 'data-side': s.id }, h('span', { class: 'sw' }, s.word), ...lineCells(s))));
+}
 
-  const c = f.center;
-  const center = byId('center');
-  center.classList.toggle('stop', c.mode === 'stop');
-  const phase = byId('phase');
-  setMono(phase, c.mode === 'clock' || c.mode === 'review' ? c.phase : '', LONG_PHASE);
-  phase.classList.toggle('quiet', c.quiet);
-  setText(byId('center-label'), c.mode === 'final' ? c.label : '');
-  const big = byId('big-word');
-  if (c.mode === 'stop') {
-    if (big.dataset.key !== 'stop') {
-      big.dataset.key = 'stop';
-      big.replaceChildren(icon('x'), ARENA_WORDS.stop);
-    }
-  } else {
-    delete big.dataset.key;
-    setText(big, c.mode === 'final' ? c.headline : '');
-  }
-  const clock = byId('clock');
-  setText(clock, c.mode === 'final' ? '' : c.clock);
-  clock.classList.toggle('quiet', c.quiet);
-  setMono(byId('sub'), c.sub, LONG_SUB);
-  setText(byId('line'), c.line);
-  renderSteps(byId('steps'), c.steps ?? []);
-  const order = /** @type {[string, string]} */ ([a?.side.id ?? '', b?.side.id ?? '']);
-  if (document.documentElement.hasAttribute('data-reversed')) order.reverse();
-  renderBreakdown(byId('breakdown'), c.breakdown, order);
+/** The posted result: the two blocks, the band over a tie, and the score cards. @param {import('../shared/board-view.js').ResultView} v */
+function renderResult(v) {
+  const blocks = byId('blocks');
+  const order = leftToRight(v.sides);
+  if (same(blocks, [order, v.band, v.cards, v.rp])) return;
+  const tie = v.band !== null && !v.band.small;
+  blocks.dataset.band = v.band ? (v.band.small ? 'broke' : 'tie') : '';
+  blocks.replaceChildren(
+    ...(v.band ? [h('div', { class: 'band' }, h('b', {}, v.band.word), v.band.note ? h('span', {}, v.band.icon ? icon(v.band.icon) : null, h('bdi', {}, ...scoreText(v.band.note))) : null)] : []),
+    ...order.map((side, i) => {
+      const ranked = side.teams.some((t) => t.rank !== null);
+      const out = side.out ? outBox(side.out, 'SAT OUT') : null;
+      const cells = side.teams.map((t) =>
+        // A card from this match turns the whole place into a card, in words. A card from an earlier match stays a small mark.
+        h('div', { 'data-given': (t.given && t.card) || undefined }, t.given && t.card ? cardWord(t.card) : null, teamNumber(t.number, t.given ? null : t.card), ranked || (!side.dq && side.dqTeams.includes(t.number)) ? h('small', {}, ...(side.dqTeams.includes(t.number) ? ['0 RP'] : t.rank === null ? [] : [h('span', {}, `#${t.rank}`), t.move ? moveMark(t.move) : null])) : null),
+      );
+      const row = h('div', { class: 'tm n', 'data-ranked': ranked, 'data-tall': v.sides.some((s) => s.teams.some((t) => t.given)), 'data-out': Boolean(out) }, ...(i && out ? [out] : []), ...cells, ...(!i && out ? [out] : []));
+      const each = `repeat(${cells.length}, minmax(0, 1fr))`;
+      row.style.gridTemplateColumns = !out ? each : i ? `auto ${each}` : `${each} auto`;
+      return h(
+        'section',
+        { class: 'rb', 'data-side': side.id, 'data-at': i ? 'right' : 'left', 'data-won': side.won, 'data-dq': side.dq, 'aria-label': side.word },
+        side.dq ? h('div', { class: 'dqb' }, 'DISQUALIFIED') : null,
+        h('div', { class: 'hd' }, sideName(side), side.won && !tie ? h('span', { class: 'wt' }, side.verdict) : null),
+        h('div', { class: 'mid' }, h('span', { class: 'n pts', 'data-wide': String(side.score ?? '').length > 3 }, side.score === null ? '' : ink(side.score))),
+        row,
+        side.go ? h('div', { class: 'go' }, side.go.icon ? icon(side.go.icon) : null, h('span', {}, side.go.word), side.go.what ? h('b', {}, ...scoreText(side.go.what)) : null) : null,
+      );
+    }),
+  );
+  const why = byId('why');
+  // Red is always the first row of a card, also on a screen with the sides swapped, so the rows never change places.
+  const sides = v.sides.map((s) => s.id);
+  const box = (/** @type {string} */ id, /** @type {string | Node} */ value, off = false) => h('div', { class: 'nb', 'data-side': id, 'data-off': off }, value);
+  why.style.gridTemplateColumns = v.rp ? `repeat(${v.cards.length}, minmax(0, 1fr)) minmax(0, ${1 + v.rp.goals.length * 0.8}fr)` : '';
+  if (v.rp && v.cards.length === 4) why.style.gridTemplateColumns = 'repeat(4, calc(238 * var(--px))) minmax(0, 1fr)';
+  // Beside the ranking points the cards are narrow, so their headings are small.
+  const small = v.rp !== null && v.cards.length > 3;
+  why.dataset.cards = String(v.cards.length + (v.rp ? 1 : 0));
+  why.toggleAttribute('data-small', small);
+  blocks.toggleAttribute('data-alone', !v.cards.length && !v.rp);
+  why.replaceChildren(
+    ...v.cards.map((c) => h('div', { class: 'part' }, h('div', { class: 'l' }, c.icon ? icon(c.icon) : null, h('span', {}, ...(small ? twoLines(c.label) : [c.label]))), ...sides.map((id) => box(id, c.values[id] ?? '0')))),
+    ...(v.rp ? [rpPart(v.rp, sides, box)] : []),
+  );
+}
 
-  if (f.rail) renderRail(byId('rail'), f.rail);
+/** How many places a team moved up or down after this match. @param {number} move */
+function moveMark(move) {
+  return h('span', { class: 'mv', 'data-up': move > 0, 'aria-label': `${move > 0 ? 'up' : 'down'} ${Math.abs(move)}` }, icon('up'), String(Math.abs(move)));
+}
 
-  // A status card raised during a match takes the says-why row, so the stands still see it.
-  const card = state.alerts.statusCard;
-  if (card) {
-    const kind = STATUS_CARD_LABELS[card.kind] ?? 'Announcement';
-    renderSaysWhy(byId('says'), { what: card.message ? `${kind}: ${card.message}` : `${kind}.`, todo: returnLine(card, ctx.now(), wallClock), icon: 'bang' });
-  }
-  else renderSaysWhy(byId('says'), f.says);
-  setFitText(byId('record-line'), f.rec, LONG_LINE);
-  setRows({ rail: Boolean(f.rail), says: true });
+/** A heading too long for a narrow card, in two lines of its own words, so its icon stays beside them. @param {string} label @returns {Array<string | Node>} */
+function twoLines(label) {
+  const cuts = [...label.matchAll(/ /g)].map((m) => m.index).sort((a, b) => Math.abs(a - label.length / 2) - Math.abs(b - label.length / 2));
+  return label.length < 12 || cuts[0] === undefined ? [label] : [label.slice(0, cuts[0]), h('br', {}), label.slice(cuts[0] + 1)];
 }
 
 /**
- * Standby with nothing to rotate: the event, the time now, the first match
- * card before play begins, and the says-why line. Name-only in the foot.
- * @param {SurfaceContext} ctx
- * @param {SideLabel[]} labels
- * @param {{ what: string, todo: string }} standby
+ * The ranking points: what the match gave, a bar toward each bonus, and the total.
+ * @param {import('../shared/board-view.js').RpCard} rp
+ * @param {string[]} sides
+ * @param {(id: string, value: string | Node, off?: boolean) => HTMLElement} box
  */
-function renderStandby(ctx, labels, standby) {
-  const f = standbyFrame(ctx.state, ctx.now(), { fieldId: ctx.params.get('field'), labels, game: ctx.season.pack?.gameName ?? '', standby });
-  showFrame('idle');
-  setText(byId('idle-field'), f.field);
-  setFitText(byId('idle-event'), f.event, LONG_LINE);
-  setText(byId('idle-game'), f.game);
-  setText(byId('idle-wall'), clockTime(ctx.now()));
-  const first = byId('first');
-  first.classList.toggle('fs-hidden', !f.first);
-  if (f.first) {
-    setText(byId('first-word'), ARENA_WORDS.firstMatch);
-    setText(byId('first-title'), f.first.title);
-    setText(byId('first-starts'), !f.first.time ? '' : f.first.label === LATE ? ARENA_WORDS.scheduledFor : ARENA_WORDS.startsAt);
-    setText(byId('first-time'), f.first.time);
-    setText(byId('first-label'), withDay(f.first.label, f.first.day));
-    const sides = byId('first-sides');
-    const key = JSON.stringify(f.first.sides);
-    if (sides.dataset.key !== key) {
-      sides.dataset.key = key;
-      sides.replaceChildren(...f.first.sides.map((s) => h('span', { class: 'first-side', 'data-side': s.id }, h('em', {}, s.label), s.teams.join(' '))));
-    }
+function rpPart(rp, sides, box) {
+  const el = h('div', { class: 'part rp' }, h('div', { class: 'h' }, rp.first), ...rp.goals.map((g) => h('div', { class: 'h', 'data-goal': true, 'data-long': g.label.length > 9 }, `${g.need} ${g.label}`)), h('div', { class: 'h' }, 'RP'));
+  // Without goals the two end columns share the card: repeat(0, ...) is not valid CSS.
+  el.style.gridTemplateColumns = rp.goals.length ? `${GOAL_ENDS} repeat(${rp.goals.length}, minmax(0, 1fr)) ${GOAL_ENDS}` : 'repeat(2, minmax(0, 1fr))';
+  for (const id of sides) {
+    const s = rp.sides[id];
+    if (!s) continue;
+    const bars = s.bars.map((b) => {
+      const fill = h('i', {});
+      fill.style.width = `${(b.part * 100).toFixed(1)}%`;
+      return h('div', { class: 'pg', 'data-side': id, 'data-got': b.got }, h('div', { class: 'have' }, String(b.have), b.got ? icon('check') : null), h('div', { class: 'meter' }, fill));
+    });
+    el.append(box(id, icon(s.first ? 'check' : 'dash'), !s.first), ...bars, box(id, String(s.total)));
   }
-  renderSaysWhy(byId('idle-says'), f.says);
+  return el;
+}
+/** The width of the first and the last column of the ranking point card. */
+const GOAL_ENDS = 'calc(80 * var(--px))';
+
+/** @param {HTMLElement} el @param {NonNullable<import('../shared/bracket-view.js').BracketBoard['champion']>} champion @param {ReturnType<typeof finalsLine>} finals */
+function renderChampion(el, champion, finals) {
+  if (same(el, [champion, finals])) return;
+  el.replaceChildren(
+    h('div', { class: 'cup' }, icon('cup')),
+    h('h1', {}, 'CHAMPIONS'),
+    h('div', { class: 'who n', 'data-count': String(champion.teams.length) }, h('div', { class: 'a' }, h('small', { class: 'lab' }, 'ALLIANCE'), ink(champion.alliance)), ...champion.teams.map((t) => h('span', { class: 't' }, t))),
+    ...(finals ? [h('div', { class: 'sub' }, h('span', {}, finals.word), h('b', {}, ...scoreText(finals.score)))] : []),
+  );
+}
+
+/** @param {HTMLElement} el @param {Array<{ rank: number, team: string, score: string, record: string }>} rows */
+function renderRanks(el, rows) {
+  if (same(el, rows)) return;
+  el.replaceChildren(
+    h('div', { class: 'rank-row h' }, ...['RANK', 'TEAM', 'RP', 'W-L-T'].map((t) => h('span', {}, t))),
+    ...rows.map((r) => h('div', { class: 'rank-row' }, h('span', { class: 'rk' }, String(r.rank)), h('span', {}, r.team), h('span', {}, r.score), h('span', {}, r.record))),
+  );
+}
+
+/** The alliances: the captain and each pick, and gold for the alliance that is choosing. @param {HTMLElement} el @param {import('../shared/model.js').PublicState} state */
+function renderAlliances(el, state) {
+  const view = allianceRows(state);
+  const choosing = state.playoffs?.selection?.onClock?.alliance ?? null;
+  if (same(el, [view, choosing])) return;
+  el.style.setProperty('--picks', String(view.columns.length));
+  el.style.setProperty('--rows', String(Math.max(4, view.rows.length)));
+  el.replaceChildren(
+    h('div', { class: 'r hd' }, h('div', {}), ...view.columns.map((c) => h('div', {}, c.toUpperCase()))),
+    ...view.rows.map((r) => {
+      const open = r.alliance === choosing ? r.cells.findIndex((c) => !c.number) : -1;
+      return h('div', { class: 'r', 'data-now': r.alliance === choosing }, h('div', { class: 'a' }, String(r.alliance)), ...r.cells.map((c, i) => h('div', { class: c.number ? 't' : 'e', 'data-pick': i === open }, c.number || (i === open ? 'PICKING' : ''))));
+    }),
+  );
 }
 
 startSurface({

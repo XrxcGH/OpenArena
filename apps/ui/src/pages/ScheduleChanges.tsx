@@ -73,7 +73,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
   const severalDays = onSeveralDays(records.map((r) => r.match), timeZone);
   const single = kind === 'swap' || kind === 'noShow' || kind === 'clearNoShow';
   const targets = scheduleEditTargets(records, kind);
-  const match = single ? (targets.find((r) => r.match.matchKey === matchPick) ?? targets[0]) : undefined;
+  const match = single ? targets.find((r) => r.match.matchKey === matchPick) ?? (matchPick ? undefined : targets[0]) : undefined;
   const inMatch = match ? match.match.sides.flatMap((s) => s.teams) : [];
   const noShowsIn = match ? match.match.sides.flatMap((s) => (s.noShows ?? []).map((n) => n.team)) : [];
   const published = new Set(records.flatMap((r) => r.match.sides.flatMap((s) => s.teams)));
@@ -89,10 +89,12 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
             : kind === 'putBack'
               ? teamsToPutBack(records, state.teams.order, state.schedule.edits)
               : [...state.teams.order.filter((t) => !published.has(t)), ...state.teams.order.filter((t) => published.has(t))];
-  const team = teamChoices.includes(teamPick) ? teamPick : (teamChoices[0] ?? '');
+  // A pick that another desk made impossible is picked again by the person, never by the page.
+  const team = teamChoices.includes(teamPick) ? teamPick : teamPick ? '' : (teamChoices[0] ?? '');
   const replacementChoices = state.teams.order.filter((t) => (kind === 'swap' ? !inMatch.includes(t) : t !== team));
   const takesReplacement = kind === 'swap' || kind === 'withdraw';
-  const pickedReplacement = replacementChoices.includes(replacement) ? replacement : kind === 'swap' ? (replacementChoices[0] ?? '') : '';
+  const pickedReplacement = replacementChoices.includes(replacement) ? replacement : kind === 'swap' && !replacement ? (replacementChoices[0] ?? '') : '';
+  const lostReplacement = replacement !== '' && pickedReplacement === '';
   const offersSurrogate = kind === 'swap' || (kind === 'withdraw' && pickedReplacement !== '');
 
   const body = {
@@ -108,15 +110,28 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
   const bodyKey = JSON.stringify({ ...body, reason: '' });
   const needsPreview = !single;
   const previewOk = preview.reply?.ok === true && previewed === bodyKey;
-  const ready = team !== '' && (!single || match !== undefined) && reason.trim().length >= 3;
+  const ready = team !== '' && (!single || match !== undefined) && !lostReplacement && reason.trim().length >= 3;
+  /** What the page picked first stays picked from here on. */
+  const pin = () => {
+    if (match) setMatchPick(match.match.matchKey);
+    if (team) setTeamPick(team);
+    if (pickedReplacement) setReplacement(pickedReplacement);
+  };
+  const unpin = () => {
+    setMatchPick('');
+    setTeamPick('');
+    setReplacement('');
+  };
 
   const runPreview = async () => {
+    pin();
     setPreviewed(bodyKey);
     await preview.run('/api/schedule/edit', { ...body, dryRun: true });
   };
   const runApply = async () => {
-    const r = await apply.run('/api/schedule/edit', body);
+    const r = await apply.run('/api/schedule/edit', { ...body, ...(needsPreview ? { seen: (preview.reply?.result as { seen?: number } | undefined)?.seen } : {}) });
     if (r.ok) {
+      unpin();
       setReason('');
       setPreviewed(null);
       preview.clear();
@@ -124,6 +139,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
   };
   const pickKind = (k: ScheduleEditKind) => {
     setKind(k);
+    unpin();
     setPreviewed(null);
     preview.clear();
     apply.clear();
@@ -144,8 +160,11 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
         </Labeled>
         {single ? (
           <Labeled label="Match">
-            <select className="select" value={match?.match.matchKey ?? ''} onChange={(e) => setMatchPick(e.target.value)}>
-              {targets.length === 0 ? <option value="">No match can take this change</option> : null}
+            <select className="select" value={match?.match.matchKey ?? ''} onChange={(e) => {
+                unpin();
+                setMatchPick(e.target.value);
+              }}>
+              {targets.length === 0 ? <option value="">No match can take this change</option> : !match ? <option value="">Changed meanwhile. Pick again</option> : null}
               {targets.map((r) => (
                 <option key={r.match.matchKey} value={r.match.matchKey}>
                   {`${matchName(r.match)}, ${timeOf(r.match.scheduledStart, timeZone, severalDays)}`}
@@ -154,9 +173,9 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
             </select>
           </Labeled>
         ) : null}
-        <Labeled label="Team">
+        <Labeled label="Team" wide>
           <select className="select" value={team} onChange={(e) => setTeamPick(e.target.value)}>
-            {teamChoices.length === 0 ? <option value="">{kind === 'putBack' ? 'No team is withdrawn' : 'No team'}</option> : null}
+            {teamChoices.length === 0 ? <option value="">{kind === 'putBack' ? 'No team is withdrawn' : 'No team'}</option> : !team ? <option value="">Changed meanwhile. Pick again</option> : null}
             {teamChoices.map((t) => (
               <option key={t} value={t}>
                 {teamOption(state, t)}
@@ -165,9 +184,9 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
           </select>
         </Labeled>
         {takesReplacement ? (
-          <Labeled label={kind === 'swap' ? 'Plays in its place' : 'Replacement'}>
+          <Labeled label={kind === 'swap' ? 'Plays in its place' : 'Replacement'} wide>
             <select className="select" value={pickedReplacement} onChange={(e) => setReplacement(e.target.value)}>
-              {kind === 'withdraw' ? <option value="">No replacement</option> : null}
+              {lostReplacement ? <option value="">Changed meanwhile. Pick again</option> : kind === 'withdraw' ? <option value="">No replacement</option> : null}
               {replacementChoices.map((t) => (
                 <option key={t} value={t}>
                   {teamOption(state, t)}
@@ -184,8 +203,11 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
             </select>
           </Labeled>
         ) : null}
-        <Labeled label="Reason (at least 3 characters)">
-          <input className="input" required value={reason} onChange={(e) => setReason(e.target.value)} />
+        <Labeled label="Reason (at least 3 characters)" wide>
+          <input className="input" required value={reason} onChange={(e) => {
+            pin();
+            setReason(e.target.value);
+          }} />
         </Labeled>
       </div>
       <p className="aio-muted">{KIND_HINTS[kind]}</p>
@@ -195,7 +217,7 @@ function ChangeForm({ state }: { state: OpenArenaState }) {
           Plays as a surrogate, so it does not count toward its ranking
         </label>
       ) : null}
-      <div className="actions end">
+      <div className="actions end sc-apply">
         {needsPreview ? (
           <button type="button" className="btn" disabled={preview.busy || team === ''} onClick={() => void runPreview()}>
             Preview

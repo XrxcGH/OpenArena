@@ -4,37 +4,41 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>OpenArena Field Timer</title>
+    <script src="/s/shared/load-again.js"></script>
     <link rel="icon" href="/s/shared/brand/openarena-icon.svg" type="image/svg+xml" />
     <link rel="icon" href="/s/shared/brand/openarena-icon.png" type="image/png" sizes="512x512" />
     <link rel="stylesheet" href="/s/shared/brand/fonts.css" />
     <link rel="stylesheet" href="/s/shared/brand/theme.css" />
+    <link rel="stylesheet" href="/s/shared/brand/board.css" />
     <link rel="stylesheet" href="/s/shared/surface.css" />
+    <link rel="stylesheet" href="/s/shared/board.css" />
     <link rel="stylesheet" href="/s/timer/timer.css" />
     <script src="/s/shared/theme-boot.js"></script>
   </head>
-  <body data-glow>
+  <body>
     <div id="emergency" class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
     <div id="standby" class="fs-standby"><h1>Connecting to OpenArena.</h1></div>
-    <div id="lost-top" class="lostband top fs-hidden"></div>
-    <div id="lost-bot" class="lostband bot fs-hidden"></div>
-    <main id="plate" class="arena timer fs-hidden" data-state="waiting">
-      <div class="timer-top">
-        <div class="timer-title"><div id="field" class="lbl"></div><div id="match" class="timer-match"></div></div>
+    <main id="plate" class="arena brd timer fs-hidden" data-state="waiting">
+      <div class="art"></div>
+      <header id="head" class="hb">
+        <div><span id="title"></span><span id="round" class="rd"></span><span id="tag" class="tag"></span></div>
+        <div><span id="event" class="ev"></span><span id="mark"></span><span id="starts" class="wall"></span></div>
+      </header>
+      <div class="stage">
+        <div id="station" class="own fs-hidden"></div>
+        <div id="per" class="tper"></div>
+        <div id="clock" class="tclk n"></div>
+        <div id="goal" class="act fs-hidden" aria-live="polite"></div>
+        <div id="alarm" aria-live="assertive"></div>
+      </div>
+      <footer class="fb">
+        <div id="bar"></div>
         <div class="timer-sounds">
-          <button id="sound" type="button" class="timer-sound" aria-pressed="false">Turn on sound</button>
           <button id="sound-test" type="button" class="timer-sound fs-hidden">Test sound</button>
+          <button id="sound" type="button" class="timer-sound" aria-pressed="false">Turn on sound</button>
         </div>
-        <div id="station" class="station fs-hidden"></div>
-      </div>
+      </footer>
       <button id="sound-prompt" type="button" class="timer-prompt fs-hidden">Sound is off. Tap to turn it on.</button>
-      <div id="mid" class="timer-mid">
-        <span id="word" class="timer-word"></span>
-        <span id="clock" class="timer-clock"></span>
-        <span id="clock-label" class="lbl timer-clock-label"></span>
-        <div id="next" class="timer-next fs-hidden"></div>
-      </div>
-      <p id="sub" class="timer-sub" aria-live="polite"></p>
-      <div id="rail" class="rail"></div>
     </main>
     <div id="reconnect" class="fs-reconnect fs-hidden" role="status"></div>
     <script type="module" src="/s/timer/timer.js"></script>

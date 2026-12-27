@@ -39,6 +39,8 @@ export interface ScorerStationDefinition {
   label: string;
   /** Side id this station scores, or `field` for shared field elements. */
   side: string;
+  /** At an event with a crew: every side it scores, and `field`. It wins over `side`. */
+  sides?: string[];
   /** Scoring field ids this station enters; empty means every field for its side. */
   fields: string[];
 }

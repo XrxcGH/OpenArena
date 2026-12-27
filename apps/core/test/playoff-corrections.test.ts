@@ -14,6 +14,7 @@ import { startCore, type RunningCore } from '../src/core.js';
 import { DEMO_EVENT_KEY, runDemo } from '../src/demo.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
+import { everyoneHere } from './roll-call.js';
 
 const CODE = 'pc-admin-k7q';
 const REASON = 'The scores were swapped.';
@@ -84,7 +85,7 @@ function sound(): void {
     expect(teams(k), k).toEqual(lineups(k));
   }
   expect(playoffWrites(state())).toEqual([]);
-  expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(state()));
+  expect(stateDigestInput(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()))).toBe(stateDigestInput(state()));
 }
 
 /** The demo event with every qualification played and a bracket of this many alliances. */
@@ -92,6 +93,7 @@ async function open(allianceCount: number, name?: string): Promise<void> {
   core = await start(name);
   await runDemo(core, { adminCode: CODE, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: 'America/Los_Angeles', seed: 'playoffs' });
   await signIn();
+  await everyoneHere(desk, state);
   ok(await desk.post('/api/playoffs/selection/start', { allianceCount }));
   for (let i = 0; i < allianceCount; i += 1) {
     const view = selectionView(state().playoffs)!;
@@ -215,7 +217,7 @@ describe('a correction that changes who won a playoff match', () => {
     await core.close();
     core = await start();
     await signIn();
-    expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(state()));
+    expect(stateDigestInput(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()))).toBe(stateDigestInput(state()));
     expect(JSON.parse(stateDigestInput(state())).playoffs).toEqual(JSON.parse(digest).playoffs);
     ok(await correct('sf1m1', gears(6, 2)));
     expect(alliances('sf4m1')).toEqual([1, 3]);
@@ -223,15 +225,15 @@ describe('a correction that changes who won a playoff match', () => {
   });
 
   it('brings the bracket up to date when a write after the corrected score failed', async () => {
-    const real = core.log.append.bind(core.log);
+    const real = core.log.queue.bind(core.log);
     let n = 0;
-    core.log.append = ((input: Parameters<typeof real>[0]) => {
+    core.log.queue = ((input: Parameters<typeof real>[0]) => {
       n += 1;
       if (n === 2) throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
       return real(input);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     const cut = await correct('sf1m1', gears(2, 6));
-    core.log.append = real as typeof core.log.append;
+    core.log.queue = real as typeof core.log.queue;
     ok(cut);
     expect(cut.body.says).toContain('The bracket did not update');
     expect(alliances('sf4m1')).toEqual([1, 3]);
@@ -358,6 +360,24 @@ describe('a best of three finals', () => {
     // One that stays on the schedule reads as before.
     ok(await desk.post('/api/match/load', { matchKey: 'f2m1' }));
     expect((await desk.post('/api/match/unload', { matchKey: 'f2m1' })).body.says).toBe('Final 2 is unloaded and back in the schedule.');
+    sound();
+  }, 60_000);
+
+  it('never starts Final 2 while Final 1 waits for its replay, and takes it off after a replay is set', async () => {
+    // Final 1 (its replay) is won by now. A correction to a tie opens it again while Final 2 is on the field.
+    ok(await desk.post('/api/match/load', { matchKey: 'f2m1' }));
+    ok(await correct('f1m2', gears(6, 6)));
+    for (const [stationId, t] of tablets) await t.post('/api/score/presence', { stationId });
+    const start = await desk.post('/api/match/start', { matchKey: 'f2m1' });
+    expect(start.status, JSON.stringify(start.body)).toBe(409);
+    expect(start.body.says).toBe('Final 2 cannot start: the matches before it are not all decided. Unload it, and play those first.');
+    // Stopped before it started, and set for a replay: the same as an unload.
+    ok(await ref.post('/api/match/abort', { matchKey: 'f2m1' }));
+    const r = await ref.post('/api/match/replay', { matchKey: 'f2m1' });
+    ok(r);
+    expect(r.body.says).toContain('Final 2 is off the schedule until the matches before it are decided.');
+    expect(state().matches.byKey.f2m1).toBeUndefined();
+    expect(playoffWrites(state())).toEqual([]);
     sound();
   }, 60_000);
 });

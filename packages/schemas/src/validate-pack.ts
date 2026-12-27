@@ -40,6 +40,7 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
   checkClockAxis(add, p.clockAxis, periods);
   checkSounds(add, p, periods);
   checkStations(add, p, context);
+  checkGoalShifts(add, p, periods.ids);
   if (!isObject(p.scoringSchema)) add('scoringSchema', 'scoringSchema is required.');
   else {
     const aggregateIds = checkScoring(add, p.scoringSchema, periods.ids, context.sideIds);
@@ -112,6 +113,24 @@ function checkPeriods(add: Add, p: Record<string, unknown>): Periods {
   });
   if (periods.length === 0) add('periods', 'A pack needs at least one period.');
   return { ids, lengths, count: periods.length, matchLength };
+}
+
+function checkGoalShifts(add: Add, p: Record<string, unknown>, periodIds: Set<string>): void {
+  const g = p.goalShifts;
+  if (g === undefined) return;
+  if (!isObject(g)) return add('goalShifts', 'goalShifts must be an object when present.');
+  str(add, g, 'goal', 'goalShifts.');
+  num(add, g, 'graceSec', 'goalShifts.', 0);
+  const ids = arr(add, g, 'periods', 'goalShifts.');
+  if (ids.length === 0) add('goalShifts.periods', 'goalShifts needs at least one period.');
+  ids.forEach((id, i) => {
+    if (typeof id !== 'string' || !periodIds.has(id)) add(`goalShifts.periods[${i}]`, `"${String(id)}" is not a period in this pack.`);
+  });
+  if (g.inactiveFirst !== 'most' && g.inactiveFirst !== 'fewest') add('goalShifts.inactiveFirst', 'inactiveFirst must be most or fewest.');
+  if (g.onTie !== 'fieldPicks') add('goalShifts.onTie', 'onTie must be fieldPicks.');
+  if (g.countField === undefined) return;
+  const fields = isObject(p.scoringSchema) && Array.isArray(p.scoringSchema.fields) ? p.scoringSchema.fields : [];
+  if (!fields.some((f) => isObject(f) && f.id === g.countField && f.scope === 'side' && f.kind === 'count')) add('goalShifts.countField', `"${String(g.countField)}" is not a count for each side in this pack.`);
 }
 
 function checkClockAxis(add: Add, clockAxis: unknown, periods: Periods): void {
@@ -350,6 +369,13 @@ function checkAlliances(add: Add, a: unknown, playoffFormats: unknown): void {
   }
   for (const key of ['captainPromotion', 'declinedCannotBePicked', 'backups']) bool(add, a, key, 'alliances.');
   if (a.incompleteAlliances !== undefined && typeof a.incompleteAlliances !== 'boolean') add('alliances.incompleteAlliances', 'incompleteAlliances must be true or false when present.');
+  if (a.selection !== undefined) {
+    const s = a.selection;
+    const seconds = (n: unknown): boolean => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+    if (!isObject(s) || !Array.isArray(s.pickSec) || s.pickSec.length === 0 || ![...s.pickSec, s.breakBeforeSec, s.breakSec].every(seconds) || typeof s.skippedCaptains !== 'boolean' || typeof s.captainInMiddle !== 'boolean') {
+      add('alliances.selection', 'selection needs pickSec, breakBeforeSec, and breakSec in whole seconds, and skippedCaptains and captainInMiddle as true or false.');
+    }
+  }
   let lastMax = 0;
   arr(add, a, 'allianceCountByTeams', 'alliances.').forEach((row, i) => {
     const path = `alliances.allianceCountByTeams[${i}]`;

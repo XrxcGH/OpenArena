@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useDesk } from '../desk.js';
-import { UnconfirmedStop } from './EventDialogs.js';
-import { restartForSwitch, switchEvent } from './eventsApi.js';
+import { BeforeRestart, waitsForPerson } from './EventDialogs.js';
+import { restartForSwitch, switchEvent, type SwitchDone } from './eventsApi.js';
 
 /**
  * The wizard's way back to the Events home. The setup so far stays, and the
@@ -10,7 +10,7 @@ import { restartForSwitch, switchEvent } from './eventsApi.js';
 export function BackToEvents() {
   const { toast } = useDesk();
   const [busy, setBusy] = useState(false);
-  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [done, setDone] = useState<SwitchDone | null>(null);
   const back = async () => {
     setBusy(true);
     const r = await switchEvent('close');
@@ -18,15 +18,15 @@ export function BackToEvents() {
       setBusy(false);
       return toast(r.says, 'err');
     }
-    if (r.robotStop === 'unconfirmed') return setUnconfirmed(true);
+    if (waitsForPerson(r)) return setDone(r);
     if (!(await restartForSwitch())) setBusy(false);
   };
   return (
     <div className="toolbar">
-      <button type="button" className="btn ghost" disabled={busy} onClick={() => void back()}>
+      <button type="button" className="btn" disabled={busy} onClick={() => void back()}>
         Back to events
       </button>
-      {unconfirmed ? <UnconfirmedStop onContinue={() => void restartForSwitch()} /> : null}
+      {done ? <BeforeRestart done={done} onContinue={() => void restartForSwitch()} /> : null}
     </div>
   );
 }

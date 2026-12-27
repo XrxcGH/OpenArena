@@ -7,6 +7,7 @@
  */
 
 import {
+  type SubmitState,
   EMERGENCY_LABELS,
   PLAYOFF_SAYS,
   STATUS_CARD_LABELS,
@@ -34,7 +35,8 @@ import {
   type StatusCardKind,
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
-import { stampOf } from '../../lib/time.js';
+import { startMs } from '../../lib/coreClock.js';
+import { timeOf } from '../../lib/time.js';
 
 /** A tablet as the console sees it. */
 export interface TabletSeen {
@@ -88,12 +90,13 @@ export function tabletLine(t: TabletSeen): { tone: 'ok' | 'warn' | 'off'; text: 
 /**
  * The heading while a match waits for its result: how many scorer stations
  * sent final, then that the head referee may commit. A station marked lost
- * counts as in. The match state word stays in the log; this is what the desk reads.
+ * counts as in. With a crew the head referee sends the score, and the desk posts it. The match state word stays in the log; this is what the desk reads.
  */
-export function reviewHeading(review: { sentFinal: readonly string[]; stations: number; lost?: readonly string[]; blockers?: readonly string[] }): string {
+export function reviewHeading(review: { sentFinal: readonly string[]; stations: number; lost?: readonly string[]; blockers?: readonly string[]; crew?: SubmitState }): string {
   const lost = review.lost ?? [];
   const inCount = new Set([...review.sentFinal, ...lost]).size;
   // With no scorer stations there is nothing to wait for.
+  if (inCount >= review.stations && review.crew) return review.crew === 'submitted' ? 'Ready for the desk to post' : 'Ready for the head referee to send';
   if (inCount >= review.stations) return (review.blockers ?? []).length > 0 ? 'Ready for the head referee' : 'Ready for the head referee to commit';
   return `${review.sentFinal.length} of ${review.stations} stations sent final`;
 }
@@ -105,7 +108,7 @@ export function endEarlyWords(name: string): { title: string; body: string } {
 
 /** Whether the head referee checked the fouls, for the desk. The review state never says it: it only means the scorers are done. */
 export function foulsLine(checked: { at: string } | null | undefined, timeZone?: string): string {
-  return checked ? `Fouls checked at ${stampOf(checked.at, timeZone)}.` : 'The head referee has not checked the fouls yet.';
+  return checked ? `Fouls checked at ${timeOf(checked.at, timeZone)}.` : 'The head referee has not checked the fouls yet.';
 }
 
 /** Who committed a score, from the role in the log. A correction replaces it, and only an Official corrects. */
@@ -205,14 +208,14 @@ export function commitWords(name: string, v: ResultFacts, sides: ReadonlyArray<{
   }
   const ranked = sides.map((s) => ({ id: s.id, n: v.totals[s.id] ?? 0 })).sort((a, b) => b.n - a.n);
   const [a, b] = ranked;
-  const lead = a && b ? (a.n === b.n ? ' Level.' : ` ${side(a.id)} leads by ${a.n - b.n}.`) : '';
+  const lead = a && b ? (a.n === b.n ? ' Tied.' : ` ${side(a.id)} leads by ${a.n - b.n}.`) : '';
   const checked = Boolean(v.foulsChecked);
   return {
     title: `Commit ${name}?`,
     scores: `${sides.map((s) => `${side(s.id)} ${v.totals[s.id] ?? 0}`).join(', ')}.${lead}`,
     lines,
     ask: checked ? null : `${message('aio.foulsNotChecked').what} ${message('aio.foulsNotChecked').todo}`,
-    yes: checked ? 'Commit result' : 'Commit anyway',
+    yes: checked ? 'Yes, commit it' : 'Commit anyway',
   };
 }
 
@@ -258,7 +261,7 @@ export function miniRail(pack: Pick<SeasonPack, 'periods' | 'clockAxis'> | null,
   const skips = new Set(pack.clockAxis.skipsPeriods ?? []);
   const periods = [...pack.periods].sort((a, b) => a.startSec - b.startSec);
   const length = periods.reduce((max, p) => Math.max(max, p.endSec), 0);
-  const started = record?.startedAt ? Date.parse(record.startedAt) : Number.NaN;
+  const started = record?.startedAt ? startMs(record.startedAt) : Number.NaN;
   const state = record?.state ?? 'scheduled';
   let t: number | null = null;
   if (state === 'running' && Number.isFinite(started)) t = Math.max(0, (nowMs - started) / 1000);
@@ -285,7 +288,7 @@ export function consoleClock(pack: Pick<SeasonPack, 'periods' | 'clockAxis'> | n
   if (!pack || !record) return null;
   if (record.state === 'loaded' || record.state === 'replayPending') return { word: 'Ready', time: formatClock(readClock(pack, 0).displaySec) };
   if (record.state === 'running' && record.startedAt) {
-    const c = readClock(pack, nowMs - Date.parse(record.startedAt));
+    const c = readClock(pack, nowMs - startMs(record.startedAt));
     return { word: c.period?.label ?? (c.ended ? 'Match over' : ''), time: formatClock(c.displaySec) };
   }
   return null;
@@ -352,6 +355,8 @@ export interface FieldNow {
   held?: Pick<MatchRecord, 'match'> | null;
   /** What the audience display shows with no match on the field and none next (idleWords). */
   idle?: string;
+  /** The bracket has its champion and nothing is left to play, as the timer says (surfaces/shared/model.js allPlayed). */
+  allPlayed?: boolean;
 }
 
 /** How long the audience display holds a posted final score (surfaces/shared/model.js RESULT_HOLD_SEC). */
@@ -403,7 +408,7 @@ const cardWords = (kind: StatusCardKind) => `${STATUS_CARD_LABELS[kind]} card`;
 
 function timerWords(f: FieldNow): string {
   const r = f.record;
-  if (!r) return 'Waiting for the next match';
+  if (!r) return f.allPlayed && !f.next ? message('surface.allPlayed').what.replace('.', '') : 'Waiting for the next match';
   if (r.state === 'running') return f.clock || 'Running';
   if (r.state === 'loaded' || r.state === 'replayPending') return `${matchShort(r.match)}, ready`;
   if (r.state === 'aborted') return 'Stopped';
@@ -496,14 +501,16 @@ function paceOf(records: Timed[]): number | null {
  * show it (surfaces/shared/model.js upcomingWithTimes, held equal by a test):
  * an estimate from the pace of play once there is one, never earlier than now
  * or the published time; else the published time, or now for a playoff match
- * past its time, because OpenArena made that time itself. The playoff matches
- * after it follow as far apart as they were planned. Null when the match is not upcoming.
+ * past its time, because OpenArena made that time itself. A playoff match has no pace: its plan holds the breaks. The playoff matches
+ * after it follow as far apart as they were planned. A status `card` with a return time moves them all: none starts
+ * before play goes on. Null when the match is not upcoming.
  */
 export function upcomingStart(
   matches: { order: readonly string[]; byKey: Readonly<Record<string, Pick<MatchRecord, 'state' | 'startedAt' | 'match'>>> },
   nowMs: number,
   fieldId: string | null,
   matchKey: string,
+  card: { returnAt: string | null } | null = null,
 ): { atMs: number | null; kind: 'estimate' | 'scheduled' } | null {
   const onField = (r: Pick<MatchRecord, 'match'>) => !fieldId || r.match.fieldId === fieldId;
   const upcoming = matches.order
@@ -518,19 +525,20 @@ export function upcomingStart(
   const isBracket = (r: Timed) => (r.match.level === 'playoff' || r.match.level === 'final') && Number.isFinite(Date.parse(r.match.scheduledStart));
   const here = Object.values(matches.byKey).filter(onField);
   const pace = paceOf(here);
-  const playoffPace = paceOf(here.filter(isBracket));
   /** The playoff match listed before. */
   let before: { scheduled: number; atMs: number; fieldId: string } | null = null;
   let prev = starts.length ? starts[starts.length - 1]! : null;
+  const list: Array<{ matchKey: string; atMs: number | null; kind: 'estimate' | 'scheduled' }> = [];
   for (const record of upcoming) {
     const scheduled = Date.parse(record.match.scheduledStart);
     let out: { atMs: number | null; kind: 'estimate' | 'scheduled' };
     const bracket = isBracket(record);
-    const cycle = bracket ? playoffPace : pace;
+    // The plan has the breaks in it already, so a pace would count them again.
+    const cycle = bracket ? null : pace;
     let least = bracket && nowMs - scheduled >= 60_000 ? nowMs : scheduled;
     if (bracket) {
       if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
-      before = { scheduled, atMs: cycle === null || prev === null ? least : Math.max(prev + cycle * 1000, nowMs, least), fieldId: record.match.fieldId };
+      before = { scheduled, atMs: least, fieldId: record.match.fieldId };
     }
     if ((cycle === null || prev === null) && bracket && least > scheduled) out = { atMs: least, kind: 'estimate' };
     else if (cycle === null || prev === null) out = { atMs: Number.isFinite(scheduled) ? scheduled : null, kind: 'scheduled' };
@@ -540,7 +548,19 @@ export function upcomingStart(
       prev = at;
       out = { atMs: at, kind: 'estimate' };
     }
-    if (record.match.matchKey === matchKey) return out;
+    list.push({ matchKey: record.match.matchKey, ...out });
   }
-  return null;
+  const at = list.findIndex((u) => u.matchKey === matchKey);
+  if (at < 0) return null;
+  const { atMs, kind } = list[at]!;
+  const back = Date.parse(card?.returnAt ?? '');
+  if (!(back > nowMs)) return { atMs, kind };
+  // The first waits for the return, and the ones after it stay as far apart as they were.
+  let least = back;
+  for (let i = 0; i < at; i += 1) {
+    const own = list[i]!.atMs;
+    if (own === null) continue;
+    least = Math.max(own, least) + Math.min(Math.max(0, (list[i + 1]!.atMs ?? own) - own), PACE.maxCycleSec * 1000);
+  }
+  return atMs === null || atMs >= least ? { atMs, kind } : { atMs: least, kind: 'estimate' };
 }

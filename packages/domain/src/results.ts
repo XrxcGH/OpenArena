@@ -6,6 +6,7 @@
 
 import type { MatchOutcome, MatchResultFlag, TeamNumber } from '@openarena/event-log';
 import type { MatchBreakdown, SidePart } from './scoring.js';
+import type { CommittedCard } from './allinone/crew-views.js';
 
 export interface SideResult {
   id: string;
@@ -44,6 +45,10 @@ export interface MatchResult {
   supersedes?: string;
   /** Teams a correction took a disqualification back from: a no-show among them was there after all. Absent when none. */
   wasThere?: TeamNumber[];
+  /** Yellow and red cards of this match. Absent without a crew. */
+  cards?: CommittedCard[];
+  /** The scores as played, by side, when a red card made one 0. */
+  playedScores?: Record<string, number>;
 }
 
 /** One value a correction changed: a flat breakdown path, or `<side>.disqualified`. */
@@ -123,7 +128,7 @@ export const RECORD_LINE = 'Results recorded by OpenArena for this event';
 export const PRACTICE_LINE = 'Practice. Not an official result.';
 
 /** Words for a live comparison before an authoritative final. Never "Winner". */
-export function liveComparisonWord(scores: number[]): 'Leading' | 'Level' {
+export function liveComparisonWord(scores: number[]): 'Leading' | 'Tied' {
   const [a, b] = [...scores].sort((x, y) => y - x);
-  return a !== undefined && b !== undefined && a === b ? 'Level' : 'Leading';
+  return a !== undefined && b !== undefined && a === b ? 'Tied' : 'Leading';
 }

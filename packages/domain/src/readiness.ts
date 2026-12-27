@@ -11,8 +11,8 @@ import { isPracticeMatch } from './match.js';
 import { says } from './messages.js';
 import type { MatchRecord, OpenArenaState } from './state.js';
 
-export type ReadyTone = 'ok' | 'warn' | 'err' | 'wait';
-export type ReadyId = 'teams' | 'schedule' | 'network' | 'adminCode' | 'scorers' | 'screens' | 'backup' | 'robot' | 'fieldSystem';
+export type ReadyTone = 'ok' | 'warn' | 'err' | 'wait' | 'note';
+export type ReadyId = 'teams' | 'schedule' | 'network' | 'adminCode' | 'scorers' | 'screens' | 'backup' | 'robot' | 'fieldSystem' | 'eventLog';
 
 export interface ReadyItem {
   id: ReadyId;
@@ -36,13 +36,16 @@ export interface ReadinessInput {
   scorers: Array<{ label: string; here: boolean }> | null;
   /** Open live feed sockets; null from an older core or before the network is served. */
   screens: Array<Pick<ScreenSeen, 'kind' | 'station' | 'sound'>> | null;
-  backup: { label: string; sameDrive: boolean; lastOk: boolean | null } | null;
+  /** Results the event log lost, or an event that was not compared with its backups. */
+  logLoss?: { tone: 'err' | 'warn'; says: string } | null;
+  backup: { label: string; isDefault?: boolean; sameDrive: boolean; lastOk: boolean | null } | null;
   /** offered is false for a program with no robot control (FRC), so that row never shows. */
   robot: { offered: boolean; setting: 'off' | 'test' | 'on' };
 }
 
-export const READY_GLYPH: Record<ReadyTone, string> = { ok: '✓', warn: '!', err: '✕', wait: '…' };
-export const READY_TONE_WORD: Record<ReadyTone, string> = { ok: 'OK', warn: 'Check', err: 'Problem', wait: 'Waiting' };
+/** The desk's icon for each tone. */
+export const READY_ICON: Record<ReadyTone, string> = { ok: 'check', warn: 'alert', err: 'x', wait: 'clock', note: 'info' };
+export const READY_TONE_WORD: Record<ReadyTone, string> = { ok: 'OK', warn: 'Check', err: 'Problem', wait: 'Waiting', note: 'Note' };
 
 const WAIT_NETWORK = 'Checked once OpenArena serves the network.';
 
@@ -85,7 +88,7 @@ function networkItem(i: ReadinessInput): ReadyItem {
 /** The default code is fine on this computer alone. Once a network is served, anyone on it can type the code. */
 function defaultCodeItem(i: ReadinessInput): ReadyItem {
   const served = i.lan.listening.length > 0 || i.lan.pending.length > 0;
-  return { id: 'adminCode', label: 'Admin code', page: 'roles', tone: served ? 'warn' : 'ok', says: says(served ? 'access.defaultCodeServed' : 'access.defaultCode') };
+  return { id: 'adminCode', label: 'Admin code', page: 'roles', tone: served ? 'warn' : 'note', says: says(served ? 'access.defaultCodeServed' : 'access.defaultCode') };
 }
 
 function scorersItem(i: ReadinessInput): ReadyItem {
@@ -122,7 +125,7 @@ function backupItem(i: ReadinessInput): ReadyItem {
   const b = i.backup;
   if (b === null) return { ...base, tone: 'wait', says: 'Starts after setup, to a folder on this computer.' };
   if (b.lastOk === false) return { ...base, tone: 'err', says: 'The last backup failed. Open Reports and backup to see why.' };
-  if (b.sameDrive) return { ...base, tone: 'warn', says: `On, to ${b.label}, on this computer's own drive. A USB drive survives a broken laptop.` };
+  if (b.sameDrive || b.isDefault) return { ...base, tone: 'warn', says: 'On, but only on this computer. Choose a USB drive, so a copy survives if the laptop breaks.' };
   return { ...base, tone: 'ok', says: `On, to ${b.label}.` };
 }
 
@@ -139,6 +142,7 @@ export function readinessItems(i: ReadinessInput): ReadyItem[] {
   if (i.robot.offered) items.push(robotItem(i));
   if (i.defaultCode) items.push(defaultCodeItem(i));
   if (i.linked) items.unshift({ id: 'fieldSystem', label: 'Field system', page: 'event', tone: 'warn', says: says('mode.noAdapter') });
+  if (i.logLoss) items.unshift({ id: 'eventLog', label: 'Event log', page: 'reports', ...i.logLoss });
   return items;
 }
 

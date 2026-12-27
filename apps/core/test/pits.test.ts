@@ -229,7 +229,9 @@ describe('who can see pits', () => {
     const again = await link(seq);
     expect(await publicTexts()).not.toMatch(PIT_DATA);
     expect([...l.got, ...again.got].join('\n')).not.toMatch(PIT_DATA);
-    expect(l.reloads()).toBe(0);
+    // Once, for the setup that the link from 0 was sent past. The swap asks nobody to look again.
+    expect(l.reloads()).toBe(1);
+    expect(again.reloads()).toBe(0);
     l.ws.close();
     again.ws.close();
     expect((await new Device(base).get('/api/export/pits.csv')).status).toBe(401);
@@ -326,7 +328,7 @@ describe('through the day', () => {
     expect(await edit({ kind: 'putBack', team: '99908' })).toContain(taken);
     expect(pitOf('99908')).toBeUndefined();
     expect((await admin.get('/api/pits')).body.pits.unplaced).toContain('99908');
-    expect(canonicalize(replay([...core.log.previous, ...core.log.events], initialState()).pits)).toBe(canonicalize(core.state().pits));
+    expect(canonicalize(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()).pits)).toBe(canonicalize(core.state().pits));
   });
 
   it('writes pits.csv, for people signed in', async () => {
@@ -353,7 +355,7 @@ describe('through the day', () => {
   it('replays to the same pits, and comes back from a backup with the switch as it was', async () => {
     await setPitList(true);
     const pits = canonicalize(core.state().pits);
-    expect(canonicalize(replay([...core.log.previous, ...core.log.events], initialState()).pits)).toBe(pits);
+    expect(canonicalize(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()).pits)).toBe(pits);
     const usb = join(root, 'usb');
     expect((await admin.post('/api/backup/location', { path: usb, label: 'USB' })).status).toBe(200);
     expect((await admin.post('/api/backup/now')).status).toBe(200);

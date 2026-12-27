@@ -1,10 +1,11 @@
 import { X509Certificate } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { DeskInfo } from '@openarena/domain';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { says, type DeskInfo } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { publicState } from '../src/http.js';
 import { LogWriteError } from '../src/log.js';
@@ -194,14 +195,14 @@ describe('field system mode switch', () => {
   });
 
   it('says only part was saved when the disk fails halfway through a switch, and finishes when it is sent again', async () => {
-    const real = core.log.append.bind(core.log);
-    core.log.append = ((input: Parameters<typeof real>[0]) => {
+    const real = core.log.queue.bind(core.log);
+    core.log.queue = ((input: Parameters<typeof real>[0]) => {
       if (input.type === 'desk.mode.changed') throw new LogWriteError('log.writeFailed', new Error('no space left on device'));
       return real(input);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     const body = { mode: 'linked', fieldSystem: 'ftclive', reason: 'Field system arrived', adminCode: ADMIN };
     const half = await call('/api/event/mode', body);
-    core.log.append = real;
+    core.log.queue = real;
     expect(half.status).toBe(500);
     expect(half.json.says).toBe('OpenArena saved only part of this. Free disk space or check the drive, then try again.');
     expect((await call('/api/event/mode', body)).status).toBe(200);
@@ -248,8 +249,25 @@ describe('teams', () => {
     expect(r.status).toBe(200);
     expect(r.json.teams.map((t: { number: string }) => t.number)).toEqual(['99901', '99902', '99903', '99904']);
     expect(r.json.teams[1].displayName).toBe('Sprocket, Inc.');
+    // A list with fewer columns changes only those.
+    const say = await call('/api/teams/import', { csv: 'Number,Say it as\n99902,Sprock it' });
+    expect(say.json.teams[1]).toMatchObject({ displayName: 'Sprocket, Inc.', shortName: 'Sprocket', city: 'Springfield', pronunciation: 'Sprock it' });
+    const clear = await call('/api/teams/import', { csv: 'Number,City\n99902,' });
+    expect(clear.json.teams[1]).toMatchObject({ displayName: 'Sprocket, Inc.', city: '' });
     const dup = await call('/api/teams/save', { teams: [{ number: '99901' }, { number: '99901' }] });
     expect(dup.json.says).toMatch(/more than once/);
+  });
+
+  it('changes only the columns in the file, and never empties the list (12-10, 12-17)', async () => {
+    const { teams } = await desk();
+    const full = { ...teams[0]!, pronunciation: 'GEAR heds', city: 'Shelbyville', pitLocation: 'A1', notes: 'Asks for a quiet pit' };
+    expect((await call('/api/teams/save', { teams: [full, ...teams.slice(1)] })).status).toBe(200);
+    const r = await call('/api/teams/import', { csv: 'Number;Display Name\n99901;Gear Heads, Two' });
+    expect(r.json.teams[0]).toEqual({ ...full, displayName: 'Gear Heads, Two' });
+    expect((await call('/api/teams/import', { csv: 'number,city\n99901,\n' })).json.teams[0]).toMatchObject({ city: '', pitLocation: 'A1' });
+    const none = await call('/api/teams/import', { csv: 'number,displayName\n', replace: true });
+    expect([none.status, none.json.says]).toEqual([400, 'The file names the columns and has no teams, so nothing was imported.']);
+    expect((await call('/api/teams/save', { teams })).status).toBe(200);
   });
 
   it('never lets a list from an older page drop what another desk saved', async () => {
@@ -315,6 +333,72 @@ describe('roles and the admin code', () => {
 });
 
 describe('emergency banner', () => {
+  it('raises a banner that was sent more than once one time, also after it was cleared, and never one that was taken back', async () => {
+    const raise = (press: string, more: object = {}) => call('/api/emergency/raise', { kind: 'evacuate', confirm: true, press, ...more });
+    const count = () => core.log.events.filter((e) => e.type === 'emergency.raised').length;
+    const before = count();
+    for (let i = 0; i < 3; i += 1) expect((await raise('a')).json).toMatchObject({ ok: true });
+    expect(count()).toBe(before + 1);
+    await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId });
+    expect((await raise('a')).json).toMatchObject({ ok: true, over: true });
+    expect(core.state().alerts.emergency).toBeNull();
+    // Taken back before a copy arrives, and after it.
+    expect((await call('/api/emergency/raise', { takeBack: ['b'] })).json).toMatchObject({ ok: true, up: false });
+    await raise('b');
+    expect(core.state().alerts.emergency).toBeNull();
+    await raise('c');
+    expect((await call('/api/emergency/raise', { takeBack: ['c'] })).json).toMatchObject({ ok: true, up: false });
+    expect(core.state().alerts.emergency).toBeNull();
+    // A banner somebody else raised meanwhile stays.
+    await raise('d');
+    await call('/api/emergency/raise', { kind: 'medical', confirm: true });
+    expect((await call('/api/emergency/raise', { takeBack: ['d'] })).json).toMatchObject({ ok: true, up: true });
+    expect(core.state().alerts.emergency?.kind).toBe('medical');
+    // One that was changed on its way never comes up after the new one.
+    await raise('f', { instead: ['e'], kind: 'shelter' });
+    await raise('e');
+    expect(core.state().alerts.emergency?.kind).toBe('shelter');
+    // Taking a change back leaves the banner that was up before it, with no moment without one.
+    const clears = () => core.log.events.filter((e) => e.type === 'emergency.cleared').length;
+    const cleared = clears();
+    await raise('g', { kind: 'hold' });
+    await raise('h', { kind: 'medical', instead: ['g'] });
+    expect((await call('/api/emergency/raise', { takeBack: ['h', 'g'] })).json).toMatchObject({ ok: true, up: true });
+    expect(core.state().alerts.emergency?.kind).toBe('shelter');
+    expect(clears()).toBe(cleared);
+    await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId });
+  });
+  it('brings no banner back that was itself taken back', async () => {
+    const raise = (press: string, kind: string) => call('/api/emergency/raise', { kind, confirm: true, press });
+    const takeBack = async (id: string) => (await call('/api/emergency/raise', { takeBack: [id] })).json;
+    await raise('two-1', 'evacuate');
+    await raise('two-2', 'medical');
+    expect(await takeBack('two-1')).toMatchObject({ ok: true, up: true });
+    expect(await takeBack('two-2')).toMatchObject({ ok: true, up: false });
+    expect(core.state().alerts.emergency).toBeNull();
+    // Also the other way round, where the first one came up again before it was taken back.
+    await raise('two-3', 'evacuate');
+    await raise('two-4', 'medical');
+    await takeBack('two-4');
+    expect(core.state().alerts.emergency?.kind).toBe('evacuate');
+    expect(await takeBack('two-3')).toMatchObject({ ok: true, up: false });
+    expect(core.state().alerts.emergency).toBeNull();
+  });
+  it('knows a banner that was sent before a restart', async () => {
+    const send = (body: object) => call('/api/emergency/raise', body);
+    const evacuate = { kind: 'evacuate', confirm: true };
+    await send({ ...evacuate, press: 'before-1' });
+    await core.close();
+    core = await startCore(config());
+    expect((await send({ takeBack: ['before-1'] })).json).toMatchObject({ ok: true, up: false });
+    expect(core.state().alerts.emergency).toBeNull();
+    await send({ ...evacuate, press: 'before-2' });
+    await core.close();
+    core = await startCore(config());
+    await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId });
+    expect((await send({ ...evacuate, press: 'before-2' })).json).toMatchObject({ ok: true, over: true });
+    expect(core.state().alerts.emergency).toBeNull();
+  });
   it('needs a confirm, then latches on every surface until cleared', async () => {
     expect((await call('/api/emergency/raise', { kind: 'hold' })).status).toBe(400);
     const r = await call('/api/emergency/raise', { kind: 'hold', confirm: true });
@@ -324,9 +408,26 @@ describe('emergency banner', () => {
     expect(last.type).toBe('emergency.raised');
     expect(last.visibility).toBe('public');
     expect((await call('/api/emergency/raise', { kind: 'custom', message: 'x'.repeat(101), confirm: true })).json.says).toMatch(/at most 100 characters/);
-    expect((await call('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
     expect(core.state().alerts.emergency).toBeNull();
-    expect((await call('/api/emergency/clear', { confirm: true })).json.says).toBe('No emergency banner is up.');
+    expect((await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).json.says).toBe('No emergency banner is up.');
+  });
+
+  it('clears only the banner it names, never a newer one', async () => {
+    const up = () => core.state().alerts.emergency;
+    const raise = async (kind: string) => expect((await call('/api/emergency/raise', { kind, confirm: true })).status).toBe(200);
+    await raise('hold');
+    const hold = up()!.eventId;
+    await raise('evacuate');
+    // The clear of HOLD arrives late, or comes from a page that names nothing.
+    for (const id of [hold, undefined]) {
+      const r = await call('/api/emergency/clear', { confirm: true, id });
+      expect(r.status).toBe(409);
+      expect(r.json.says).toContain('Another emergency banner is up now, so nothing was cleared.');
+      expect(up()?.kind).toBe('evacuate');
+    }
+    expect((await call('/api/emergency/clear', { confirm: true, id: up()!.eventId })).status).toBe(200);
+    expect(up()).toBeNull();
   });
 
   it('shows and clears a status card', async () => {
@@ -366,13 +467,26 @@ describe('event log health', () => {
 
   it('says the log is not writing after a disk error, and writing again after the next good append', async () => {
     expect((await desk()).health.logOk).toBe(true);
-    const spy = vi.spyOn(core.log, 'append').mockImplementationOnce(() => {
-      throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
-    });
-    expect(() => core.append(input)).toThrow(/no space/);
+    const { fsync } = fs;
+    let failed = false;
+    fs.fsync = ((fd: number, done: (err: Error | null) => void) => {
+      if (failed) return fsync(fd, done);
+      failed = true;
+      setImmediate(done, Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+    }) as unknown as typeof fsync;
+    syncBuiltinESMExports();
+    try {
+      const { lastSeq } = core.state().meta;
+      core.append(input);
+      await expect(core.saved()).rejects.toThrow(says('log.writeFailed'));
+      expect(core.state().meta.lastSeq).toBe(lastSeq);
+    } finally {
+      fs.fsync = fsync;
+      syncBuiltinESMExports();
+    }
     expect((await desk()).health.logOk).toBe(false);
-    spy.mockRestore();
     core.append(input);
+    await core.saved();
     expect((await desk()).health.logOk).toBe(true);
   });
 
@@ -401,7 +515,7 @@ describe('LAN serving over local TLS', () => {
       { lanHooks: { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] } },
     );
     try {
-      lanCore.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.2', category: 'production' }] });
+      await lanCore.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.2', category: 'production' }] });
       await lanCore.close();
       const again = await startCore(
         { ...config(), dataDir: join(lanDir, 'events', 'default'), settingsDir: join(lanDir, 'machine'), lan: true },
@@ -456,7 +570,7 @@ describe('LAN serving over local TLS', () => {
     const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
     try {
       const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
-      c1.machine.update({ bindings: [{ address: '127.0.0.2', category: 'production' }] });
+      await c1.machine.update({ bindings: [{ address: '127.0.0.2', category: 'production' }] });
       await c1.close();
       const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '127.0.0.2', looksLikeField: false }], teamTools: () => ['driverstation.exe'] } });
       expect(c2.lan().endpoints[0]).toMatchObject({ listening: false });
@@ -504,7 +618,7 @@ describe('LAN serving over local TLS', () => {
     const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
     try {
       const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
-      c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '203.0.113.9', category: 'production' }] });
+      await c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '203.0.113.9', category: 'production' }] });
       await c1.close();
       // The interface list names it, but the address cannot be bound (a network still coming up).
       const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => [{ name: 't', address: '203.0.113.9', looksLikeField: false }], teamTools: () => [] } });
@@ -524,7 +638,7 @@ describe('LAN serving over local TLS', () => {
     const lanDir = mkdtempSync(join(tmpdir(), 'openarena-lan-'));
     try {
       const c1 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: false });
-      c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.3', category: 'production' }] });
+      await c1.machine.update({ bindings: [{ address: '127.0.0.1', category: 'production' }, { address: '127.0.0.3', category: 'production' }] });
       await c1.close();
       let ifaces: Array<{ name: string; address: string; looksLikeField: boolean }> = [];
       const c2 = await startCore({ ...config(), dataDir: join(lanDir, 'e'), settingsDir: join(lanDir, 'm'), lan: true }, { lanHooks: { interfaces: () => ifaces, teamTools: () => [] } });
@@ -570,7 +684,7 @@ describe('desk trust, codes file, and staged restores', () => {
       const call = at(c);
       // Browsers on this computer are the desk by default in this build.
       expect((await call('/api/desk')).json.deskAccess).toMatchObject({ trusted: true, window: false, trustBrowsers: true, windowRequired: true });
-      c.machine.update({ trustBrowsersOnThisComputer: false });
+      await c.machine.update({ trustBrowsersOnThisComputer: false });
       expect((await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN })).json.says).toBe('Set the admin code in the OpenArena window on this computer.');
       const set = await call('/api/wizard/admin-code', { code: ADMIN, confirm: ADMIN }, { window: true });
       expect(set.status).toBe(200);
@@ -581,7 +695,7 @@ describe('desk trust, codes file, and staged restores', () => {
       expect((await call('/api/status-card', { kind: 'cleared' }, { window: true })).status).toBe(200);
       // Emergency answers any plain browser on this computer.
       expect((await call('/api/emergency/raise', { confirm: true, kind: 'hold' })).status).toBe(200);
-      expect((await call('/api/emergency/clear', { confirm: true })).status).toBe(200);
+      expect((await call('/api/emergency/clear', { confirm: true, id: c.state().alerts.emergency?.eventId })).status).toBe(200);
       expect((await call('/api/desk')).json.deskAccess.trusted).toBe(false);
       expect((await call('/api/desk', undefined, { window: true })).json.deskAccess).toMatchObject({ trusted: true, window: true });
       expect((await call('/api/session')).json.roles).toEqual([]);
@@ -654,7 +768,7 @@ describe('desk trust, codes file, and staged restores', () => {
       const admin = /fs_session=[^;]+/.exec(set.setCookie ?? '')![0];
       const b = (await call('/api/backup')).json;
       expect(b.target).toMatchObject({ label: 'This computer', isDefault: true, sameDrive: true });
-      expect(b.warnings[0]).toMatch(/folder on this computer/);
+      expect(b.warnings[0]).toMatch(/on this computer only/);
       expect((await call('/api/backup/location', { path: join(root, 'events', 'default', 'usb') }, { cookie: admin })).status).toBe(422);
       expect((await call('/api/backup/now', {})).status).toBe(200);
       const from = join(root, 'backups', 'openarena-backup-unconfigured');

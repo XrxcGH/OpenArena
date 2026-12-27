@@ -45,6 +45,23 @@ describe('the event folder lock', () => {
     await third.close();
   }, 20_000);
 
+  it('says that a restore still runs when the core that holds the folder is in the middle of one', async () => {
+    const event = join(dir, 'event');
+    const m = join(dir, 'machine');
+    mkdirSync(event);
+    mkdirSync(m);
+    const hold = await holdFolder(event);
+    const why = () => startCore(config(event)).then(() => null, (err: CoreStartError) => err.messageId);
+    const pending = (dataDir: string, run?: object) => writeFileSync(join(m, 'restore-pending.json'), JSON.stringify({ id: 'a', path: join(dir, 'usb'), dataDir, ...(run ? { run } : {}) }));
+    const said: unknown[] = [];
+    for (const [dataDir, run] of [[event, { step: 'copy', movedTo: null }], [event, undefined], [join(dir, 'other'), { step: 'copy', movedTo: null }]] as const) {
+      pending(dataDir, run);
+      said.push(await why());
+    }
+    await hold!.release();
+    expect(said).toEqual(['boot.restoreRuns', 'boot.folderInUse', 'boot.folderInUse']);
+  }, 20_000);
+
   it('a start that fails lets the folder go', async () => {
     const other = await startCore(config(join(dir, 'other'), 'machine-2'));
     await expect(startCore({ ...config(join(dir, 'event')), port: other.port })).rejects.toMatchObject({ messageId: 'boot.portInUse' });
@@ -68,7 +85,7 @@ describe('the event folder lock', () => {
     const event = join(dir, 'event');
     mkdirSync(event);
     // The child holds the same address the lock uses, as a killed core would.
-    const child = spawn(process.execPath, ['-e', `require('node:net').createServer().listen(${JSON.stringify(lockAddress(event))}, () => console.log('held')); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn(process.execPath, ['-e', `require('node:net').createServer().listen(${JSON.stringify(await lockAddress(event))}, () => console.log('held')); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] });
     await once(child.stdout, 'data');
     expect(await holdFolder(event, 300)).toBeNull();
     const gone = once(child, 'exit');
@@ -79,14 +96,14 @@ describe('the event folder lock', () => {
     await next!.release();
   }, 20_000);
 
-  it('is one lock for every system user, so a core started with sudo finds it too', () => {
+  it('is one lock for every system user, so a core started with sudo finds it too', async () => {
     const uid = process.getuid;
     try {
       const as = (n: number) => {
         process.getuid = () => n;
         return lockAddress(dir, 'linux');
       };
-      expect(as(0)).toBe(as(1000));
+      expect(await as(0)).toBe(await as(1000));
     } finally {
       if (uid) process.getuid = uid;
       else delete process.getuid;
@@ -95,7 +112,7 @@ describe('the event folder lock', () => {
 
   it.runIf(process.platform !== 'win32')('another system user can ask whether a core answers', async () => {
     const hold = (await holdFolder(dir))!;
-    expect(statSync(lockAddress(dir)).mode & 0o222).toBe(0o222);
+    expect(statSync(await lockAddress(dir)).mode & 0o222).toBe(0o222);
     await hold.release();
   });
 
@@ -124,7 +141,7 @@ describe('an event another core has open', () => {
     write('shop-a');
     write('shop-b');
     const library = new EventLibrary({ root, machineDir: join(dir, 'machine') });
-    library.setCurrent('shop-a', null);
+    await library.setCurrent('shop-a', null);
     const core = await startCore(config(join(root, 'shop-a')), { library, currentId: 'shop-a' });
     const other = await startCore(config(join(root, 'shop-b'), 'machine-2'));
     expect(await core.switchEvent({ kind: 'open', id: 'shop-b' }, 'admin')).toMatchObject({ ok: false, status: 409, says: LIBRARY_SAYS.inUse });

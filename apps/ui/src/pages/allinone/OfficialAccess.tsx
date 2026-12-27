@@ -11,6 +11,7 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { post, useDesk } from '../../desk.js';
 import { timeOf } from '../../lib/time.js';
+import { Settle } from '../../shell/Settle.js';
 import './allinone.css';
 
 /** Whether this computer holds the Official role now. */
@@ -31,12 +32,6 @@ export function OfficialSignIn({ verb, onSignedIn, onCancel }: { verb: string; o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputId = useId();
-
-  const cancel = onCancel ? (
-    <button type="button" className="btn" onClick={onCancel}>
-      Cancel
-    </button>
-  ) : null;
 
   const submit = async () => {
     if (!code || busy) return;
@@ -80,10 +75,16 @@ export function OfficialSignIn({ verb, onSignedIn, onCancel }: { verb: string; o
           onKeyDown={onKey}
         />
       </label>
-      <button type="button" className="btn primary" disabled={busy || !code} onClick={() => void submit()}>
-        {`Sign in and ${verb}`}
-      </button>
-      {cancel}
+      <Settle on={verb}>
+        <button type="button" className="btn primary" disabled={busy || !code} onClick={() => void submit()}>
+          {`Sign in and ${verb}`}
+        </button>
+        {onCancel ? (
+          <button type="button" className="btn" onClick={onCancel}>
+            Cancel
+          </button>
+        ) : null}
+      </Settle>
       {error ? (
         <p className="aio-sign-in-error" role="alert">
           {error}

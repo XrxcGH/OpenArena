@@ -1,5 +1,6 @@
 import { matchShort, type DeskInfo } from '@openarena/domain';
 import { parseMatchKey } from '@openarena/event-log';
+import { coreNow } from './coreClock.js';
 
 /** The short name of a match that may not be in this event's schedule, such as one in a backup: "Q5" for qm5. */
 export function shortFromKey(key: string): string {
@@ -27,7 +28,7 @@ export function gb(bytes: number | null): string {
 }
 
 /** "3 minutes ago" style, for health rows. */
-export function ago(iso: string | null, now = Date.now()): string {
+export function ago(iso: string | null, now = coreNow()): string {
   if (!iso) return 'Never';
   const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
   if (s < 60) return `${s} s ago`;

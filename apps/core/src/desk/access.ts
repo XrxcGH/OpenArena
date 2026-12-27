@@ -73,6 +73,14 @@ interface StoredSession {
   address: string;
   startedAt: string;
   expiresAt: string;
+  /** The tablet of the crew this device is, at one event (allinone/crew-access.ts). */
+  seat?: { event: string; seatId: string };
+  /** Started by a join link, so this device never typed the code. */
+  joined?: true;
+  /** The fields whose head referee PIN was typed in this session, at one event. It ends with the session, and with the role. */
+  head?: { event: string; fieldIds: string[] };
+  /** The desk on a second computer (second-desk.ts), and what it calls itself. */
+  secondDesk?: { name: string };
 }
 
 /** Where a code came from. Loopback has its own count and check slots. */
@@ -81,6 +89,8 @@ export interface CodeSource {
   loopback: boolean;
   /** Aborts when the request is gone, so its code no longer waits for a turn. */
   gone?: AbortSignal;
+  /** The cookie the answer gives a device that had none. A wrong code it sent without one counts there too. */
+  issued?: string;
 }
 
 /**
@@ -133,8 +143,6 @@ export const NETWORK_DEVICES = 'network';
 export const THIS_COMPUTER = 'this-computer';
 /** How long past its end a session is held while a match is on a field. */
 export const SESSION_HOLD_MS = 2 * 3600_000;
-
-const timeLabel = (t: number | Date) => new Date(t).toLocaleTimeString('en-US');
 
 export const ACCESS_SAYS = {
   codesUnreadable:
@@ -237,6 +245,10 @@ export class AccessStore {
   #slowUntil = 0;
   #slowTimer = false;
   #closed = false;
+  /** The disk refused the last save of the sessions. */
+  #unsaved = false;
+  /** New codes on their way to the disk. The clean form of the old one never goes over them. */
+  #setting = 0;
 
   constructor(
     private readonly machine: MachineStore,
@@ -248,7 +260,7 @@ export class AccessStore {
     this.#isDefault = this.#code !== null && this.#loadDefault(this.#code);
     const stored = machine.readJson<Record<string, StoredSession>>('sessions.json') ?? {};
     this.#sessions = new Map(Object.entries(stored));
-    for (const s of this.#sessions.values()) this.#know(s.device);
+    for (const s of this.#sessions.values()) if (!s.joined) this.#know(s.device);
     // No prune here: a restart while a match is on a field keeps held sessions. Expired ones go as they are read.
   }
 
@@ -290,11 +302,8 @@ export class AccessStore {
   /** Puts the clean form of an older code in its place. The code itself does not change, so every session stays. */
   #keepClean(old: StoredCode, salt: Buffer, hash: Buffer, easy: boolean): void {
     this.#code = { salt: salt.toString('base64'), hash: hash.toString('base64'), N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, setAt: old.setAt, v: 2, easy };
-    try {
-      this.machine.writeJson('codes.json', { admin: this.#code }, { mirror: true });
-    } catch {
-      // A full disk: the older form stays in the file and is read the same way at the next start.
-    }
+    // A full disk: the older form stays in the file and is read the same way at the next start.
+    if (!this.#setting) this.machine.saveJson('codes.json', { admin: this.#code }, { mirror: true }).catch(() => undefined);
   }
 
   /** The sentence for a codes file that cannot be read, or null. */
@@ -331,13 +340,18 @@ export class AccessStore {
     const salt = randomBytes(16);
     const hash = await scrypt(code, salt, SCRYPT.N, SCRYPT.r, SCRYPT.p);
     const admin: StoredCode = { salt: salt.toString('base64'), hash: hash.toString('base64'), N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, setAt: this.now().toISOString(), v: 2, easy: isEasyCode(code) };
-    this.machine.writeJson('codes.json', { admin }, { mirror: true });
+    this.#setting += 1;
+    try {
+      await this.machine.saveJson('codes.json', { admin }, { mirror: true });
+    } finally {
+      this.#setting -= 1;
+    }
     this.#code = admin;
     this.#codeSets += 1;
     this.#isDefault = code === DEFAULT_ADMIN_CODE;
     this.endAllExcept(keepToken);
     this.#known.clear();
-    for (const s of this.#sessions.values()) this.#know(s.device);
+    for (const s of this.#sessions.values()) if (!s.joined) this.#know(s.device);
     return { ok: true };
   }
 
@@ -392,30 +406,35 @@ export class AccessStore {
     for (const [k, r] of this.#record) if (r.lastAt + ADDRESS_MEMORY_MS <= t) this.#record.delete(k);
   }
 
+  /** The time of day at the event, not where this computer thinks it is. */
+  #timeLabel(t: number | Date): string {
+    return new Date(t).toLocaleTimeString('en-US', { timeZone: this.opts.timeZone?.() ?? undefined });
+  }
+
   /** Checks the admin code for one device, with the lockout schedule. A check with no source counts as this computer. */
   async check(device: string, code: string, source: CodeSource = { address: 'loopback', loopback: true }): Promise<CheckResult> {
     if (this.#codesFault) return { ok: false, says: this.#codesFault };
     const t = this.now().getTime();
     this.#pruneDoors(t);
     const door = this.#door(device);
-    if (door.lockedUntil > t) return { ok: false, says: ACCESS_SAYS.deviceLocked(timeLabel(door.lockedUntil)), lockedUntil: new Date(door.lockedUntil).toISOString() };
+    if (door.lockedUntil > t) return { ok: false, says: ACCESS_SAYS.deviceLocked(this.#timeLabel(door.lockedUntil)), lockedUntil: new Date(door.lockedUntil).toISOString() };
     if (!this.#code) return { ok: false, says: ACCESS_SAYS.noCode };
     if (this.#closed) return { ok: false, says: ACCESS_SAYS.busy };
     const known = !source.loopback && this.#known.has(device);
-    if (!source.loopback && !known) return this.#checkNew(device, code, source.address.replace(/^::ffff:/, ''), t, source.gone);
+    if (!source.loopback && !known) return this.#checkNew(device, code, source.address.replace(/^::ffff:/, ''), t, source);
     const slotKey = source.loopback ? 'loopback' : 'known';
     const checking = this.#checking.get(slotKey) ?? 0;
     if (source.loopback) {
       const recent = this.#recent(THIS_COMPUTER, t);
       if (recent.length + checking >= LOOPBACK_MISS_LIMIT) {
         const until = new Date((recent[0] ?? t) + DOOR_WINDOW_MS);
-        return { ok: false, says: ACCESS_SAYS.thisComputerLocked(timeLabel(until)), lockedUntil: until.toISOString() };
+        return { ok: false, says: ACCESS_SAYS.thisComputerLocked(this.#timeLabel(until)), lockedUntil: until.toISOString() };
       }
     }
     if (checking >= DOOR_CONCURRENT_CHECKS) return { ok: false, says: ACCESS_SAYS.busy };
     this.#checking.set(slotKey, checking + 1);
     try {
-      return await this.#checkOne(device, code, source.loopback ? [THIS_COMPUTER] : []);
+      return await this.#checkOne(device, code, source.loopback ? [THIS_COMPUTER] : [], false, source.issued);
     } finally {
       const left = (this.#checking.get(slotKey) ?? 1) - 1;
       if (left > 0) this.#checking.set(slotKey, left);
@@ -428,11 +447,11 @@ export class AccessStore {
     const recent = this.#recent(address, t);
     if (recent.length + this.#runningFrom(address) < ADDRESS_MISS_LIMIT) return null;
     const until = new Date((recent[0] ?? t) + DOOR_WINDOW_MS);
-    return { ok: false, says: ACCESS_SAYS.addressLocked(address, timeLabel(until)), lockedUntil: until.toISOString() };
+    return { ok: false, says: ACCESS_SAYS.addressLocked(address, this.#timeLabel(until)), lockedUntil: until.toISOString() };
   }
 
   /** A code from a device on the network that has not signed in with the current code: it takes its turn. */
-  async #checkNew(device: string, code: string, address: string, t: number, gone?: AbortSignal): Promise<CheckResult> {
+  async #checkNew(device: string, code: string, address: string, t: number, { gone, issued }: CodeSource): Promise<CheckResult> {
     const locked = this.#addressLocked(address, t);
     if (locked) return locked;
     const later = (): CheckResult => ({ ok: false, says: this.#slow(this.now().getTime()) ? ACCESS_SAYS.networkSlow : ACCESS_SAYS.busy });
@@ -460,7 +479,7 @@ export class AccessStore {
     });
     if ('refused' in turn) return turn.refused;
     try {
-      const r = await this.#checkOne(device, code, [address, NETWORK_DEVICES], turn.first);
+      const r = await this.#checkOne(device, code, [address, NETWORK_DEVICES], turn.first, issued);
       if (r.ok) this.#record.delete(address);
       return r;
     } finally {
@@ -503,7 +522,7 @@ export class AccessStore {
       this.#waiting.splice(this.#waiting.indexOf(pick), 1);
       const door = this.#door(pick.device);
       const refused: CheckResult | null =
-        door.lockedUntil > t ? { ok: false, says: ACCESS_SAYS.deviceLocked(timeLabel(door.lockedUntil)), lockedUntil: new Date(door.lockedUntil).toISOString() } : this.#addressLocked(pick.address, t);
+        door.lockedUntil > t ? { ok: false, says: ACCESS_SAYS.deviceLocked(this.#timeLabel(door.lockedUntil)), lockedUntil: new Date(door.lockedUntil).toISOString() } : this.#addressLocked(pick.address, t);
       if (!refused) this.#running.push({ address: pick.address, first });
       pick.go(refused ? { refused } : { first });
     }
@@ -534,7 +553,7 @@ export class AccessStore {
     for (const w of this.#waiting.splice(0)) w.go({ refused: { ok: false, says: ACCESS_SAYS.busy } });
   }
 
-  async #checkOne(device: string, code: string, sources: string[], first = false): Promise<CheckResult> {
+  async #checkOne(device: string, code: string, sources: string[], first = false, issued?: string): Promise<CheckResult> {
     const setting = this.#codeSets;
     // A code that was changed while this one was being checked is not the code anymore.
     if (typeof code === 'string' && code.length > 0 && code.length <= 256 && (await this.#matches(code)) && setting === this.#codeSets) {
@@ -555,6 +574,7 @@ export class AccessStore {
     this.#doors.set(device, door);
     door.lastMissAt = missAt;
     door.misses += 1;
+    if (issued && device.startsWith('no-cookie:')) this.#doors.set(issued, { ...this.#door(issued), misses: 1, lastMissAt: missAt });
     if (door.misses >= LOCK_AFTER_MISSES) {
       const ms = Math.min(FIRST_LOCK_MS * 2 ** door.locks, LOCK_CAP_MS);
       door.locks += 1;
@@ -605,26 +625,65 @@ export class AccessStore {
     return n;
   }
 
-  startSession(role: Role, device: string, address: string): { token: string; expiresAt: Date } {
+  /** `joined`: with a join link and no code, so the device does not count as one that knows the code. */
+  startSession(role: Role, device: string, address: string, joined = false, secondDesk?: { name: string }): { token: string; expiresAt: Date } {
     const token = randomBytes(32).toString('base64url');
     const start = this.now();
     const expiresAt = sessionExpiry(start, this.opts.timeZone?.() ?? null);
-    this.#sessions.set(sha256(token), { ref: randomBytes(4).toString('hex'), role, roles: [role], device, address, startedAt: start.toISOString(), expiresAt: expiresAt.toISOString() });
-    this.#know(device);
+    this.#sessions.set(sha256(token), { ref: randomBytes(4).toString('hex'), role, roles: [role], device, address, startedAt: start.toISOString(), expiresAt: expiresAt.toISOString(), ...(joined ? { joined } : {}), ...(secondDesk ? { secondDesk } : {}) });
+    if (!joined) this.#know(device);
     this.#save();
     return { token, expiresAt };
   }
 
-  /** Adds a role to a live session; false when there is no live session for the token. */
-  addRole(token: string | undefined, role: Role): boolean {
+  /** Adds a role to a live session; false when there is no live session for the token. `typed`: with the admin code. */
+  addRole(token: string | undefined, role: Role, typed = false): boolean {
     const s = this.session(token);
     if (!s) return false;
+    if (typed) {
+      delete s.joined;
+      this.#know(s.device);
+    }
     const roles = rolesOf(s);
     if (!roles.includes(role)) s.roles = [...roles, role];
     // The admin role reads first, so a device that signed in as Official first still opens the admin-gated pages.
     if (role === 'admin') s.role = 'admin';
     this.#save();
     return true;
+  }
+
+  /** Takes a role from a session that keeps another one. */
+  dropOther(token: string | undefined, role: Role): void {
+    if ((this.session(token)?.roles?.length ?? 0) > 1) this.dropRole(token, role);
+  }
+
+  /** Makes this session one tablet of the crew, or with null none. No other session keeps that seat. */
+  setSeat(token: string | undefined, seat: { event: string; seatId: string } | null): void {
+    const s = this.session(token);
+    if (seat) this.freeSeat(seat);
+    if (s && seat) s.seat = seat;
+    else if (s) delete s.seat;
+    this.#save();
+  }
+
+  /** Takes a seat from every session that has it. */
+  freeSeat(seat: { event: string; seatId: string }): void {
+    for (const s of this.#sessions.values()) if (s.seat?.event === seat.event && s.seat.seatId === seat.seatId) delete s.seat;
+    this.#save();
+  }
+
+  /** This session typed the head referee PIN of a field, or with `on` false gave the job back. */
+  setHead(token: string | undefined, event: string, fieldId: string, on: boolean): void {
+    const s = this.session(token);
+    if (!s) return;
+    const fieldIds = (s.head?.event === event ? s.head.fieldIds : []).filter((f) => f !== fieldId);
+    s.head = { event, fieldIds: on ? [...fieldIds, fieldId] : fieldIds };
+    this.#save();
+  }
+
+  /** The device in each seat of an event. */
+  seats(event: string): Map<string, string> {
+    return new Map([...this.#sessions.values()].filter((s) => s.seat?.event === event).map((s) => [s.seat!.seatId, s.device]));
   }
 
   /**
@@ -641,6 +700,7 @@ export class AccessStore {
     }
     s.roles = left;
     s.role = left.includes('admin') ? 'admin' : left[0]!;
+    if (role === 'official' || role === 'desk') delete s.head;
     this.#save();
     return left;
   }
@@ -682,6 +742,7 @@ export class AccessStore {
       else {
         s.roles = left;
         s.role = left[0]!;
+        if (role === 'official' || role === 'desk') delete s.head;
       }
       n += 1;
     }
@@ -707,6 +768,23 @@ export class AccessStore {
     return n;
   }
 
+  secondDeskNames(): string[] {
+    this.#prune();
+    return [...this.#sessions.values()].flatMap((s) => (s.secondDesk ? [s.secondDesk.name] : []));
+  }
+
+  /** Signs out every second desk, or the one with this reference or on this device. `saved`: whether the disk has it. */
+  endSecondDesks(only: { ref?: string; device?: string } = {}): { ended: number; saved: Promise<boolean> } {
+    let n = 0;
+    for (const [k, s] of this.#sessions) {
+      if (!s.secondDesk || (only.ref !== undefined && s.ref !== only.ref) || (only.device !== undefined && s.device !== only.device)) continue;
+      this.#sessions.delete(k);
+      this.#known.delete(s.device);
+      n += 1;
+    }
+    return { ended: n, saved: n > 0 ? this.#save(false) : Promise.resolve(true) };
+  }
+
   endSessionByRef(ref: string): boolean {
     for (const [k, s] of this.#sessions) {
       if (s.ref === ref) {
@@ -723,7 +801,7 @@ export class AccessStore {
     this.#prune();
     // One row per role a session holds; signing out by reference ends the whole session.
     return [...this.#sessions.values()].flatMap((s) =>
-      rolesOf(s).map((role) => ({ ref: s.ref, role, device: s.device.slice(0, 8), address: s.address, startedAt: s.startedAt, expiresAt: s.expiresAt })),
+      rolesOf(s).map((role) => ({ ref: s.ref, role, device: s.device.slice(0, 8), address: s.address, startedAt: s.startedAt, expiresAt: s.expiresAt, ...(s.secondDesk ? { desk: s.secondDesk.name } : {}) })),
     );
   }
 
@@ -744,8 +822,21 @@ export class AccessStore {
     if (changed) this.#save();
   }
 
-  #save(): void {
-    if (this.#closed) return;
-    this.machine.writeJson('sessions.json', Object.fromEntries(this.#sessions));
+  /** `claimed` false: whoever asked waits for the disk itself. False when the disk refused it; retrySave then tries again. */
+  #save(claimed = true): Promise<boolean> {
+    if (this.#closed) return Promise.resolve(false);
+    this.#unsaved = false;
+    return this.machine.writeLater('sessions.json', Object.fromEntries(this.#sessions), { claimed }).then(
+      () => true,
+      () => {
+        this.#unsaved = true;
+        return false;
+      },
+    );
+  }
+
+  /** Saves the sessions the disk refused, so a device that was signed out does not come back with a restart. */
+  retrySave(): void {
+    if (this.#unsaved) void this.#save(false);
   }
 }

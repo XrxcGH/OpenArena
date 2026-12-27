@@ -6,13 +6,15 @@
  * committed or posted result. The format's `finals` rule says when the finals end.
  */
 
-import { formatMatchKey, type MatchOutcome } from '@openarena/event-log';
-import type { BracketMatch, PlayoffFormat, PlayoffTiebreaker, SlotRef } from '@openarena/schemas';
+import { formatMatchKey, type AnyEnvelope, type MatchOutcome } from '@openarena/event-log';
+import type { BracketMatch, PlayoffFormat, PlayoffTiebreaker, SeasonPack, SlotRef } from '@openarena/schemas';
 import { LAST_FINAL, type MatchLevel, type MatchState } from '../match.js';
-import type { MatchResult } from '../results.js';
-import { emptyPlayoffs, type OpenArenaState, type PlayoffsSlice } from '../state.js';
+import type { MatchResult, SideResult } from '../results.js';
+import { resultFlag } from '../scoring.js';
+import { emptyPlayoffs, wasStarted, type OpenArenaState, type PlayoffsSlice } from '../state.js';
 import { selectionView, type AllianceView, type SelectionClock } from './alliance-selection.js';
 import { PLAYOFF_SAYS } from './playoff-says.js';
+import { allianceMembers, selectionScreen, type SelectionScreen } from './selection-run.js';
 
 export type BracketColumn = 'upper' | 'lower' | 'finals';
 export type SeriesStatus = 'waiting' | 'scheduled' | 'onField' | 'decided' | 'tied' | 'notNeeded';
@@ -82,6 +84,31 @@ export function playoffMatchOutcome(result: Pick<MatchResult, 'sides' | 'result'
 /** Who won a committed playoff match: its stored outcome first, then its disqualifications and its score. */
 export function playoffWinner(result: Pick<MatchResult, 'sides' | 'result' | 'outcome'>, dqLosesForAlliance: boolean): 'red' | 'blue' | 'tie' | null {
   return result.outcome ? playoffMatchOutcome({ sides: [], result: result.outcome }, false) : playoffMatchOutcome(result, dqLosesForAlliance);
+}
+
+/**
+ * The sides a disqualification or a red card takes a whole playoff score from. Everyone outside the desk and the head
+ * referee sees 0 for them, in every number.
+ */
+export function zeroedSides(slice: PlayoffsSlice | undefined, matchKey: string, result: Pick<MatchResult, 'cards'> & { sides: ReadonlyArray<Pick<SideResult, 'id' | 'score' | 'disqualified'>>; playedScores?: Record<string, number> }): string[] {
+  const loses = slice?.bracket.dqLosesForAlliance === true && slice.bracket.matchSeries[matchKey] !== undefined;
+  const red = (id: string) => result.playedScores !== undefined && (result.cards ?? []).some((c) => c.card === 'red' && c.side === id);
+  return result.sides.filter((s) => (loses && s.disqualified.length > 0) || (s.score === 0 && red(s.id))).map((s) => s.id);
+}
+
+/** A result as everyone may see it: a disqualified alliance has 0 in every number, and nothing says what it had. Read who won from `outcome` first, as before. */
+export function publicResult(slice: PlayoffsSlice | undefined, result: MatchResult): MatchResult {
+  const zero = zeroedSides(slice, result.matchKey, result);
+  const { playedScores: _played, ...r } = result;
+  if (zero.length === 0) return r;
+  const none = (values: Record<string, number>) => Object.fromEntries(Object.keys(values).map((k) => [k, 0]));
+  const sides = r.sides.map((s) =>
+    zero.includes(s.id)
+      ? { ...s, score: 0, rankingPoints: {}, aggregates: none(s.aggregates), ...(s.parts ? { parts: s.parts.map((p) => ({ ...p, points: 0 })) } : {}) }
+      : s,
+  );
+  // The other side's own fouls would say what this one got from them.
+  return { ...r, sides, ...(r.result ? { result: resultFlag(Object.fromEntries(sides.map((s) => [s.id, s]))) } : {}), breakdown: { sides: {}, field: {} } };
 }
 
 /**
@@ -311,6 +338,15 @@ export function playoffWrites(state: OpenArenaState): PlayoffWrite[] {
   return [...advances, ...drops, ...schedules];
 }
 
+/** True for a match on the field whose teams are not known for sure any more: a result before it was corrected and is open again. */
+export function waitsForEarlier(state: OpenArenaState, matchKey: string): boolean {
+  const record = state.matches.byKey[matchKey];
+  if (!record || !state.playoffs?.bracket.matchSeries[matchKey]) return false;
+  // What the bracket would do with it if it were off the field.
+  const off: OpenArenaState = { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [matchKey]: { ...record, state: 'scheduled' } } } };
+  return playoffWrites(off).some((w) => w.kind === 'drop' && w.matchKey === matchKey && w.undecided);
+}
+
 const hasSides = (slice: PlayoffsSlice, key: string, plan: EntryPlan): boolean => slice.bracket.matchSeries[key]!.red === plan.red && slice.bracket.matchSeries[key]!.blue === plan.blue;
 
 /** The bracket matches that do not follow from the results before them: other alliances, a replay of a decided match, or a match that is not needed. */
@@ -347,6 +383,27 @@ export function withCorrectedBracket(before: OpenArenaState, after: OpenArenaSta
 }
 
 /**
+ * The waiting matches of an alliance with its new teams, from the event that sets a lineup or calls in a backup. The log
+ * has a line for each of those matches right after it, but a power cut may come between them. A match that was started
+ * keeps its lineup; only the replaced team leaves it.
+ */
+export function withNewLineup(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
+  const slice = state.playoffs;
+  const d = ev.data as { alliance?: unknown; teams?: unknown; backup?: { alliance?: unknown; replaced?: unknown; backup?: unknown } };
+  if (ev.source !== 'openarena' || !slice?.bracket.published || (!d.backup && !Array.isArray(d.teams))) return state;
+  const alliance = d.backup ? d.backup.alliance : d.alliance;
+  const teamsAfter = (teams: string[]) => (d.backup ? teams.map((t) => (t === String(d.backup!.replaced) ? String(d.backup!.backup) : t)) : (d.teams as unknown[]).map(String));
+  const byKey = { ...state.matches.byKey };
+  for (const [key, s] of Object.entries(slice.bracket.matchSeries)) {
+    const r = byKey[key];
+    const side = s.red === alliance ? 'red' : s.blue === alliance ? 'blue' : null;
+    if (!r || !side || !WAITS.includes(r.state) || (!d.backup && wasStarted(r))) continue;
+    byKey[key] = { ...r, match: { ...r.match, sides: r.match.sides.map((x) => (x.id === side ? { ...x, teams: teamsAfter(x.teams) } : x)) } };
+  }
+  return { ...state, matches: { ...state.matches, byKey } };
+}
+
+/**
  * What stands in the way of a correction that changes who won a playoff
  * match, or null when it keeps the winner. A later match that would get other
  * alliances, or would not be played at all, must not have started
@@ -366,7 +423,7 @@ export function correctionInTheWay(state: OpenArenaState, matchKey: string, resu
     if (before.has(key)) continue;
     const r = state.matches.byKey[key]!;
     // Stopped and taken off the field again still counts as started.
-    if (r.isReplay || r.startedAt !== null || !['scheduled', 'loaded', 'aborted'].includes(r.state)) started.push(key);
+    if (wasStarted(r) || !['scheduled', 'loaded', 'aborted'].includes(r.state)) started.push(key);
     else if (r.state !== 'scheduled') loaded.push(key);
   }
   return { started, loaded };
@@ -463,7 +520,8 @@ export function bracketView(state: OpenArenaState): BracketView | null {
     if (p.status === 'decided' || p.status === 'tied' || p.status === 'notNeeded') status = p.status;
     // Committed with no result here: its score waits for the desk to post it.
     else if (record) status = ON_FIELD.includes(record.state) || (record.state === 'committed' && !result) ? 'onField' : 'scheduled';
-    const score = (side: string) => result?.sides.find((s) => s.id === side)?.score ?? 0;
+    const zero = result ? zeroedSides(slice, result.matchKey, result) : [];
+    const score = (side: string) => (zero.includes(side) ? 0 : (result?.sides.find((s) => s.id === side)?.score ?? 0));
     return {
       seriesId: id,
       title: seriesTitle(format, id),
@@ -506,30 +564,55 @@ export interface PublicPlayoffs {
   selection: {
     status: PlayoffsSlice['selection']['status'];
     picksPerAlliance: number;
-    alliances: Array<Pick<AllianceView, 'alliance' | 'captain' | 'picks' | 'backup' | 'lineup'>>;
+    /** `members` is there when an alliance has more teams than play: all of them, also the one that sits out. */
+    alliances: Array<Pick<AllianceView, 'alliance' | 'captain' | 'picks' | 'backup' | 'lineup' | 'members'>>;
     onClock: SelectionClock | null;
     last: { team: string; alliance: number; response: 'accepted' | 'declined' } | null;
   };
   bracket: BracketView | null;
   /** Alliance numbers on each side of every playoff match on the schedule, by match key. */
-  byMatch: Record<string, { red: number; blue: number }>;
+  byMatch: Record<string, { red: number; blue: number; sitsOut?: { red: string[]; blue: string[] } }>;
+  /** What the alliance selection screen draws, from roll call to the published bracket. */
+  screen?: SelectionScreen;
 }
 
-/** What the screens may show: team numbers and alliance numbers only. Null before selection starts. */
-export function publicPlayoffs(state: OpenArenaState): PublicPlayoffs | null {
+/** The teams of each alliance that do not play this match. They carry its cards and its result all the same. */
+export function sitsOutOf(state: OpenArenaState, matchKey: string): { red: string[]; blue: string[] } {
+  const on = state.playoffs?.bracket.matchSeries[matchKey];
+  const sides = state.matches.byKey[matchKey]?.match.sides ?? [];
+  const view = selectionView(state.playoffs);
+  const of = (side: 'red' | 'blue'): string[] => {
+    const a = on && view?.alliances.find((x) => x.alliance === on[side]);
+    const play = sides.find((s) => s.id === side)?.teams ?? [];
+    return a?.members ? allianceMembers(a).filter((t) => !play.includes(t)) : [];
+  };
+  return { red: of('red'), blue: of('blue') };
+}
+
+/**
+ * What the screens may show: team numbers and alliance numbers only. Null before roll call or selection starts.
+ * `pack` is the event's season: with it the roll call shows its captains.
+ */
+export function publicPlayoffs(state: OpenArenaState, pack: SeasonPack | null = null): PublicPlayoffs | null {
   const slice = state.playoffs ?? emptyPlayoffs();
+  const screen = selectionScreen(state, pack);
   const view = selectionView(slice);
-  if (!view) return null;
-  const last = view.last;
+  if (!view && !screen) return null;
+  const last = view?.last;
+  const byMatch = (k: string, v: { red: number; blue: number }) => {
+    const sitsOut = sitsOutOf(state, k);
+    return { red: v.red, blue: v.blue, ...(sitsOut.red.length + sitsOut.blue.length > 0 ? { sitsOut } : {}) };
+  };
   return {
     selection: {
       status: slice.selection.status,
       picksPerAlliance: slice.selection.picksPerAlliance,
-      alliances: view.alliances.map((a) => ({ alliance: a.alliance, captain: a.captain, picks: a.picks, backup: a.backup, lineup: a.lineup })),
-      onClock: slice.selection.status === 'open' ? view.onClock : null,
+      alliances: (view?.alliances ?? []).map((a) => ({ alliance: a.alliance, captain: a.captain, picks: a.picks, backup: a.backup, lineup: a.lineup, ...(a.members && a.members.length > a.lineup.length ? { members: a.members } : {}) })),
+      onClock: view && slice.selection.status === 'open' ? view.onClock : null,
       last: last ? { team: last.team, alliance: last.alliance, response: last.response } : null,
     },
     bracket: bracketView(state),
-    byMatch: Object.fromEntries(Object.entries(slice.bracket.matchSeries).filter(([k]) => state.matches.byKey[k]).map(([k, v]) => [k, { red: v.red, blue: v.blue }])),
+    byMatch: Object.fromEntries(Object.entries(slice.bracket.matchSeries).filter(([k]) => state.matches.byKey[k]).map(([k, v]) => [k, byMatch(k, v)])),
+    ...(screen ? { screen } : {}),
   };
 }

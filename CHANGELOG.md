@@ -2,6 +2,92 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.12
+
+Released 2026-12-27. A large release: a day plan, tablets for the referee crew, alliance selection step by step, new screens, a second desk, and updates that install by themselves.
+
+**Before you update**
+
+- **Install this version by hand, once.** Beta 11.1 and older cannot update themselves. From this version on, OpenArena looks for new releases on GitHub, loads them in the background, and installs them when you close it or at a start with no event in progress. An update waits while an event is on, a tablet is connected, or a saved match is not posted. It never installs with a match loaded or running. **Settings** shows what it does and can turn it off.
+- **Keep the dates of your events right.** OpenArena uses them to know when an event is on, also when the event is closed for the night.
+- **One admin code for every device.** It stays as it is when you update. Coming from beta 6 or older, the codes for single roles stop working. Change the code if it is still 2027 and others can join your network. The second desk and robot control need one of at least 8 characters that is hard to guess.
+- **Repeat the bench tests.** The robot code changed, so earlier passes no longer count. Test every HUB and robot connection again before you use robot control with it.
+- **A tablet that the desk frees on the Crew page** needs a new join code or the admin code before it gets a place again.
+- **Do not open a beta 12 event in an older version.** That was not tested.
+- **Run a practice match at your own field first**, with every tablet and screen, and try the Stop All key.
+
+**Plan the event**
+
+- **Day plan**: a new page. Answer six questions, and OpenArena plans the whole event with the most qualification matches that fit, around lunch, breaks, alliance selection, playoffs, and awards. Move, add, or remove any block, and the page says what it costs.
+- **Late day**: the desk sees how late it is and when the day ends, and can publish new times in one step. No qualification match is dropped and lunch keeps its length. Fun matches go first, then breaks and awards get shorter, then the day ends later.
+- **Print** the match schedule, the day plan, the playoff schedule, and the award order.
+- **Event page**: every setting stands beside its official value. An event can set its own match times, points, ranking bonus goals, rests, playoff breaks, and alliance size. Points lock when the first qualification match is loaded. **Fix a mistake** can still change them until the first result is saved, with the admin code, a reason, and the head referee's yes.
+- **Fields**: add, rename, and remove fields on the Event page until the schedule is published. After that, the fields and the season are locked.
+- **Safer publishing**: a schedule cannot be published while a listed team is missing from it. OpenArena asks first when a draft differs from the Event page or has times that have passed.
+- **Team import**: a file changes only the columns it has, so pits and notes stay. Semicolon and tab files work. A file with no teams is refused and no longer empties the list. A line where a comma may have cut a team name in two is refused with the reason. FRC team numbers above 25599 are refused.
+
+**Run matches**
+
+- **Matches is one board**: the score, the clock, who has counted, what is missing, and who everybody waits for. One press can post a result and load the next match.
+- **Stop is saved after it acts**: Stop All and Stop match work at once, also when the disk hangs. The desk says so while a stop is not saved yet. Everything else is confirmed only once it is on the disk.
+- **A start sent after a Stop All is refused**, also when it was only late on its way. So is one from before an emergency, a stopped match, a hold, or a restart. The desk says why; start again if the field is clear. A script sends the `stops` value of `/api/state` with its start. Without it, a match start is refused when a Stop All or an emergency came after the match was loaded, until the match is loaded again.
+- **Emergency** stays on the desk while OpenArena does not answer. It keeps sending the banner, says to tell people by voice until it is confirmed, and can take it back. A banner that is up can be changed in one step.
+- **Stop match needs no sign-in**, and the page shows who stopped the match. Where OpenArena does not control the robots, it says that drive teams must stop them.
+- **Hold event** stops new loads and starts until the hold ends. A match that runs goes on.
+- **Double taps**: a quick second tap no longer answers the question that the first tap opened, at the desk and on the tablets. Stop and Emergency always work.
+
+**Referee crew and tablets**
+
+- **Crew page**: set the size of the crew, the head referee PIN, and who stands where, and let tablets join with a QR code. An event with no crew set up scores as before.
+- **Referee tablet**: fouls by team, climbs, your place now and next, and **READY** or **TALK FIRST** after the match. FRC referees move around the field every few matches. The head referee sets how often and in which direction.
+- **Head referee tablet**: every foul in one list, warnings and yellow and red cards, STOP MATCH, and **SUBMIT TO DESK**. A second yellow is red, and a red card in the playoffs counts for the whole alliance. The desk reads a card aloud before it posts the result.
+- **Head referee at the desk**: an event with no tablet for the head referee reviews and submits at the desk. The head referee types the PIN for each card. If their tablet is gone after a match, press **Review at the desk** on Matches.
+- **Correct a score**: at an event with a crew, the form on Results and rankings also asks for the head referee PIN.
+- **Scorer tablet**: big buttons, the match clock, and which HUB is on in FRC. An FRC event can have 1 or 2 scorers for each alliance, and OpenArena shows where two differ.
+- **Lost Wi-Fi**: fouls and cards stay on the tablet and are sent when the link is back.
+- **EMERGENCY on referee and scorer tablets** calls the desk with a sound. It does not stop the match.
+
+**Alliance selection and playoffs**
+
+- **Roll call**: selection starts only when every team is here or marked as left. Missing teams can be called on the screens.
+- **Step by step**: the desk runs each invitation with a pick clock, skips, and undo. A skipped alliance is asked again after the next pick.
+- **Alliances of 4**: the desk sets who sits out before each match. All 4 teams carry the cards and the result.
+- **Playoffs with 3, 5, 6, and 7 alliances** work. The higher seeds get the byes.
+- **Backups and lineups**: a playoff match that was started keeps its teams and stays a replay, however often it is loaded.
+
+**Results**
+
+- **Count the ranking again**: if a ranking bonus or the event level was wrong, OpenArena can count all qualification matches again with the official number. The page first shows every rank that changes. Scores and winners stay.
+- **Two people decide**: a recount, and saying that damaged results are lost, need a yes from the event lead and from the head referee. A yes to a recount no longer counts when a score is corrected or other teams would change rank. After the head referee PIN is replaced, that device cannot give the head referee's yes for 30 minutes.
+
+**Screens**
+
+- **New look** for the audience display, the pit screen, and the field timer, with big scores and side colors. A posted result shows where the points came from and how close each side came to each ranking point.
+- **Over video**: add `?over=video` to the address of the audience display for a strip at the bottom of a camera picture.
+- **Lost link**: an audience display or field timer that loses its link during a match shows dashes and SCREEN OFFLINE, not a clock that could be wrong.
+- **A screen or tablet that could not load all its files**, such as while the network changed, now loads again by itself. Before, it could stay on Connecting to OpenArena.
+- **Late day**: the screens say ABOUT with the expected time, and the pit screen also shows the time that was given.
+
+**Second desk**
+
+- **Open the desk on another computer** on the event network. Turn it on under **Displays**. It is off at first, and each second desk signs in with the admin code. Networks, codes, restores, other events, updates, and starting robots stay on the OpenArena computer.
+- **Stop All and Emergency** work there too, and for 10 minutes after its sign-in ends.
+- **Two desks at once**: when another desk changed the same thing meanwhile, OpenArena says so and does not overwrite it. Clocks at the desk follow the OpenArena computer.
+
+**Known limits**
+
+- **The second desk was not tested with two real computers.**
+- **The updater was not tested** with a real download from GitHub, a virus scanner, a full disk, or an install for all users. If OpenArena is gone after an update, run the installer again. Your events are safe in Documents.
+- **Whoever knows the admin code and the head referee PIN can give both yeses** at the desk. Give the PIN to the head referee only.
+- **The day plan leaves time for mentor and human player matches**, but OpenArena does not run them yet.
+- **A very late day** can still show two blocks at the same time in the plan, when alliance selection starts the next morning during the opening.
+- **Red and blue** can be two matches apart for a team when you type the number of matches yourself.
+- **The new tablet pages were tested in a browser only**, not on real tablets or phones. This version was not tested with a real robot.
+- **A committed match cannot be replayed**, and a playoff match that was played with the wrong alliances cannot be undone.
+- **The front page and the test card do not show emergencies**, so do not leave a public screen on one of those.
+- **OpenArena does not check its core, desk pages, or screens at start.** Install only the file from the release page, and compare its SHA-256. Updates are checked by themselves.
+- **The event simulator** is only in the source code (`npm run simulate`), not in the installed app.
+
 ## 0.1.0-beta.11.1
 
 Released 2026-12-23. A small fix release. **Do not use beta 11 at an event; use this version.**

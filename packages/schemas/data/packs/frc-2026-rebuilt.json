@@ -36,9 +36,9 @@
       { "id": "autoFuel", "label": "FUEL scored in AUTO", "scope": "side", "kind": "count", "min": 0, "max": 999, "points": 1, "credit": { "to": "self" }, "period": "auto", "tags": ["fuel"], "entry": "endOfAuto", "ruleRef": "Game Manual 6.5.3, Table 6-4" },
       { "id": "autoTower", "label": "TOWER LEVEL 1 in AUTO (at most 2 robots on an alliance)", "scope": "robot", "kind": "boolean", "points": 15, "credit": { "to": "self" }, "period": "auto", "tags": ["tower"], "entry": "endOfAuto", "ruleRef": "Game Manual 6.5.2 and Table 6-4" },
       { "id": "teleopFuel", "label": "FUEL scored in an active HUB in TELEOP", "scope": "side", "kind": "count", "min": 0, "max": 999, "points": 1, "credit": { "to": "self" }, "period": "teleop", "tags": ["fuel"], "entry": "endOfMatch", "ruleRef": "Game Manual 6.4, Table 6-3, and 6.5.3, Table 6-4" },
-      { "id": "towerLevel", "label": "TOWER level at the end (0 to 3)", "scope": "robot", "kind": "count", "min": 0, "max": 3, "points": 10, "credit": { "to": "self" }, "period": "endGame", "tags": ["tower"], "entry": "endOfMatch", "ruleRef": "Game Manual Table 6-4: LEVEL 1 is 10, LEVEL 2 is 20, LEVEL 3 is 30" },
-      { "id": "minorFouls", "label": "Minor fouls committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 5, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul"], "entry": "headReferee", "ruleRef": "Game Manual 6.6, Table 6-6" },
-      { "id": "majorFouls", "label": "Major fouls committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 15, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul", "majorFoul"], "entry": "headReferee", "ruleRef": "Game Manual 6.6, Table 6-6" }
+      { "id": "towerLevel", "label": "TOWER LEVEL at the end (0 to 3)", "scope": "robot", "kind": "count", "min": 0, "max": 3, "points": 10, "credit": { "to": "self" }, "period": "endGame", "tags": ["tower"], "entry": "endOfMatch", "ruleRef": "Game Manual Table 6-4: LEVEL 1 is 10, LEVEL 2 is 20, LEVEL 3 is 30" },
+      { "id": "minorFouls", "label": "MINOR FOULS committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 5, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul"], "entry": "headReferee", "ruleRef": "Game Manual 6.6, Table 6-6" },
+      { "id": "majorFouls", "label": "MAJOR FOULS committed", "scope": "side", "kind": "count", "min": 0, "max": 99, "points": 15, "credit": { "to": "opponent" }, "period": "any", "tags": ["foul", "majorFoul"], "entry": "headReferee", "ruleRef": "Game Manual 6.6, Table 6-6" }
     ],
     "aggregates": [
       { "id": "total", "label": "Match points", "measure": "points", "select": [] },
@@ -102,6 +102,7 @@
     "captainPromotion": true,
     "declinedCannotBePicked": true,
     "backups": true,
+    "selection": { "pickSec": [45, 90, 90], "breakBeforeSec": 480, "breakSec": 120, "skippedCaptains": false, "captainInMiddle": true },
     "allianceCountByTeams": [
       [6, 12, 2],
       [13, 24, 4],
@@ -188,6 +189,7 @@
     }
   ],
   "eventTiers": ["standard", "districtChampionship", "firstChampionship"],
+  "goalShifts": { "goal": "HUB", "periods": ["shift1", "shift2", "shift3", "shift4"], "countField": "autoFuel", "inactiveFirst": "most", "onTie": "fieldPicks", "graceSec": 3, "ruleRef": "Game Manual 6.4.1 and 6.5" },
   "fieldResetSec": 180,
   "explainerSlides": [
     { "id": "how", "title": "How REBUILT scores", "body": "Alliances score FUEL in their HUB while it is active and climb the TOWER. Both HUBs are active in AUTO, the transition shift, and END GAME. In SHIFT 1 to 4 they take turns, starting with the alliance that scored less FUEL in AUTO." }
@@ -211,5 +213,5 @@
     "seasonNumbers.endYear 2027 is a placeholder. An FRC season is one year, and bySource frcevents 2026 carries the real season year.",
     "No match sound files ship yet. Each cue plays OpenArena's own tone."
   ],
-  "digest": "4ec748760ef2bfe2271a622ff567f00c9219412bba32c9835ae9f1172a0d96a6"
+  "digest": "c254803f916236d00730992853d5324f68e91c4d048ae1ca796794fba6bffedf"
 }

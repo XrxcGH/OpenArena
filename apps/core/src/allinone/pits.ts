@@ -5,7 +5,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
-import type { AnyEnvelope, DeskPitsSet, EnvelopeInput } from '@openarena/event-log';
+import { canonicalize, type AnyEnvelope, type DeskPitsSet, type EnvelopeInput } from '@openarena/event-log';
 import { PIT_REASONS, emptyPits, fillPits, lockPit, pitsView, placeInPit, planPitLayout, removeFromPit, says, shufflePits, swapPits, withdrawnTeams, type OpenArenaState, type PitPlan, type PitsSlice } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
@@ -18,6 +18,9 @@ type Input = Record<string, unknown>;
 
 const text = (v: unknown): string => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
 const flag = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
+/** The areas as text to compare. A page reads the closed cells row by row, whatever order they were closed in. */
+const shapeOf = (areas: unknown): string =>
+  canonicalize(Array.isArray(areas) ? areas.map((a) => ({ ...a, cells: (Array.isArray(a?.cells) ? (a.cells as unknown[]) : []).map((c) => canonicalize(c ?? null)).sort() })) : null);
 /** The seed typed on the page, or a new one. */
 const seedOf = (v: unknown): string => text(v).slice(0, 40) || randomBytes(6).toString('hex');
 
@@ -68,6 +71,8 @@ export class Pits {
   }
 
   setLayout(actor: Actor, input: Input): CommandResult {
+    // A page sends the areas it started from, so a layout typed earlier never replaces one saved since.
+    if (input.from !== undefined && shapeOf(input.from) !== shapeOf(this.#slice.areas)) return { ok: false, status: 409, code: 'pitsChanged', says: 'Another desk changed the pit layout meanwhile. Look at it, then make your change again.' };
     const draw = input.randomize === true ? { teams: this.#drawTeams(), seed: seedOf(input.seed) } : undefined;
     const { byNumber } = this.d.state().teams;
     const typed = this.#drawTeams().flatMap((team) => (byNumber[team]?.pitLocation ? [{ team, pit: byNumber[team].pitLocation }] : []));

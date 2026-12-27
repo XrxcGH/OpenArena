@@ -3,11 +3,11 @@
  * time zone, and with the day of a match that is not today.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { clockTime, dayTime, standbyFrame, upNextFrame } from '../display/frame.js';
-import { deckCard, scheduleView } from '../pit/pit-view.js';
+import { nextFrame } from '../display/frame.js';
+import { lateTag, pitNext } from '../pit/pit-view.js';
+import { clockTime, dayTime } from '../shared/board-view.js';
 import { shortClock, wallClock } from '../shared/dom.js';
 import { eventFormat, laterDay, setEventZone, timeText } from '../shared/event-time.js';
-import { ARENA_WORDS, SAYS } from '../shared/says.js';
 import { timerView } from '../timer/timer-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -57,34 +57,25 @@ describe('a next match on another day', () => {
   monday.match.scheduledStart = iso(T0 + 24 * HOUR);
   const rest = [record(2, 'scheduled', ['99901'], ['99902']), record(3, 'scheduled', ['99903'], ['99904']), monday];
   const state = stateWith([record(1, 'posted', ['99901'], ['99902']), ...rest]);
-  const opts = { labels: [], clockText: wallClock };
+  const opts = { labels: [], clockText: clockTime };
+  const day = (ms: number, name: string) => `${name} ${clockTime(ms)}`;
+  const q = (n: number) => T0 + (n - 1) * 7 * 60_000;
 
-  it('is not called to queuing on the pit screen, and the schedule says the day', () => {
+  it('has its day in the pit, and no word about being late', () => {
     setEventZone(zone);
-    expect(deckCard(state, evening, opts)?.label).toBe(`${ARENA_WORDS.onDeck} \u00b7 Sun, Dec 20`);
-    expect(scheduleView(state, evening, opts).timesNote).toBe('From Q4: Mon');
-    expect(scheduleView(stateWith(rest.slice(0, 2)), evening, opts).timesNote).toBe('Sun, Dec 20');
-    expect(scheduleView(stateWith(rest.slice(0, 2)), T0, opts).timesNote).toBe('Scheduled times');
-    expect(deckCard(state, T0, opts)?.label).toBe(`${ARENA_WORDS.onDeck} \u00b7 ${ARENA_WORDS.reportToQueuing}`);
-    expect(scheduleView(state, T0, opts).timesNote).toBe('From Q4: Mon');
-  });
-
-  it('is still called to queuing when it is left from an earlier day', () => {
-    setEventZone(zone);
-    expect(deckCard(state, T0 + 20 * HOUR, opts)?.label).toBe(`${ARENA_WORDS.onDeck} \u00b7 ${ARENA_WORDS.reportToQueuing}`);
+    expect(pitNext(state, evening, opts).rows.map((r) => r.time)).toEqual([day(q(2), 'SUN'), day(q(3), 'SUN'), day(T0 + 24 * HOUR, 'MON')]);
+    expect(lateTag(pitNext(state, evening, opts).late)).toBeNull();
+    expect(pitNext(state, T0, opts).rows.map((r) => r.time)).toEqual([clockTime(q(2)), clockTime(q(3)), day(T0 + 24 * HOUR, 'MON')]);
   });
 
   it('has its day on the audience display and the timer', () => {
     setEventZone(zone);
-    expect(upNextFrame(state, evening)?.sub).toBe('Scheduled \u00b7 Sun, Dec 20');
-    expect(upNextFrame(state, T0)?.sub).not.toContain('Dec');
-    expect(upNextFrame(state, evening)?.rows.map((r) => r.word)).toEqual(['Sun', 'Mon']);
-    expect(upNextFrame(state, T0)?.rows.map((r) => r.word)).toEqual([ARENA_WORDS.onDeck, 'Mon']);
+    const night = nextFrame(state, evening);
+    expect(night.when).toBe(`STARTS ${day(q(2), 'SUN')}`);
+    expect(night.later.map((r) => r.time)).toEqual([day(q(3), 'SUN'), day(T0 + 24 * HOUR, 'MON')]);
+    expect(nextFrame(state, T0).when).toBe(`STARTS ${clockTime(q(2))}`);
     expect(dayTime(T0, evening)).toBe(`Sun ${clockTime(T0)}`);
     expect(dayTime(T0, T0)).toBe(clockTime(T0));
-    const first = standbyFrame(stateWith(rest), evening, { standby: SAYS.noMatch });
-    expect(first.first).toMatchObject({ day: 'Sun, Dec 20', time: clockTime(T0 + 7 * 60_000) });
-    expect(first.says.todo).toContain('on Sun, Dec 20');
-    expect(timerView(state, { pack: null, profile: null }, evening).next?.line).toMatch(/ \u00b7 Sun, Dec 20$/);
+    expect(timerView(state, { pack: null, profile: null }, evening, { clockText: clockTime }).starts).toEqual({ word: 'STARTS', time: day(q(2), 'SUN') });
   });
 });

@@ -569,14 +569,14 @@ describe('the review starts on its own', () => {
     await play('qm3');
     for (const st of ['red', 'blue', 'field'] as const) expect((await send(st, 'qm3')).status).toBe(200);
     expect(stateOf('qm3')).toBe('running');
-    const real = core.log.append.bind(core.log);
-    core.log.append = ((input: Parameters<typeof real>[0]) => {
+    const real = core.log.queue.bind(core.log);
+    core.log.queue = ((input: Parameters<typeof real>[0]) => {
       if (input.type === 'score.review.started') throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
       return real(input);
-    }) as typeof core.log.append;
+    }) as typeof core.log.queue;
     expect((await d.desk.post('/api/match/end', { matchKey: 'qm3' })).status).toBe(200);
     expect(stateOf('qm3')).toBe('scoring');
-    core.log.append = real;
+    core.log.queue = real;
     expect((await send('red', 'qm3')).status).toBe(200);
     expect(stateOf('qm3')).toBe('underReview');
   });

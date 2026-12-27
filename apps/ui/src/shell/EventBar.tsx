@@ -5,11 +5,10 @@
  * before a restore, the mode word, robot control when it is on, and
  * the match on each field with its state badge (the Matches table's); then,
  * after a rule at the right end of the fitted part, the time of day, labeled,
- * so it never reads as part of the match state; right, the theme, Emergency, and
- * Stop All at the far right. It fits by levels, dropping detail instead of
- * wrapping. Emergency and Stop All are never dropped and never move: the right
- * cluster sits outside the fitted part, which is the only part that can clip,
- * and Stop All is always there.
+ * so it never reads as part of the match state; right, the theme, Hold event,
+ * Stop All, and Emergency, in the order of every crew screen. It fits by levels,
+ * dropping detail instead of wrapping. The three are never dropped and never
+ * move: they sit outside the fitted part, which is the only part that can clip.
  */
 
 import { useRef } from 'react';
@@ -18,6 +17,7 @@ import { KEPT_COPY, keptCopySays } from '../lib/backupCompare.js';
 import { fieldSystemLabel, modeWord } from '../lib/labels.js';
 import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
 import { timeOf } from '../lib/time.js';
+import { HoldButton } from './Hold.js';
 import { Icon } from './icons.js';
 import { fieldStatus } from './status.js';
 import { pressStopAll } from './stopPress.js';
@@ -38,9 +38,9 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
   const robotBadge = robotControlBadge(robotSetting);
   const field = fieldStatus(state, desk);
   const themeLabel = `Switch to the ${theme === 'dark' ? 'light' : 'dark'} mode`;
-  const emergencySays = state.alerts.emergency ? 'The emergency banner is up. Opens the dialog to clear it.' : 'Opens the dialog to raise the emergency banner.';
+  const emergencySays = state.alerts.emergency ? 'The emergency banner is up. Opens the dialog to change or clear it.' : 'Opens the dialog to raise the emergency banner.';
   const onField = Object.entries(state.matches.onField).filter((e): e is [string, string] => Boolean(e[1]));
-  const copySays = keptCopySays(desk.library);
+  const copySays = keptCopySays(desk.library, tz);
   const key = [mode, copySays, robotBadge, field.text, onField.map(([f, k]) => `${f}${k}${state.matches.byKey[k]?.state}`).join(), desk.app.experimental.ftcRobotControlUnverified].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
   // A program with no robot control (FRC): no robot badge, and the stop slot says what it does. Same slot, same press, no confirm.
@@ -48,13 +48,14 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
 
   return (
     <div className="connbar" aria-label="Event bar">
+      <span className="connbar-desk">Desk</span>
       <div ref={ref} className="connbar-fit">
         {mode === 'linked' ? (
           <>
             <div className="connbar-group">
               <span className={`connbar-status statusbar-conn ${field.tone}`} role="status" aria-live="polite" title={field.text}>
                 <span className="connbar-status-icon" aria-hidden="true">
-                  {field.glyph}
+                  <Icon name={field.icon} size={14} />
                 </span>
                 {level >= 3 ? <span className="sr-only">{field.text}</span> : field.text}
               </span>
@@ -65,7 +66,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
         <div className="connbar-group">
           {copySays ? (
             <span className="badge warn" title={copySays}>
-              ! {KEPT_COPY}
+              <Icon name="alert" size={14} /> {KEPT_COPY}
               <span className="sr-only">. {copySays}</span>
             </span>
           ) : null}
@@ -74,10 +75,10 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
           </span>
           {!robotUi ? null : robotBadge ? (
             <span className="badge warn" title="FTC robot control is experimental and unverified">
-              ! {robotBadge}
+              <Icon name="alert" size={14} /> {robotBadge}
             </span>
           ) : desk.app.experimental.ftcRobotControlUnverified ? (
-            <span className="badge warn">! Robot control switch: experimental</span>
+            <span className="badge warn"><Icon name="alert" size={14} /> Robot control switch: experimental</span>
           ) : null}
           {onField.map(([fieldId, k]) => {
             const m = state.matches.byKey[k];
@@ -93,7 +94,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
           })}
         </div>
         {level < 1 ? (
-          <div className="connbar-group connbar-time" title={tz ? `Event time (${tz})` : "This computer's time"}>
+          <div className="connbar-group connbar-time" title={tz ? `Event time (${tz})` : 'The time of the OpenArena computer'}>
             <span className="sep" aria-hidden="true" />
             <span className="connbar-time-label">Time</span>
             <span className="connbar-clock connbar-clock-wall">{clock}</span>
@@ -103,23 +104,25 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
       <button type="button" className="btn ghost icon" aria-label={themeLabel} title={themeLabel} onClick={onTheme}>
         <Icon name={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
-      {/* The label never changes with state; the description says what the button opens. */}
-      <button type="button" className="btn warn small connbar-emergency" aria-haspopup="dialog" aria-describedby="connbar-emergency-says" title={emergencySays} onClick={onEmergency}>
-        ! Emergency
-      </button>
-      <span id="connbar-emergency-says" className="sr-only">
-        {emergencySays}
-      </span>
-      {/* Stop All is always at the far right (guide 3.5, checklist 8). It never asks to confirm. */}
+      {/* Stop All never asks to confirm, never moves, and works while any dialog is open, and so does Emergency. */}
       <div className="connbar-group connbar-stop-slot" data-slot="stop-all">
-        <span className="sep" aria-hidden="true" />
+        <HoldButton hold={state.hold} />
+        {/* The label never changes with state; the description says what the button opens. */}
+        <button type="button" className="btn connbar-emergency" data-on={state.alerts.emergency ? '' : undefined} aria-haspopup="dialog" aria-describedby="connbar-emergency-says" title={emergencySays} onClick={onEmergency}>
+          <Icon name="about" size={18} /> Emergency
+        </button>
+        <span id="connbar-emergency-says" className="sr-only">
+          {emergencySays}
+        </span>
+        {/* Last at the far right, where it also stands when the desk can draw nothing else. */}
         <button
           type="button"
           className="btn stop connbar-stop-all"
+          data-live={onField.some(([, k]) => state.matches.byKey[k]?.state === 'running') ? '' : undefined}
           {...(robotUi ? {} : { title: STOP_MATCH_SAYS, 'aria-describedby': 'connbar-stop-says' })}
           onClick={() => pressStopAll(robotUi ? undefined : STOP_MATCH_DONE)}
         >
-          <span aria-hidden="true">✕</span> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
+          <Icon name="stop" size={18} /> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
         </button>
         {robotUi ? null : (
           <span id="connbar-stop-says" className="sr-only">

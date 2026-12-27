@@ -4,108 +4,58 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>OpenArena Audience Display</title>
+    <script src="/s/shared/load-again.js"></script>
     <link rel="icon" href="/s/shared/brand/openarena-icon.svg" type="image/svg+xml" />
     <link rel="icon" href="/s/shared/brand/openarena-icon.png" type="image/png" sizes="512x512" />
     <link rel="stylesheet" href="/s/shared/brand/fonts.css" />
     <link rel="stylesheet" href="/s/shared/brand/theme.css" />
+    <link rel="stylesheet" href="/s/shared/brand/board.css" />
     <link rel="stylesheet" href="/s/shared/surface.css" />
+    <link rel="stylesheet" href="/s/shared/board.css" />
     <link rel="stylesheet" href="/s/display/display.css" />
     <link rel="stylesheet" href="/s/display/playoffs.css" />
+    <link rel="stylesheet" href="/s/display/selection.css" />
     <script src="/s/shared/theme-boot.js"></script>
   </head>
-  <body data-glow>
+  <body>
     <div id="emergency" class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
     <div id="standby" class="fs-standby"><h1>Connecting to OpenArena.</h1></div>
 
-    <!-- Standby with an event open: the event, the time now, and the first match. -->
-    <div id="idle" class="arena idle fs-hidden">
-      <header class="idle-head">
-        <div class="idle-name">
-          <div id="idle-field" class="lbl"></div>
-          <div id="idle-event" class="idle-event"></div>
-          <div id="idle-game" class="idle-game"></div>
+    <!-- The board: a background, the header bar, and one panel at a time. -->
+    <div id="arena" class="arena brd fs-hidden">
+      <div id="back" class="back"></div>
+      <header id="head" class="hb">
+        <div><span id="title"></span><span id="round" class="rd"></span><span id="tag" class="tag"></span></div>
+        <div><span id="event" class="ev"></span><span id="credit"></span></div>
+      </header>
+      <section id="match-view" class="panel" aria-live="polite">
+        <div class="stage">
+          <main id="big" class="big"><div id="halves"></div><div id="plate"></div></main>
         </div>
-        <div class="idle-now"><div class="lbl">Time now</div><div id="idle-wall" class="wall"></div></div>
-      </header>
-      <main class="idle-main">
-        <section id="first" class="first fs-hidden" aria-live="polite">
-          <div class="first-what">
-            <span id="first-word" class="lbl"></span>
-            <span id="first-title" class="first-title"></span>
-            <div id="first-sides" class="first-sides"></div>
-          </div>
-          <div class="first-when">
-            <span id="first-starts" class="lbl"></span>
-            <span id="first-time" class="clock"></span>
-            <span id="first-label" class="lbl"></span>
-          </div>
-        </section>
-      </main>
-      <div id="idle-says" class="sayswhy"></div>
-      <footer class="foot"><span id="idle-credit" class="name-only"></span></footer>
-    </div>
-
-    <!-- The arena frame: header, the panel, the period rail, the says-why row (or the ticker), and the foot. -->
-    <div id="arena" class="arena fs-hidden">
-      <header class="head">
-        <h1><span id="title"></span><span id="of" class="of"></span></h1>
-        <div class="right"><span id="pager" class="pager"></span><span id="head-note" class="lbl ink"></span><span id="tag"></span><span id="field" class="lbl"></span></div>
-      </header>
-      <div class="arena-body">
-        <section id="match-view" class="panel" aria-live="polite">
-          <main id="stage" class="stage">
-            <section id="half-a" class="half"></section>
-            <div id="center" class="center">
-              <span id="phase" class="phase"></span>
-              <span id="center-label" class="lbl"></span>
-              <span id="big-word" class="big-word"></span>
-              <span id="clock" class="clock"></span>
-              <span id="sub" class="sub"></span>
-              <span id="line" class="line"></span>
-              <ol id="steps" class="steps"></ol>
-              <div id="breakdown" class="bkc"></div>
-            </div>
-            <section id="half-b" class="half"></section>
+        <div id="note" class="note"></div>
+        <div id="alarm"></div>
+        <footer class="fb"><div id="bar"></div></footer>
+      </section>
+      <!-- The same match over a camera picture: open the page with ?over=video. -->
+      <section id="strip-view" class="panel">
+        <div class="stage">
+          <main id="strip" class="strip">
+            <div id="strip-alarm"></div>
+            <div class="tabx"><span id="strip-title"></span><span id="strip-round" class="rd"></span><span id="strip-tag" class="tag"></span></div>
+            <div id="strip-halves"></div>
+            <div id="strip-plate"></div>
+            <div class="shift"><div id="strip-bar"></div></div>
           </main>
-        </section>
-        <section id="next-view" class="panel">
-          <main class="next-wrap">
-            <div class="next-main">
-              <section id="next-a" class="half"></section>
-              <div class="center">
-                <span id="next-label" class="lbl"></span>
-                <span id="next-time" class="clock"></span>
-                <span id="next-sub" class="sub"></span>
-              </div>
-              <section id="next-b" class="half"></section>
-            </div>
-            <div id="qrows" class="qrows"></div>
-          </main>
-        </section>
-        <section id="rank-view" class="panel">
-          <main id="rank-board" class="rank-board"></main>
-        </section>
-        <section id="alliance-view" class="panel">
-          <table class="board" id="alliance-table"></table>
-        </section>
-        <section id="bracket-view" class="panel">
-          <div id="bracket-grid" class="bracket-grid"></div>
-        </section>
-        <section id="card-view" class="panel">
-          <div class="card">
-            <p id="card-kind" class="lbl"></p>
-            <p id="card-message" class="card-message"></p>
-            <p id="card-return" class="card-return"></p>
-          </div>
-        </section>
-      </div>
-      <div id="rail" class="rail"></div>
-      <div id="says" class="sayswhy"></div>
-      <div id="ticker" class="ticker"></div>
-      <footer class="foot">
-        <span id="record-line" class="rec"></span>
-        <span id="credit"></span>
-      </footer>
+        </div>
+      </section>
+      <section id="next-view" class="panel"><div class="stage"><main id="next" class="next"></main></div><footer id="later" class="lt n"></footer></section>
+      <section id="result-view" class="panel"><div class="stage"><main id="blocks" class="blocks"></main><section id="why" class="why"></section></div><div id="result-note" class="note"></div></section>
+      <section id="champion-view" class="panel"><div class="stage"><main id="champ" class="champ"></main></div></section>
+      <section id="rank-view" class="panel"><main id="rank-board" class="rank-board n"></main><footer class="fb"><span id="rank-after"></span><span id="rank-page"></span></footer></section>
+      <section id="alliance-view" class="panel"><div class="stage"><main id="alliances" class="sheet sel n"></main></div></section>
+      <section id="bracket-view" class="panel"><div class="stage"><main id="bracket" class="bracket"></main></div></section>
+      <section id="card-view" class="panel"><div class="stage"><main id="card" class="delay"></main></div><footer id="card-next" class="fb nextup"></footer></section>
+      <section id="idle-view" class="panel"><div class="stage"><main id="idle" class="idle"></main></div></section>
     </div>
     <div id="reconnect" class="fs-reconnect fs-hidden" role="status"></div>
     <script type="module" src="/s/display/display.js"></script>

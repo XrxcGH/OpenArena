@@ -32,7 +32,9 @@ vi.mock('electron', async () => {
       super();
       fake.windows.push(this);
     }
-    #load = async (url: string) => {
+    shown: string[] = [];
+    #load = async (url: string, o?: { query?: { title: string; body: string } }) => {
+      this.shown.push(o?.query ? `${o.query.title} ${o.query.body}` : url);
       this.webContents.crashed = false;
       this.loads.push(url);
     };
@@ -47,6 +49,7 @@ vi.mock('electron', async () => {
     isFullScreen = () => false;
     isDestroyed = () => false;
     focus = nothing;
+    isFocused = () => true;
   }
   const display = { id: 1, bounds: { x: 0, y: 0, width: 1, height: 1 } };
   return {
@@ -68,7 +71,7 @@ vi.mock('electron', async () => {
     powerSaveBlocker: { start: nothing },
     screen: { on: nothing, getAllDisplays: () => [display], getPrimaryDisplay: () => display, getDisplayMatching: () => display },
     session: { defaultSession: { on: nothing, setPermissionCheckHandler: (fn: typeof fake.mayUse) => void (fake.mayUse = fn), setPermissionRequestHandler: (fn: typeof fake.asked) => void (fake.asked = fn) } },
-    shell: {},
+    shell: { beep: nothing },
     utilityProcess: { fork: () => (fake.core = Object.assign(new Emitter(), { postMessage: nothing, kill: nothing })) },
   };
 });
@@ -140,4 +143,28 @@ describe('a page that OpenArena gave up on and that came back another way', () =
     await vi.advanceTimersByTimeAsync(PAGE_RELOAD_DELAY_MS);
     expect(screen.loads).toHaveLength(before + 2);
   });
+});
+
+it('keeps a press of the Stop All button that has no answer on the standby page while the core restarts', async () => {
+  const main = fake.windows[0]! as unknown as { shown: string[]; webContents: EventEmitter };
+  const sent: Array<{ press: { id: string } }> = [];
+  let up = false;
+  vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+    if (!up) throw new TypeError('fetch failed');
+    sent.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, stops: [] }));
+  });
+  fake.core!.emit('message', { t: 'heartbeat', running: ['Qualification 1'] });
+  fake.handlers.get('openarena:stop-all:press')!({ sender: main.webContents }, { id: 'p', at: 1 });
+  fake.core!.emit('exit', 1);
+  expect(main.shown.at(-1)).toContain('Qualification 1 was running');
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(main.shown.at(-1)).toMatch(/^Stop All is not confirmed\. Stop the robots by hand now\..*Qualification 1 was running/);
+  up = true;
+  ready();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(main.shown.at(-1)).toBe('http://127.0.0.1:4600/app/');
+  expect(sent[0]!.press.id).toBe('p');
+  expect(fake.handlers.get('openarena:stop-all:get')!({})).toMatchObject({ waiting: false, said: { id: 'p', ok: true } });
+  vi.unstubAllGlobals();
 });

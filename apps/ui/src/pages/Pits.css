@@ -110,7 +110,7 @@ button.pit-cell:hover {
   width: 9ch;
 }
 .pits-remove {
-  margin-bottom: var(--space-5);
+  margin-bottom: var(--space-4);
 }
 .pits-lock {
   margin-bottom: var(--space-4);

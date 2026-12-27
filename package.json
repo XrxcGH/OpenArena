@@ -1,7 +1,7 @@
 {
   "name": "openarena-monorepo",
   "private": true,
-  "version": "0.1.0-beta.11.1",
+  "version": "0.1.0-beta.12",
   "description": "OpenArena: event production for robotics events. Beta for in-house testing.",
   "author": "Eric Dean",
   "license": "Apache-2.0",
@@ -29,6 +29,7 @@
     "build": "npm run build -w packages/event-log && npm run build -w packages/schemas && npm run build -w packages/domain && npm run build -w packages/robocol && npm run build -w apps/core && npm run build -w apps/ui && npm run build -w apps/desktop",
     "dev": "node scripts/dev.mjs",
     "demo": "node scripts/demo.mjs",
+    "simulate": "node scripts/simulator/index.mjs",
     "start": "npm run build && npm run start -w apps/desktop",
     "core": "npm run build -w apps/core && npm run start -w apps/core",
     "dist:win": "npm run build && node scripts/dist-win.mjs",

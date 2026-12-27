@@ -148,6 +148,15 @@ describe('playoff exports', () => {
     expect(EXPORT_NAMES).toContain('playoffs.csv');
   });
 
+  it('says that an event of the simulator is made up, but not in the team list, which can be imported (12-31)', () => {
+    const state = fixture();
+    state.event.settings = { name: 'SIMULATION FTC test event', timeZone: 'America/Los_Angeles', tables: [] } as never;
+    const made = (name: (typeof EXPORT_NAMES)[number]) => buildExport({ state, pack: () => pack, profile: () => ftc } as unknown as Engine, name, () => [])!.body;
+    for (const name of EXPORT_NAMES.filter((n) => n.endsWith('.csv') && n !== 'teams.csv')) expect(made(name), name).toMatch(/^\ufeffSIMULATION\. A made-up event\./);
+    expect(made('teams.csv')).not.toContain('SIMULATION');
+    expect(body('results.csv')).not.toContain('SIMULATION');
+  });
+
   it('writes the header alone with no playoffs', () => {
     expect(parseCsv(body('alliances.csv')).at(-1)).toEqual(['alliance', 'captain', 'pick 1', 'backup', 'lineup']);
     expect(parseCsv(body('playoffs.csv')).at(-1)).toEqual(['series', 'name', 'red alliance', 'blue alliance', 'matches', 'matchNames', 'results', 'winner', 'status']);

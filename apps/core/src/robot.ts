@@ -20,7 +20,7 @@
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
-import type { DeskRobotSetting, EnvelopeInput } from '@openarena/event-log';
+import type { DeskRobotSetting, EnvelopeInput, StopVia } from '@openarena/event-log';
 import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, says as line, type BenchGate, type MatchRecord, type OpenArenaState, type Role } from '@openarena/domain';
 import {
   MODE_D_TEST2_NOTE,
@@ -37,13 +37,14 @@ import {
   type StationView,
   type Transport,
 } from '@openarena/robocol';
+import { stopWords, type StopWords } from './stop-words.js';
 import { BenchService, type BenchView } from './bench/service.js';
 import { readWifi, type WifiInfo } from './bench/wifi.js';
 import { robotPhaseTimes, type SeasonPack } from '@openarena/schemas';
 
 export type RobotSettingValue = 'off' | 'test' | 'on';
 
-const EXPERIMENTAL_OFF = 'The experimental switch in Settings is off. An admin turns it on there first.';
+const EXPERIMENTAL_OFF = 'The experimental switch in Settings is off. An admin turns it on in Settings.';
 /** Every start turns robot control off: after a restart, a restore, an upgrade, or opening another event, a person turns it on again. */
 export const ROBOT_STOPPED_AT_RESTART = 'Robot control turned off when OpenArena started. Turn it on again in Settings to reconnect.';
 const ROBOT_OFF = 'Robot control is off. The admin turns it on in Settings first.';
@@ -58,13 +59,18 @@ export interface RobotActor {
   label: string;
   /** The device a wrong admin code here counts against, with its wrong codes at every other door (see codeDevice). */
   device?: string;
+  /** The desk of a second computer. */
+  second?: boolean;
 }
 
 /** The highest role a session holds, for the log; `loopback` when there is none. */
 export function actorLabel(roles: readonly Role[]): string {
-  for (const r of ['admin', 'fieldLead', 'official', 'desk', 'judgeAdvisor', 'scorer', 'talent'] as const) if (roles.includes(r)) return r;
+  for (const r of ['admin', 'fieldLead', 'official', 'desk', 'judgeAdvisor', 'scorer', 'referee', 'talent'] as const) if (roles.includes(r)) return r;
   return 'loopback';
 }
+
+/** Who a Stop All names on the screens. Its route answers only this computer, which has the key too, and a second desk. */
+export const stoppedHere = (byRole: string, via?: StopVia) => ({ role: byRole === 'loopback' ? 'desk' : byRole, device: via === 'secondDesk' ? 'SECOND DESK' : via ? 'STOP KEY' : 'THIS COMPUTER' });
 
 /** The result of one Stop All for one station. */
 export interface StationStopResult {
@@ -100,7 +106,13 @@ export interface RobotServiceDeps {
   eventKey: () => string;
   /** AUTO, transition, and TELEOP lengths from the event's season pack; absent: the FTC game manual timing. */
   matchTiming?: () => Partial<MatchTiming> | null;
+  /** How long a match runs, in ms. Absent or null: not known. */
+  matchMs?: () => number | null;
   append: (input: EnvelopeInput) => unknown;
+  /** Resolves once all that was logged so far is on the disk; rejects when the disk refused it. Absent: append writes at once. */
+  saved?: () => Promise<void>;
+  /** Every stop of this run (stop-count.ts). Absent: only the stops this service saw. */
+  stops?: { value(): string; late(value: unknown): string | null; stopped(stop: 'robot'): void };
   getState: () => OpenArenaState;
   /** True when this program's profile lists the FTC Driver Station link. */
   programAllowsFtcDs: () => boolean;
@@ -135,7 +147,7 @@ export interface RobotServiceDeps {
    * its cause, who pressed it, how, and whether it overrode the Official.
    * Absent (standalone tests): stopAll writes plain match.aborted lines itself.
    */
-  abortRunning?: (byRole: string, via?: 'desktopKey', cause?: 'stopAll' | 'eventClosed', only?: (r: MatchRecord) => boolean) => { aborted: string[]; overrides: string[]; failed: number };
+  abortRunning?: (byRole: string, via?: StopVia, cause?: 'stopAll' | 'eventClosed', only?: (r: MatchRecord) => boolean) => { aborted: string[]; overrides: string[]; failed: number };
 }
 
 /** The hub status panel, as GET /api/robot serves it. Display only. */
@@ -149,6 +161,8 @@ export type HubPanelView = HubStatusView & {
 };
 
 export interface RobotPanelView {
+  /** What a page sends back with every action that may start a robot (stop-count.ts). */
+  stops?: string;
   setting: OpenArenaState['robot']['setting'];
   badge: string | null;
   unverified: string;
@@ -194,7 +208,7 @@ export interface StopForCloseResult {
 }
 
 export type RobotResult =
-  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string }; aborted?: string[]; overrides?: string[]; later?: true }
+  | { ok: true; view: RobotPanelView; stops?: StationStopResult[]; report?: { name: string; mime: string; text: string }; aborted?: string[]; overrides?: string[]; later?: true } & StopWords
   | { ok: false; status: number; says: string; signIn?: 'fieldLead' };
 
 interface Engine {
@@ -237,9 +251,11 @@ export class RobotService {
   private bench: BenchRunSlot | null = null;
   /** Whether the last retired engine's robot confirmed STOP (OpMode ended) when its link closed. */
   private lastRetireConfirmed = true;
-  /** The answers to the last presses of the desktop Stop All key, by press id: the app sends copies until one is answered. */
+  /** The answers to the last presses of Stop All, by press id: the page and the app send copies until one is answered. */
   private readonly presses = new Map<string, RobotResult>();
   private readonly startedAt = Date.now();
+  /** The start on a clock nobody can set. */
+  private readonly startedTick = performance.now();
   /** The starts of the matches an earlier core left running: they ran before anything pressed since, whatever the clock says. */
   private readonly leftRunning: ReadonlyMap<string, string | null>;
   /** Counts every stop and turn-off, so an action that awaited something can tell a stop landed meanwhile. */
@@ -329,7 +345,7 @@ export class RobotService {
     };
   }
 
-  private log = (e: RobotLogEvent | { type: 'desk.robot.setting'; data: DeskRobotSetting }): void => {
+  private log = (e: RobotLogEvent | { type: 'desk.robot.setting'; data: DeskRobotSetting }): boolean => {
     try {
       this.recent.push({ at: systemClock.now(), text: robotLogSentence(e) });
       if (this.recent.length > RECENT_MAX) this.recent.shift();
@@ -346,11 +362,18 @@ export class RobotService {
         type: e.type,
         data: e.data,
       } as unknown as EnvelopeInput);
+      return true;
     } catch {
       // A log failure never holds up a robot action; it is counted and shown.
       this.logFailures += 1;
+      return false;
     }
   };
+
+  /** The disk refused robot log entries that were already asked for. */
+  notLogged(count: number): void {
+    this.logFailures += count;
+  }
 
   view(): RobotPanelView {
     const setting = this.setting();
@@ -373,6 +396,7 @@ export class RobotService {
     // A test counts as passed here only when every one of its variants passed on the hub under test.
     const pendingGate = BENCH_GATE_TESTS.filter((t) => (bench?.tests ?? []).some((r) => r.test === t && r.status !== 'pass'));
     return {
+      ...(this.deps.stops ? { stops: this.deps.stops.value() } : {}),
       setting,
       badge: robotControlBadge(setting.value),
       unverified: UNVERIFIED_LABEL,
@@ -493,8 +517,9 @@ export class RobotService {
    */
   async act(action: string, body: Record<string, unknown>, actor: RobotActor = LOOPBACK_ACTOR): Promise<RobotResult> {
     // Stops first: always accepted, never gated, never confirmed. Each reaches a running bench run before anything else.
-    if (action === 'stop-all') return body.via === 'desktopKey' ? this.stopKeyPress(actor.label, body.press) : this.stopAll(actor.label);
+    if (action === 'stop-all') return this.stopPress(actor.label, body.press, actor.second ? 'secondDesk' : body.via === 'desktopKey' ? 'desktopKey' : undefined);
     const c = this.engine?.controller;
+    if (action === 'disable' || action === 'team-stop' || action === 'bench-abort' || (action === 'setting' && body.value === 'off')) this.deps.stops?.stopped('robot');
     if (action === 'disable') {
       this.stopGen += 1;
       const bench = this.stopBench(actor.label);
@@ -512,6 +537,9 @@ export class RobotService {
       c.teamStop();
       return this.ok();
     }
+    // Pressed before a stop that got here first. Turning robot control off is a stop itself.
+    const late = PRACTICE_ACTIONS.has(action) || action === 'bench-start' || (action === 'setting' && body.value !== 'off') ? this.deps.stops?.late(body.stops) : null;
+    if (late) return this.no(late);
     if (action === 'setting') return this.setSetting(body, actor);
     if (action.startsWith('bench-')) {
       // bench-abort and the stop presses are never gated; BenchService checks the field lead for the rest.
@@ -571,17 +599,19 @@ export class RobotService {
   }
 
   /**
-   * One press of the desktop Stop All key, acted on once however many copies of it arrive. The first copy a core gets
-   * stops everything, like the button. Only a later copy that finds a core started after the press looks at the time:
+   * One press of the Stop All button or the desktop Stop All key, acted on once however many copies of it arrive. The first copy a core gets
+   * stops everything. Only a later copy that finds a core started after the press looks at the time:
    * a match that started after the press is another match, unless it already ran when this core started. In doubt it stops.
    */
-  private stopKeyPress(byRole: string, raw: unknown): RobotResult {
+  private stopPress(byRole: string, raw: unknown, via?: StopVia): RobotResult {
     const press = (raw ?? {}) as { id?: unknown; at?: unknown; copy?: unknown };
-    if (typeof press.id !== 'string') return this.stopAll(byRole, 'desktopKey');
+    if (typeof press.id !== 'string') return this.stopAll(byRole, via);
     const done = this.presses.get(press.id);
     if (done) return done.ok ? { ...done, view: this.view() } : done;
-    const late = typeof press.at === 'number' && typeof press.copy === 'number' && press.copy > 1 && press.at < this.startedAt;
-    const r = this.stopAll(byRole, 'desktopKey', 'stopAll', late ? (press.at as number) : undefined);
+    // Counted back from now too: with a clock set back since the start, every press looks older than the start.
+    const late = typeof press.at === 'number' && typeof press.copy === 'number' && press.copy > 1 && press.at < Math.min(this.startedAt, Date.now() - (performance.now() - this.startedTick));
+    const stop = this.stopAll(byRole, via, 'stopAll', late ? (press.at as number) : undefined);
+    const r: RobotResult = stop.ok ? { ...stop, ...stopWords(this.deps.getState().matches.byKey, stop.aborted ?? [], typeof press.at === 'number' ? press.at : null, Date.now(), this.deps.matchMs?.() ?? null) } : stop;
     this.presses.set(press.id, r);
     if (this.presses.size > PRESSES_KEPT) this.presses.delete(this.presses.keys().next().value!);
     return r;
@@ -595,7 +625,7 @@ export class RobotService {
    * matches that started by then: robot control is off when a core starts, so
    * whatever a robot does now came later.
    */
-  stopAll(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll', before?: number): RobotResult {
+  stopAll(byRole: string, via?: StopVia, cause: 'stopAll' | 'eventClosed' = 'stopAll', before?: number): RobotResult {
     const only = (r: MatchRecord) => before === undefined || this.leftRunning.get(r.match.matchKey) === r.startedAt || !(Date.parse(r.startedAt ?? '') > before);
     if (before === undefined) this.stopGen += 1;
     const c = before === undefined ? this.engine?.controller : undefined;
@@ -646,7 +676,7 @@ export class RobotService {
       for (const [key, record] of Object.entries(matches)) {
         if (record.state !== 'running' || !only(record)) continue;
         try {
-          this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key } } as unknown as EnvelopeInput);
+          this.deps.append({ program: this.deps.program(), eventKey: this.deps.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'match.aborted', data: { matchKey: key, ...(cause === 'stopAll' ? { stoppedBy: stoppedHere(byRole, via) } : {}) } } as unknown as EnvelopeInput);
         } catch {
           this.logFailures += 1;
         }
@@ -723,13 +753,25 @@ export class RobotService {
 
     const benchHubKey = purpose ? (this.benchSvc?.selectedHubKey() ?? null) : null;
     const purposeData = purpose ? { purpose, ...(benchHubKey ? { benchHubKey } : {}) } : {};
+    /** On only once the log has it on the disk: a refusal changes nothing. */
+    const onRecord = async (): Promise<RobotResult | null> => {
+      const notSaved = this.no('OpenArena could not save this to the event log, so robot control did not change. Free some disk space, then try again.', 500);
+      if (!this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } })) return notSaved;
+      try {
+        await this.deps.saved?.();
+      } catch {
+        return notSaved;
+      }
+      return this.stoppedSince(gen) ? this.notOn(byRole, STOPPED_WHILE_CHECKING) : null;
+    };
     if (purpose === 'bench') {
       if (this.stoppedSince(gen)) return this.no(STOPPED_WHILE_CHECKING);
+      const refused = await onRecord();
+      if (refused) return refused;
       // Bench tests open their own socket only while a test runs.
       if (this.engine) this.retire(byRole);
       this.turnedOn = true;
       this.offAtStart = false;
-      this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } });
       return this.ok();
     }
     if (purpose === 'practice') {
@@ -741,26 +783,35 @@ export class RobotService {
     }
 
     if (this.stoppedSince(gen)) return this.no(STOPPED_WHILE_CHECKING);
+    const refused = await onRecord();
+    if (refused) return refused;
     if (this.engine) this.retire(byRole);
     let started: Engine;
     try {
       started = await this.startEngine(transport, team, hubAddress);
     } catch {
-      return this.no('OpenArena could not open UDP port 20884 on this computer. Close any Driver Station software, check the firewall, and try again.');
+      return this.notOn(byRole, 'OpenArena could not open UDP port 20884 on this computer. Close any Driver Station software, check the firewall, and try again.');
     }
     if (this.stoppedSince(gen)) {
       // Never leave running an engine a stop or turn-off overtook.
       this.retireEngine(started, byRole);
       this.ensureLoop();
-      return this.no(STOPPED_WHILE_CHECKING);
+      return this.notOn(byRole, STOPPED_WHILE_CHECKING);
     }
     if (this.engine) this.retire(byRole);
     this.engine = started;
     this.turnedOn = true;
     this.offAtStart = false;
-    this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } });
     this.ensureLoop();
     return this.ok();
+  }
+
+  /** The log says on, but it did not come to that: off, and the log says so too. */
+  private notOn(byRole: string, says: string): RobotResult {
+    this.retire(byRole);
+    this.turnedOn = false;
+    this.log({ type: 'desk.robot.setting', data: { value: 'off', transport: null, byRole, reason: says, acknowledgedUnverified: false } });
+    return this.no(says);
   }
 
   /** True when a stop or turn-off happened since `gen`, or the experimental switch or the admin code no longer allows a start. */
@@ -925,6 +976,11 @@ export class RobotService {
   }
 
   /** At shutdown: stop the robot and close the socket. */
+  /** Resolves once the bench records asked for are on the disk or refused. */
+  async benchSaved(): Promise<void> {
+    await this.benchSvc?.saved();
+  }
+
   shutdown(): void {
     this.stopBench('admin');
     this.benchSvc?.close();

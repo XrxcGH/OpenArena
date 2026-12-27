@@ -1,4 +1,4 @@
-import { isLoopbackAddress, wizardMissing, type DeskInfo, type InterfaceInfo, type NetworkCategory, type RestartReason, type StoredEvent } from '@openarena/domain';
+import { MAIN_ONLY_SAYS, isLoopbackAddress, wizardMissing, type DeskInfo, type InterfaceInfo, type NetworkCategory, type RestartReason, type StoredEvent } from '@openarena/domain';
 import { packChoices, programChoices } from './catalog.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
 import type { DeskDeps } from './kit.js';
@@ -51,11 +51,14 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
     const ms = deps.machine.settings;
     const ifaces = (deps.interfaces ?? interfaceInfo)();
     const library = deps.eventsLib.info();
+    const { second } = ctx;
+    const damage = deps.logDamage();
     const restartReasons = restartReasonsFor(ms, lan.endpoints, ifaces, port, event);
     if (library.restartPending) restartReasons.push('eventSwitch');
     return {
       version: deps.version,
-      dataDir: deps.dataDir,
+      // Folder paths stay on the OpenArena computer.
+      dataDir: second ? '' : deps.dataDir,
       event,
       teams: deps.events.teams,
       teamsVersion: deps.events.teamsVersion,
@@ -66,7 +69,7 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
       roles: deps.access.roleStatus(),
       session: ctx.session,
       sessions: deps.access.sessions(),
-      lockouts: deps.access.lockouts(),
+      lockouts: [...deps.access.lockouts(), ...deps.pinDoor.lockouts().map((l) => ({ ...l, pin: true as const }))],
       lan: {
         port,
         loopbackUrl: `http://127.0.0.1:${port}/`,
@@ -85,7 +88,8 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
         logOk: deps.logOk(),
         unsaved: deps.unsaved(),
         unsavedKept: deps.unsavedKept(),
-        logDamage: deps.logDamage(),
+        logDamage: second ? damage.map((d) => (d.backup ? { ...d, backup: { ...d.backup, path: d.backup.name } } : d)) : damage,
+        backupsUnread: deps.backupsUnread(),
         setupRepairs: deps.events.repairs,
         snapshotOk: deps.snapshotOk(),
         loopLagMs: Math.round(deps.loop().lagMs),
@@ -97,10 +101,11 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
         restarts: deps.restarts,
       },
       wizard: { needed: !deps.events.setupComplete || !deps.access.hasCode(), missing: wizardMissing(event, deps.access.hasCode()) },
-      library,
+      library: second ? { ...library, enabled: false, pinnedSays: MAIN_ONLY_SAYS, root: null, backupFolder: null } : library,
       accessFault: deps.access.codesFault() ?? deps.access.codesNote(),
       deskAccess: { trusted: ctx.deskTrusted, window: ctx.deskWindow, trustBrowsers: ms.trustBrowsersOnThisComputer, windowRequired: deps.deskTrust.windowRequired },
       screens: deps.screens(),
+      secondDesk: { on: deps.secondDesk.isOpen(), here: second?.name ?? null },
     };
   };
 }

@@ -9,18 +9,23 @@
  */
 
 import { useRef } from 'react';
-import type { DeskInfo, OpenArenaState } from '@openarena/domain';
+import { lossOpen, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import type { CoreStatus } from '../api.js';
-import { coreStatus, deskFaults, diskFreeText, diskLow, fieldStatus } from './status.js';
+import { Icon } from './icons.js';
+import { screenCounts } from './alerts.js';
+import { NOT_ANSWERING, coreStatus, deskFaults, diskFreeText, diskLow, fieldStatus } from './status.js';
 import { useFitLevel } from './useFitLevel.js';
 
 const MAX_LEVEL = 4;
+const SHUT_LINK = { signIn: { tone: 'info', icon: 'clock', text: 'Second desk: not signed in' }, off: { tone: 'info', icon: 'clock', text: 'Second desk: turned off' } } as const;
 
 export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo | null }) {
   const ref = useRef<HTMLElement>(null);
   const state: OpenArenaState | null = status.kind === 'up' ? status.state : null;
-  const link = status.kind === 'up' && desk ? fieldStatus(state, desk) : coreStatus(status.kind === 'up' ? 'connecting' : status.kind);
+  const waiting = status.kind === 'up' && status.waitingSince !== undefined;
+  const link = status.kind === 'down' && status.shut ? SHUT_LINK[status.shut.why] : waiting ? NOT_ANSWERING : status.kind === 'up' && desk ? fieldStatus(state, desk) : coreStatus(status.kind === 'up' ? 'connecting' : status.kind);
   const h = desk?.health;
+  const seen = screenCounts(desk?.screens);
   const disk = diskFreeText(desk);
   const low = diskLow(desk);
   const faults: string[] = [];
@@ -33,7 +38,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
   const more = deskFaults(desk);
   faults.push(...more.map((f) => f.text));
   const eventName = desk?.event?.shortName || desk?.event?.name || null;
-  const key = [link.text, eventName, h?.screensConnected, h?.logOk, disk, faults.join('|'), state?.ops?.lastBackup?.ok, desk?.version].join('|');
+  const key = [link.text, eventName, seen?.screens, seen?.tablets, h?.screensConnected, h?.logOk, h?.unsaved, disk, faults.join('|'), state?.ops?.lastBackup?.ok, desk?.version].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
   const short = level >= 3;
   // At the last level the faults fold into one chip that still names each of them.
@@ -45,14 +50,14 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
       <div className="statusbar-cell" role="status" aria-live="polite">
         <span className={`statusbar-conn ${link.tone}`}>
           <span className="statusbar-icon" aria-hidden="true">
-            {link.glyph}
+            <Icon name={link.icon} size={14} />
           </span>
           {link.text}
         </span>
         {h?.restarts ? <span className="statusbar-text">{short ? `Restarts ${h.restarts}` : `Restarted ${h.restarts} times in 10 minutes`}</span> : null}
       </div>
       <div className="statusbar-cell statusbar-center">
-        <span className="statusbar-text">{eventName ? `Event: ${eventName}` : 'Event: not set up'}</span>
+        <span className="statusbar-text">{eventName ? `Event: ${eventName}` : status.kind === 'down' && status.shut ? '' : 'Event: not set up'}</span>
       </div>
       <div className="statusbar-cell statusbar-right">
         {/* Announces a fault as it opens or closes (sr-only takes no width), as Kinetic's status bar does. */}
@@ -61,12 +66,16 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
         </span>
         {h ? (
           <>
-            <span className="statusbar-item">{short ? `Screens ${h.screensConnected}` : `Screens ${h.screensConnected} connected`}</span>
-            {h.logOk ? (
-              <span className="statusbar-item">✓ Log OK</span>
+            <span className="statusbar-item">{seen ? `Screens ${seen.screens}, tablets ${seen.tablets}` : `${h.screensConnected} connected`}</span>
+            {waiting || status.kind === 'down' || (h.logOk && h.unsaved) ? (
+              <span className="statusbar-item">
+                <span className="badge err"><Icon name="alert" size={14} /> Saving is not confirmed</span>
+              </span>
+            ) : h.logOk && h.logDamage?.some(lossOpen) ? null : h.logOk ? (
+              <span className="statusbar-item"><Icon name="check" size={14} /> Saving works</span>
             ) : folded ? null : (
               <span className="statusbar-item">
-                <span className="badge err">✕ Log not writing</span>
+                <span className="badge err"><Icon name="x" size={14} /> Log not writing</span>
               </span>
             )}
           </>
@@ -74,17 +83,17 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
         {/* Low disk never drops; a disk with room is the first item to go after the version. */}
         {disk !== null && low && !folded ? (
           <span className="statusbar-item">
-            <span className="badge warn">! Disk low: {short ? disk : `${disk} free`}</span>
+            <span className="badge warn"><Icon name="alert" size={14} /> Disk low: {short ? disk : `${disk} free`}</span>
           </span>
         ) : null}
         {backupFailed && !folded ? (
           <span className="statusbar-item">
-            <span className="badge err">✕ Backup failed</span>
+            <span className="badge err"><Icon name="x" size={14} /> Backup failed</span>
           </span>
         ) : null}
         {codesFault && !folded ? (
           <span className="statusbar-item">
-            <span className="badge err" title={desk?.accessFault ?? undefined}>✕ Codes file unreadable</span>
+            <span className="badge err" title={desk?.accessFault ?? undefined}><Icon name="x" size={14} /> Codes file unreadable</span>
           </span>
         ) : null}
         {folded
@@ -92,7 +101,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
           : more.map((f) => (
               <span key={f.text} className="statusbar-item">
                 <span className={`badge ${f.tone}`} title={f.says}>
-                  {f.tone === 'err' ? '✕' : '!'} {f.text}
+                  <Icon name={f.tone === 'err' ? 'x' : 'alert'} size={14} /> {f.text}
                 </span>
               </span>
             ))}
@@ -101,7 +110,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
           <span className="statusbar-item">
             {/* The names ride in an sr-only child: a plain span cannot carry a name of its own. */}
             <span className="badge warn" title={faultText}>
-              ! {faults.length === 1 ? 'Fault' : `${faults.length} faults`}
+              <Icon name="alert" size={14} /> {faults.length === 1 ? 'Fault' : `${faults.length} faults`}
               <span className="sr-only">: {faultText}</span>
             </span>
           </span>

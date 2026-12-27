@@ -3,6 +3,9 @@
  * JSON body; the core answers them only on this computer.
  */
 
+import { STATE_NOW_EVENT } from '../api.js';
+import { readSignal } from '../lib/link.js';
+import { sendStopAll } from '../lib/stopSend.js';
 import { matchName } from '@openarena/domain';
 import { parseMatchKey } from '@openarena/event-log';
 
@@ -190,6 +193,8 @@ export async function benchAction(action: string, body: Record<string, unknown> 
 }
 
 export interface RobotPanel {
+  /** Goes back with every action that may start a robot, so one from before a stop is refused. */
+  stops?: string;
   setting: { value: 'off' | 'test' | 'on'; transport: 'sim' | 'udp' | null; acknowledgedUnverified: boolean; changedAt: string | null; purpose?: 'bench' | 'practice' };
   badge: string | null;
   unverified: string;
@@ -208,19 +213,20 @@ export interface RobotPanel {
 }
 
 export async function fetchRobot(signal?: AbortSignal): Promise<RobotPanel> {
-  const res = await fetch('/api/robot', { cache: 'no-store', ...(signal ? { signal } : {}) });
+  const res = await fetch('/api/robot', { cache: 'no-store', signal: readSignal(signal) });
   if (!res.ok) throw new Error(`robot ${res.status}`);
   return (await res.json()) as RobotPanel;
 }
 
-/** Sends one robot action. Resolves to the sentence to show when the core refused it, or null. */
-export async function robotAction(action: string, body: Record<string, unknown> = {}): Promise<string | null> {
+/** Sends one robot action: the sentence to show when the core refused it, or null, and what to say when it acted but the event log does not have it yet. */
+export async function robotAction(action: string, body: Record<string, unknown> = {}): Promise<{ refused: string | null; notSaved: string | null }> {
   try {
     const res = await fetch(`/api/robot/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const json = (await res.json()) as { ok: boolean; says?: string };
-    return json.ok ? null : (json.says ?? 'OpenArena refused that robot action.');
+    const json = (await res.json()) as { ok: boolean; says?: string; saved?: boolean };
+    if (!json.ok) return { refused: json.says ?? 'OpenArena refused that robot action.', notSaved: null };
+    return { refused: null, notSaved: json.saved === false ? 'Done, but not saved to the event log yet.' : null };
   } catch {
-    return CORE_UNREACHABLE;
+    return { refused: CORE_UNREACHABLE, notSaved: null };
   }
 }
 
@@ -242,20 +248,27 @@ export function stoppedMatchesLine(aborted: readonly string[], overrides: readon
     return p ? matchName({ ...p, matchKey: k }) : k;
   });
   const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]!}`;
-  return overrides.length > 0 ? ` ${list} stopped. An Official decides on Matches: Set for replay, Score what was played, or Unload.` : ` ${list} stopped.`;
+  return `${list} ${names.length === 1 ? 'is' : 'are'} stopped.${overrides.length > 0 ? ' The head referee decides what happens next: replay it, score what was played, or unload it.' : ''}`;
 }
+
+/** OpenArena has no link to the robots, so a stop here never stopped one. */
+export const ROBOTS_BY_HAND = 'OpenArena does not control the robots. Tell every drive team to stop its robot now.';
 
 export async function stopAll(): Promise<StopAllOutcome> {
   try {
-    const res = await fetch('/api/robot/stop-all', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    const json = (await res.json()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[]; saved?: boolean; waits?: { saved: boolean; says: string } };
+    const json = (await sendStopAll()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[]; saved?: boolean; waits?: { saved: boolean; says: string }; later?: boolean; note?: string };
     if (!json.ok) return { refused: [json.says ?? 'OpenArena refused Stop All.'], says: '' };
+    // A start pressed from here on is after this stop, so it must carry the new `stops`.
+    globalThis.window?.dispatchEvent?.(new Event(STATE_NOW_EVENT));
     const stops = json.stops ?? [];
     const refused = stops.filter((s) => !s.queued).map((s) => s.says);
-    const stopped = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);
+    const line = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);
+    const stopped = `${line ? ` ${line}` : ''}${json.note ? ` ${json.note}` : ''}`;
+    if (json.later) return { refused: [`Stop All arrived late, after a restart.${stopped} What runs now started after you pressed it, so it was not stopped. To stop it, press Stop All again.`], says: '' };
     // The Events home, while an event with a running match waits to open.
     if (stops.length === 0 && json.waits?.saved === false) return { refused: [json.waits.says], says: '' };
-    if (stops.length === 0) return { refused, says: `Stop All ${json.saved === false ? 'sent, but not saved to the event log yet' : 'logged'}. ${json.waits?.says ?? `No robot is connected to OpenArena, so drivers stop their own robots at their Driver Stations.${stopped}`}` };
+    const unsaved = json.saved === false ? ' The stop is not saved to the event log yet.' : '';
+    if (stops.length === 0) return { refused, says: `${json.waits?.says ?? `${line || 'No match is running now.'}${json.note ? ` ${json.note}` : ''} ${ROBOTS_BY_HAND}`}${unsaved}` };
     return { refused, says: `Stop All sent. Watch each tile for STOP received and OpMode ended.${stopped}` };
   } catch {
     return { refused: [CORE_UNREACHABLE], says: '' };

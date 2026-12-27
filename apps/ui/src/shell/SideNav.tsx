@@ -84,7 +84,7 @@ export function SideNav({
         <div className={`nav-foot${more ? ' has-more' : ''}`}>
           <button ref={toggleRef} type="button" className="nav-collapse-btn" onClick={onToggle} title={toggleLabel} aria-label={toggleLabel} aria-expanded={!collapsed}>
             <span className="nav-collapse-icon" aria-hidden="true">
-              {collapsed ? '»' : '«'}
+              <Icon name={collapsed ? 'unfold' : 'fold'} size={16} />
             </span>
             <span className="nav-collapse-text" aria-hidden="true">
               Collapse

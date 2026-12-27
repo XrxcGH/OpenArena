@@ -16,6 +16,8 @@ export function usePad(runRef: { current: (a: KeyAction) => Promise<void> }, sta
   const pageOpen = useStore(padPageOpenStore);
   const [hold, setHold] = useState<number | null>(null);
   const reader = useRef(new PadReader());
+  /** `stops` when the hold began: a stop since then ends the hold. */
+  const heldFrom = useRef<string | undefined>(undefined);
   const active = Boolean(settings.pad) || pageOpen;
   useEffect(() => {
     if (!active || typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
@@ -31,6 +33,10 @@ export function usePad(runRef: { current: (a: KeyAction) => Promise<void> }, sta
       }
       const now = Date.now();
       const map = s.pad && s.pad.padId === pad.id ? { start: s.pad.start, loadNext: s.pad.loadNext } : { start: null, loadNext: null };
+      if (reader.current.holdProgress(now) !== null && stateRef.current.stops !== heldFrom.current) {
+        reader.current.cancelHold();
+        notify('A stop came while Start was held. Hold it again if the field is clear.', 'warn');
+      }
       const testing = padTestStore.get();
       const learning = padLearnStore.get();
       const events = reader.current.step(
@@ -53,6 +59,7 @@ export function usePad(runRef: { current: (a: KeyAction) => Promise<void> }, sta
         const idle = !keysOn || keysPausedStore.get() || blocked(document);
         if (ev.t === 'loadNext' && !idle) void runRef.current('loadNext');
         else if (ev.t === 'startHold') {
+          heldFrom.current = stateRef.current.stops;
           const plan = planAction('start', stateRef.current, s.fieldId);
           if (idle || 'refuse' in plan) {
             reader.current.cancelHold();

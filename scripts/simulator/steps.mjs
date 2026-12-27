@@ -1,0 +1,218 @@
+// The whole day, in order. This is the one table to add to.
+//
+// part:  which part of the day (PARTS), so the control page can jump there.
+// title: what the control page shows.
+// needs: a route the core must have, as text or as a pattern. A step whose
+//        route is not in this core is shown as NOT IN THIS CORE and skipped.
+// run:   async (sim) => {}. Use only the crew's devices (sim.desk, sim.ref,
+//        sim.admin, sim.tablets) and sim.pace.wait. A row with a route but no
+//        run is shown as TO DO once a core has the route.
+
+import { bracketView, matchName, rollCallView, selectionSettings, selectionView } from '@openarena/domain';
+import { playMatch } from './match.mjs';
+
+export const PARTS = [
+  { id: 'setup', title: 'Set up' },
+  { id: 'checkin', title: 'Check-in and practice' },
+  { id: 'morning', title: 'Qualification, first half' },
+  { id: 'lunch', title: 'Lunch' },
+  { id: 'afternoon', title: 'Qualification, second half' },
+  { id: 'selection', title: 'Alliance selection' },
+  { id: 'playoffs', title: 'Playoffs' },
+  { id: 'awards', title: 'Awards and champion' },
+];
+
+const qualKeys = (state) => state.matches.order.filter((k) => state.matches.byKey[k].match.level === 'qualification');
+
+async function qualification(sim, from, to) {
+  const keys = qualKeys(await sim.state());
+  for (let i = from; i < Math.min(to, keys.length); i += 1) {
+    const { match } = (await sim.state()).matches.byKey[keys[i]];
+    await playMatch(sim, keys[i], { nth: i + 1, startAt: Date.parse(match.scheduledStart) });
+  }
+}
+
+async function openSelection(sim) {
+  // Tried again, or a person on the wall was first: it is open already.
+  if (selectionView((await sim.state()).playoffs)) return;
+  sim.say('Desk', (await sim.desk.must('/api/playoffs/selection/start')).says);
+}
+
+/** A person of every team says HERE. The ones that are slow are paged on the screens. The last ranked team has left, when the alliances are full without it. */
+async function rollCall(sim) {
+  const missing = async () => rollCallView(await sim.state()).missing;
+  const teams = await missing();
+  const slow = teams.slice(-3);
+  const { count, size } = selectionSettings(await sim.state(), sim.pack);
+  const alliances = count ?? sim.pack.alliances.allianceCountByTeams.find(([min, max]) => teams.length >= min && teams.length <= max)?.[2] ?? 0;
+  const gone = teams.length > alliances * size ? teams.at(-1) : null;
+  const here = (team) => sim.desk.must('/api/playoffs/roll-call', { team, state: 'here' });
+  for (const team of teams.filter((t) => !slow.includes(t))) {
+    await sim.pace.wait({ seconds: 3, min: 40, label: `Roll call: ${team}` });
+    await here(team);
+  }
+  if ((await missing()).length > 0) sim.say('Desk', (await sim.desk.must('/api/playoffs/roll-call/page')).says);
+  await sim.pace.wait({ seconds: 60, min: 1200, label: 'The screens call the teams that have not answered' });
+  for (const team of await missing()) {
+    if (team !== gone) await here(team);
+    else sim.say('Desk', (await sim.desk.must('/api/playoffs/roll-call', { team, state: 'left', confirm: true })).says);
+  }
+}
+
+/** Each alliance invites a team and it answers, with the pick clock and the breaks of the event settings. */
+async function pickAlliances(sim) {
+  let declined = false;
+  let sorry = [];
+  for (;;) {
+    const { playoffs: slice } = await sim.state();
+    const view = selectionView(slice);
+    if (!view.onClock) return;
+    const { run } = slice.selection;
+    const press = (path, body) => sim.desk.post(`/api/playoffs/selection/${path}`, { rev: run.rev, ...body });
+    const must = (path, body) => sim.desk.must(`/api/playoffs/selection/${path}`, { rev: run.rev, ...body });
+    const { mode } = run.clock;
+    if (run.invite) {
+      // One team says no, once.
+      const no = !declined && run.invite.alliance === 2;
+      await sim.pace.wait({ seconds: 8, min: 250, label: `Team ${run.invite.team} answers alliance ${run.invite.alliance}` });
+      sim.say('Desk', (await must('step', { action: no ? 'saysNo' : 'joins' })).says);
+      declined ||= no;
+      sorry = [];
+      continue;
+    }
+    if (mode === 'break' || mode === 'hold') {
+      await sim.pace.wait({ seconds: 120, min: 900, label: 'Break between the rounds' });
+      await press('clock', { action: 'endBreak' });
+      continue;
+    }
+    if (mode === 'next' || mode === 'ask') {
+      // The clock may start by itself in the same moment.
+      await press('clock', { action: 'start' });
+      continue;
+    }
+    const { alliance } = view.onClock;
+    await sim.pace.wait({ seconds: 17, min: 300, label: `Alliance ${alliance} chooses a team` });
+    const team = view.available.find((t) => !view.declined.includes(t) && !sorry.includes(t));
+    if (!team) {
+      if (view.stuck) return;
+      throw new Error(`Alliance ${alliance} has no team to choose.`);
+    }
+    const r = await press('invite', { team });
+    if (r.ok) continue;
+    // The core says when a team may not be asked, and then the next one is.
+    sim.say('Desk', r.says);
+    sorry.push(team);
+  }
+}
+
+async function playoffs(sim) {
+  let backupTried = false;
+  let last = null;
+  for (;;) {
+    const state = await sim.state();
+    const view = bracketView(state);
+    if (view.done) return;
+    const next = state.matches.order
+      .map((k) => state.matches.byKey[k])
+      .filter((r) => state.playoffs.bracket.matchSeries[r.match.matchKey] && r.state !== 'posted' && r.state !== 'committed')
+      .sort((a, b) => Date.parse(a.match.scheduledStart) - Date.parse(b.match.scheduledStart))[0];
+    if (!next) throw new Error('The bracket is not done, and no playoff match is planned.');
+    // The season's own break before this match. The core plans it from the real time, and the event's clock may be ahead of that.
+    const entry = state.playoffs.bracket.format.matches.find((m) => m.id === state.playoffs.bracket.matchSeries[next.match.matchKey].seriesId);
+    const breakMin = last && next.match.number === 1 ? (entry?.breakBeforeMin ?? 0) : 0;
+    const startAt = Math.max(Date.parse(next.match.scheduledStart), sim.pace.now() + (breakMin - 1) * 60_000);
+    // The card goes off a little before the match, so the teams come to the field.
+    if (breakMin > 5) await sim.card('break', '', { until: startAt - 3 * 60_000, min: 1200, label: `Break before ${matchName(next.match)}` });
+    await playMatch(sim, next.match.matchKey, { startAt });
+    last = next.match.matchKey;
+    if (!backupTried && sim.pack.alliances.backups) {
+      backupTried = true;
+      await callBackup(sim, last);
+    }
+  }
+}
+
+/** The alliance that lost the first playoff match has a broken robot and calls a backup team. */
+async function callBackup(sim, matchKey) {
+  const state = await sim.state();
+  const series = state.playoffs.bracket.matchSeries[matchKey];
+  const winner = state.scoring.results[matchKey]?.result?.winner;
+  const alliance = winner === 'red' ? series.blue : series.red;
+  const view = selectionView(state.playoffs);
+  const backup = view.available.find((t) => !view.declined.includes(t));
+  if (!backup) return sim.say('Desk', 'No team is left to be a backup.');
+  const replaced = view.alliances.find((a) => a.alliance === alliance).lineup.at(-1);
+  const r = await sim.desk.must('/api/playoffs/backup', { alliance, replaced, backup });
+  sim.say('Desk', r.says);
+}
+
+export const STEPS = [
+  // Set up
+  { id: 'event', part: 'setup', title: 'Make the test event and its teams', run: (sim) => sim.setUpEvent() },
+  { id: 'pits', part: 'setup', title: 'Give every team a pit', needs: '/api/pits/layout', run: (sim) => sim.placePits() },
+  { id: 'crew', part: 'setup', title: 'The crew signs in', run: (sim) => sim.signInCrew() },
+  { id: 'schedule', part: 'setup', title: 'Plan the day, make and publish the schedule', needs: '/api/schedule/generate', run: (sim) => sim.makeSchedule() },
+  { id: 'crew-places', part: 'setup', title: 'Give the referees their places', needs: '/api/crew/rotation', run: (sim) => sim.placeReferees() },
+
+  // Check-in and practice
+  { id: 'doors', part: 'checkin', title: 'Doors open, teams check in', needs: '/api/status-card', run: (sim) => sim.card('custom', 'Welcome. Team check-in is open', { seconds: 300, min: 1500, label: 'Teams come in' }) },
+  { id: 'check-in', part: 'checkin', title: 'Mark each team as here', needs: /check-?in|arriv/ },
+  { id: 'inspection', part: 'checkin', title: 'Inspect the robots', needs: /inspect/ },
+  {
+    id: 'practice',
+    part: 'checkin',
+    title: 'One practice match',
+    needs: '/api/practice/open',
+    run: async (sim) => {
+      const { sides, teamsPerSide } = sim.shape;
+      const r = await sim.desk.must('/api/practice/open', { sides: sides.map((s, i) => ({ id: s.id, teams: sim.teams.slice(i * teamsPerSide, (i + 1) * teamsPerSide) })) });
+      await playMatch(sim, r.result?.matchKey ?? r.matchKey, { practice: true });
+    },
+  },
+
+  // Qualification and lunch
+  { id: 'quals-1', part: 'morning', title: 'Qualification matches before lunch', run: (sim) => qualification(sim, 0, sim.lunchAfter) },
+  { id: 'lunch', part: 'lunch', title: 'Lunch', needs: '/api/status-card', run: (sim) => sim.card('lunch', '', { seconds: sim.lunchMin * 60 - 180, min: 2500, label: 'Lunch' }) },
+  { id: 'crowd', part: 'lunch', title: 'Crowd features', needs: /\/api\/(crowd|trivia|cheer|vote|poll)/ },
+  { id: 'fun', part: 'lunch', title: 'Fun match', needs: /\/api\/fun/ },
+  { id: 'people', part: 'lunch', title: 'People match, with the field locked for robots', needs: /\/api\/people/ },
+  { id: 'quals-2', part: 'afternoon', title: 'Qualification matches after lunch', run: (sim) => qualification(sim, sim.lunchAfter, Infinity) },
+
+  // Alliance selection
+  { id: 'rankings', part: 'selection', title: 'The final rankings are on the screens', run: (sim) => sim.pace.wait({ seconds: 300, min: 1500, label: 'Teams read the final rankings' }) },
+  { id: 'roll-call', part: 'selection', title: 'Roll call: a person of every team is at the field', needs: '/api/playoffs/roll-call', run: rollCall },
+  { id: 'selection-start', part: 'selection', title: 'Alliance selection opens', needs: '/api/playoffs/selection/start', run: openSelection },
+  { id: 'picks', part: 'selection', title: 'The alliances choose', needs: '/api/playoffs/selection/invite', run: pickAlliances },
+  {
+    id: 'selection-done',
+    part: 'selection',
+    title: 'The alliances are set, the bracket is out',
+    needs: '/api/playoffs/bracket/publish',
+    run: async (sim) => {
+      await sim.pace.wait({ seconds: 20, min: 1000, label: 'The desk checks the alliances' });
+      await sim.desk.must('/api/playoffs/selection/finish');
+      // The core plans the playoffs from the real time, so the event's clock goes back to it.
+      sim.pace.setClock(Date.now());
+      sim.say('Desk', (await sim.desk.must('/api/playoffs/bracket/publish')).says);
+    },
+  },
+
+  // Playoffs and the end
+  { id: 'playoffs', part: 'playoffs', title: 'Playoff matches', needs: '/api/playoffs/bracket/publish', run: playoffs },
+  {
+    id: 'champion',
+    part: 'awards',
+    title: 'The champion',
+    run: async (sim) => {
+      const state = await sim.state();
+      const { champion } = bracketView(state);
+      const teams = selectionView(state.playoffs).alliances.find((a) => a.alliance === champion).lineup;
+      sim.champion = { alliance: champion, teams };
+      sim.say('Desk', `Alliance ${champion} is the champion: ${teams.join(', ')}.`);
+      await sim.pace.wait({ seconds: 120, min: 4500, label: 'The champion is on the screens' });
+    },
+  },
+  { id: 'award-screens', part: 'awards', title: 'Award screens', needs: /\/api\/awards?\b/ },
+  { id: 'awards', part: 'awards', title: 'Awards are given', needs: '/api/status-card', run: (sim) => sim.card('custom', 'Awards. Thank you, teams and volunteers', { seconds: 900, min: 2000, label: 'Awards' }) },
+  { id: 'files', part: 'awards', title: 'The results are saved as files', needs: '/api/export/write', run: async (sim) => void (await sim.desk.must('/api/export/write')) },
+];

@@ -224,6 +224,11 @@ export class BenchService {
     return r.abort(byRole);
   }
 
+  /** Resolves once every bench file asked for is on the disk or refused. */
+  saved(): Promise<void> {
+    return this.store.line.empty();
+  }
+
   /** One loop turn (RobotService's pump). */
   tick(now: number): void {
     const r = this.run;
@@ -239,18 +244,16 @@ export class BenchService {
     this.lastRun = view;
     const key = this.runHubKey;
     if (key) {
-      try {
-        this.store.saveRun(key, r.runId, { view, sends: r.sends() });
-      } catch {
-        // The run file is a copy; the result a person saves is the record.
-      }
+      // The run file is a copy; the result a person saves is the record.
+      this.store.saveRun(key, r.runId, { view, sends: r.sends() }).catch(() => undefined);
       // B2 reads the hub's own versions: they fill the hub card (and a change re-locks the gate).
       if (r.test === 'B2' && key !== SIMULATOR_HUB_KEY && !view.aborted) {
         const hub = this.store.hub(key);
         const robocol = typeof view.measured.robocolVersion === 'number' ? view.measured.robocolVersion : null;
         const sdk = typeof view.measured.sdk === 'string' ? view.measured.sdk : null;
         // Only when the run was on this hub: another hub's versions never land on this card.
-        if (hub && robocol !== null && sdk !== null && sameBssid(this.runBssid, hub.bssid)) this.store.saveHub({ ...hub, robocolVersion: robocol, sdk });
+        if (hub && robocol !== null && sdk !== null && sameBssid(this.runBssid, hub.bssid))
+          this.store.saveHub({ ...hub, robocolVersion: robocol, sdk }).catch((err: Error) => console.warn(`OpenArena could not save the versions B2 read: ${err.message}`));
       }
     }
     this.run = null;
@@ -315,6 +318,8 @@ export class BenchService {
       return { ok: true };
     }
     if (!lead) return { ok: false, status: 403, says: NEEDS_FIELD_LEAD, signIn: 'fieldLead' };
+    // What a finished run saves is read below.
+    await this.store.line.empty();
     switch (action) {
       case 'bench-hub':
         return this.saveHub(body);
@@ -336,7 +341,7 @@ export class BenchService {
     const pick = str(body.select, 60);
     if (pick) {
       if (!this.store.hub(pick)) return this.no('That hub is not saved on this computer.', 404);
-      this.store.select(pick);
+      await this.store.select(pick);
       return { ok: true };
     }
     const label = str(body.label, 40);
@@ -362,8 +367,8 @@ export class BenchService {
       sdk: prev?.sdk ?? null,
       createdAt: prev?.createdAt ?? this.now().toISOString(),
     };
-    this.store.saveHub(hub);
-    this.store.select(hubKey);
+    await this.store.saveHub(hub);
+    await this.store.select(hubKey);
     return { ok: true };
   }
 
@@ -379,7 +384,7 @@ export class BenchService {
       if (other) return this.no(other);
     }
     const rec: BenchRulesRecord = { hubKey: hub.hubKey, at: this.now().toISOString(), items: BENCH_RULES.map((r) => r.id), byRole: actor.label };
-    this.store.saveRules(rec);
+    await this.store.saveRules(rec);
     this.deps.log({ type: 'desk.robot.bench.rules', data: { hubKey: hub.hubKey, hubLabel: hub.label, items: rec.items, byRole: actor.label } });
     return { ok: true };
   }
@@ -448,7 +453,7 @@ export class BenchService {
     return { ok: true };
   }
 
-  private saveResult(body: Record<string, unknown>, actor: BenchActor): BenchResult {
+  private async saveResult(body: Record<string, unknown>, actor: BenchActor): Promise<BenchResult> {
     const hub = this.hub();
     if (!hub) return this.no('Save the hub under test first.');
     const testId = str(body.test, 8);
@@ -505,7 +510,7 @@ export class BenchService {
       openArenaVersion: this.deps.openArenaVersion(),
       byRole: actor.label,
     };
-    this.store.appendResult(hub.hubKey, rec);
+    await this.store.appendResult(hub.hubKey, rec);
     this.deps.log({
       type: 'desk.robot.bench.result',
       data: {
@@ -528,7 +533,7 @@ export class BenchService {
     return { ok: true };
   }
 
-  private report(body: Record<string, unknown>): BenchResult {
+  private async report(body: Record<string, unknown>): Promise<BenchResult> {
     const hub = this.hub();
     if (!hub) return this.no('Save the hub under test first.');
     const format = body.format === 'json' ? 'json' : 'md';
@@ -538,7 +543,7 @@ export class BenchService {
     const stamp = now.toISOString().replace(/[^0-9]/g, '').slice(0, 12);
     const name = `bench-${hub.hubKey}-${stamp}.${format}`;
     try {
-      this.store.saveReport(hub.hubKey, name, text);
+      await this.store.saveReport(hub.hubKey, name, text);
     } catch {
       // The download still goes; the copy is a convenience.
     }

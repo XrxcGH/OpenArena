@@ -1,5 +1,5 @@
-// The event bar keeps Emergency and Stop All in place: they sit outside the fitted part (the only part that clips),
-// Stop All is always there in a slot that keeps its width, and the Emergency label never changes with state.
+// The event bar keeps Hold event, Stop All, and Emergency in place: they sit outside the fitted part (the only part that clips),
+// all three are always there with a width that never changes, and the Emergency label never changes with state.
 // Vitest runs in Node with no layout engine, so the geometry is checked through the markup and the CSS that set it.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -79,14 +79,15 @@ describe('event bar', () => {
     });
   });
 
-  it('keeps Emergency and Stop All outside the fitted part, at the far right', () => {
+  it('keeps Hold event, Emergency, and Stop All outside the fitted part, with Stop All last at the far right', () => {
     const html = render(true, false);
     const fit = divAt(html, html.indexOf('<div class="connbar-fit"'));
     expect(fit).not.toContain('Emergency');
     expect(fit).not.toContain('Stop All');
     const after = html.slice(html.indexOf(fit) + fit.length);
-    expect(after.indexOf('! Emergency')).toBeGreaterThanOrEqual(0);
-    expect(after.indexOf('Stop All')).toBeGreaterThan(after.indexOf('! Emergency'));
+    expect(after.indexOf('Hold event')).toBeGreaterThanOrEqual(0);
+    expect(after.indexOf('> Emergency')).toBeGreaterThan(after.indexOf('Hold event'));
+    expect(after.indexOf('Stop All')).toBeGreaterThan(after.indexOf('> Emergency'));
   });
 
   it('says KEPT COPY, and since when, while the open event is a folder from before a restore', () => {
@@ -106,8 +107,9 @@ describe('event bar', () => {
     expect(off).toContain('Stop All');
     expect(off).toContain('data-slot="stop-all"');
     const css = readFileSync(join(__dirname, '..', 'src', 'styles', 'app.css'), 'utf8');
-    expect(cssRule(css, '.connbar-stop-slot')).toMatch(/min-width:\s*calc\(1px \+ var\(--space-2\) \+ var\(--stop-all-w\)\)/);
-    expect(cssRule(css, '.connbar-stop-all')).toMatch(/min-width:\s*var\(--stop-all-w\)/);
+    expect(cssRule(css, '.connbar-stop-slot')).toMatch(/flex:\s*none/);
+    expect(cssRule(css, '.connbar-stop-slot')).toMatch(/z-index:\s*102/);
+    expect(cssRule(css, '.connbar-stop-slot .btn')).toMatch(/min-width:\s*152px/);
   });
 
   it('shows the short mode word, and leaves the event and the all-in-one field words to the other bars', () => {
@@ -129,9 +131,9 @@ describe('event bar', () => {
   it('keeps the Emergency label in both states and says what it opens', () => {
     const down = render(false, false);
     const up = render(false, true);
-    for (const html of [down, up]) expect(html).toMatch(/<button[^>]*connbar-emergency[^>]*>! Emergency<\/button>/);
+    for (const html of [down, up]) expect(html).toMatch(/<button[^>]*connbar-emergency[^>]*><svg.*?<\/svg> Emergency<\/button>/);
     expect(down).toContain('Opens the dialog to raise the emergency banner.');
-    expect(up).toContain('The emergency banner is up. Opens the dialog to clear it.');
+    expect(up).toContain('The emergency banner is up. Opens the dialog to change or clear it.');
   });
 
   it('shows the match on the field with the Matches table state badge, not caps run into the clock', () => {
@@ -164,6 +166,15 @@ describe('event bar', () => {
     expect(cssRule(css, '.connbar-time')).toMatch(/margin-left:\s*auto/);
     expect(cssRule(css, '.connbar-time-label')).toMatch(/font-size:\s*var\(--t-small\)/);
     expect(css).not.toContain('.connbar-period {');
+  });
+
+  it('says EVENT IS HELD while it is held, and Stop All stays as it is', () => {
+    const desk = stubDesk(true);
+    const s = stubState(false);
+    s.hold = { heldBy: 'headReferee', reason: null, at: '2026-01-01T16:10:00Z' };
+    const html = renderToString(<EventBar state={s} desk={desk} now={new Date('2026-01-01T16:15:00Z')} theme="dark" onTheme={() => {}} onEmergency={() => {}} />);
+    expect(html).toContain('Event is held');
+    expect(html).toMatch(/<button type="button" class="btn stop connbar-stop-all">/);
   });
 
   it('has no em or en dash in its copy', () => {

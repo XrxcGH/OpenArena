@@ -98,12 +98,13 @@ export function groundworkCredit() {
  * Puts the credit in a slot, or takes it out, when the setting changes.
  * @param {HTMLElement} slot
  * @param {boolean} on
+ * @param {() => HTMLElement} [make] What to draw; the board screens have a short one.
  */
-export function syncCredit(slot, on) {
+export function syncCredit(slot, on, make = groundworkCredit) {
   const want = on ? 'on' : 'off';
   if (slot.dataset.credit === want) return;
   slot.dataset.credit = want;
-  slot.replaceChildren(...(on ? [groundworkCredit()] : []));
+  slot.replaceChildren(...(on ? [make()] : []));
 }
 
 /** Wall time as "12:30 PM". @param {number} ms */

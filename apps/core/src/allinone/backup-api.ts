@@ -12,6 +12,7 @@ import { basename, dirname } from 'node:path';
 import { message, says, type Role } from '@openarena/domain';
 import { codeDevice } from '../desk/access.js';
 import { setupFilesMissing } from '../desk/eventStore.js';
+import { secondNever } from '../desk/second-desk.js';
 import { EventFolder } from '../folder.js';
 import { compareBackup, isOtherEvent } from '../log-compare.js';
 import type { ApiRoute } from './api.js';
@@ -41,18 +42,21 @@ const pathOf = (c: Ctx): string => (typeof c.body.path === 'string' ? c.body.pat
 
 const ADMIN: Role[] = ['admin'];
 
-function backupStatus(d: Deps): Reply {
+/** Folder paths stay on this computer: any other device gets the names alone. */
+function backupStatus(d: Deps, c: Ctx): Reply {
   const t = d.backups.target();
   const last = d.engine.state.ops.lastGoodBackup;
   const ageMs = last ? d.now() - Date.parse(last.at) : null;
   const r = restoreOf(d);
   const staged = r?.stager.staged() ?? null;
+  const kept = d.backups.kept();
+  const failure = r?.stager.lastFailure() ?? null;
   // Matches go on after a restore is staged, so what it would leave behind is read again each time.
   const compare = staged?.armed && backupProblems(staged.path).length === 0 ? compareBackup(d.folder.root, staged.path) : null;
   return ok({
-    target: t ? { label: t.label, path: t.path, isDefault: t.isDefault, sameDrive: sameDrive(t.path, d.folder.root) } : null,
+    target: t ? { label: t.label, path: c.loopback ? t.path : '', isDefault: t.isDefault, sameDrive: sameDrive(t.path, d.folder.root) } : null,
     warnings: d.backups.targetWarnings(d.folder.root),
-    kept: d.backups.kept(),
+    kept: kept && !c.loopback ? { ...kept, path: '' } : kept,
     lastBackup: d.engine.state.ops.lastBackup,
     lastGoodBackup: last,
     ageMs,
@@ -61,7 +65,7 @@ function backupStatus(d: Deps): Reply {
     restoredAwaitingConfirm: d.engine.state.ops.restoredAwaitingConfirm,
     // The staged restore names its backup by label; the full path stays on this computer.
     staged: staged ? { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed, compare } : null,
-    restoreFailure: r?.stager.lastFailure() ?? null,
+    restoreFailure: failure && !c.loopback ? { ...failure, ...(failure.keptIn ? { keptIn: basename(failure.keptIn) } : {}) } : failure,
   });
 }
 
@@ -83,8 +87,8 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
     roles: ['desk', 'admin'],
     loopbackOnly: false,
     says: 'Writes a backup now.',
-    handle: (d) => {
-      const r = d.backupNow('manual');
+    handle: async (d) => {
+      const r = await d.backupNow('manual');
       if (!r) return fail(409, says('backup.noLocation'));
       return r.ok ? ok() : fail(500, `${r.reason ?? ''} ${message('backup.failed').todo}`.trim());
     },
@@ -93,13 +97,13 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
     method: 'POST',
     path: '/api/backup/location',
     roles: ADMIN,
-    loopbackOnly: true,
+    ...secondNever('Folder paths are chosen only there.'),
     says: 'Sets the backup folder (on this computer).',
-    handle: (d, c) => {
-      const problems = d.backups.setTarget(c.body.path, c.body.label, d.folder.root, restoreOf(d)?.eventsRoot ?? null);
+    handle: async (d, c) => {
+      const problems = await d.backups.setTarget(c.body.path, c.body.label, d.folder.root, restoreOf(d)?.eventsRoot ?? null);
       if (problems.length > 0) return fail(422, 'The backup folder was not set.', problems);
       d.configChanged('backup', 'admin');
-      const r = d.backupNow('manual');
+      const r = await d.backupNow('manual');
       return ok({ ok: true, firstBackup: r, warnings: d.backups.targetWarnings(d.folder.root) });
     },
   },
@@ -107,7 +111,7 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
     method: 'POST',
     path: '/api/backup/restore/check',
     roles: ADMIN,
-    loopbackOnly: true,
+    ...secondNever('A restore is made only there.'),
     says: 'Reads a backup folder before a restore (on this computer).',
     handle: (d, c) => {
       const r = restoreOf(d);
@@ -125,7 +129,7 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
     method: 'POST',
     path: '/api/backup/restore',
     roles: ADMIN,
-    loopbackOnly: true,
+    ...secondNever('A restore is made only there.'),
     says: 'Stages a restore for the next restart from here, with a confirm and the admin code (on this computer).',
     handle: async (d, c) => {
       const r = restoreOf(d);
@@ -133,13 +137,13 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
       if (c.body.confirm !== true) return fail(400, BACKUP_SAYS.confirmFirst);
       const code = c.body.adminCode;
       if (typeof code !== 'string' || code.length === 0) return fail(403, says('access.adminCodeNeeded'));
-      const check = await d.access.check(codeDevice(c.req), code, { address: c.req.socket.remoteAddress ?? '', loopback: c.loopback });
+      const check = await d.access.check(codeDevice(c.req), code, { address: c.req.socket.remoteAddress ?? '', loopback: c.loopback, issued: c.device });
       if (!check.ok) return fail(403, check.says);
       const path = pathOf(c);
       const refused = checkBackup(d, r, path);
       if (refused) return refused;
       const info = backupInfo(path);
-      const staged = r.stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, new Date(d.now()));
+      const staged = await r.stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, new Date(d.now()));
       r.logChange({ section: 'restore', byRole: 'admin', action: 'staged' });
       return ok({ ok: true, says: BACKUP_SAYS.staged, staged: { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed } });
     },
@@ -148,13 +152,13 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
     method: 'POST',
     path: '/api/backup/restore/cancel',
     roles: ADMIN,
-    loopbackOnly: true,
+    ...secondNever('A restore is made only there.'),
     says: 'Cancels a staged restore (on this computer).',
-    handle: (d) => {
+    handle: async (d) => {
       const r = restoreOf(d);
       if (!r) return ok({ ok: true, says: BACKUP_SAYS.noneStaged });
       const keptIn = r.stager.lastFailure()?.keptIn;
-      const had = r.stager.cancel();
+      const had = await r.stager.cancel();
       if (had) r.logChange({ section: 'restore', byRole: 'admin', action: 'cancelled' });
       return ok({ ok: true, says: had && keptIn ? BACKUP_SAYS.cancelledKeptIn(keptIn) : had ? BACKUP_SAYS.cancelled : BACKUP_SAYS.noneStaged });
     },

@@ -63,31 +63,41 @@ export function get(path) {
   return ask(path, { credentials: 'same-origin', cache: 'no-store' }, READ_MS);
 }
 
-/** @param {string} path @param {unknown} [body] @returns {Promise<Reply>} */
-export function post(path, body = {}) {
-  return ask(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, ACT_MS);
+/** @param {string} path @param {unknown} [body] @param {boolean} [keep] it goes on when the page closes @returns {Promise<Reply>} */
+export function post(path, body = {}, keep = false) {
+  return ask(path, { method: 'POST', keepalive: keep, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, ACT_MS);
 }
 
 /**
  * Builds a sign-in form in `el` for the given roles; calls `done` once signed in.
  * @param {HTMLElement} el
  * @param {Array<[string, string]>} roles value and label pairs
- * @param {() => void} done
+ * @param {(role: string) => void} done gets the role that signed in
  * @param {string} [title] the heading; a station tablet names its station in it
+ * @param {boolean} [ask] no role is picked before the person says one
  */
-export function signInForm(el, roles, done, title = 'Sign in') {
+export function signInForm(el, roles, done, title = 'Sign in', ask = false) {
   el.replaceChildren();
   const form = document.createElement('form');
   form.className = 'fs-signin';
   const h = document.createElement('h1');
   h.textContent = title;
-  const select = document.createElement('select');
-  for (const [value, label] of roles) {
-    const o = document.createElement('option');
-    o.value = value;
-    o.textContent = label;
-    select.append(o);
-  }
+  let role = ask ? '' : (roles[0]?.[0] ?? '');
+  const picks = document.createElement('div');
+  picks.className = 'fs-roles';
+  const buttons = roles.length === 1 ? [] : roles.map(([value, label]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.setAttribute('aria-pressed', String(value === role));
+    b.addEventListener('click', () => {
+      role = value;
+      for (const x of buttons) x.setAttribute('aria-pressed', String(x === b));
+      input.focus();
+    });
+    return b;
+  });
+  picks.append(...buttons);
   const input = document.createElement('input');
   input.type = 'password';
   input.autocomplete = 'off';
@@ -96,18 +106,23 @@ export function signInForm(el, roles, done, title = 'Sign in') {
   button.type = 'submit';
   button.textContent = 'Sign in';
   const line = document.createElement('p');
-  form.append(h, select, input, button, line);
+  form.append(h, ...(buttons.length ? [picks] : []), input, button, line);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!role) {
+      line.textContent = 'Say who you are first.';
+      return;
+    }
     button.disabled = true;
     line.textContent = 'Checking the code.';
-    const r = await post('/api/session/sign-in', { role: select.value, code: input.value });
+    const as = role;
+    const r = await post('/api/session/sign-in', { role: as, code: input.value });
     input.value = '';
     button.disabled = false;
     if (r.ok) {
       // Sent with Enter or Go, the box still has the focus, and a page never redraws under a box in use.
       input.blur();
-      done();
+      done(as);
     } else line.textContent = r.says ?? 'That did not work.';
   });
   el.append(form);

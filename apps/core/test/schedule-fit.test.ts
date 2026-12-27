@@ -84,10 +84,10 @@ describe('fitting a schedule to the event days', () => {
     expect(first.fit).toMatchObject({ matchesPerTeam: 5, matches: 30 });
     expect(first.fit.days.every((d) => d.matches > 0), JSON.stringify(first.fit.days)).toBe(true);
     expect((await ask({ maxMatchesPerTeam: 6 })).fit.days.every((d) => d.matches > 0)).toBe(true);
-    // What a person types stays, also when the event then ends on the first morning.
+    // What a person types stays, and each day still gets its share.
     const typed = await ask({ maxMatchesPerTeam: 6, cycleTimeSec: 300 });
     expect(typed.used.cycleTimeSec).toBe(300);
-    expect(typed.fit.days[1]!.matches).toBe(0);
+    expect(typed.fit.days.every((d) => d.matches > 0)).toBe(true);
     // One day keeps the season's pace.
     expect((await ask({ maxMatchesPerTeam: 'season', days: [days[0]] })).used.cycleTimeSec).toBe(300);
   });

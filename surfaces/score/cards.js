@@ -8,7 +8,7 @@
  * tests run it in Node.
  */
 
-import { clockView } from '../shared/clock.js';
+import { clockView, startMs } from '../shared/clock.js';
 import { sideLabel, stationLabel } from '../shared/model.js';
 import { SCORER_WORDS, fieldStripLabel, finalScoreStep, pointsHint, sideStripLabel } from './words.js';
 
@@ -269,7 +269,7 @@ export function endClockText(timing) {
 export function cardGate(card, timing, record, nowMs) {
   if (!timing || !record || record.state !== 'running' || !record.startedAt) return { off: false, opensAt: '' };
   const period = timing.periods.find((p) => p.id === card.id);
-  const started = Date.parse(record.startedAt);
+  const started = startMs(record.startedAt);
   if (!period || !Number.isFinite(started)) return { off: false, opensAt: '' };
   const t = (nowMs - started) / 1000;
   return t >= period.startSec ? { off: false, opensAt: '' } : { off: true, opensAt: clockAt(timing, period.startSec) };
@@ -335,7 +335,7 @@ export function unfinalStale(queue, o, nextSeq) {
  * @returns {Array<{ label: string, state: 'done' | 'now' | 'next' }>}
  */
 export function sentSteps(phase, score = '') {
-  const now = phase === 'committed' ? 2 : 1;
+  const now = phase === 'committed' ? 3 : 1;
   const [a = '', b = '', c = ''] = SCORER_WORDS.steps;
   return [a, b, phase === 'committed' ? finalScoreStep(score) : c].map((label, i) => ({ label, state: i < now ? 'done' : i === now ? 'now' : 'next' }));
 }

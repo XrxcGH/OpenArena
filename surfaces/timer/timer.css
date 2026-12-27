@@ -1,97 +1,87 @@
-/* Field timer: one big steady clock for drive teams and referees, on the
-   arena frame (surface.css). A state change is a new word, a fill, and a
-   glyph; nothing flashes. Bound to a station (?station=), the page is a
-   flat plate: surface-alt, never the glow. */
-:root[data-station-plate] body { background-color: var(--theme-surface-alt); }
+/* Field timer (shared/board.css), at 1920 by 1080: one big steady clock for
+   drive teams and referees. A station screen (?station=) is the color of its
+   side. A change is a new word, a color, and an icon; nothing flashes. */
+.timer { background: var(--b-calm); color: var(--b-paper); }
+.timer[data-side] { background: var(--c); }
+.timer .art { position: fixed; inset: 0; background: url('/s/shared/brand/art/chevrons.svg') center / cover; opacity: 0.5; }
+.timer .hb small { font-size: calc(28 * var(--px)); letter-spacing: 0.04em; }
 
-.arena.timer {
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-  gap: calc(28 * var(--px));
-  padding: var(--d-margin);
-}
-.arena.timer[data-state='waiting'], .arena.timer[data-state='lost'] { grid-template-rows: auto minmax(0, 1fr) auto; }
+/* The period, and the clock. */
+.tper { position: absolute; left: 0; right: 0; top: calc(134 * var(--px)); height: calc(104 * var(--px)); padding: 0 calc(40 * var(--px)); display: flex; justify-content: center; align-items: center; gap: calc(34 * var(--px)); font-size: calc(84 * var(--px)); white-space: nowrap; }
+.tper span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tper b { flex: none; font-weight: 800; background: var(--b-vio); color: var(--b-paper); padding: calc(7 * var(--px)) calc(24 * var(--px)); }
+.tclk { position: absolute; left: 0; right: 0; top: calc(262 * var(--px)); height: calc(620 * var(--px)); display: flex; align-items: center; justify-content: center; font-size: var(--t-clock); letter-spacing: -0.04em; white-space: nowrap; }
+/* The empty space at the left of a 1 is taken away, so the drawn digits stand in the middle. A station keeps one shift, as drawn. */
+.timer:not([data-state='lost']) .tclk { transform: translateX(-0.011em); }
+.timer:not([data-state='lost']) .tclk[data-one] { transform: translateX(-0.037em); }
+.timer[data-view='station']:not([data-state='lost']) .tclk { transform: translateX(-0.028em); }
+.timer:not([data-side]) .tper b { background: var(--b-paper); color: var(--b-vio); }
+.timer[data-view='station'] .tper { left: calc(340 * var(--px)); font-size: calc(76 * var(--px)); }
+.timer[data-view='station'] .tclk { left: calc(340 * var(--px)); font-size: calc(520 * var(--px)); }
 
-/* Top: the field and match on the left, the station chip on the right. */
-.arena .timer-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--a-gap); min-width: 0; }
-.arena .timer-title { min-width: 0; flex: 1; }
-.arena .timer-match { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-primary); line-height: 1.1; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.arena .timer-match[data-long] { font-size: calc(40 * var(--px)); white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.arena .station {
-  position: relative; overflow: hidden; flex: none;
-  display: grid; grid-template-columns: auto auto; column-gap: calc(24 * var(--px)); align-items: center;
-  background: var(--red-wash); border-radius: var(--d-corner);
-  padding: calc(16 * var(--px)) calc(32 * var(--px)) calc(16 * var(--px)) calc(32 * var(--px) + var(--a-bar));
-}
-.arena .station::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: var(--a-bar); background: var(--side-color); }
-.arena .station[data-side='blue'] { background: var(--blue-wash); padding: calc(16 * var(--px)) calc(32 * var(--px) + var(--a-bar)) calc(16 * var(--px)) calc(32 * var(--px)); }
-.arena .station[data-side='blue']::before { left: auto; right: 0; }
-.arena .station-lbl { grid-row: span 2; font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-label); letter-spacing: var(--a-track); text-transform: uppercase; }
-.arena .station .tn { font-size: var(--d-title); line-height: 1; text-align: left; }
-/* A long team name ends in an ellipsis, so the match keeps its room. */
-.arena .station .nm { max-width: calc(480 * var(--px)); }
-.arena .station .noshow { margin-left: 0.6em; font-family: var(--theme-font-body); font-size: var(--d-label); font-weight: 700; vertical-align: middle; white-space: nowrap; }
+/* A station before its match: the team number, seen from across the field. */
+.own .where { position: absolute; top: calc(84 * var(--px)); left: 50%; transform: translateX(-50%); background: var(--b-paper); color: var(--c); font-size: calc(84 * var(--px)); padding: calc(28 * var(--px)) calc(90 * var(--px)); clip-path: polygon(0 0, 100% 0, calc(100% - calc(56 * var(--px))) 100%, calc(56 * var(--px)) 100%); white-space: nowrap; }
+.own .team { position: absolute; left: 0; right: 0; top: calc(318 * var(--px)); text-align: center; font-size: calc(520 * var(--px)); letter-spacing: -0.045em; }
+.own .nick { position: absolute; left: calc(60 * var(--px)); right: calc(60 * var(--px)); bottom: calc(62 * var(--px)); text-align: center; font-size: calc(68 * var(--px)); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Beside the sound buttons the name stands over the foot. */
+.timer:has(.timer-sound:not(.fs-hidden)) .own .nick { bottom: calc(120 * var(--px)); }
+.own .nick[data-long] { font-size: calc(52 * var(--px)); }
+/* During the match: the side, the position, and the number in a white column. */
+.timer[data-view='station'] .own { isolation: isolate; position: absolute; left: 0; top: calc(84 * var(--px)); bottom: calc(96 * var(--px)); width: calc(340 * var(--px)); background: var(--b-paper); color: var(--c); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(56 * var(--px)) 0; font-size: calc(72 * var(--px)); }
+.timer[data-view='station'] .own::before { content: ''; z-index: -1; position: absolute; top: calc(-1 * var(--tall)); bottom: calc(-1 * var(--tall)); right: 0; width: calc(calc(340 * var(--px)) + max(0px, 50vw - calc(960 * var(--px)))); background: var(--b-paper); }
+.own > span { position: relative; }
+.own .pos { font-size: calc(280 * var(--px)); }
+.own .num { font-size: calc(92 * var(--px)); color: var(--b-ink); text-align: center; }
 
-/* The word fits one line of the screen (1824 px, 0.75 em a letter): --n is its letters, from setMono. */
-.timer-word { --word: max(var(--d-fine), calc(2432 * var(--px) / var(--n, 1))); }
-/* Middle: the word, the clock, and while waiting the next match. */
-.arena .timer-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(8 * var(--px)); min-height: 0; text-align: center; }
-.arena .timer-word { display: inline-flex; align-items: center; gap: 0.4em; font-family: var(--theme-font-mono); font-weight: 700; font-size: min(var(--d-hero), var(--word)); letter-spacing: var(--a-track); text-transform: uppercase; line-height: 1; color: var(--theme-accent); white-space: nowrap; }
-.arena .timer-word[data-tone='ink'] { color: var(--theme-ink); }
-.arena .timer-word[data-tone='quiet'] { color: var(--theme-ink-muted); }
-.arena .timer-word .ic { width: 0.8em; height: 0.8em; }
-.arena .timer-clock { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--t-clock); line-height: 0.9; letter-spacing: -0.04em; }
-.arena .timer-clock[data-quiet] { color: var(--theme-ink-muted); }
-.arena .timer-next { display: flex; flex-direction: column; align-items: center; gap: calc(20 * var(--px)); margin-top: calc(24 * var(--px)); }
-.arena .timer-next-title { font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-hero); line-height: 1; }
-.arena .timer-next-time { font-family: var(--theme-font-mono); font-weight: 700; font-size: var(--d-clock); line-height: 1; }
+/* The station's own goal, when the goals of the season take turns. */
+.act { position: absolute; left: calc(420 * var(--px)); right: calc(80 * var(--px)); bottom: calc(126 * var(--px)); height: calc(130 * var(--px)); display: flex; font-size: calc(88 * var(--px)); background: var(--b-gold); color: var(--b-ink); white-space: nowrap; }
+.act > span { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.4em; }
+.act .ic[data-icon='aim'] { width: 0.64em; }
+.act[data-off] { background: var(--d); color: var(--b-paper); }
+.act[data-unknown] { background: var(--b-ink); }
+.act .nxt { flex: 0 0 calc(560 * var(--px)); gap: 0.3em; background: var(--b-ink); color: var(--b-gold); }
+.act .nxt[data-only] { flex-basis: calc(340 * var(--px)); }
+.act .nxt b { font-weight: 800; }
+.act[data-warn]:not([data-off]) > span:first-child { background: repeating-linear-gradient(-45deg, var(--b-gold-l) 0 calc(34 * var(--px)), var(--b-gold) calc(34 * var(--px)) calc(68 * var(--px))); }
 
-/* The says line: what is happening, then what comes next. */
-.timer-sub { margin: 0; text-align: center; font-size: var(--d-primary); font-weight: 600; line-height: 1.15; }
-.timer-sub .todo { display: block; font-size: var(--d-label); font-weight: 500; color: var(--theme-ink-muted); margin-top: calc(10 * var(--px)); }
-.arena.timer[data-state='waiting'] .timer-sub, .arena.timer[data-state='lost'] .timer-sub { font-size: var(--d-secondary); }
+/* STOP: the clock at the stop in gold on ink, and the wide band. */
+.timer[data-state='stop'] { background: var(--b-ink); color: var(--b-gold); }
+.timer[data-state='stop'] .art { display: none; }
+.timer[data-state='stop'] .tper b { background: var(--b-gold); color: var(--b-ink); }
+.timer .alarm { position: absolute; bottom: calc(120 * var(--px)); height: calc(146 * var(--px)); }
+.timer .alarm[data-kind='stop'] { background: var(--b-hazard); }
+.timer .alarm[data-kind='stop'] span { background: var(--b-ink); }
+.timer[data-view='station'] .alarm { left: calc(340 * var(--px)); }
+.timer[data-state='stop'] .tclk { height: calc(520 * var(--px)); }
 
-/* STOP: the Ember plate, restyled only; what triggers it is unchanged. */
-.arena.timer[data-state='stop'] { background: var(--plate-stop); color: var(--plate-ink); }
-.arena.timer[data-state='stop'] .timer-word,
-.arena.timer[data-state='stop'] .lbl,
-.arena.timer[data-state='stop'] .timer-sub .todo,
-.arena.timer[data-state='stop'] .seg-l { color: var(--plate-ink); }
-/* The stop mark on the rail is Ember everywhere else; on the Ember plate it reads in the plate's ink. */
-.arena.timer[data-state='stop'] .rail[data-stopped] .head-mark { background: var(--plate-ink); }
+/* Link lost: no time, and where to look. */
+.timer[data-state='lost'] { background: var(--b-off-wall); color: var(--b-off-ink); }
+.timer[data-state='lost'] .art { filter: grayscale(1) brightness(0.4); }
+.timer[data-state='lost'] .tclk { top: calc(100 * var(--px)); height: calc(520 * var(--px)); font-size: calc(420 * var(--px)); }
+.timer .alarm[data-kind='link'] { flex-direction: column; gap: calc(26 * var(--px)); height: calc(276 * var(--px)); bottom: calc(110 * var(--px)); }
+.timer .alarm[data-kind='link'] span { height: auto; font-size: calc(108 * var(--px)); }
+.timer .alarm[data-kind='link'] b { font-size: calc(84 * var(--px)); font-weight: 900; color: var(--b-vio); }
+body:has(.timer[data-state='lost']) #reconnect { display: none; }
 
-/* While the Reconnecting band is up (about 70 px at the foot), the plate keeps its bottom line above it, with a
-   smaller word and clock so the middle still fits under the station chip. Link lost already clears it with its own
-   band and margin. */
-body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) { padding-bottom: calc(var(--d-margin) + 72 * var(--px)); }
-body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) .timer-word { font-size: min(var(--d-title), var(--word)); }
-body:has(#reconnect:not(.fs-hidden)) .arena.timer:not([data-state='lost']) .timer-clock { font-size: calc(340 * var(--px)); }
-
-/* Link lost: the theme surface between 48 px Gold bands (.lostband). */
-.arena.timer[data-state='lost'] { padding-top: calc(48 * var(--px) + var(--d-margin)); padding-bottom: calc(48 * var(--px) + var(--d-margin)); }
-.arena.timer[data-state='lost'] .timer-word { font-size: var(--d-title); }
-.arena.timer[data-state='lost'] .timer-clock { font-size: calc(340 * var(--px)); }
-
-/* Sound: browsers play only after a tap, so the timer asks once. It sits in the top row, clear of the clock, the rail, and the chip. */
-.timer-sounds { flex: none; margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: calc(12 * var(--px)); }
-.timer-sound {
-  flex: none;
-  min-height: calc(56 * var(--px)); padding: 0 calc(24 * var(--px));
-  font-family: var(--theme-font-body); font-size: var(--d-fine); font-weight: 600;
-  background: var(--theme-surface-alt); color: var(--theme-ink); border: 1px solid var(--theme-rule); border-radius: var(--d-corner-sm);
-}
-.timer-sound[aria-pressed='true'] { background: var(--theme-accent-fill); color: var(--theme-accent-ink); }
-
-/* Sound was on before a reload and the browser waits for a tap: a wide button in its own row, big enough to read and
-   hit from across a table even on a phone. The clock gives up some size, never its place. */
+/* Sound: browsers play only after a tap, so the timer has a button, at the foot beside the period bar. */
+.timer-sounds { flex: none; margin-left: auto; display: flex; gap: calc(12 * var(--px)); }
+.timer-sounds:not(:has(> :not(.fs-hidden))) { display: none; }
+/* Before a match there is no period bar, so the color runs to the edge. */
+.timer .fb:has(#bar.fs-hidden) { background: none; }
+.timer-sound { height: calc(60 * var(--px)); padding: 0 calc(22 * var(--px)); font-family: var(--theme-font-display); font-size: calc(24 * var(--px)); font-weight: 800; letter-spacing: 0.02em; background: var(--b-wait); color: var(--b-paper); border: 0; }
+.timer-sound[aria-pressed='true'] { background: var(--b-paper); color: var(--b-ink); }
+/* Sound was on before a reload and the browser waits for a tap: a wide button under the header, big enough to read and
+   hit from across a table even on a phone. The clock moves down and gives up some size, never its place. */
 .timer-prompt {
   --px: max(min(100vw / 1920, 100vh / 1080), 0.4px); /* never small on a phone */
+  position: fixed; left: 0; right: 0; top: calc(84 * var(--px)); z-index: 6;
   min-height: calc(140 * var(--px)); padding: 0 calc(32 * var(--px));
-  font-family: var(--theme-font-body); font-size: calc(64 * var(--px)); font-weight: 700; line-height: 1.1;
-  background: var(--plate-warn); color: var(--plate-warn-ink); border: 0; border-radius: var(--d-corner);
+  font-family: var(--theme-font-display); font-size: calc(64 * var(--px)); font-weight: 800; line-height: 1.1;
+  background: var(--b-gold); color: var(--b-ink); border: 0;
 }
-.arena.timer:has(#sound-prompt:not(.fs-hidden)) { grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
-.arena.timer:is([data-state='waiting'], [data-state='lost']):has(#sound-prompt:not(.fs-hidden)) { grid-template-rows: auto auto minmax(0, 1fr) auto; }
-body:has(#sound-prompt:not(.fs-hidden)) .arena.timer[data-state] .timer-word { font-size: min(var(--d-title), var(--word)); }
-body:has(#sound-prompt:not(.fs-hidden)) .arena.timer[data-state] .timer-clock { font-size: calc(260 * var(--px)); }
-body:has(#sound-prompt:not(.fs-hidden)) .arena.timer[data-state] .timer-next { gap: calc(8 * var(--px)); margin-top: 0; }
-body:has(#sound-prompt:not(.fs-hidden)) .arena.timer[data-state] .timer-next-title { font-size: var(--d-primary); }
+/* During a match it is a line in the free space over the period. */
+.timer-prompt[data-thin] { --px: min(100vw / 1920, 100vh / 1080); min-height: calc(48 * var(--px)); font-size: calc(32 * var(--px)); }
+body:has(#sound-prompt:not(.fs-hidden, [data-thin])) .tper { top: calc(250 * var(--px)); }
+body:has(#sound-prompt:not(.fs-hidden, [data-thin])) .tclk { top: calc(350 * var(--px)); height: calc(480 * var(--px)); font-size: calc(380 * var(--px)); }
+body:has(#sound-prompt:not(.fs-hidden, [data-thin])) .own .where { top: calc(224 * var(--px)); }
+body:has(#sound-prompt:not(.fs-hidden, [data-thin])) .own .team { top: calc(400 * var(--px)); font-size: calc(440 * var(--px)); }

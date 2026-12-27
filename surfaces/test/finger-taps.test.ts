@@ -1,0 +1,627 @@
+/**
+ * Every finger counts once on the tablets: two thumbs at the same time, taps
+ * that never stop, and the taps just before a page goes away. In a real
+ * browser, with real touches.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { findBrowser, startDisplay, type Display } from './browser.js';
+import { desk, FRC, PLAIN_SCENES, SCENES, type Desk, type Setup } from './tablets.js';
+
+const browser = findBrowser();
+const BIG = { width: 1180, height: 820 };
+const PHONE = { width: 390, height: 780 };
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+type At = { x: number; y: number };
+
+describe.skipIf(!browser)('fingers on a tablet', () => {
+  let b: Display;
+  let opened = false;
+  /** Two fingers were down at once: after that, the browser's debugging link sends no finger to the next page. */
+  let two = false;
+  beforeAll(async () => {
+    b = await startDisplay(browser!);
+  }, 60_000);
+  afterAll(() => b?.close(), 60_000);
+
+  const open = async (name: string, size = BIG, more: Partial<Setup> = {}): Promise<Desk> => {
+    const s = [...SCENES, ...PLAIN_SCENES].find((x) => x.name === name)!;
+    const d = desk({ ...s.make(), ...more });
+    if (two) {
+      await b.close();
+      b = await startDisplay(browser!);
+      opened = two = false;
+    }
+    if (opened) await b.run('localStorage.clear()');
+    opened = true;
+    await b.open(d, size, s.query ?? '&station=redScorer', s.page);
+    await wait(1200);
+    return d;
+  };
+  /** The middle of the nth button with this name. */
+  const spot = async (words: string, nth = 0) => {
+    const at = await b.run<At | null>(`(() => { const t = (x) => (x.getAttribute('aria-label') ?? x.textContent).trim(); const el = [...(document.querySelector('.dlg') ?? document).querySelectorAll('button')].filter((x) => !x.disabled && x.offsetHeight > 0 && t(x) === ${JSON.stringify(words)})[${nth}]; if (!el) return null; if (!el.closest('.stage')) el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    if (!at) throw new Error(`No button ${words}: ${await b.run('document.body.innerText')}`);
+    return at;
+  };
+  const finger = async (at: At, hold = 25) => {
+    await b.touch('touchStart', [{ ...at, id: 1 }]);
+    await wait(hold);
+    await b.touch('touchEnd', []);
+  };
+  /** Two fingers that are down at the same time. The second one lifts first when `inner`. */
+  const both = async (first: At, second: At, inner = false) => {
+    const [a, c] = [{ ...first, id: 1 }, { ...second, id: 2 }];
+    two = true;
+    await b.touch('touchStart', [a]);
+    await wait(15);
+    await b.touch('touchStart', [a, c]);
+    await wait(15);
+    await b.touch('touchEnd', [inner ? c : a]);
+    await wait(15);
+    await b.touch('touchEnd', []);
+  };
+  const lead = () => b.run<number>(`Number(document.querySelector('.cnt .lead1').textContent)`);
+  const vals = () => b.run<string>(`[...document.querySelectorAll('.stage .val')].map((x) => parseInt(x.textContent)).join()`);
+  const entries = (d: Desk) => d.posts.filter((p) => p.path === '/api/score/entry');
+  const foot = () => b.run<string>(`document.querySelector('.ft .st').textContent`);
+
+  it('send about once a second while the taps never stop', async () => {
+    for (const [scene, name, path] of [['01-scorer-frc', '+1', 's.red.teleopFuel'], ['21-list-live', 'One more: TELEOP FUEL', 's.red.teleopFuel']] as const) {
+      const d = await open(scene);
+      const words = scene === '21-list-live' ? await b.run<string>(`[...document.querySelectorAll('[data-repeat$="teleopFuel +1"]')][0].getAttribute('aria-label')`) : name;
+      const plus = await spot(words);
+      const from = Date.now();
+      let taps = 0;
+      while (Date.now() - from < 4000) {
+        await finger(plus);
+        taps += 1;
+        await wait(60);
+      }
+      const sent = entries(d).length;
+      expect(sent, scene).toBeGreaterThanOrEqual(3);
+      expect(sent, scene).toBeLessThanOrEqual(6);
+      await wait(1300);
+      expect(entries(d).at(-1)!.body.values[path], scene).toBe(118 + taps);
+    }
+  }, 60_000);
+
+  it('count each of two fingers that overlap, on the FRC page', async () => {
+    const d = await open('01-scorer-frc');
+    const [one, five] = [await spot('+1'), await spot('+5')];
+    for (let i = 0; i < 5; i += 1) await both(one, five);
+    expect(await lead()).toBe(148);
+    for (let i = 0; i < 5; i += 1) await both(one, five, true);
+    expect(await lead()).toBe(178);
+    // Two thumbs on the same button.
+    for (let i = 0; i < 5; i += 1) await both(one, { x: one.x + 30, y: one.y + 60 }, i % 2 === 0);
+    expect(await lead()).toBe(188);
+    await both(await spot('Take one off'), one);
+    expect(await lead()).toBe(188);
+    // UNDO while a thumb is on the counter: the one more counts first, then it is taken back.
+    const undo = await b.run<At>(`(() => { const r = [...document.querySelectorAll('.ft button')].find((x) => x.textContent.startsWith('UNDO')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await both(undo, one, true);
+    expect(await lead()).toBe(188);
+    await wait(1300);
+    expect(entries(d).at(-1)!.body.values['s.red.teleopFuel']).toBe(188);
+  }, 60_000);
+
+  it('count when the thumbs are never both up, and show it at once', async () => {
+    await open('01-scorer-frc');
+    const [one, five] = [{ ...(await spot('+1')), id: 1 }, { ...(await spot('+5')), id: 2 }];
+    two = true;
+    await b.touch('touchStart', [one]);
+    for (let i = 1; i <= 8; i += 1) {
+      const [down, up] = i % 2 ? [five, one] : [one, five];
+      await b.touch('touchStart', [up, down]);
+      await wait(20);
+      await b.touch('touchEnd', [up]);
+      await wait(20);
+      expect(await lead()).toBe(118 + Math.ceil(i / 2) + 5 * Math.floor(i / 2));
+    }
+    await b.touch('touchEnd', []);
+    expect(await lead()).toBe(118 + 5 + 20);
+  }, 30_000);
+
+  it('count each on the number keys, the FTC pages, and the list', async () => {
+    await open('01f-scorer-frc-type');
+    await finger(await b.run<At>(`(() => { const r = document.querySelector('.val').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    await wait(900);
+    await both(await spot('1'), await spot('9'));
+    expect(await b.run(`document.querySelector('.nump .show b').textContent`)).toBe('19');
+
+    await open('02-scorer-ftc');
+    await both(await spot('Add one', 0), await spot('Add one', 1));
+    expect(await vals()).toBe('10,5,3');
+    await both(await spot('Take one off', 0), await spot('Add one', 2));
+    expect(await vals()).toBe('9,5,4');
+    await finger(await spot('FLOWERS'));
+    await wait(1200);
+    const was = (await vals()).split(',').map(Number);
+    await both(await spot('Add one', 0), await spot('Add one', 3));
+    expect(await vals()).toBe([was[0]! + 1, was[1], was[2], was[3]! + 1].join());
+
+    for (const size of [BIG, PHONE]) {
+      await open('21-list-live', size);
+      const [less, more] = await b.run<At[]>(`(() => { const all = [...document.querySelectorAll('[data-repeat]')].filter((x) => x.dataset.repeat.includes('teleopFuel')); all[0].scrollIntoView({ block: 'center' }); return all.map((x) => { const r = x.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }); })()`);
+      const n = () => b.run<string>(`document.querySelector('[data-count-path="s.red.teleopFuel"]').value`);
+      await both(more!, more!);
+      await both(more!, less!);
+      await finger(more!);
+      expect(await n()).toBe('121');
+    }
+  }, 90_000);
+
+  it('count each on the fouls of a referee and of the head referee', async () => {
+    const count = (d: Desk, path: string) => d.posts.filter((p) => p.path === path);
+    let d = await open('05f-referee-count-only-thumbs');
+    await both(await spot('One more', 0), await spot('One more', 3));
+    await wait(300);
+    expect(count(d, '/api/foul/count').map((p) => `${p.body.side} ${p.body.kind} ${p.body.by}`).sort()).toEqual(['blue major 1', 'red minor 1']);
+
+    d = await open('04-referee-teleop');
+    await both(await spot('MINOR', 0), await spot('MAJOR', 1));
+    await wait(300);
+    expect(count(d, '/api/foul/add').map((p) => `${p.body.side} ${p.body.kind}`).sort()).toEqual(['blue major', 'red minor']);
+
+    d = await open('07f-head-count-only');
+    // This desk keeps the total, as the core does.
+    const api = d.api!;
+    d.api = (path, body) => {
+      if (path === '/api/foul/total') d.view.count.total[body.side][body.kind] = body.value;
+      return api(path, body);
+    };
+    const red = await spot('One more', 0);
+    await both(red, await spot('One more', 3));
+    for (let i = 0; i < 3; i += 1) await finger(red);
+    await wait(1200);
+    expect(d.view.count.total).toEqual({ red: { minor: 6, major: 1 }, blue: { minor: 0, major: 1 } });
+
+    d = await open('20f-panel-running');
+    await both(await spot('One more: MINOR FOULS', 0).catch(() => spot('One more: Minor fouls', 0)).catch(async () => {
+      const [name] = await b.run<string[]>(`[...document.querySelectorAll('[data-repeat$="+1"]')].map((x) => x.getAttribute('aria-label'))`);
+      return spot(name!, 0);
+    }), await b.run<At>(`(() => { const r = [...document.querySelectorAll('[data-repeat$="+1"]')].at(-1).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    await wait(500);
+    expect(count(d, '/api/review/adjust')).toHaveLength(2);
+  }, 60_000);
+
+  it('count nothing for a finger that slides off, one the browser takes, or a scroll', async () => {
+    await open('01-scorer-frc');
+    const [one, five] = [await spot('+1'), await spot('+5')];
+    await b.touch('touchStart', [{ ...one, id: 1 }]);
+    await b.touch('touchMove', [{ ...five, id: 1 }]);
+    await b.touch('touchEnd', []);
+    await b.touch('touchStart', [{ ...one, id: 1 }]);
+    await b.touch('touchCancel', []);
+    await wait(100);
+    expect(await lead()).toBe(118);
+    two = true;
+    // One slides off, and the other one still counts.
+    await b.touch('touchStart', [{ ...one, id: 1 }, { ...five, id: 2 }]);
+    await b.touch('touchMove', [{ x: one.x, y: 20, id: 1 }, { ...five, id: 2 }]);
+    await b.touch('touchEnd', []);
+    await wait(100);
+    expect(await lead()).toBe(123);
+
+    await open('21-list-live', PHONE);
+    const more = await b.run<At>(`(() => { const x = [...document.querySelectorAll('[data-repeat$="+1"]')].find((e) => !e.disabled); x.scrollIntoView({ block: 'center' }); const r = x.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const all = `[...document.querySelectorAll('input.fs-count-input')].map((x) => x.value).join()`;
+    const [was, top] = await b.run<[string, number]>(`[${all}, scrollY]`);
+    await b.touch('touchStart', [{ ...more, id: 1 }]);
+    for (let dy = 10; dy <= 120; dy += 10) await b.touch('touchMove', [{ x: more.x, y: more.y - dy, id: 1 }]);
+    await b.touch('touchEnd', []);
+    await wait(300);
+    expect(await b.run<number>('scrollY')).not.toBe(top);
+    expect(await b.run(all)).toBe(was);
+  }, 60_000);
+
+  it('count nothing for a finger that stops a rolling page', async () => {
+    await open('21-list-live', PHONE);
+    // A long list of counters, so one is under the finger wherever the page rolls.
+    await b.run(`(() => { window.n = 0; const w = document.createElement('div'); w.style = 'position:relative;z-index:99'; for (let i = 0; i < 200; i += 1) { const x = document.createElement('button'); x.dataset.repeat = 'z' + i; x.style = 'display:block;width:100%;height:80px'; x.addEventListener('click', () => { window.n += 1; }); w.append(x); } document.body.append(w); scrollTo(0, w.getBoundingClientRect().top + 6000); })()`);
+    await wait(300);
+    let stopped = 0;
+    for (let i = 0; i < 40 && stopped < 5; i += 1) {
+      const up = i % 2 ? -1 : 1;
+      await b.touch('touchStart', [{ x: 200, y: 390 + up * 150, id: 1 }]);
+      for (let k = 1; k <= 5; k += 1) {
+        await b.touch('touchMove', [{ x: 200, y: 390 + up * (150 - k * 40), id: 1 }]);
+        await wait(8);
+      }
+      await b.touch('touchEnd', []);
+      await wait(30);
+      const [was, y] = await b.run<[number, number]>('[window.n, scrollY]');
+      await b.touch('touchStart', [{ x: 200, y: 390, id: 1 }]);
+      const rolled = (await b.run<number>('scrollY')) !== y;
+      await wait(40);
+      await b.touch('touchEnd', []);
+      await wait(250);
+      if (rolled) {
+        stopped += 1;
+        expect(await b.run('window.n')).toBe(was);
+      }
+      await wait(400);
+    }
+    expect(stopped).toBeGreaterThan(0);
+    // The page stands still again.
+    const was = await b.run<number>('window.n');
+    await wait(700);
+    await finger({ x: 200, y: 390 });
+    await wait(100);
+    expect(await b.run('window.n')).toBe(was + 1);
+    // A line that comes in moves the page a little. That is no roll: both fingers count.
+    await wait(700);
+    await b.run('scrollBy(0, 4)');
+    await both({ x: 200, y: 390 }, { x: 208, y: 394 });
+    await wait(100);
+    expect(await b.run('window.n')).toBe(was + 3);
+  }, 60_000);
+
+  it('count every tap while AUTO becomes TELEOP', async () => {
+    const all = () => b.run<number>(`[...document.querySelectorAll('.cnt .lead1, .cnt .au')].reduce((n, x) => n + Number(/\\d+/.exec(x.textContent)[0]), 0)`);
+    const word = () => b.run<string>(`document.querySelector('.cnt .fu span').textContent`);
+    const teleop = FRC.periods.find((p: any) => p.robotPhase === 'teleop').startSec;
+    const at = { at: teleop - 4, flat: {} };
+    await open('01d-scorer-frc-auto', BIG, at);
+    let one = await spot('+1');
+    expect(await word()).toBe('AUTO FUEL');
+    let taps = 0;
+    for (const from = Date.now(); Date.now() - from < 4500; taps += 1) {
+      await finger(one, 40);
+      await wait(20);
+    }
+    expect(await word()).toBe('TELEOP FUEL');
+    expect(await all()).toBe(taps);
+
+    // A finger that is down over the change counts where it came down.
+    const d = await open('01d-scorer-frc-auto', BIG, at);
+    one = await spot('+1');
+    await finger(one);
+    await b.touch('touchStart', [{ ...one, id: 1 }]);
+    for (let left = 100; left > 0 && (await word()) !== 'TELEOP FUEL'; left -= 1) await wait(50);
+    await b.touch('touchEnd', []);
+    await wait(1300);
+    expect(entries(d).at(-1)!.body.values).toEqual({ 's.red.autoFuel': 2 });
+  }, 60_000);
+
+  it('show each foul of the head referee once, also when the answers come late or out of order', async () => {
+    const d = await open('07f-head-count-only');
+    const api = d.api!;
+    d.api = (path, body) => {
+      if (path === '/api/foul/total') {
+        if (d.view.count.total[body.side][body.kind] !== body.saw) return { status: 409, body: { ok: false, says: 'The number changed.' } };
+        d.view.count.total[body.side][body.kind] = body.value;
+      }
+      return api(path, body);
+    };
+    // `late`: an answer that is held back this long, by the path it is for.
+    await b.run(`(() => { window.late = {}; window.held = 0; const real = window.fetch; window.fetch = async (url, o) => { const r = await real(url, o); const path = String(url).split('?')[0]; const ms = window.late[path] ?? 0; if (ms) { window.held += 1; await new Promise((done) => setTimeout(done, ms)); } return r; }; window.seen = []; const look = () => { const n = document.querySelector('.k4 b').textContent; if (window.seen.at(-1) !== n) window.seen.push(n); requestAnimationFrame(look); }; look(); })()`);
+    const red = await spot('One more', 0);
+    // The page asked before the tap, and hears the answer after it.
+    await b.run(`(window.late = { '/api/review': 1200 }, true)`);
+    for (let left = 60; left > 0 && (await b.run<number>('window.held')) === 0; left -= 1) await wait(50);
+    await b.run('(window.late = {}, true)');
+    await finger(red);
+    await wait(1500);
+    await finger(red);
+    await wait(500);
+    // The core has the tap, and its answer takes long.
+    await b.run(`(window.late = { '/api/foul/total': 2500 }, true)`);
+    await finger(red);
+    await wait(3500);
+    expect(await b.run('window.seen')).toEqual(['2', '3', '4', '5']);
+    expect(d.view.count.total.red.minor).toBe(5);
+  }, 30_000);
+
+  it('count on the button beside the last one, but not on one that the first tap brought up', async () => {
+    const button = (label: string, word: string) => b.run<At>(`(() => { const r = [...document.querySelector('.yn[aria-label="${label}"]').querySelectorAll('button')].find((x) => x.textContent === '${word}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const d = await open('02b-scorer-ftc-auto', PHONE);
+    const [leave, park] = [await button('25502 LEAVE', 'YES'), await button('25502 PARK', 'YES')];
+    expect(Math.hypot(leave.x - park.x, leave.y - park.y)).toBeLessThan(40);
+    await finger(leave);
+    await wait(300);
+    await finger(park);
+    await wait(1300);
+    expect(entries(d).at(-1)!.body.values).toMatchObject({ 'r.red.red2.autoLeave': true, 'r.red.red2.autoPark': true });
+
+    // Buttons 20 px apart. The first one puts another one in the place of the second.
+    await b.run(`(() => { window.hit = []; const w = document.createElement('div'); w.style = 'position:fixed;inset:0;z-index:99;background:#fff'; const add = (name, y) => { const x = document.createElement('button'); x.textContent = name; x.style = 'position:absolute;left:100px;width:100px;height:18px;top:' + y + 'px'; x.addEventListener('click', () => { window.hit.push(name); if (name === 'asks') { w.children[1].remove(); add('yes', 120); } }); w.append(x); }; add('asks', 100); add('there', 120); add('other', 140); document.body.append(w); })()`);
+    await wait(700);
+    await finger({ x: 150, y: 149 });
+    await wait(60);
+    await finger({ x: 150, y: 129 });
+    expect(await b.run('window.hit')).toEqual(['other', 'there']);
+    await wait(700);
+    await finger({ x: 150, y: 109 });
+    for (let i = 0; i < 3; i += 1) {
+      await wait(60);
+      await finger({ x: 150, y: 129 });
+    }
+    expect(await b.run('window.hit')).toEqual(['other', 'there', 'asks']);
+    // A counter first, then the button beside it that does not count.
+    await b.run(`(() => { window.hit = []; [...document.querySelectorAll('button')].find((x) => x.textContent === 'other').dataset.repeat = 'z'; })()`);
+    await wait(700);
+    await finger({ x: 150, y: 149 });
+    await wait(60);
+    await finger({ x: 150, y: 129 });
+    await wait(60);
+    expect(await b.run('window.hit')).toEqual(['other', 'yes']);
+  }, 30_000);
+
+  it('count right after an UNDO, and on DONE right after the counter beside it', async () => {
+    const d = await open('04-referee-teleop');
+    await finger(await spot('UNDO'));
+    await wait(250);
+    await finger(await spot('MAJOR', 1));
+    await wait(500);
+    expect(d.posts.filter((p) => p.path.startsWith('/api/foul/')).map((p) => [p.path, p.body.side, p.body.kind])).toEqual([['/api/foul/remove', undefined, undefined], ['/api/foul/add', 'blue', 'major']]);
+    // A double tap on UNDO still takes one back.
+    const undo = await spot('UNDO');
+    await wait(700);
+    await finger(undo);
+    await wait(150);
+    await finger(undo);
+    await wait(500);
+    expect(d.posts.filter((p) => p.path === '/api/foul/remove')).toHaveLength(2);
+
+    // On a phone DONE is just under the counters, and UNDO beside it says what was tapped last.
+    const s = await open('01g-scorer-frc-after', PHONE);
+    const [plus, done] = await b.run<At[]>(`['+10', 'DONE'].map((w) => { const r = [...document.querySelectorAll('.stage button')].find((x) => x.textContent === w).getBoundingClientRect(); return { x: r.left + r.width / 2, y: w === 'DONE' ? r.top + 4 : r.bottom - 4 }; })`);
+    expect(Math.hypot(plus!.x - done!.x, plus!.y - done!.y)).toBeLessThan(40);
+    await finger(plus!);
+    await wait(250);
+    await finger(done!);
+    await wait(900);
+    expect(entries(s).at(-1)!.body).toMatchObject({ final: true, values: { 's.red.teleopFuel': 128 } });
+  }, 30_000);
+
+  it('never make the count of a referee jump', async () => {
+    const d = await open('04c-referee-count-only');
+    const api = d.api!;
+    d.api = (path, body) => {
+      if (path === '/api/foul/count') d.view.count[body.side][body.kind] += body.by;
+      return api(path, body);
+    };
+    // Each answer to a tap takes long, so the page asks while the core has the tap already.
+    await b.run(`(() => { const real = window.fetch; window.fetch = async (url, o) => { const r = await real(url, o); if (String(url).startsWith('/api/foul/count')) await new Promise((done) => setTimeout(done, 450)); return r; }; window.seen = []; const look = () => { const n = document.querySelector('.fh.red .maj b').textContent; if (window.seen.at(-1) !== n) window.seen.push(n); requestAnimationFrame(look); }; look(); })()`);
+    const major = await b.run<At>(`(() => { const r = document.querySelector('.fh.red .maj').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    for (let i = 0; i < 8; i += 1) {
+      await finger(major);
+      await wait(680);
+    }
+    await wait(2500);
+    expect(await b.run('window.seen')).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+    expect(d.view.count.red.major).toBe(9);
+  }, 30_000);
+
+  it('go out when the link is back, for the totals of the head referee', async () => {
+    const total = () => b.run<string>(`document.querySelector('.k4 b').textContent`);
+    // The core never got the tap, or it got it and its answer was lost. The page may be loaded again.
+    for (const [got, again] of [[false, false], [true, false], [false, true], [true, true]]) {
+      const name = `got ${got}, again ${again}`;
+      const d = await open('07f-head-count-only');
+      const api = d.api!;
+      let link: 'up' | 'down' | 'no totals' = 'up';
+      d.api = (path, body) => {
+        const count = path === '/api/foul/total';
+        if (count && (link === 'up' || (link === 'down' && got))) {
+          if (d.view.count.total[body.side][body.kind] !== body.saw) return { status: 409, body: { ok: false, code: 'changed', says: 'The number changed.' } };
+          d.view.count.total[body.side][body.kind] = body.value;
+        }
+        return link === 'up' || (link === 'no totals' && !count) ? api(path, body) : null;
+      };
+      const more = await spot('One more', 0);
+      await finger(more);
+      await wait(600);
+      link = 'down';
+      for (let i = 0; i < 3; i += 1) {
+        await finger(more);
+        await wait(400);
+      }
+      await wait(1200);
+      expect(await total(), name).toBe('6');
+      expect(await foot(), name).toContain('SAVED ON THIS TABLET');
+      if (again) {
+        link = 'no totals';
+        await b.reload(`document.querySelector('.k4 b')`);
+        await wait(300);
+        expect(await total(), name).toBe('6');
+      }
+      link = 'up';
+      await wait(3000);
+      expect(d.view.count.total.red.minor, name).toBe(6);
+      expect(await total(), name).toBe('6');
+      expect(await b.run<string>('document.body.innerText'), name).not.toMatch(/did not answer|changed/);
+    }
+  }, 90_000);
+
+  it('call no foul before the start, and one at once after it', async () => {
+    const d = await open('06c-head-places');
+    const flags = () => b.run<boolean[]>(`[...document.querySelectorAll('.hh .fl button')].map((x) => x.disabled)`);
+    expect(await flags()).toEqual([true, true, false, true, true, false]);
+    // The feed says that the match runs before the next answer does.
+    const startedAt = new Date().toISOString();
+    Object.assign((d.state as any).matches.byKey['demo:qm14'], { state: 'running', startedAt });
+    await b.reload(`document.querySelector('.hh .fl')`);
+    await wait(1200);
+    expect(await flags()).toEqual(Array(6).fill(false));
+    await finger(await spot('MINOR'));
+    await wait(200);
+    expect(d.posts.filter((p) => p.path === '/api/foul/add').map((p) => p.body.startedAt)).toEqual([startedAt]);
+  }, 30_000);
+
+  it('count at once on a page that opened by itself, and a page that is not ready looks so', async () => {
+    // The match starts: the page before had nothing to tap.
+    const d = await open('01i-scorer-wait');
+    const api = d.api!;
+    let runs = false;
+    d.api = (path, body) => {
+      const a = api(path, body) as any;
+      if (runs && path.startsWith('/api/score/context')) a.body.matches[0].state = 'running';
+      return a;
+    };
+    const ready = `document.querySelector('.cnt .lead1')`;
+    runs = true;
+    for (let left = 200; left > 0 && !(await b.run<boolean>(`Boolean(${ready})`)); left -= 1) await wait(20);
+    await finger(await spot('+1'));
+    expect(await lead()).toBe(1);
+    await wait(1200);
+    // The same after a reload in the match.
+    await b.reload(ready);
+    await finger(await spot('+1'));
+    expect(await lead()).toBe(2);
+    await wait(1200);
+
+    // DONE opens the next page. Until it takes taps, its buttons look so.
+    await open('01g-scorer-frc-after');
+    const soon = () => b.run<string>(`(() => { const x = [...document.querySelectorAll('.ft button')].find((e) => e.textContent.includes('CHANGE MY COUNT')); return x ? getComputedStyle(x).opacity : ''; })()`);
+    await finger(await spot('DONE'));
+    let look = '';
+    for (let left = 60; left > 0 && !(look = await soon()); left -= 1) await wait(20);
+    expect(Number(look)).toBeLessThan(0.6);
+    await wait(1100);
+    expect(await soon()).toBe('1');
+  }, 30_000);
+
+  it('say SAVED only when something is saved', async () => {
+    const d = await open('01-scorer-frc', BIG, { flat: {} });
+    expect(await foot()).not.toContain('SAVED');
+    d.down = true;
+    await wait(2000);
+    expect(await foot()).toContain('NO LINK');
+    expect(await foot()).not.toContain('SAVED');
+    d.down = false;
+    await wait(2000);
+    await finger(await spot('+1'));
+    await wait(1300);
+    expect(await foot()).toMatch(/^SAVED(?! ON)/);
+  }, 30_000);
+
+  it('count once with a finger, the mouse, a pen, the keyboard, and a screen reader', async () => {
+    await open('01-scorer-frc');
+    const one = await spot('+1');
+    let want = 118;
+    for (let i = 0; i < 3; i += 1) {
+      for (const press of [() => finger(one), () => b.tap(one.x, one.y), () => b.pen(one.x, one.y), () => b.run(`[...document.querySelectorAll('.cnt button')].find((x) => x.textContent === '+1').focus()`).then(() => b.enter()), () => b.run(`[...document.querySelectorAll('.cnt button')].find((x) => x.textContent === '+1').click()`)]) {
+        await press();
+        await wait(40);
+        expect(await lead()).toBe((want += 1));
+      }
+    }
+    await wait(700);
+    expect(await lead()).toBe(want);
+  }, 30_000);
+
+  it('never answer a question that just came up, also with two fingers', async () => {
+    const d = await open('20c-panel-commit');
+    const sent = () => d.posts.filter((p) => p.path === '/api/review/commit').length;
+    const at = await spot('Commit score');
+    await both(at, { x: at.x + 4, y: at.y + 4 });
+    await finger(at);
+    await wait(100);
+    await finger(await spot('Yes, commit it'));
+    await wait(200);
+    expect(sent()).toBe(0);
+    await wait(900);
+    await finger(await spot('Yes, commit it'));
+    await wait(300);
+    expect(sent()).toBe(1);
+  }, 30_000);
+
+  it('take a typed number first when the tap on the counter comes while it is typed', async () => {
+    const d = await open('21-list-live');
+    await b.run(`(() => { const x = document.querySelector('[data-count-path="s.red.teleopFuel"]'); x.scrollIntoView({ block: 'center' }); x.focus(); x.value = '40'; })()`);
+    await finger(await b.run<At>(`(() => { const r = document.querySelector('[data-repeat$="teleopFuel +1"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+    await wait(1200);
+    expect(entries(d).at(-1)!.body.values['s.red.teleopFuel']).toBe(41);
+  }, 30_000);
+
+  // ---- the page goes away
+
+  const READY = `document.querySelector('.cnt .lead1, .sc-match')`;
+  /** Keeps every entry from leaving the tablet, as a page that closes at once does. */
+  const cut = (d: Desk) => {
+    const api = d.api!;
+    const lost: any[] = [];
+    let on = true;
+    d.api = (path, body) => (on && path === '/api/score/entry' ? (lost.push(body), null) : api(path, body));
+    return { lost, back: () => void (on = false) };
+  };
+
+  it('go out when the page hides or closes, not 0.8 s later', async () => {
+    for (const scene of ['01-scorer-frc', '21-list-live']) {
+      for (const how of [`Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange'))`, `window.dispatchEvent(new Event('pagehide'))`]) {
+        const d = await open(scene);
+        const at = await b.run<At>(`(() => { const x = document.querySelector('[data-repeat$="teleopFuel +1"]'); if (!x.closest('.stage')) x.scrollIntoView({ block: 'center' }); const r = x.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+        await finger(at);
+        expect(entries(d)).toHaveLength(0);
+        await b.run(`${how}; true`);
+        await wait(250);
+        expect(entries(d).at(-1)?.body.values['s.red.teleopFuel'], `${scene} ${how}`).toBe(119);
+      }
+    }
+  }, 60_000);
+
+  it('go out after a reload, and the page never says SAVED before the desk has them', async () => {
+    for (const scene of ['01-scorer-frc', '21-list-live']) {
+      const d = await open(scene);
+      const at = await b.run<At>(`(() => { const x = document.querySelector('[data-repeat$="teleopFuel +1"]'); if (!x.closest('.stage')) x.scrollIntoView({ block: 'center' }); const r = x.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      for (let i = 0; i < 4; i += 1) await finger(at);
+      // The tablet died: only what the draft holds is left.
+      const kept = await b.run<string>(`JSON.stringify(Object.fromEntries(Object.entries(localStorage)))`);
+      const c = cut(d);
+      await b.run(`window.addEventListener('beforeunload', () => 0); true`);
+      await b.reload(READY);
+      await b.run(`(() => { localStorage.clear(); for (const [k, v] of Object.entries(${kept})) localStorage.setItem(k, v); Storage.prototype.setItem = () => undefined; })()`);
+      await b.reload(READY);
+      await wait(1000);
+      expect(c.lost.at(-1)?.values['s.red.teleopFuel'], scene).toBe(122);
+      if (scene === '01-scorer-frc') {
+        expect(await lead()).toBe(122);
+        expect(await foot()).not.toContain('SAVEDSCORE');
+        expect(await foot()).toMatch(/SENDING|SAVED ON THIS TABLET/);
+      }
+      c.back();
+      await wait(6000);
+      expect(entries(d).at(-1)!.body.values['s.red.teleopFuel'], scene).toBe(122);
+      if (scene === '01-scorer-frc') expect(await foot()).toMatch(/^SAVED(?! ON)/);
+    }
+  }, 60_000);
+
+  it('never go out after a reload when they are from an earlier run, another event, or a run nobody knows', async () => {
+    for (const scene of ['01-scorer-frc', '21-list-live']) {
+      for (const attempt of ['demo|2020-01-01T10:00:00.000Z', 'other|SAME', 'demo|', '|', '']) {
+        const d = await open(scene);
+        const startedAt = (d.state as any).matches.byKey['demo:qm14'].startedAt;
+        const draft = { 'demo:qm14': { attempt: attempt.replace('SAME', startedAt), values: { 's.red.teleopFuel': 7 }, rev: 0, unsent: true } };
+        await b.run(`(() => { const s = localStorage; s.setItem('openarena.score.drafts.v2', ${JSON.stringify(JSON.stringify(draft))}); Storage.prototype.setItem = () => undefined; })()`);
+        await b.reload(READY);
+        await wait(1500);
+        expect(entries(d), `${scene} ${attempt}`).toEqual([]);
+        // The next tap builds on what the desk has.
+        await finger(await b.run<At>(`(() => { const x = document.querySelector('[data-repeat$="teleopFuel +1"]'); if (!x.closest('.stage')) x.scrollIntoView({ block: 'center' }); const r = x.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
+        await wait(1200);
+        expect(entries(d).at(-1)!.body.values['s.red.teleopFuel'], `${scene} ${attempt}`).toBe(119);
+      }
+    }
+  }, 120_000);
+
+  it('stay with a refused entry after a reload, and are gone when it is thrown away', async () => {
+    const d = await open('01-scorer-frc', BIG, { answers: { '/api/score/entry': { status: 409, body: { ok: false, code: 'staleEntry', says: 'Another tablet changed these values.' } } } });
+    await finger(await spot('+1'));
+    await wait(1200);
+    expect(entries(d)).toHaveLength(1);
+    await b.reload(READY);
+    await wait(1500);
+    expect(entries(d)).toHaveLength(1);
+    expect(await b.run('document.body.innerText')).toContain('Not taken');
+    await finger(await spot('LOOK'));
+    await wait(900);
+    await finger(await spot('THROW AWAY'));
+    await wait(900);
+    expect(await lead()).toBe(118);
+    await b.reload(READY);
+    await wait(1500);
+    expect(entries(d)).toHaveLength(1);
+  }, 30_000);
+});

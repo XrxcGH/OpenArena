@@ -11,7 +11,7 @@
  * URL settings: `field=<id>`, `preview=1`.
  */
 
-import { followSeason } from '../shared/client.js';
+import { followSeason, scriptLost } from '../shared/client.js';
 import { h } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { matchOnField, matchShort, matchStatusLine, sideLabel, stationLabel } from '../shared/model.js';
@@ -129,9 +129,22 @@ function renderPreview(state, record, labels) {
   /** @type {HTMLElement} */ (document.getElementById('hint')).textContent = PREVIEW_WORDS.commitOff;
 }
 
+/** @type {boolean | null} Whether the crew pages are open; null before the first state says so. */
+let withCrew = null;
+/** Opens the pages of this event: one for each referee and the head referee with a crew, else the one panel. @param {boolean} crew */
+function openLive(crew) {
+  // A crew set up while this page is open brings its own pages.
+  if (withCrew !== null && withCrew !== crew && !withCrew) location.reload();
+  if (withCrew !== null) return;
+  withCrew = crew;
+  (crew ? import('./crew.js') : import('./referee.js')).catch(scriptLost);
+}
+
 /** @param {any} state */
 function paint(state) {
   lastState = state;
+  // Yellow cards of the crew are in every public state of an event that has one.
+  if (!preview) openLive(Boolean(state.cards));
   const labels = season.profile?.sides ?? [];
   const record = matchOnField(state, params.get('field'));
   // Live review belongs to referee.js, which draws the page and names the match in review in the bar itself.
@@ -170,4 +183,4 @@ startTablet({
     paint(state);
   },
 });
-if (!preview) void import('./referee.js');
+if (!preview && location.hash?.startsWith('#join=')) openLive(true);

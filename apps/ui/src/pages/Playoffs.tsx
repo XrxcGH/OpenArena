@@ -2,8 +2,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   PLAYOFF_SAYS,
   allianceCountChoices,
+  allianceCountNow,
   missingManualCount,
   bracketView,
+  allianceMembers,
   defaultChoice,
   emptyPlayoffs,
   fewestPlayoffTeams,
@@ -13,7 +15,9 @@ import {
   playoffWrites,
   promotionPreview,
   selectionCanFinish,
+  selectionPack,
   selectionRules,
+  selectionSettings,
   selectionSeeds,
   selectionView,
   seriesTitle,
@@ -26,12 +30,18 @@ import {
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
+import { fetchState } from '../api.js';
 import { PageHeader } from '../shell/AdminGate.js';
-import { Callout, EmptyState } from '../shell/pageKit.js';
+import { Settle } from '../shell/Settle.js';
+import { Callout, EmptyState, Segmented } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction } from './allinone/client.js';
 import { Labeled, ReplyLine, Section } from './allinone/parts.js';
 import { BracketBoard } from './playoffs/BracketBoard.js';
+import { Lineups } from './playoffs/Lineups.js';
+import { RollCall } from './playoffs/RollCall.js';
+import { AllianceSettings, ClockSettings } from './playoffs/SelectionSettings.js';
+import { SelectionStage } from './playoffs/SelectionStage.js';
 import './Playoffs.css';
 
 type Pack = Pick<SeasonPack, 'alliances' | 'playoffFormats'>;
@@ -48,7 +58,7 @@ export function PlayoffsPage({ state }: PageProps) {
       setPack(r.ok ? ((r.pack as SeasonPack | null) ?? null) : null);
       setLoaded(true);
     });
-  }, [packId]);
+  }, [packId, state.event.rulesSeq]);
   return <PlayoffsBoard state={state} pack={pack} loaded={loaded} />;
 }
 
@@ -68,10 +78,33 @@ function NoPack() {
   );
 }
 
+/** The state, read again right after a press, so the next moment is on the page at once and not at the next poll. */
+function useFresh(polled: OpenArenaState, act: Act): OpenArenaState {
+  const [read, setRead] = useState<OpenArenaState | null>(null);
+  const { reply } = act;
+  useEffect(() => {
+    if (!reply) return undefined;
+    let gone = false;
+    fetchState().then(
+      (s) => !gone && setRead(s.state),
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [reply]);
+  return read && read.meta.lastSeq > polled.meta.lastSeq ? read : polled;
+}
+
 /** The whole page for one state and pack, so tests render it without a server. */
-export function PlayoffsBoard({ state, pack, loaded = true }: { state: OpenArenaState; pack: Pack | null; loaded?: boolean }) {
+export function PlayoffsBoard({ state: polled, pack: season, loaded = true }: { state: OpenArenaState; pack: Pack | null; loaded?: boolean }) {
   const act = useAction();
+  const state = useFresh(polled, act);
+  const run = state.playoffs?.selection.run;
+  // The season with this event's alliance size and a bracket for every number of alliances.
+  const pack = season?.alliances ? selectionPack(season, { size: run?.size ?? selectionSettings(state, season).size }) : season;
   const slice = state.playoffs ?? emptyPlayoffs();
+  const picking = !slice.bracket.published && (slice.selection.status === 'none' || run !== undefined);
   let body: ReactNode = null;
   if (state.mode.fieldMode === 'linked') {
     body = (
@@ -83,8 +116,8 @@ export function PlayoffsBoard({ state, pack, loaded = true }: { state: OpenArena
   } else if (pack && !pack.alliances) {
     body = <EmptyState icon="teams" title={PLAYOFF_SAYS.noAlliances} />;
   } else if (pack) {
-    if (slice.bracket.published) body = <Published state={state} pack={pack} act={act} />;
-    else if (slice.selection.status === 'none') body = <StartPanel state={state} pack={pack} act={act} />;
+    if (slice.bracket.published) body = <Published state={state} pack={pack} act={act} middle={season?.alliances?.selection?.captainInMiddle === true} />;
+    else if (slice.selection.status === 'none' || run) body = <Selecting state={state} pack={pack} season={season!} act={act} />;
     else body = <SelectionPanel state={state} pack={pack} act={act} />;
   } else if (!loaded) {
     body = <p className="aio-muted">Loading the season pack.</p>;
@@ -95,7 +128,16 @@ export function PlayoffsBoard({ state, pack, loaded = true }: { state: OpenArena
     <>
         <PageHeader title={PLAYOFF_SAYS.title} sub={PLAYOFF_SAYS.sub} />
         {body}
-        <ReplyLine reply={act.reply} onRetry={act.retry} />
+        {act.reply && picking ? (
+          // The page itself shows what a press did, so only a refusal needs words here.
+          act.reply.ok ? null : (
+            <div className="ps-reply">
+              <ReplyLine reply={act.reply} onRetry={act.retry} />
+            </div>
+          )
+        ) : (
+          <ReplyLine reply={act.reply} onRetry={act.retry} />
+        )}
     </>
   );
 }
@@ -224,66 +266,149 @@ function TakingPart({ state, act }: { state: OpenArenaState; act: Act }) {
           Mark not taking part
         </button>
       </div>
+      <Settle on={out.join()}>
       {out.map((t) => {
         const problem = takingPartProblem(slice, t, true);
         return (
           <div key={t} className="aio-row">
             <strong>{named(t)}</strong>
-            <button type="button" className="btn ghost" aria-label={`Bring back team ${t}`} disabled={act.busy || problem !== null} onClick={() => set(t, true)}>
+            <button type="button" className="btn" aria-label={`Bring back team ${t}`} disabled={act.busy || problem !== null} onClick={() => set(t, true)}>
               Bring back
             </button>
             {problem ? <span className="aio-muted">{problem === PLAYOFF_SAYS.notInRankings(t) ? notSeededSays(state, t) : problem}</span> : null}
           </div>
         );
       })}
+      </Settle>
     </Section>
   );
 }
 
-function StartPanel({ state, pack, act }: { state: OpenArenaState; pack: Pack; act: Act }) {
+type Tab = 'main' | 'alliances' | 'clock';
+
+/** Roll call and the picks, with the settings of the alliances and of the pick clock beside them. */
+function Selecting({ state, pack, season, act }: { state: OpenArenaState; pack: Pack; season: Pack; act: Act }) {
+  const [tab, setTab] = useState<Tab>('main');
   const standings = state.rankings.standings;
-  const c = useCountChoice(state, pack);
-  const [confirm, setConfirm] = useState(false);
-  if (!standings?.asOfMatch || standings.rows.length === 0) return <EmptyState icon="results" title={PLAYOFF_SAYS.noRankings} />;
-  const { choice, format } = c;
-  if (!choice || !format) {
-    return (
-      <>
-        <TooFew c={c} pack={pack} />
-        <TakingPart state={state} act={act} />
-      </>
-    );
-  }
-  const open = openQualifications(state);
-  const asOf = state.matches.byKey[standings.asOfMatch];
+  const none = state.playoffs?.selection.status === 'none' || !state.playoffs;
+  if (none && (!standings?.asOfMatch || standings.rows.length === 0)) return <EmptyState icon="results" title={PLAYOFF_SAYS.noRankings} />;
   return (
     <>
-      <Section title="Start alliance selection">
-        <p>{rankingsLine(state)}</p>
-        <CountPicker c={c} />
-        {open > 0 ? (
-          <>
+      <div className="ps-tabs">
+        <Segmented<Tab>
+          label="Part of alliance selection"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'main', label: none ? 'Roll call' : 'Selection' },
+            { value: 'alliances', label: 'Alliances' },
+            { value: 'clock', label: 'Pick clock' },
+          ]}
+        />
+      </div>
+      {tab === 'alliances' ? (
+        <AllianceSettings state={state} pack={season} act={act} />
+      ) : tab === 'clock' ? (
+        <ClockSettings state={state} pack={season} act={act} />
+      ) : none ? (
+        <StartPanel state={state} season={season} act={act} />
+      ) : (
+        <Running state={state} season={season} act={act} />
+      )}
+    </>
+  );
+}
+
+function StartPanel({ state, season, act }: { state: OpenArenaState; season: Pack; act: Act }) {
+  const standings = state.rankings.standings!;
+  const [confirm, setConfirm] = useState(false);
+  const [formatId, setFormatId] = useState('');
+  const { count, formats, formatId: first, problem } = allianceCountNow(state, season);
+  const withdrawn = withdrawnSeeds(state);
+  const open = openQualifications(state);
+  const asOf = state.matches.byKey[standings.asOfMatch ?? ''];
+  const picked = formats.find((f) => f.id === formatId)?.id ?? first;
+  return (
+    <>
+      {withdrawn.length > 0 ? <p>{PLAYOFF_SAYS.withdrawnList(withdrawn)}</p> : null}
+      {problem ? (
+        <Callout kind="warn">
+          <p>{problem[0]}</p>
+          <p>{problem[1]}</p>
+        </Callout>
+      ) : null}
+      {formats.length > 1 ? (
+        <Labeled label="Playoff format">
+          <select className="select" value={picked ?? ''} onChange={(e) => setFormatId(e.target.value)}>
+            {formats.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </Labeled>
+      ) : null}
+      <RollCall
+        state={state}
+        pack={season}
+        act={act}
+        count={count}
+        ready={problem === null && picked !== null && (open === 0 || confirm)}
+        onStart={() => void act.run('/api/playoffs/selection/start', { allianceCount: count, formatId: picked, confirmOpenMatches: confirm })}
+        warn={
+          open > 0 ? (
             <Callout kind="warn">
               <p>{PLAYOFF_SAYS.openMatches(open)}</p>
-              <p>{PLAYOFF_SAYS.openMatchesTodo(asOf ? matchName(asOf.match) : standings.asOfMatch)}</p>
+              <label className="po-check">
+                <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> Start with qualification matches still open. Captains come from the rankings after {asOf ? matchName(asOf.match) : standings.asOfMatch}.
+              </label>
             </Callout>
-            <label className="po-check">
-              <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> Start with qualification matches still open
-            </label>
+          ) : undefined
+        }
+      />
+    </>
+  );
+}
+
+/** The picks, then the finished alliances with the way to the bracket. */
+function Running({ state, season, act }: { state: OpenArenaState; season: Pack; act: Act }) {
+  const { selection } = state.playoffs;
+  const fields = state.event.settings?.fields ?? [];
+  const [fieldId, setFieldId] = useState(fields[0]?.fieldId ?? '');
+  // The captains came from the rankings as they stood at the start; a correction since then can leave them out of date.
+  const reseeded = selectionSeeds(state).join(' ') !== selection.seedOrder.join(' ');
+  return (
+    <>
+      {reseeded ? (
+        <Callout kind="warn">
+          <p>{PLAYOFF_SAYS.seedsChanged}</p>
+          <p>{PLAYOFF_SAYS.seedsChangedTodo}</p>
+        </Callout>
+      ) : null}
+      <SelectionStage
+        state={state}
+        pack={season}
+        act={act}
+        onUndoFinal={
+          <>
+            {fields.length > 1 ? (
+              <select className="select" aria-label="Field" value={fieldId} onChange={(e) => setFieldId(e.target.value)}>
+                {fields.map((f) => (
+                  <option key={f.fieldId} value={f.fieldId}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+            ) : null}
+            <button type="button" disabled={act.busy} onClick={() => void act.run('/api/playoffs/selection/undo', { supersedes: state.playoffs.selection.finalEventId })}>
+              REOPEN SELECTION
+            </button>
+            <button type="button" className="go" disabled={act.busy} onClick={() => void act.run('/api/playoffs/bracket/publish', fieldId ? { fieldId } : {})}>
+              PUBLISH THE BRACKET
+            </button>
           </>
-        ) : null}
-        <div className="aio-actions">
-          <button
-            type="button"
-            className="btn primary"
-            disabled={act.busy || (open > 0 && !confirm)}
-            onClick={() => void act.run('/api/playoffs/selection/start', { allianceCount: choice.count, formatId: format.id, confirmOpenMatches: confirm })}
-          >
-            Start alliance selection
-          </button>
-        </div>
-      </Section>
-      <TakingPart state={state} act={act} />
+        }
+      />
     </>
   );
 }
@@ -317,7 +442,7 @@ function AllianceTable({ state, view, picks, open = false, onInvite }: { state: 
                 <td>
                   <TeamCell state={state} team={a.captain} />
                   {invitable ? (
-                    <button type="button" className="btn ghost po-invite" aria-label={`Invite team ${a.captain}`} onClick={() => onInvite(a.captain)}>
+                    <button type="button" className="btn small po-invite" aria-label={`Invite team ${a.captain}`} onClick={() => onInvite(a.captain)}>
                       Invite
                     </button>
                   ) : null}
@@ -368,17 +493,19 @@ export function InvitePanel({
     <Callout className="po-invite-panel">
       <h3 ref={head} tabIndex={-1}>{`Invite team ${team} to alliance ${clock.alliance}`}</h3>
       {preview ? <p>{preview}</p> : null}
-      <div className="aio-actions">
-        <button type="button" className="btn primary" onClick={() => onAnswer('accepted')}>
-          Accepted
-        </button>
-        <button type="button" className="btn" onClick={() => onAnswer('declined')}>
-          Declined
-        </button>
-        <button type="button" className="btn ghost" onClick={onCancel}>
-          Cancel
-        </button>
-      </div>
+      <Settle on={team}>
+        <div className="aio-actions">
+          <button type="button" className="btn primary" onClick={() => onAnswer('accepted')}>
+            Accepted
+          </button>
+          <button type="button" className="btn" onClick={() => onAnswer('declined')}>
+            Declined
+          </button>
+          <button type="button" className="btn" onClick={onCancel}>
+            Cancel
+          </button>
+        </div>
+      </Settle>
     </Callout>
   );
 }
@@ -458,8 +585,9 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
         )}
         {invite ? <InvitePanel view={view} rules={rules} seedOrder={seedOrder} team={invite} onAnswer={answer} onCancel={() => setInvite(null)} /> : null}
         <AllianceTable state={state} view={view} picks={slice.selection.picksPerAlliance} open={open} {...(open && rules.captainPromotion ? { onInvite: setInvite } : {})} />
+        <Settle on={open}>
         <div className="aio-actions">
-          <button type="button" className="btn" disabled={act.busy || (open && slice.selection.answers.length === 0)} onClick={() => void act.run('/api/playoffs/selection/undo')}>
+          <button type="button" className="btn" disabled={act.busy || (open && slice.selection.answers.length === 0)} onClick={() => void act.run('/api/playoffs/selection/undo', { supersedes: open ? slice.selection.answers.at(-1)?.eventId : slice.selection.finalEventId })}>
             {open ? 'Undo the last answer' : 'Reopen alliance selection'}
           </button>
           {open ? (
@@ -488,6 +616,7 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
             </>
           )}
         </div>
+        </Settle>
         <Restart state={state} pack={pack} act={act} />
       </Section>
       {open ? (
@@ -502,7 +631,7 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
                   <th>
                     <span className="sr-only">Status</span>
                   </th>
-                  <th>
+                  <th className="actions">
                     <span className="sr-only">Invite</span>
                   </th>
                 </tr>
@@ -514,10 +643,10 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
                     <td className="num">{t}</td>
                     <td className="po-name">{nameOf(state, t)}</td>
                     <td>{view.declined.includes(t) ? <span className="badge warn">Declined</span> : null}</td>
-                    <td>
+                    <td className="actions">
                       <button
                         type="button"
-                        className="btn ghost"
+                        className="btn small"
                         aria-label={`Invite team ${t}`}
                         disabled={act.busy || !view.onClock || (rules.declinedCannotBePicked && view.declined.includes(t))}
                         onClick={() => setInvite(t)}
@@ -537,12 +666,12 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
   );
 }
 
-function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; act: Act }) {
+function Published({ state, pack, act, middle }: { state: OpenArenaState; pack: Pack; act: Act; middle: boolean }) {
   const slice = state.playoffs ?? emptyPlayoffs();
   const view = bracketView(state);
   const sel = selectionView(slice);
   if (!view || !sel) return null;
-  const lineups = Object.fromEntries(sel.alliances.map((a) => [a.alliance, a.lineup]));
+  const lineups = Object.fromEntries(sel.alliances.map((a) => [a.alliance, allianceMembers(a)]));
   const writes = playoffWrites(state);
   const behind = writes.length > 0;
   // Only an earlier version schedules a final the bracket does not need, and only a match off the field after a correction waits for an earlier one.
@@ -593,6 +722,11 @@ function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; ac
           </div>
         </Section>
       ) : null}
+      {slice.selection.run && view.champion === null ? (
+        <Section title="Who plays the next match">
+          <Lineups state={state} act={act} middle={middle} />
+        </Section>
+      ) : null}
       <Section title="Alliances">
         <AllianceTable state={state} view={sel} picks={slice.selection.picksPerAlliance} />
       </Section>
@@ -602,18 +736,23 @@ function Published({ state, pack, act }: { state: OpenArenaState; pack: Pack; ac
 }
 
 function Backups({ state, view, act }: { state: OpenArenaState; view: SelectionView; act: Act }) {
+  // A team that said no cannot come in as a backup, so it is not offered (the core refuses it where selection runs step by step).
+  const pool = state.playoffs.selection.run ? view.available.filter((t) => !view.declined.includes(t)) : view.available;
   return (
     <Section title="Backup teams">
-      <p>{PLAYOFF_SAYS.backupPool(view.available)}</p>
+      <p>{PLAYOFF_SAYS.backupPool(pool)}</p>
+      {/* A backup that is in has no button, so the next alliance comes up where it stood. */}
+      <Settle on={pool.join()}>
       {view.alliances.map((a) =>
         a.backup ? (
           <p key={a.alliance} className="aio-muted">
             {PLAYOFF_SAYS.backupDone(a.backup, a.replaced ?? '', a.alliance)}
           </p>
         ) : (
-          <BackupRow key={a.alliance} state={state} alliance={a.alliance} lineup={a.lineup} pool={view.available} act={act} />
+          <BackupRow key={a.alliance} state={state} alliance={a.alliance} lineup={a.lineup} pool={pool} act={act} />
         ),
       )}
+      </Settle>
     </Section>
   );
 }
@@ -623,7 +762,7 @@ function BackupRow({ state, alliance, lineup, pool, act }: { state: OpenArenaSta
   const [backup, setBackup] = useState(pool[0] ?? '');
   const pick = pool.includes(backup) ? backup : (pool[0] ?? '');
   return (
-    <div className="aio-row">
+    <div className="aio-row backup">
       <strong>{`Alliance ${alliance}`}</strong>
       <Labeled label="Replace">
         <select className="select" value={replaced} onChange={(e) => setReplaced(e.target.value)}>

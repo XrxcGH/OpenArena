@@ -43,12 +43,23 @@ export interface SessionInfo {
   expiresAt: string;
   /** The scorer station this session holds, if any. Absent from an older core. */
   station?: string | null;
+  /** Set for the desk on a second computer: what it calls itself. */
+  desk?: string;
+}
+
+/** The desk on a second computer, as the desk page shows it. */
+export interface SecondDeskInfo {
+  on: boolean;
+  /** This page is a second desk: its name. Null on the OpenArena computer. */
+  here: string | null;
 }
 
 export interface LockoutInfo {
   device: string;
   until: string;
   misses: number;
+  /** Locked out of the head referee PIN, not of the admin code. */
+  pin?: true;
 }
 
 export interface LanEndpoint {
@@ -144,6 +155,8 @@ export interface LogDamage {
   /** 0 when no entry in it could be read. */
   lastGoodSeq: number;
   lastGoodAt: string | null;
+  /** The file is whole, but a backup of the same event has results it lacks: the two are the same up to `lastGoodSeq`. */
+  parted?: boolean;
   /** The last entry a snapshot or a backup says it had. Absent when nothing says more was in it. */
   missingThrough?: number;
   /** Matches with a result there that the event does not have now, in the short form. */
@@ -152,8 +165,14 @@ export interface LogDamage {
   backup?: { name: string; path: string; writtenAt: string | null; throughSeq: number } | null;
   /** The event has newer entries that a restore of this backup would take out, or another backup has more. Nobody should restore this one. */
   onlyLook?: boolean;
+  /** The team list or the event settings are not as in that backup, so a restore takes changes out. */
+  setupChanged?: boolean;
   /** The backup folder could not be read, so there may be a backup that has them. */
   backupsUnread?: boolean;
+  /** The desk chose to play on without these results, so a start does not ask again. */
+  goOn?: boolean;
+  /** A person confirmed that these results are lost, so nothing warns of them any more. */
+  confirmedLost?: boolean;
 }
 
 /** A setup file that was damaged, missing, or empty at start. OpenArena keeps a damaged one under another name and goes on with a new one. */
@@ -163,6 +182,8 @@ export interface SetupRepair {
   keptAs: string | null;
   /** True when the event log had a copy; false when the new file is empty. */
   fromLog: boolean;
+  /** event.json had another event level than the one every saved result was counted by. The log's one is used again. */
+  level?: { was: string; now: string };
 }
 
 export interface CoreHealth {
@@ -175,6 +196,8 @@ export interface CoreHealth {
   unsavedKept?: boolean;
   /** Log files that could not be read to the end at start, and the last good entry in each. Absent from an older core. */
   logDamage?: LogDamage[];
+  /** True when no start and no later backup could compare this event with its backups yet. Absent from an older core. */
+  backupsUnread?: boolean;
   /** Setup files this start found damaged and replaced. Absent from an older core. */
   setupRepairs?: SetupRepair[];
   /** False while the snapshot that speeds up a start cannot be written. The log still holds everything. Absent from an older core. */
@@ -222,6 +245,8 @@ export interface DeskInfo {
   deskAccess?: { trusted: boolean; window: boolean; trustBrowsers: boolean; windowRequired: boolean };
   /** Live feed sockets by surface. Absent from an older core. */
   screens?: ScreenSeen[];
+  /** Absent from an older core. A second desk gets no folder paths: they are empty. */
+  secondDesk?: SecondDeskInfo;
 }
 
 /** Which surface a live feed socket belongs to, from its ?surface= query. */

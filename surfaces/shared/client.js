@@ -6,6 +6,7 @@
  */
 
 import { READ_MS, fetchWithin } from './act.js';
+import { setMoved } from './clock.js';
 import { groundworkCredit } from './dom.js';
 import { setEventZone } from './event-time.js';
 import { EMERGENCY_LABELS, SAYS, crashLine } from './says.js';
@@ -13,7 +14,7 @@ import { EMERGENCY_LABELS, SAYS, crashLine } from './says.js';
 export { SAYS };
 
 /**
- * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, now?: number, beatMs?: number }} Hello
+ * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, rewrites?: number, now?: number, beatMs?: number }} Hello
  * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string }} FeedEvent
  * @typedef {{
  *   onState: (state: any) => void,
@@ -50,7 +51,7 @@ export async function fetchSeason() {
 
 /**
  * Reads the season now, and again when the open event has another season
- * pack. Returns the function that takes each public state.
+ * pack or its own lengths or points changed. Returns the function that takes each public state.
  * @param {(season: any) => void} onSeason
  * @returns {(state: any) => void}
  */
@@ -59,6 +60,8 @@ export function followSeason(onSeason) {
   let asked = null;
   /** @type {string | null} */
   let have = null;
+  /** The last change to the event's own values this page has read the season for. Null: none yet. @type {number | null} */
+  let rules = null;
   /** @param {string | null} packId */
   const load = (packId) => {
     asked = packId;
@@ -70,13 +73,17 @@ export function followSeason(onSeason) {
       () => {
         // The page works without it. The next state asks again.
         asked = null;
+        rules = null;
       },
     );
   };
   load(null);
   return (state) => {
     const packId = state?.event?.seasonPackId;
-    if (packId && packId !== asked && packId !== have) load(packId);
+    const seq = state?.event?.rulesSeq ?? 0;
+    // The first state may be newer than the first read, so an event with its own values is read once more.
+    if (packId && ((packId !== asked && packId !== have) || seq !== (rules ?? 0))) load(packId);
+    if (packId) rules = seq;
   };
 }
 
@@ -86,8 +93,9 @@ export function followSeason(onSeason) {
  */
 export async function measureClockOffset() {
   const sent = Date.now();
-  const body = /** @type {{ now: number }} */ (await read('time'));
+  const body = /** @type {{ now: number, moved?: Record<string, number> }} */ (await read('time'));
   const back = Date.now();
+  setMoved(body.moved);
   return body.now - (sent + back) / 2;
 }
 
@@ -122,12 +130,15 @@ const SLEPT_MS = 2000;
 /** The shortest silence that ends a link. With CHECK_MS, a page notices a dead link within 5 s. */
 const SILENT_MS = 4000;
 
+/** The longest wait before a new connection. The core is on the local network, and a screen shows old things until it is back. */
+const LONGEST_WAIT_MS = 2000;
+
 /** How long a new connection may take to say hello before the page tries another. */
 const HELLO_MS = 8000;
 
 /**
- * Connects to the live feed with backoff (0.5 s doubling to 10 s). A state
- * fetch that fails is tried again with the same backoff.
+ * Connects to the live feed with backoff (0.5 s doubling to 2 s). A state
+ * fetch that fails is tried again with backoff too, up to 10 s.
  *
  * A link can die and stay open, and a browser never says so. The core sends a
  * small message every `beatMs` (from its hello); when nothing at all comes for
@@ -140,8 +151,9 @@ const HELLO_MS = 8000;
  * `onUrgent` gets the change to make to the state on screen, at once. A state
  * fetched before such an event has it added, so an older answer undoes nothing.
  *
- * `onClock` gets the core's clock minus this device's from each hello, a
- * first reading until measureClockOffset answers. `tell` sends the core a
+ * `onClock` gets the core's clock minus this device's from each hello and each
+ * of the core's regular messages, a rough reading beside what
+ * measureClockOffset answers. `tell` sends the core a
  * message about this screen, and says it again on every new connection.
  * @param {ConnectOptions} options
  * @returns {{ tell: (msg: { t: string, [key: string]: unknown }) => void }}
@@ -151,6 +163,8 @@ export function connect(options) {
   let lastSeq = 0;
   /** @type {string | null} The core start the client last loaded from. */
   let startedAt = null;
+  /** How often the core had changed what was already out (its hello's `rewrites`) at the last load of everything. */
+  let rewrites = 0;
   let delay = 500;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let refresh = null;
@@ -162,6 +176,8 @@ export function connect(options) {
   let log = 0;
   /** The sequence of the state the screen shows; -1 before the first of this log. */
   let loadedSeq = -1;
+  /** The fetch that brought that state. */
+  let loadedBy = 0;
   /** True once a state has landed: the page has a picture, which may be old. */
   let drawn = false;
   /** @type {FeedEvent[]} Urgent events of this log that the state on screen was fetched without. */
@@ -228,8 +244,10 @@ export function connect(options) {
     }
     // An answer from an earlier log, or older than the one shown, is dropped.
     if (from !== log) return;
-    if (state.meta.lastSeq < loadedSeq || (drawn && state.meta.lastSeq < movedOnSeq)) return caughtUp(mine);
+    // At the same sequence, the one asked first is the older one: an event may have been saved late between them.
+    if (state.meta.lastSeq < loadedSeq || (state.meta.lastSeq === loadedSeq && mine < loadedBy) || (drawn && state.meta.lastSeq < movedOnSeq)) return caughtUp(mine);
     loadedSeq = state.meta.lastSeq;
+    loadedBy = mine;
     ahead = ahead.filter((ev) => ev.seq > loadedSeq);
     unsettled = unsettled.filter((ev) => ev.seq > loadedSeq);
     drawn = true;
@@ -287,7 +305,7 @@ export function connect(options) {
       stopRetry();
       options.onStatus?.('reconnecting', silentMs);
       setTimeout(open, jittered(delay));
-      delay = Math.min(delay * 2, 10_000);
+      delay = Math.min(delay * 2, LONGEST_WAIT_MS);
     };
     const watch = setInterval(() => {
       const at = performance.now();
@@ -320,12 +338,14 @@ export function connect(options) {
         socket = ws;
         limit = msg.beatMs > 0 ? Math.max(SILENT_MS, msg.beatMs * 4) : Infinity;
         if (Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
-        if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt)) {
+        if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt) || (msg.rewrites ?? 0) !== rewrites) {
           // A new stream (first connect, or the core started a new log): load everything.
           // A log that went backwards under the same name is another event folder: load everything too.
           // So is a core that started again: two setup events share one stream name.
+          // So is one that saved an event late or gave stops a new number while this page was away: its last sequence says nothing of it.
           stream = msg.stream;
           startedAt = msg.startedAt ?? null;
+          rewrites = msg.rewrites ?? 0;
           lastSeq = 0;
           log += 1;
           loadedSeq = -1;
@@ -352,7 +372,7 @@ export function connect(options) {
         drawUrgent();
       } else if (msg.t === 'reload') {
         reloadState();
-      }
+      } else if (msg.t === 'beat' && Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
     });
     ws.addEventListener('close', () => end());
   };
@@ -433,7 +453,7 @@ export function showEmergency(el, emergency) {
   const word = emergency.kind === 'custom' ? undefined : EMERGENCY_LABELS[emergency.kind];
   el.dataset.kind = word ? emergency.kind : 'custom';
   // Each line of the word is its own box, so its letters can be centered by eye (surface.css).
-  const lines = emergency.kind === 'shelter' && word ? ['Shelter in ', 'place'] : [word ?? emergency.message];
+  const lines = emergency.kind === 'shelter' && word ? ['Shelter ', 'in place'] : [word ?? emergency.message];
   kind.append(
     ...lines.map((text) => {
       const line = document.createElement('span');
@@ -448,6 +468,9 @@ export function showEmergency(el, emergency) {
   if (emergency.message.length > 100) message.classList.add('long');
   el.replaceChildren(kind, message);
 }
+
+/** Says that a script this page asked for did not arrive, so the page is loaded again (load-again.js). */
+export const scriptLost = () => void window.dispatchEvent(new Event('openarena:lost'));
 
 /** Waits before a crashed screen reloads: 3 s, then 10 s, 30 s, and 60 s for back-to-back crashes. */
 export const RESTART_STEPS_MS = [3000, 10000, 30000, 60000];

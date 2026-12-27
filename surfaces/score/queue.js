@@ -36,7 +36,8 @@ export const HELD_HEAD = 'Not sent';
 export const HELD_NOTE = 'The desk refused these entries. They stay on this tablet until you send them again or discard them.';
 export const SEND_AGAIN = 'Send again';
 export const DISCARD = 'Discard';
-export const DISCARD_CONFIRM = 'Tap again to discard';
+export const DISCARD_CONFIRM = 'Yes, throw these away';
+export const DISCARD_KEEP = 'Keep them';
 export const OTHER_EVENT = 'From another event. It cannot be sent here.';
 export const EARLIER_RUN_SAYS = 'This entry was for an earlier run of this match. The replay starts empty.';
 
@@ -187,6 +188,37 @@ export function sentDraft(draft, values) {
   if (!draft.unsent || !sameValues(draft.values, values)) return draft;
   const { unsent: _unsent, ...rest } = draft;
   return rest;
+}
+
+/**
+ * The matches whose draft was marked unsent when this page opened: taps made
+ * just before the page before it went away. `take` gives each one once, when
+ * its match is open and known to be the same run.
+ * @param {Record<string, import('./drafts.js').Draft>} drafts the drafts the page opened with
+ */
+export function leftBehind(drafts) {
+  const left = new Set(Object.keys(drafts).filter((k) => drafts[k]?.unsent));
+  return {
+    /**
+     * @param {Lists & { drafts: Record<string, import('./drafts.js').Draft>, matches: Array<{ matchKey: string, state: string, myEntry?: { flat?: Record<string, unknown> } | null }>, attemptOf: (key: string) => string, stationId: string, own?: (key: string, stationId: string, values: Record<string, unknown>) => Record<string, unknown> }} o `own`: what a station sends of the values
+     * @returns {Array<{ matchKey: string, stationId: string }>} what to queue now
+     */
+    take(o) {
+      return o.matches.flatMap(({ matchKey, state, myEntry }) => {
+        const d = o.drafts[matchKey];
+        // A run that did not start in the public state yet is looked at again.
+        if (state === 'loaded' || !left.has(matchKey) || (d && d.attempt !== o.attemptOf(matchKey) && o.attemptOf(matchKey).endsWith('|'))) return [];
+        left.delete(matchKey);
+        if (!d?.unsent || d.attempt !== o.attemptOf(matchKey)) return [];
+        const stationId = d.station ?? o.stationId;
+        const own = o.own?.(matchKey, stationId, d.values) ?? d.values;
+        const same = (/** @type {Queued} */ q) => q.matchKey === matchKey && q.stationId === stationId && sameValues(q.values, own);
+        // It waits already, the desk refused it and a person has to look, or the desk has it.
+        if (o.queue.some(same) || o.held.some((x) => x.code !== 'earlierRun' && same(x.item))) return [];
+        return myEntry && stationId === o.stationId && sameValues(own, myEntry.flat ?? {}) ? [] : [{ matchKey, stationId }];
+      });
+    },
+  };
 }
 
 /**

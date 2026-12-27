@@ -6,12 +6,12 @@ OpenArena, a Groundwork Robotics project.
 
 > **BETA, for in-house testing only.** OpenArena is not ready for public events. Expect missing pieces, rough edges, and changes to saved data between betas. Windows only for now.
 
-OpenArena runs on one laptop at the event. It keeps an append-only event log, serves audience screens and scorer tablets over the event network, and gives the desk one operator screen. It never needs the internet.
+OpenArena runs on one laptop at the event. It keeps an append-only event log, serves audience screens and scorer tablets over the event network, and gives the desk one operator screen. It never needs the internet; it only uses it to look for updates of OpenArena itself.
 
 ## What works in this beta
 
 - **Desktop app.** Starts the OpenArena core, restarts it if it stops (at most 3 times in 10 minutes), keeps the screen awake, and asks before it stops.
-- **Event log.** Every change is validated, written, and flushed to disk before it takes effect. Sequence numbers survive restarts. A damaged log is never rewritten; OpenArena starts a new one that names the old one. State is rebuilt from the log, byte for byte.
+- **Event log.** Every change is validated, written, and flushed to disk before OpenArena confirms it. Only a stop, the end of a match, and an emergency act first and are saved right after. Sequence numbers survive restarts. A damaged log is never rewritten; OpenArena starts a new one that names the old one. State is rebuilt from the log, byte for byte.
 - **LAN server.** Serves the front page, audience surfaces, the operator UI, and a live feed with resume. It answers only the routes it lists, binds to this computer until an operator picks a network, and loads nothing from the internet.
 - **Domain model.** Events, teams, matches, alliances, score breakdowns, results, corrections, rankings, roles, and the match state machine, shared by every part of the app.
 - **Programs as data.** Program profiles (FTC, FRC, table play, and a fictional test program) and season packs with validators. A fictional demo game is included.
@@ -20,11 +20,14 @@ OpenArena runs on one laptop at the event. It keeps an append-only event log, se
 - **One admin code.** Every device signs in with the same code, and the role it signs in as decides what it may do. Setup fills in 2027, and the operator keeps it or types another. Wrong codes are counted together across every sign-in.
 - **Displays.** OpenArena serves the event network over HTTPS on the networks an admin picks, never on every network at once, and shows each address with a QR code. It makes its own local certificate; each device installs it about once a season, after checking the fingerprint on screen. The Displays page also has the host's switch for the software credit on the audience and pit screens (on by default).
 - **All-in-one scoring.** Schedule generation with quality checks, the match timer and sounds, scorer pages, head referee review and commit, audited corrections, rankings with tiebreakers, result exports, and backup and restore, for events with no field system.
-- **Season pack.** The 2026-27 FTC season pack.
+- **Referee crew, day plan, and alliance selection.** Tablets for referees, scorers, and the head referee, a planner for the whole event day with printed pages and new times when it runs late, and selection with roll call and a pick clock.
+- **Second desk.** The desk can be open on another computer on the event network. It is off by default.
+- **Season packs.** FTC 2026-27 and FRC 2026.
 
 Not in this beta:
 
 - **Linked mode reads nothing yet.** There is no adapter for FTC Live, Cheesy Arena, or any other field system, so linked screens stay on standby for matches, schedule, and scores. The emergency banner and status cards still work. Official events run linked only.
+- **Fun matches are only planned.** The day plan leaves time for mentor and human player matches, but OpenArena does not run them yet.
 - **Multi-division events are not supported.** Each event has one set of teams, one schedule, one ranking list, and one playoff bracket.
 
 Running an event? Read the [crew guide](docs/crew-guide.md).
@@ -51,6 +54,25 @@ Get-FileHash .\OpenArena-*-win-x64.exe -Algorithm SHA256
 
 The hash must match the line in `SHA256SUMS.txt`.
 
+**Coming from beta 11 or older?** Those versions cannot update themselves. Install the next version once by hand, as above. After that, OpenArena updates itself.
+
+## Updates
+
+OpenArena asks GitHub for a new release a little after it starts and every 6 hours after that. With no internet nothing happens, and it asks again later. It sends nothing about you, the event, or the computer.
+
+- **Loading.** A new version loads in the background, and never while a match is loaded or running.
+- **Installing.** It installs by itself when you close OpenArena, or at a start with no event in progress. OpenArena then opens again. That takes about a minute, so leave the computer on. It needs the internet for a moment: OpenArena first asks GitHub whether that release is still there, so a bad one that was taken back never installs.
+- **During an event** it waits. The open event is in progress from its published schedule, or from its first day, until its last day is over and the playoffs have a winner, or until a whole day has passed after its last day with every match posted. With matches left over, that takes a week. An event you closed for the night counts too, from its first day until a whole day after its last. So keep the dates of your events right. It also waits while a tablet is connected or a score is not posted yet. An admin can still press **Update now** on the Settings page, but never with a match loaded or running, or with the emergency banner up.
+- **Your events stay as they are.** OpenArena backs up the open event before it closes for an update. It never installs an older version.
+- **Who can change this.** The switches and **Update now** need the admin code.
+- **Betas.** A beta follows betas and full releases. A full release follows full releases only, until you turn on **Also take betas**.
+- **Turn it off.** Turn off **Update by itself** on the **Settings** page. OpenArena then asks GitHub only when you press **Check now**, and installs only when you press **Update now**.
+- **When it did not work.** The old version opens and says so once, with a link to the release page. It does not try that version again by itself. Install it by hand from there. When an update has to wait for another reason, such as no internet or a full disk, the **Updates** card says so.
+- **When OpenArena is gone.** The installer removes the old version before it puts the new one in place. OpenArena checks for 1.5 GB of free disk space first, but a virus scanner can still stop the installer half way. Your events are safe in Documents. Run the installer in `%APPDATA%\OpenArena\updates`, or download it again from the [releases page](https://github.com/XrxcGH/OpenArena/releases).
+- **Installed for all users of the computer?** Windows then asks for permission, so OpenArena updates only when you press **Update now**.
+
+**Known limits.** Releases are not signed yet. OpenArena checks every download against two checksums from its GitHub release. That proves the file is the one on the release. It does not prove who put it there: a person who took over the GitHub account could publish a bad release, and OpenArena would install it. If you do not want that risk, turn off **Update by itself**. A program that already runs as you on the computer could also change the file in the moment between the last check and its start.
+
 ## Build from source
 
 You need Node.js 22.
@@ -62,6 +84,8 @@ npm test
 npm run build
 npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 ```
+
+`scripts/test-update.mjs` proves a real update from one build to another. It installs and removes OpenArena, so it runs on GitHub only (the **Update test** workflow). A copy run from source, or not put there by the installer, never updates itself. A release counts for updates only when its tag is `v` and the version, and it has both `OpenArena-<version>-win-x64.exe` and `SHA256SUMS.txt`.
 
 `npm run dev` opens the app with live reload for the operator UI.
 
@@ -80,7 +104,7 @@ npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 | `packages/schemas` | Program profile and season pack types, validators, and the built-in data. |
 | `packages/domain` | The shared domain model, the match state machine, scoring, robot-control rules, and the message catalog. |
 | `packages/robocol` | Experimental FTC robot control (off by default, unverified until bench tests B0 to B16 pass): the link, Mode D, and a simulator. |
-| `surfaces` | Web surfaces for screens and tablets: the front page, the audience display, the field timer, the pit display, the scorer and head referee pages, and the test card. |
+| `surfaces` | Web surfaces for screens and tablets: the front page, the audience display, the field timer, the pit display, the scorer, referee, and head referee pages, and the test card. |
 | `scripts` | Dev, Windows packaging, and the name check run in CI. |
 
 ## Privacy

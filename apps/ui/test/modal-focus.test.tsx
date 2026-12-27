@@ -1,10 +1,13 @@
 // Dialogs in a small stand-in DOM, with effects and focus: the operator UI draws again every second, and a sign-in can
 // open over another dialog. The keyboard stays where the person is typing.
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { act, type ReactNode } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PIT_REASONS, blankEvent, emptyPits, emptyTeam, initialState, pitsFreedBy, pitsView, placeInPit, planPitLayout, type DeskInfo, type PitPlan } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import { SETTLE_MS } from '../src/shell/Settle.js';
 
 /** Just enough of a DOM node for react-dom and Modal. */
 class El {
@@ -22,6 +25,7 @@ class El {
   get type() { return this.attrs.get('type'); }
   set type(t: string | undefined) { if (t) this.attrs.set('type', t); }
   get ownerDocument() { return doc; }
+  get parentElement() { return this.parentNode; }
   get firstChild(): El | null { return this.childNodes[0] ?? null; }
   get lastChild(): El | null { return this.childNodes.at(-1) ?? null; }
   get nextSibling(): El | null { return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null; }
@@ -58,7 +62,9 @@ class El {
     return this.all().find((e) => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.nodeName) || (e.nodeName === 'BUTTON' && !cls(e).includes('modal-x') && !cls(e).includes('stop') && !e.attrs.has('data-ack'))) ?? null;
   }
   focus() {
-    if (doc.documentElement.contains(this) && !this.attrs.has('disabled')) focused = this;
+    if (!doc.documentElement.contains(this) || this.attrs.has('disabled')) return;
+    for (let e: El | null = this; e; e = e.parentNode) if (e.attrs.has('inert')) return;
+    focused = this;
   }
 }
 const text = (t: string) => Object.assign(new El('#text'), { nodeType: 3, nodeValue: t });
@@ -70,6 +76,8 @@ const doc = {
   nodeName: '#document',
   documentElement: html,
   body,
+  /** Only the dialogs, for the ones Emergency covers. */
+  querySelectorAll: () => body.all().filter((e) => (e.attrs.get('class') ?? '').startsWith('modal-backdrop')),
   addEventListener() {},
   removeEventListener() {},
   createElement: (n: string) => new El(n.toUpperCase()),
@@ -87,7 +95,7 @@ const win = {
 
 let root: Root;
 let createRoot: typeof import('react-dom/client').createRoot;
-let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SchedulePage: typeof import('../src/pages/Schedule.js').SchedulePage; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
+let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SchedulePage: typeof import('../src/pages/Schedule.js').SchedulePage; ScheduleChanges: typeof import('../src/pages/ScheduleChanges.js').ScheduleChanges; SelectionStage: typeof import('../src/pages/playoffs/SelectionStage.js').SelectionStage; EmergencyDialog: typeof import('../src/shell/alerts.js').EmergencyDialog; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
 let signedIn = false;
 const sent: Array<[string, Record<string, unknown>]> = [];
 const kept = new Map<string, string>();
@@ -108,7 +116,7 @@ beforeAll(async () => {
   });
   // react-dom looks for the DOM when it loads.
   ({ createRoot } = await import('react-dom/client'));
-  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/pages/Schedule.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/Modal.js')) };
+  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/pages/Schedule.js')), ...(await import('../src/pages/ScheduleChanges.js')), ...(await import('../src/pages/playoffs/SelectionStage.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/alerts.js')), ...(await import('../src/shell/Modal.js')) };
   // Loading the pages is slow while the computer is busy.
 }, 60_000);
 afterAll(() => vi.unstubAllGlobals());
@@ -146,11 +154,14 @@ const find = (what: string, by: (e: El) => boolean) => {
   return e;
 };
 const button = (label: string) => find(label, (e) => e.nodeName === 'BUTTON' && e.textContent === label);
+/** One part of the Event page, from its first page. */
+const tile = (title: string) => find(title, (e) => e.nodeName === 'BUTTON' && e.textContent.startsWith(title));
 const field = (id: string) => find(id, (e) => e.attrs.get('id') === id);
 const codeField = () => find('Admin code', (e) => e.attrs.get('aria-label') === 'Admin code');
 const click = (e: El) => {
   e.focus();
-  return act(async () => props(e).onClick!({}));
+  // A press a while after the page came up, so nothing takes it for the second half of a double tap.
+  return act(async () => props(e).onClick!({ timeStamp: performance.now() + 1000 }));
 };
 const type = (e: El, value: string) => {
   e.focus();
@@ -182,10 +193,11 @@ describe('the sign-in over another dialog', () => {
       desk(),
       () => <ui.EventPage state={state} />,
       async () => {
+        await click(tile('FIELD SYSTEM'));
         await click(button('Switch mode'));
         await type(field('sw-reason'), 'League asked');
         await type(field('sw-code'), 'Kestrel-Harbor-42');
-        await click(button('Switch mode'));
+        await click(button('Yes, switch'));
       },
       'Switch to all-in-one mode',
       '/api/event/mode',
@@ -237,11 +249,63 @@ describe('two desks on the Event page', () => {
     const page = () => <ui.EventPage state={initialState()} />;
     const event = desk().event!;
     await draw(desk(), page);
+    await click(tile('EVENT DETAILS'));
     await type(field('ev-host'), 'Shop crew');
     await draw(desk({ event: { ...event, name: 'Shop finals' } }), page);
     expect(props(field('ev-name')).value).toBe('Shop finals');
     await click(button('Save'));
-    expect(sent).toEqual([['/api/event/settings', { settings: { hostName: 'Shop crew' } }]]);
+    expect(sent).toEqual([['/api/event/settings', { settings: { hostName: 'Shop crew' }, from: { hostName: event.hostName } }]]);
+  });
+});
+
+describe('two desks on one schedule and one selection', () => {
+  it('never moves on to another match or team by itself', async () => {
+    signedIn = true;
+    const match = (n: number, state = 'scheduled') => ({ match: { matchKey: `qm${n}`, level: 'qualification', number: n, fieldId: '1', scheduledStart: '2027-02-06T17:00:00.000Z', sides: [{ id: 'red', teams: [`9990${n}`] }, { id: 'blue', teams: [`9991${n}`] }] }, state, isReplay: false, period: null, startedAt: null });
+    const at = (first: string) => {
+      const s = initialState();
+      s.mode = { ...s.mode, fieldMode: 'allInOne' };
+      const order = ['99901', '99902', '99911', '99912', '99920'];
+      s.teams = { order, byNumber: Object.fromEntries(order.map((t) => [t, emptyTeam(t, 'ftc')])) };
+      s.matches = { ...s.matches, order: ['qm1', 'qm2'], byKey: { qm1: match(1, first), qm2: match(2) } as never };
+      s.schedule.publishedLevels = ['qualification'];
+      return s;
+    };
+    await draw(desk(), () => <ui.ScheduleChanges state={at('scheduled')} />);
+    const picks = () => body.all().filter((e) => e.nodeName === 'SELECT').map((e) => props(e).value as unknown);
+    expect(picks()).toEqual(['swap', 'qm1', '99901', '99902']);
+    await type(find('reason', (e) => e.nodeName === 'INPUT' && e.attrs.has('required')), 'Broken robot');
+    // Another desk loads the match.
+    await draw(desk(), () => <ui.ScheduleChanges state={at('loaded')} />);
+    expect(picks().slice(0, 3)).toEqual(['swap', '', '']);
+    expect(body.textContent).toContain('Changed meanwhile. Pick again');
+    expect(props(button('Apply the change')).disabled).toBe(true);
+  });
+
+  it('asks before UNDO takes back what another desk pressed', async () => {
+    const s = initialState();
+    const seeds = ['99901', '99902', '99903', '99904'];
+    const clock = { mode: 'off', at: '2027-02-06T17:00:00.000Z', leftMs: 0, ofMs: 0 };
+    s.playoffs.selection = { ...s.playoffs.selection, status: 'open', seedOrder: seeds, startedEventId: 'start', run: { size: 2, playing: 2, count: 2, down: [true], skippedCaptains: true, absent: [], steps: [{ kind: 'join', team: '99903', alliance: 1, eventId: 'theirs' }], clock, invite: null, rev: 2 } } as never;
+    const runs: unknown[] = [];
+    const act = { busy: false, reply: null, run: async (...a: unknown[]) => (runs.push(a), { ok: true, status: 200 }) } as never;
+    const page = () => <ui.SelectionStage state={s} pack={{ alliances: {}, playoffFormats: [] } as never} act={act} />;
+    await draw(desk(), page);
+    const settled = () => new Promise((r) => setTimeout(r, SETTLE_MS + 50));
+    await settled();
+    await click(tile('UNDO'));
+    expect(dialogs()).toEqual(['Take back what another desk did?']);
+    expect(runs).toEqual([]);
+    await click(button('TAKE IT BACK'));
+    expect(runs).toEqual([['/api/playoffs/selection/undo', { rev: 2 }]]);
+    // That desk presses one more while the question is open: the answer still names the step that was asked about.
+    await click(tile('UNDO'));
+    const { selection } = s.playoffs;
+    s.playoffs.selection = { ...selection, run: { ...selection.run!, steps: [...selection.run!.steps, { kind: 'join', team: '99904', alliance: 2, eventId: 'theirs too' }], rev: 3 } } as never;
+    await draw(desk(), page);
+    await settled();
+    await click(button('TAKE IT BACK'));
+    expect(runs[1]).toEqual(['/api/playoffs/selection/undo', { rev: 2 }]);
   });
 });
 
@@ -286,6 +350,93 @@ describe('one dialog', () => {
     expect(at()).toBe('over');
     await press('Escape');
     expect(closed).toEqual(['over']);
+  });
+});
+
+describe('Emergency and another dialog', () => {
+  const closed: string[] = [];
+  const Emergency = () => <ui.EmergencyDialog mode="raise" state={initialState()} onClose={() => closed.push('Emergency')} />;
+  const other = () => (
+    <ui.Modal title="Other" onClose={() => closed.push('Other')} actions={null}>
+      <input id="first" />
+      <input id="second" />
+    </ui.Modal>
+  );
+  const backOf = (title: string) => find(title, (e) => e.attrs.get('role') === 'dialog' && e.attrs.get('aria-label') === title).parentNode!;
+  const inert = (title: string) => backOf(title).attrs.has('inert');
+  const RAISE = 'Raise the emergency banner';
+  beforeEach(() => void (closed.length = 0));
+  // The desk draws Emergency before the dialogs of its keys and before the hold, so the place in the page says nothing.
+  const page = (emergency: boolean, under: boolean) => () => [emergency ? <Emergency key="e" /> : null, under ? <div key="o">{other()}</div> : null];
+
+  it('opens on top, takes the keyboard and keeps it; after it the dialog under it goes on where it was', async () => {
+    await draw(desk(), page(false, true));
+    field('second').focus();
+    act(() => props(backOf('Other')).onFocusCapture!({ target: field('second') }));
+    // The press on Emergency takes the keyboard to its button.
+    focused = body;
+    await draw(desk(), page(true, true));
+    expect(backOf(RAISE).attrs.get('class')).toBe('modal-backdrop first');
+    expect([inert(RAISE), inert('Other')]).toEqual([false, true]);
+    expect(backOf(RAISE).contains(doc.activeElement)).toBe(true);
+    field('first').focus();
+    await draw(desk(), page(true, true));
+    expect(backOf(RAISE).contains(doc.activeElement)).toBe(true);
+    await draw(desk(), page(false, true));
+    expect(inert('Other')).toBe(false);
+    expect(at()).toBe('second');
+  });
+
+  it('stays on top of a dialog that opens later', async () => {
+    await draw(desk(), page(true, false));
+    await draw(desk(), page(true, true));
+    expect([inert(RAISE), inert('Other')]).toEqual([false, true]);
+    expect(backOf(RAISE).contains(doc.activeElement)).toBe(true);
+    await press('Escape');
+    expect(closed).toEqual(['Emergency']);
+    await draw(desk(), page(false, true));
+    expect(at()).toBe('first');
+  });
+
+  it('one Esc closes one dialog, also when the page draws again before the next listener, and a held Esc closes no more', async () => {
+    let open = true;
+    const both = () => page(open, true)();
+    await draw(desk(), page(true, false));
+    await draw(desk(), both);
+    const esc = { key: 'Escape' };
+    for (const f of [...keys]) {
+      await act(async () => f(esc));
+      if (closed.length) open = false;
+      await draw(desk(), both);
+    }
+    await act(async () => [...keys].forEach((f) => f({ key: 'Escape', repeat: true } as never)));
+    expect(closed).toEqual(['Emergency']);
+    await press('Escape');
+    expect(closed).toEqual(['Emergency', 'Other']);
+  });
+});
+
+describe('every layer of the desk', () => {
+  const src = fileURLToPath(new URL('../src', import.meta.url));
+  const files = (readdirSync(src, { recursive: true }) as string[]).map((f) => f.replace(/\\/g, '/')).map((f) => [f, /\.(tsx?|css)$/.test(f) ? readFileSync(`${src}/${f}`, 'utf8') : ''] as const);
+  const having = (what: RegExp) => files.filter(([, t]) => what.test(t)).map(([f]) => f);
+
+  it('every dialog is a Modal, and only Emergency stands over the others', () => {
+    expect(having(/role="(alert)?dialog"|aria-modal="true" /)).toEqual(['shell/Modal.tsx']);
+    expect(having(/showModal\(|<dialog/)).toEqual([]);
+    expect(having(/<Modal[^>]*\sfirst\s/)).toEqual(['shell/alerts.tsx']);
+  });
+
+  it('only the bar with Stop All, the calls, the toasts and the menus stand over Emergency', () => {
+    const z = files.filter(([f]) => f.endsWith('.css')).flatMap(([, t]) => [...t.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => [m[1]!.trim(), Number(/z-index:\s*(\d+)/.exec(m[2]!)?.[1] ?? 0)] as const));
+    expect(z.filter(([, n]) => n >= 100).sort((a, b) => a[1] - b[1])).toEqual([
+      ['.modal-backdrop', 100],
+      ['.modal-backdrop.first', 101],
+      ['.connbar-stop-slot', 102],
+      ['.desk-calls', 102],
+      ['.toast-lane', 120],
+      ['.menu', 150],
+    ]);
   });
 });
 
@@ -394,11 +545,11 @@ describe('changes that take a pit away', () => {
     doc.createElement = (n) => Object.assign(link(n), { click() {} });
     try {
       await draw(desk({ teams: [...teams, emptyTeam('99903', 'ftc')] }), () => <ui.TeamsPage state={state} />);
-      await click(button('Export CSV'));
+      await click(button('Export teams (CSV)'));
       pits = emptyPits();
-      await click(button('Export CSV'));
+      await click(button('Export teams (CSV)'));
       core = () => Response.json({ ok: false, says: 'Sign in first.' }, { status: 401 });
-      await click(button('Export CSV'));
+      await click(button('Export teams (CSV)'));
     } finally {
       doc.createElement = link;
       vi.restoreAllMocks();
@@ -681,10 +832,14 @@ describe('a part that fails', () => {
     ));
     const stop = find('Stop All', (e) => e.nodeName === 'BUTTON' && e.textContent.endsWith('Stop All'));
     const asked: string[] = [];
-    core = (path) => (asked.push(path), Response.json({ ok: true, stops: [] }));
+    let answer = () => {};
+    core = (path) => (asked.push(path), new Promise((done) => (answer = () => done(Response.json({ ok: true, stops: [] })))));
     await click(stop);
+    expect(body.textContent).toContain('Stop All sent. Waiting for the answer.');
+    expect(body.textContent).toContain('raise Emergency');
+    await act(async () => answer());
     expect(asked).toEqual(['/api/robot/stop-all']);
-    expect(body.textContent).toContain('Stop All logged.');
+    expect(body.textContent).toContain('No match is running now. OpenArena does not control the robots.');
     quiet.mockRestore();
   });
 });

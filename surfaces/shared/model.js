@@ -9,7 +9,7 @@
  * person.
  */
 
-import { formatClock } from './clock.js';
+import { formatClock, startMs } from './clock.js';
 import { laterDay, timeText } from './event-time.js';
 import {
   ARENA_WORDS,
@@ -41,26 +41,27 @@ import {
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
- * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number }} MatchRecord
+ * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, stopped?: { at: string }, goalFirst?: { side: string, by: string } }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
- * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string }} MatchResult
+ * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string, cards?: Array<{ side: string, team: string | null, card: 'yellow' | 'red' }> }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
  * @typedef {{
  *   meta: { stream: string | null, lastSeq: number, eventKey: string | null, program: string | null },
  *   mode: { fieldMode: 'linked' | 'allInOne' | null, fieldSystem: string | null, official: boolean },
  *   matches: { byKey: Record<string, MatchRecord>, order: string[], onField: Record<string, string | null> },
  *   results: Record<string, MatchResult>,
- *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null },
+ *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null, moves?: { matchKey: string, before: Record<string, number> } },
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null } | null },
  *   teams?: Record<string, string>,
- *   event?: { name: string, shortName?: string, timeZone?: string, fields?: unknown } | null,
+ *   event?: { name: string, shortName?: string, timeZone?: string, fields?: unknown, rulesSeq?: number } | null,
  *   display?: { credit?: boolean, resultHoldSec?: number, theme?: 'iris' | 'graphite' },
  *   live?: LiveScores,
  *   playoffs?: any,
+ *   cards?: { teams: Record<string, 'yellow'>, alliances: Record<string, 'yellow'> },
  *   pits?: { byTeam: Record<string, { area: string, pit: string }> },
  * }} PublicState
  * @typedef {{ id: string, label: string }} SideLabel
- * @typedef {Record<string, Array<{ id: string, score: number }>>} LiveScores
+ * @typedef {Record<string, Array<{ id: string, score: number, pieces?: number }>>} LiveScores
  */
 
 /** Words for match levels, for titles such as "Qualification 12". */
@@ -233,19 +234,34 @@ export function cycleSeconds(state, fieldId, only = () => true) {
  * time. Without one they are the published times, or running late once a
  * minute past. A playoff match is never late in all-in-one mode, where
  * OpenArena made its time: it is estimated for now, and the ones after it
- * follow as far apart as they were planned. Its pace comes from playoff
- * matches only. Every time says which.
+ * follow as far apart as they were planned. A status card with a return
+ * time moves them: none starts before play goes on. Every time says which.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {string | null} [fieldId]
  * @returns {Array<{ record: MatchRecord, atMs: number | null, label: string }>}
  */
 export function upcomingWithTimes(state, nowMs, fieldId) {
+  const list = plannedWithTimes(state, nowMs, fieldId);
+  const back = Date.parse(state.alerts?.statusCard?.returnAt ?? '');
+  if (!(back > nowMs)) return list;
+  // The first waits for the return, and the ones after it stay as far apart as they were.
+  let least = back;
+  return list.map((u, i) => {
+    if (u.atMs === null) return u;
+    const next = list[i + 1]?.atMs ?? u.atMs;
+    const atMs = Math.max(u.atMs, least);
+    least = atMs + Math.min(Math.max(0, next - u.atMs), PACE.maxCycleSec * 1000);
+    return atMs === u.atMs ? u : { ...u, atMs, label: ESTIMATE };
+  });
+}
+
+/** `upcomingWithTimes` before a status card moves them. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {ReturnType<typeof upcomingWithTimes>} */
+function plannedWithTimes(state, nowMs, fieldId) {
   const upcoming = upcomingMatches(state, fieldId);
   /** @param {MatchRecord} r */
   const isOwn = (r) => state.mode?.fieldMode === 'allInOne' && isPlayoff(r.match.level) && Number.isFinite(Date.parse(r.match.scheduledStart));
   const pace = cycleSeconds(state, fieldId);
-  const playoffPace = cycleSeconds(state, fieldId, isOwn);
   const lastStart = Object.values(state.matches.byKey)
     .filter((r) => r.startedAt && (!fieldId || r.match.fieldId === fieldId))
     .map((r) => Date.parse(/** @type {string} */ (r.startedAt)))
@@ -257,20 +273,22 @@ export function upcomingWithTimes(state, nowMs, fieldId) {
   return upcoming.map((record) => {
     const scheduled = Date.parse(record.match.scheduledStart);
     const own = isOwn(record);
-    const cycle = own ? playoffPace : pace;
+    // The plan has every planned break in it already, and it moves with each start and post. A pace would count the breaks again.
+    const cycle = own ? null : pace;
     const late = nowMs - scheduled >= 60_000;
     let least = own && late ? nowMs : scheduled;
     if (own) {
       if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
-      before = { scheduled, atMs: cycle === null || prev === null ? least : Math.max(prev + cycle * 1000, nowMs, least), fieldId: record.match.fieldId };
+      before = { scheduled, atMs: record.state === 'loaded' ? nowMs : least, fieldId: record.match.fieldId };
     }
     if (cycle === null || prev === null) {
       if (own && least > scheduled) return { record, atMs: least, label: ESTIMATE };
       return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: late ? LATE : SCHEDULED };
     }
-    let at = Math.max(prev + cycle * 1000, nowMs);
-    if (Number.isFinite(least)) at = Math.max(at, least);
-    prev = at;
+    const free = Math.max(prev + cycle * 1000, nowMs);
+    const at = Number.isFinite(least) ? Math.max(free, least) : free;
+    // A loaded match does not wait for its time, so one played before its turn moves nothing back.
+    prev = record.state === 'loaded' ? free : at;
     return { record, atMs: at, label: ESTIMATE };
   });
 }
@@ -369,6 +387,24 @@ export function recordSystem(state) {
  * @typedef {{ id: string, label: string, teams: Array<{ number: string, name: string, surrogate: boolean }>, score: number | null, word: '' | 'Leading' | 'Level' | 'Winner' | 'Tie' }} SideView
  * @typedef {{ kind: 'final' | 'unofficial' | 'live' | 'none', sides: SideView[], label: string, plain: boolean }} ScoreView
  */
+
+/**
+ * Every team of an alliance, also the one that sits out: the captain first,
+ * then the picks and the backup. A match with another team keeps its own.
+ * @param {PublicState} state
+ * @param {number | null} alliance
+ * @param {string[]} [playing] The teams of its match.
+ * @returns {string[]}
+ */
+export function allianceTeams(state, alliance, playing = []) {
+  const a = /** @type {any[]} */ (state.playoffs?.selection?.alliances ?? []).find((x) => x.alliance === alliance);
+  const listed = /** @type {string[]} */ (a?.members ?? [a?.captain, ...(a?.picks ?? []), a?.backup].filter(Boolean));
+  const all = listed.length ? listed : (a?.lineup ?? []);
+  return alliance !== null && all.length >= playing.length && playing.every((t) => all.includes(t)) ? all : playing;
+}
+
+/** True once a match was started. Before that nobody outside the crew knows who plays in an alliance with a spare team. @param {MatchRecord} record */
+export const hasStarted = (record) => !UPCOMING.has(record.state);
 
 /**
  * A match's sides with their teams and no score, for a match not yet played.
@@ -738,13 +774,7 @@ export function deckTimesNote(rows, nowMs) {
 // ---------------------------------------------------------------------------
 
 /** Rankings rows a page on the audience display. */
-export const RANK_PAGE = 6;
-/** Rankings rows on the pit screen at the dense tier; more teams page by this many. */
-export const PIT_RANK_ROWS = 12;
-/** Rows of the pit list on the pit screen; each holds one, two, or four teams. */
-export const PIT_LIST_ROWS = 10;
-/** Schedule rows on the pit screen at the dense tier. */
-export const PIT_SCHEDULE_ROWS = 11;
+export const RANK_PAGE = 8;
 
 /**
  * @typedef {{ id: string, label: string, flex: number, gap: boolean, state: 'done' | 'now' | 'next', fill: number }} RailSegment
@@ -771,7 +801,7 @@ export function railView(timing, record, nowMs, stoppedAt) {
   const skips = new Set(timing.clockAxis.skipsPeriods ?? []);
   const periods = [...timing.periods].sort((a, b) => a.startSec - b.startSec);
   const length = periods.reduce((max, p) => Math.max(max, p.endSec), 0);
-  const started = record?.startedAt ? Date.parse(record.startedAt) : NaN;
+  const started = startMs(record?.startedAt);
   const state = record?.state ?? 'scheduled';
   const stopped = state === 'aborted';
   /** Seconds into the match, or null when the rail shows no position. */
@@ -811,7 +841,7 @@ export function railView(timing, record, nowMs, stoppedAt) {
  */
 export function nextPeriodLine(timing, record, nowMs) {
   if (!timing || record.state !== 'running' || !record.startedAt) return '';
-  const started = Date.parse(record.startedAt);
+  const started = startMs(record.startedAt);
   if (!Number.isFinite(started)) return '';
   const t = Math.max(0, (nowMs - started) / 1000);
   const skips = new Set(timing.clockAxis.skipsPeriods ?? []);

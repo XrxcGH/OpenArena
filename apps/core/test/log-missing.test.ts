@@ -32,7 +32,7 @@ const snapshot = (n = 1) => join(event(), 'snapshots', basename(logFile(n)).repl
 const backup = (n = 1) => join(dir, 'backups', `openarena-backup-${KEY}${n === 1 ? '' : `-${n}`}`);
 const damage = async () => (await admin.get('/api/desk')).body.health.logDamage as LogDamage[];
 const stateOf = (key: string) => core!.state().matches.byKey[key]?.state;
-function post(...numbers: number[]): void {
+async function post(...numbers: number[]): Promise<void> {
   for (const n of numbers) {
     const matchKey = `Q${n}`;
     core!.append({ ...base, type: 'match.scheduled', data: { matchKey, level: 'qualification', number: n, fieldId: 'f1', scheduledStart: '2027-01-16T09:00:00.000-06:00', sides: [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99903'] }] } } as EnvelopeInput);
@@ -40,6 +40,7 @@ function post(...numbers: number[]): void {
       core!.append({ ...base, type, data: { matchKey, ...(type === 'match.loaded' ? { fieldId: 'f1', sides: [], isReplay: false } : type === 'match.started' ? { fieldId: 'f1' } : type === 'score.review.started' ? { reviewerRole: 'official' } : {}) } } as EnvelopeInput);
     }
     expect(stateOf(matchKey)).toBe('posted');
+    await core!.saved();
   }
 }
 /** Where the line of a match's entry starts. */
@@ -76,7 +77,7 @@ afterEach(async () => {
 
 describe('a log that lost entries it had saved', () => {
   it('zeros at its end: the desk hears which entries and results are missing and which backup has them, and a restore brings them back', async () => {
-    post(1, 2, 3, 4);
+    await post(1, 2, 3, 4);
     expect((await admin.post('/api/backup/now')).status).toBe(200);
     const saved = core!.log.lastSeq;
     await stop();
@@ -109,7 +110,7 @@ describe('a log that lost entries it had saved', () => {
   }, 60_000);
 
   it('a file that ends early, at a line end or in the middle of a line, is found by the snapshot alone', async () => {
-    post(1, 2);
+    await post(1, 2);
     await stop();
     rmSync(join(dir, 'backups'), { recursive: true, force: true });
     const whole = readFileSync(logFile());
@@ -121,6 +122,7 @@ describe('a log that lost entries it had saved', () => {
       expect(await damage()).toMatchObject([{ lastGoodSeq: seq - 1, missingMatches: ['Q2'], backup: null }]);
       // Entered again, it is not missing any more.
       core!.append({ ...base, type: 'match.posted', data: { matchKey: 'Q2' } } as EnvelopeInput);
+      await core!.log.settled();
       expect(await damage()).toMatchObject([{ missingMatches: [] }]);
       await stop();
       expect(kept()).toBe(bytes);
@@ -141,7 +143,7 @@ describe('a log that lost entries it had saved', () => {
   }, 60_000);
 
   it('is found by a backup alone', async () => {
-    post(1, 2);
+    await post(1, 2);
     expect((await admin.post('/api/backup/now')).status).toBe(200);
     await stop();
     rmSync(snapshot());
@@ -151,7 +153,7 @@ describe('a log that lost entries it had saved', () => {
   }, 60_000);
 
   it('a correction that is gone leaves an older score, and the desk hears it', async () => {
-    post(1, 2);
+    await post(1, 2);
     const first = final('Q2', 20);
     core!.append({ ...base, type: 'score.corrected', data: { matchKey: 'Q2', official: true, sides: sides(30), reason: 'Counted again', supersedes: first.id } } as unknown as EnvelopeInput);
     await stop();
@@ -162,7 +164,7 @@ describe('a log that lost entries it had saved', () => {
   }, 60_000);
 
   it('zeros that nothing else knows about are still damage', async () => {
-    post(1);
+    await post(1);
     await stop();
     rmSync(snapshot());
     rmSync(join(dir, 'backups'), { recursive: true, force: true });
@@ -181,7 +183,7 @@ describe('what the desk is told to do about it', () => {
   const backUp = async () => expect((await admin.post('/api/backup/now')).status).toBe(200);
 
   it('to restore the backup only until the event has something of its own, and then never again', async () => {
-    post(1, 2, 3);
+    await post(1, 2, 3);
     await backUp();
     await stop();
     truncateSync(logFile(), lineOf('match.scheduled', 'Q3').from);
@@ -193,9 +195,9 @@ describe('what the desk is told to do about it', () => {
       await stop();
     }
     await boot();
-    post(4);
+    await post(4);
     expect(await damage()).toMatchObject([{ missingMatches: ['Q3'], backup: { path: backup() }, onlyLook: true }]);
-    post(3, 5, 6);
+    await post(3, 5, 6);
     await backUp();
     await stop();
     await boot();
@@ -203,12 +205,12 @@ describe('what the desk is told to do about it', () => {
   }, 60_000);
 
   it('with two damaged files, to restore one backup: the one of the newer file', async () => {
-    post(1, 2, 3);
+    await post(1, 2, 3);
     await backUp();
     await stop();
     zeroFrom('match.scheduled', 'Q3');
     await boot();
-    post(3, 4, 5);
+    await post(3, 4, 5);
     await backUp();
     await stop();
     const bytes = readFileSync(logFile(2));
@@ -231,7 +233,7 @@ describe('what the desk is told to do about it', () => {
     ['no file', () => rmSync(logFile())],
   ];
   it.each(damages)('names the backup that has the results, at every start (%s)', async (how, spoil) => {
-    post(1, 2, 3);
+    await post(1, 2, 3);
     await backUp();
     await stop();
     spoil();
@@ -249,7 +251,7 @@ describe('what the desk is told to do about it', () => {
   }, 60_000);
 
   it('never takes the backup of another event with the same key for one of this event', async () => {
-    post(1, 2);
+    await post(1, 2);
     await backUp();
     await stop();
     rmSync(join(event(), 'logs'), { recursive: true });
@@ -262,7 +264,7 @@ describe('what the desk is told to do about it', () => {
   }, 60_000);
 
   it('that the backup folder could not be read, instead of that there is no backup', async () => {
-    post(1, 2);
+    await post(1, 2);
     await stop();
     writeFileSync(join(dir, 'machine', 'backup.json'), JSON.stringify({ path: join(dir, 'unplugged'), label: 'USB' }));
     truncateSync(logFile(), lineOf('match.posted', 'Q2').from);
@@ -276,17 +278,17 @@ describe('what the desk is told to do about it', () => {
   }, 60_000);
 
   it('that a later file is gone too, and what went on after it stays', async () => {
-    post(1, 2);
+    await post(1, 2);
     await stop();
     truncateSync(logFile(), lineOf('match.posted', 'Q2').from);
     await boot();
-    post(3);
+    await post(3);
     await stop();
     rmSync(logFile(2));
     await boot();
     expect(core!.log.stream).toBe('openarena:shop-a:3');
     expect(await damage()).toMatchObject([{ file: 'openarena%3Ashop-a.ndjson' }, { file: 'openarena%3Ashop-a%3A2.ndjson', missingMatches: ['Q3'] }]);
-    post(4);
+    await post(4);
     await stop();
     rmSync(join(event(), 'snapshots'), { recursive: true });
     await boot();
@@ -294,7 +296,7 @@ describe('what the desk is told to do about it', () => {
   }, 60_000);
 
   it('nothing when an older version went on in the first file: its entries are the newer ones', async () => {
-    post(1, 2);
+    await post(1, 2);
     await stop();
     truncateSync(logFile(), lineOf('match.posted', 'Q2').from);
     await boot();
@@ -307,7 +309,7 @@ describe('what the desk is told to do about it', () => {
     await boot();
     expect(core!.log.stream).toBe('openarena:shop-a');
     const newer = final('Q1', 30);
-    post(3);
+    await post(3);
     await stop();
     renameSync(join(dir, 'second'), logFile(2));
     for (let i = 0; i < 2; i += 1) {
@@ -322,7 +324,7 @@ describe('what the desk is told to do about it', () => {
 });
 
 describe('an older version that went on in the first file, and then this one again', () => {
-  const press = async (path: string, body: object = {}) => expect((await admin.post(path, { confirm: true, ...body })).status).toBe(200);
+  const press = async (path: string, body: object = {}) => expect((await admin.post(path, { confirm: true, ...(path.endsWith('/clear') ? { id: core!.state().alerts.emergency?.eventId } : {}), ...body })).status).toBe(200);
   const banner = () => core!.state().alerts.emergency?.kind ?? null;
   const team = (number: string, displayName: string) => ({ number, displayName });
   /** This version went on in the second file with `here`, then beta 9 in the first with `older`. */
@@ -400,7 +402,7 @@ describe('an older version that went on in the first file, and then this one aga
 
 describe('a log that lost nothing', () => {
   it('opens as before after a crash in the middle of a line, with a snapshot and backups beside it', async () => {
-    post(1);
+    await post(1);
     expect((await admin.post('/api/backup/now')).status).toBe(200);
     for (let i = 0; i < 3; i += 1) {
       await stop();
@@ -413,11 +415,11 @@ describe('a log that lost nothing', () => {
   }, 60_000);
 
   it('an older backup a person restored is not called damaged, though a newer backup has more', async () => {
-    post(1);
+    await post(1);
     expect((await admin.post('/api/backup/now')).status).toBe(200);
     const usb = join(dir, 'usb');
     cpSync(backup(), usb, { recursive: true });
-    post(2, 3);
+    await post(2, 3);
     expect((await admin.post('/api/backup/now')).status).toBe(200);
     expect((await admin.post('/api/backup/restore', { path: usb, confirm: true, adminCode: ADMIN })).status).toBe(200);
     for (let i = 0; i < 2; i += 1) {
