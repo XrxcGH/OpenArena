@@ -191,6 +191,37 @@ export function sentDraft(draft, values) {
 }
 
 /**
+ * The matches whose draft was marked unsent when this page opened: taps made
+ * just before the page before it went away. `take` gives each one once, when
+ * its match is open and known to be the same run.
+ * @param {Record<string, import('./drafts.js').Draft>} drafts the drafts the page opened with
+ */
+export function leftBehind(drafts) {
+  const left = new Set(Object.keys(drafts).filter((k) => drafts[k]?.unsent));
+  return {
+    /**
+     * @param {Lists & { drafts: Record<string, import('./drafts.js').Draft>, matches: Array<{ matchKey: string, state: string, myEntry?: { flat?: Record<string, unknown> } | null }>, attemptOf: (key: string) => string, stationId: string, own?: (key: string, stationId: string, values: Record<string, unknown>) => Record<string, unknown> }} o `own`: what a station sends of the values
+     * @returns {Array<{ matchKey: string, stationId: string }>} what to queue now
+     */
+    take(o) {
+      return o.matches.flatMap(({ matchKey, state, myEntry }) => {
+        const d = o.drafts[matchKey];
+        // A run that did not start in the public state yet is looked at again.
+        if (state === 'loaded' || !left.has(matchKey) || (d && d.attempt !== o.attemptOf(matchKey) && o.attemptOf(matchKey).endsWith('|'))) return [];
+        left.delete(matchKey);
+        if (!d?.unsent || d.attempt !== o.attemptOf(matchKey)) return [];
+        const stationId = d.station ?? o.stationId;
+        const own = o.own?.(matchKey, stationId, d.values) ?? d.values;
+        const same = (/** @type {Queued} */ q) => q.matchKey === matchKey && q.stationId === stationId && sameValues(q.values, own);
+        // It waits already, the desk refused it and a person has to look, or the desk has it.
+        if (o.queue.some(same) || o.held.some((x) => x.code !== 'earlierRun' && same(x.item))) return [];
+        return myEntry && stationId === o.stationId && sameValues(own, myEntry.flat ?? {}) ? [] : [{ matchKey, stationId }];
+      });
+    },
+  };
+}
+
+/**
  * One match's status line on the tablet: refused, waiting, sending, sent, changed, or nothing yet.
  * Sent only once the desk has a final entry; a working entry the desk has reads saved and synced.
  * @param {{ matchKey: string, stationId: string, open: boolean, queue: Queued[], held: Held[], pending: boolean, offline: boolean, why: string, myEntry: { flat?: Record<string, unknown>, enteredAt?: string, final?: boolean } | null, values: Record<string, unknown>, clockText: (ms: number) => string }} o

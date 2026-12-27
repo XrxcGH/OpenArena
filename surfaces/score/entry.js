@@ -7,8 +7,8 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt } from './drafts.js';
-import { EARLIER_RUN_SAYS, HELD_KEY, afterSend, canRetry, discardHeld, heldKey, holdInto, makeHeld, retryHeld, sameValues, seenBy, sentDraft, valueLines } from './queue.js';
+import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, savedDrafts } from './drafts.js';
+import { EARLIER_RUN_SAYS, HELD_KEY, afterSend, canRetry, discardHeld, heldKey, holdInto, leftBehind, makeHeld, retryHeld, sameValues, seenBy, sentDraft, valueLines } from './queue.js';
 
 const PREFIX = 'openarena.score.';
 /** @template T @param {string} key @param {T} otherwise @returns {T} */
@@ -29,8 +29,8 @@ export function save(key, value) {
   }
 }
 
-/** How long a tap waits for the next one before the values are sent. */
-const SEND_MS = 800;
+/** How long a tap waits for the next ones before the values are sent. Taps that never stop are sent this often. */
+export const SEND_MS = 800;
 
 /**
  * @param {{ pub: () => any, titleOf: (m: any) => string, changed: () => void }} o `pub`: the public state, for the run a value belongs to.
@@ -46,7 +46,8 @@ export function startEntry(o) {
   /** @type {import('./drafts.js').Queued[]} */
   let queue = load('queue', []);
   /** @type {Record<string, import('./drafts.js').Draft>} */
-  let drafts = load(DRAFTS_KEY, {});
+  let drafts = savedDrafts(load(DRAFTS_KEY, {}));
+  const left = leftBehind(drafts);
   /** @type {import('./queue.js').Held[]} */
   let held = load(HELD_KEY, []);
   let offline = false;
@@ -76,19 +77,21 @@ export function startEntry(o) {
     return { eventKey: o.pub()?.meta?.eventKey ?? '', nowIso: new Date().toISOString(), title: m ? o.titleOf(m) : item.matchKey, lines: valueLines(item.values, labels) };
   };
 
-  /** Puts the whole draft in the queue. The newest one counts. @param {string} key @param {boolean} [final] */
-  const push = (key, final = false) => {
-    if (!station) return;
-    const id = station;
+  /** A tablet that changed its station in this match sends only what the new one scores. @param {string} key @param {string} id @param {Record<string, unknown>} all */
+  const ownOf = (key, id, all) => {
+    const paths = id === station ? matches().find((m) => m.matchKey === key)?.paths : null;
+    return Object.fromEntries(Object.entries(all).filter(([p]) => !paths || p in paths));
+  };
+  /** Puts the whole draft in the queue. The newest one counts. @param {string} key @param {boolean} [final] @param {string | null} [id] the station that made it */
+  const push = (key, final = false, id = station) => {
+    if (!id) return;
     queue = queue.filter((q) => q.matchKey !== key || q.stationId !== id);
     const d = drafts[key];
     if (d) {
       d.unsent = true;
       save(DRAFTS_KEY, drafts);
     }
-    // A tablet that changed its station in this match sends only what the new one scores.
-    const paths = matches().find((m) => m.matchKey === key)?.paths;
-    const own = Object.fromEntries(Object.entries(d?.values ?? {}).filter(([p]) => !paths || p in paths));
+    const own = ownOf(key, id, d?.values ?? {});
     const startedAt = d ? d.attempt.slice(d.attempt.indexOf('|') + 1) : '';
     queue.push({ matchKey: key, stationId: id, device, seq: nextSeq(id), values: own, enteredAt: new Date().toISOString(), ...(startedAt ? { startedAt } : {}), ...seenBy(matches(), key, id, d?.rev ?? 0), ...(final ? { final: /** @type {const} */ (true) } : {}) });
     held = held.filter((x) => !(x.item.matchKey === key && x.item.stationId === id && x.code !== 'earlierRun'));
@@ -96,13 +99,24 @@ export function startEntry(o) {
     save('queue', queue);
   };
 
+  /** Queues the taps that still wait for the next one. */
+  const settle = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const key = pending;
+    pending = null;
+    if (key) push(key);
+  };
+
   /** @type {Promise<void> | null} */
   let running = null;
+  /** @returns {Promise<void>} */
   const run = async () => {
     let sent = false;
+    let stop = false;
     while (queue.length > 0) {
       const item = /** @type {import('./drafts.js').Queued} */ (queue[0]);
-      const r = await post('/api/score/entry', item);
+      const r = await post('/api/score/entry', item, true);
       const a = afterSend({ queue, held }, item, r, meta(item));
       queue = a.queue;
       held = a.held;
@@ -115,13 +129,17 @@ export function startEntry(o) {
         sent = true;
         const d = drafts[item.matchKey];
         if (d) {
-          drafts[item.matchKey] = sentDraft(d, item.values);
+          // What it does not send stays on the tablet, and is not unsent.
+          drafts[item.matchKey] = { ...sentDraft({ ...d, values: ownOf(item.matchKey, item.stationId, d.values) }, item.values), values: d.values };
           save(DRAFTS_KEY, drafts);
         }
       }
-      if (a.stop) break;
+      stop = a.stop;
+      if (stop) break;
     }
     if (sent) await refresh();
+    // A tap that was queued while the desk was asked.
+    if (!stop && queue.length > 0) return run();
     o.changed();
   };
   const flush = () => (running ??= run().finally(() => {
@@ -142,6 +160,13 @@ export function startEntry(o) {
   /** Takes out drafts of an earlier run, and starts from what the desk has. Entries it takes out go to the refused list. */
   const reconcile = () => {
     if (!context) return;
+    tidy();
+    if (!station || !o.pub()) return;
+    const more = left.take({ drafts, queue, held, matches: matches(), attemptOf: attempt, stationId: station, own: ownOf });
+    for (const x of more) if (x.matchKey !== pending) push(x.matchKey, false, x.stationId);
+    if (more.length > 0) void flush();
+  };
+  const tidy = () => {
     const rc = reconcileDrafts(drafts, queue, matches(), o.pub(), device);
     if (!rc.changed) return;
     drafts = rc.drafts;
@@ -153,10 +178,26 @@ export function startEntry(o) {
   };
 
   const mine = (/** @type {string} */ key) => (/** @type {import('./drafts.js').Queued} */ q) => q.matchKey === key && q.stationId === station;
-  const values = (/** @type {string} */ key) => {
+  const now = (/** @type {string} */ key) => {
     const d = drafts[key];
-    return /** @type {Record<string, any>} */ (d && sameAttempt(d.attempt, attempt(key)) ? d.values : {});
+    return d && sameAttempt(d.attempt, attempt(key)) ? d : null;
   };
+  const values = (/** @type {string} */ key) => /** @type {Record<string, any>} */ (now(key)?.values ?? {});
+
+  /** The page may never come back: what waits goes now. */
+  const leave = () => {
+    if (!pending) return;
+    settle();
+    const last = queue.at(-1);
+    // The one before it may never get its answer here. The core counts each number once.
+    if (running && last) void post('/api/score/entry', last, true);
+    else void flush();
+  };
+  globalThis.window?.addEventListener?.('pagehide', leave);
+  globalThis.document?.addEventListener?.('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') leave();
+    else if (queue.length > 0) void flush();
+  });
 
   return {
     get station() {
@@ -166,11 +207,7 @@ export function startEntry(o) {
     use(id) {
       if (id === station) return;
       // A tap that still waits belongs to the station it was made on.
-      if (pending) {
-        clearTimeout(timer);
-        push(pending);
-        pending = null;
-      }
+      settle();
       station = id;
       context = null;
     },
@@ -193,14 +230,12 @@ export function startEntry(o) {
       const at = attempt(key);
       const prev = drafts[key];
       const same = prev && sameAttempt(prev.attempt, at);
-      drafts[key] = { attempt: at, values: { ...(same ? prev.values : {}), ...change }, rev: same ? (prev.rev ?? 0) : 0, unsent: true };
+      drafts[key] = { attempt: at, values: { ...(same ? prev.values : {}), ...change }, rev: same ? (prev.rev ?? 0) : 0, unsent: true, ...(station ? { station } : {}) };
       save(DRAFTS_KEY, drafts);
       if (pending && pending !== key) push(pending);
       pending = key;
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        pending = null;
-        push(key);
+      timer ??= setTimeout(() => {
+        settle();
         void flush();
       }, SEND_MS);
       o.changed();
@@ -208,11 +243,13 @@ export function startEntry(o) {
     /** This tablet is done with a match. True once the desk has it. @param {string} key @param {Record<string, unknown>} fill values nobody touched, as they are shown */
     async final(key, fill) {
       clearTimeout(timer);
+      timer = undefined;
+      if (pending && pending !== key) push(pending);
       pending = null;
       const at = attempt(key);
       const prev = drafts[key];
       const same = prev && sameAttempt(prev.attempt, at);
-      drafts[key] = { attempt: at, values: { ...fill, ...(same ? prev.values : {}) }, rev: same ? (prev.rev ?? 0) : 0, unsent: true };
+      drafts[key] = { attempt: at, values: { ...fill, ...(same ? prev.values : {}) }, rev: same ? (prev.rev ?? 0) : 0, unsent: true, ...(station ? { station } : {}) };
       push(key, true);
       o.changed();
       // An entry already on its way ends first, then this one goes.
@@ -225,14 +262,15 @@ export function startEntry(o) {
       if (held.some((x) => mine(key)(x.item) && x.code !== 'earlierRun')) return 'refused';
       if (pending === key || queue.some(mine(key))) return offline || why ? 'waiting' : 'sending';
       const entry = matches().find((m) => m.matchKey === key)?.myEntry;
-      return entry && sameValues(values(key), entry.flat ?? {}) ? 'saved' : 'none';
+      if (entry && sameValues(values(key), entry.flat ?? {})) return 'saved';
+      return now(key)?.unsent ? (offline || why ? 'waiting' : 'sending') : 'none';
     },
     /** How many values of a match the desk does not have yet. @param {string} key */
     waiting(key) {
       const q = queue.find(mine(key));
       const flat = matches().find((m) => m.matchKey === key)?.myEntry?.flat ?? {};
-      const now = pending === key ? values(key) : q?.values;
-      return now ? Object.entries(now).filter(([p, v]) => flat[p] !== v).map(([p]) => p) : [];
+      const at = pending === key ? values(key) : q?.values;
+      return at ? Object.entries(at).filter(([p, v]) => flat[p] !== v).map(([p]) => p) : [];
     },
     /** Whether a final is on its way. @param {string} key */
     finalQueued: (key) => queue.some((q) => mine(key)(q) && q.final === true),
@@ -256,6 +294,13 @@ export function startEntry(o) {
     discard(x) {
       held = discardHeld(held, heldKey(x));
       save(HELD_KEY, held);
+      const d = drafts[x.item.matchKey];
+      // Nothing was tapped since: the page goes back to what the desk has.
+      if (d && x.code !== 'earlierRun' && sameValues(ownOf(x.item.matchKey, x.item.stationId, d.values), x.item.values)) {
+        delete drafts[x.item.matchKey];
+        save(DRAFTS_KEY, drafts);
+        reconcile();
+      }
       o.changed();
     },
     refresh,

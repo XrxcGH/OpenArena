@@ -55,6 +55,14 @@ export interface Display {
   press(selector: string): Promise<void>;
   /** A tap of a finger at this point of the page. */
   tap(x: number, y: number): Promise<void>;
+  /** Fingers on the glass, each with its own id: the ones that are down now, and for `touchEnd` the ones that lift, or none for all of them. */
+  touch(type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', fingers: Array<{ x: number; y: number; id: number }>): Promise<void>;
+  /** A tap of a pen at this point of the page. */
+  pen(x: number, y: number): Promise<void>;
+  /** Presses Enter on what has the focus. */
+  enter(): Promise<void>;
+  /** Loads the open page again, and waits until `ready` is true in it. */
+  reload(ready: string): Promise<void>;
   /** Runs an expression in the page. */
   run<T>(expression: string): Promise<T>;
   /** Real presses of the mouse at a place, one after the other as fast as a hand can. */
@@ -159,6 +167,8 @@ export async function startDisplay(browser: string): Promise<Display> {
     run,
     async open(next, size, query = '', page = 'display') {
       // The page before goes first: on the answers of the next desk it could move on by itself.
+      // A tablet sends and keeps its last taps when it goes, and they belong to the desk before.
+      await run('window.fetch = () => new Promise(() => undefined); Storage.prototype.setItem = () => undefined; true');
       await send('Page.navigate', { url: 'about:blank' });
       await until("location.href === 'about:blank'");
       shown = next;
@@ -210,6 +220,24 @@ export async function startDisplay(browser: string): Promise<Display> {
     async tap(x, y) {
       // Both at once: a finger does not wait for a busy page before it lifts.
       await Promise.all(['mousePressed', 'mouseReleased'].map((type) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })));
+    },
+    async touch(type, touchPoints) {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+      await send('Input.dispatchTouchEvent', { type, touchPoints });
+    },
+    async pen(x, y) {
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1, pointerType: 'pen' });
+    },
+    async enter() {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' });
+    },
+    async reload(ready) {
+      await run('window.old = true');
+      await send('Page.reload');
+      for (let left = 100; !(await run(`!window.old && Boolean(${ready})`).catch(() => false)); left -= 1) {
+        if (left === 0) throw new Error(`The page never drew: ${await run('document.body?.innerText')}`);
+        await new Promise((done) => setTimeout(done, 100));
+      }
     },
     async mouse(x, y, presses) {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });

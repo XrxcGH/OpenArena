@@ -63,9 +63,9 @@ export function get(path) {
   return ask(path, { credentials: 'same-origin', cache: 'no-store' }, READ_MS);
 }
 
-/** @param {string} path @param {unknown} [body] @returns {Promise<Reply>} */
-export function post(path, body = {}) {
-  return ask(path, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, ACT_MS);
+/** @param {string} path @param {unknown} [body] @param {boolean} [keep] it goes on when the page closes @returns {Promise<Reply>} */
+export function post(path, body = {}, keep = false) {
+  return ask(path, { method: 'POST', keepalive: keep, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, ACT_MS);
 }
 
 /**

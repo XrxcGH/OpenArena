@@ -364,14 +364,16 @@ describe('a match sent back', () => {
 });
 
 describe('a tap on the bottom button', () => {
-  /** Everything is entered and one change is unsent, so the button says Send now while the match runs. */
+  /** Everything is entered, and the change the page before did not send goes out by itself while the match runs. */
   const unsent = async () => {
     const t = await tablet({ [AUTO]: 1, [TELEOP]: 2 }, { 'drafts.v2': { [KEY]: { attempt: `demo|${T1}`, values: { [AUTO]: 1, [TELEOP]: 3 }, rev: 1, unsent: true } } });
-    expect(t.send().textContent).toBe('Send now');
+    expect(t.desk.sent).toMatchObject([{ values: { [AUTO]: 1, [TELEOP]: 3 } }]);
+    expect(t.desk.sent[0]).not.toHaveProperty('final');
+    expect(t.send().textContent).toBe('You can send at 0:00');
     return t;
   };
 
-  it('started as Send now never sends the final when the match ends under the finger', async () => {
+  it('started on the old words never sends the final when the match ends under the finger', async () => {
     const t = await unsent();
     // The next poll lands while the finger is down.
     await vi.advanceTimersByTimeAsync(1000);
@@ -379,13 +381,11 @@ describe('a tap on the bottom button', () => {
     t.desk.state = 'scoring';
     t.feed('scoring');
     await vi.advanceTimersByTimeAsync(1400);
-    expect(t.send().textContent).toBe('Send now');
+    expect(t.send().textContent).toBe('You can send at 0:00');
     t.send().click();
     t.up();
     await t.poll();
     expect(t.desk.sent).toHaveLength(1);
-    expect(t.desk.sent[0]).toMatchObject({ values: { [AUTO]: 1, [TELEOP]: 3 } });
-    expect(t.desk.sent[0]).not.toHaveProperty('final');
     // The next tap, on the new words, does send it.
     t.down(t.footer);
     t.send().click();
@@ -404,11 +404,12 @@ describe('a tap on the bottom button', () => {
     t.send().click();
     t.up();
     await t.poll();
-    expect(t.desk.sent).toEqual([]);
+    expect(t.desk.sent).toHaveLength(1);
     // A key press has no finger under it and still works.
     t.send().click();
     await t.poll();
-    expect(t.desk.sent).toMatchObject([{ final: true }]);
+    expect(t.desk.sent).toHaveLength(2);
+    expect(t.desk.sent[1]).toMatchObject({ final: true });
   });
 
   it('opens the list at once when values are missing', async () => {

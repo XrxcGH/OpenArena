@@ -22,7 +22,7 @@ export function isTyping(el) {
 }
 
 /**
- * @typedef {{ addEventListener: (type: string, fn: () => void) => void }} Target
+ * @typedef {{ addEventListener: (type: string, fn: (e?: any) => void) => void }} Target
  * @param {Target & { contains: (el: any) => boolean }} root the page's root element
  * @param {Target & { activeElement: any }} doc the document
  * @param {() => void} redraw runs the rebuild that was held
@@ -30,11 +30,12 @@ export function isTyping(el) {
  * @returns {{ busy: () => boolean }}
  */
 export function touchGuard(root, doc, redraw, later = setTimeout) {
-  let down = false;
+  /** The pointers that are down. A finger on a counter is not one: it counts by the counter, so the new number shows under it. @type {Set<number | undefined>} */
+  const down = new Set();
   let owed = false;
   const busy = () => {
     const active = doc.activeElement;
-    if (down || (active && root.contains(active) && isTyping(active))) {
+    if (down.size > 0 || (active && root.contains(active) && isTyping(active))) {
       owed = true;
       return true;
     }
@@ -46,12 +47,14 @@ export function touchGuard(root, doc, redraw, later = setTimeout) {
     owed = false;
     redraw();
   };
-  root.addEventListener('pointerdown', () => {
-    down = true;
+  root.addEventListener('pointerdown', (e) => {
+    // No other finger is down now, so one that is still here never told that it lifted.
+    if (e?.isPrimary !== false) down.clear();
+    if (!byLift(e) || !e.target?.closest?.('[data-repeat]')) down.add(e?.pointerId);
   });
   for (const type of ['pointerup', 'pointercancel']) {
-    doc.addEventListener(type, () => {
-      down = false;
+    doc.addEventListener(type, (e) => {
+      down.delete(e?.pointerId);
       later(settle, SETTLE_MS);
     });
   }
@@ -61,10 +64,17 @@ export function touchGuard(root, doc, redraw, later = setTimeout) {
   return { busy };
 }
 
+/** Whether a pointer is a finger or a pen: guardPresses counts those by their lift. The mouse stays with its click. @param {any} e */
+const byLift = (e) => Boolean(e?.pointerType) && e.pointerType !== 'mouse';
+
 /** A second tap this soon is the second half of a double tap. */
 export const TWICE_MS = 600;
 /** A finger lands this close to its last tap, in px. */
 const NEAR_PX = 40;
+/** A finger that rested this long on a button that does not count was no tap. */
+const REST_MS = 500;
+/** A page that moved this short a time ago still rolls: the finger on it stops it. */
+const ROLL_MS = 150;
 
 /** On the steady clock, so a tablet that sets its clock back does not ignore taps for an hour. */
 let shutUntil = 0;
@@ -84,6 +94,7 @@ export const openTaps = () => {
 /**
  * Whether a tap is the second half of a double tap: on the same spot, soon after the last one. The same counter may count again,
  * and so may the counter beside it while the last one still stands where it was: the number keys on a phone are small.
+ * So may the counter that took the place of the last one.
  * @param {Tap | null} last @param {Tap} now @param {boolean} [stands]
  */
 export function isDouble(last, now, stands = false) {
@@ -101,16 +112,87 @@ export function repeats(b, id) {
  * A question opens under the finger that asked for it, and a list moves up
  * under the finger that took a row away. So on every tablet page a double tap
  * is one tap, whatever it lands on. STOP and EMERGENCY always answer.
+ *
+ * A browser makes no click of fingers that are down at the same time. So a
+ * finger on a counter counts when it lifts there, and so does each of several
+ * fingers on any button; the click a browser still makes of it is left out.
  * @param {Document} doc
  */
 export function guardPresses(doc) {
   /** @type {Tap | null} */
   let last = null;
+  /** The fingers that are down, by pointer. `many`: another one was down at the same time. @type {Map<number, { el: Element, again: string, at: number, x: number, y: number, many: boolean }>} */
+  const fingers = new Map();
+  /** The fingers that counted when they lifted, for a moment. @type {Array<{ id: number, x: number, y: number, at: number }>} */
+  let lifted = [];
+  /** What scrolled last, and when. @type {{ on: Node, at: number } | null} */
+  let rolled = null;
+  /** The browser took the last finger for a scroll, so the page may still roll. A page that moves by itself, as when a line comes in, does not. */
+  let taken = false;
+  /** The same, for the fingers that are down now. */
+  let stops = false;
+  /** When the finger lifted whose press is sent from here now. @type {number | null} */
+  let sent = null;
+
+  const lift = (/** @type {any} */ e) => {
+    const f = fingers.get(e.pointerId);
+    fingers.delete(e.pointerId);
+    if (f && e.type === 'pointercancel') taken = true;
+    if (!f || e.type !== 'pointerup' || e.button > 0) return;
+    // STOP acted when the finger came down.
+    if (!f.again && (!f.many || e.timeStamp - f.at >= REST_MS || f.el.matches('.stm'))) return;
+    // A finger that stops a rolling page is no tap. The browser knows: it makes no click of it.
+    if (stops && rolled && rolled.at > f.at - ROLL_MS && rolled.on.contains(doc.elementFromPoint(e.clientX, e.clientY))) return;
+    // The button under the finger now: a counter may be drawn again, but it has to be the same one.
+    const under = () => {
+      const el = doc.elementFromPoint(e.clientX, e.clientY)?.closest('button, .scrim');
+      return el && !(/** @type {HTMLButtonElement} */ (el).disabled) && (f.again ? el.getAttribute('data-repeat') === f.again : el === f.el) ? el : null;
+    };
+    let el = under();
+    const typing = /** @type {HTMLElement | null} */ (doc.activeElement);
+    if (el && isTyping(typing)) {
+      // What is typed there goes first, as with a click.
+      typing?.blur();
+      el = under();
+    }
+    // Another counter took its place while the finger was down, as when AUTO ends: the tap is for the one it came down on.
+    if (!el && f.again && !f.el.isConnected && Math.hypot(e.clientX - f.x, e.clientY - f.y) < NEAR_PX && doc.elementFromPoint(e.clientX, e.clientY)?.closest('.stage [data-repeat]')) el = f.el;
+    if (!el) return;
+    lifted = [...lifted.filter((x) => e.timeStamp - x.at < TWICE_MS), { id: e.pointerId, x: e.clientX, y: e.clientY, at: e.timeStamp }];
+    sent = e.timeStamp;
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true, detail: 1, clientX: e.clientX, clientY: e.clientY }));
+    sent = null;
+  };
+  /** The click a browser makes of a finger that counted already. @param {any} e */
+  const counted = (e) => e.isTrusted && e.detail !== 0 && e.pointerType !== 'mouse' && lifted.some((x) => e.timeStamp - x.at < TWICE_MS && (x.id === e.pointerId || Math.hypot(e.clientX - x.x, e.clientY - x.y) < NEAR_PX));
+  doc.addEventListener('scroll', (e) => {
+    rolled = { on: /** @type {Node} */ (e.target), at: e.timeStamp };
+  }, true);
+  doc.addEventListener('pointerdown', (e) => {
+    if (!byLift(e)) return;
+    // The first finger: one that is still here never told that it lifted.
+    if (e.isPrimary) {
+      fingers.clear();
+      stops = taken;
+      taken = false;
+    }
+    for (const f of fingers.values()) f.many = true;
+    const el = /** @type {Element | null} */ (/** @type {Element} */ (e.target)?.closest?.('button, .scrim')) ?? doc.documentElement;
+    fingers.set(e.pointerId, { el, again: el.getAttribute('data-repeat') ?? '', at: e.timeStamp, x: e.clientX, y: e.clientY, many: fingers.size > 0 });
+    // A button that is drawn again while the finger is down is off the page, and some browsers tell only the old one.
+    for (const type of ['pointerup', 'pointercancel']) e.target?.addEventListener(type, lift, { once: true });
+  }, true);
+  for (const type of ['pointerup', 'pointercancel']) doc.addEventListener(type, lift, true);
   doc.addEventListener('click', (e) => {
+    if (sent === null && counted(e)) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      return;
+    }
     const el = /** @type {Element | null} */ (/** @type {Element} */ (e.target)?.closest?.('button, .scrim'));
     if (!el) return;
     // When the finger tapped, not when a slow tablet got to it.
-    const at = e.timeStamp || performance.now();
+    const at = sent ?? (e.timeStamp || performance.now());
     let { clientX: x, clientY: y } = e;
     // A key on the keyboard has no spot: the middle of its button.
     if (e.detail === 0) {
@@ -119,7 +201,8 @@ export function guardPresses(doc) {
       y = r.top + r.height / 2;
     }
     const now = { x, y, at, again: el.getAttribute('data-repeat') ?? '' };
-    const stands = Boolean(last?.again) && doc.elementFromPoint(last?.x ?? 0, last?.y ?? 0)?.closest('[data-repeat]')?.getAttribute('data-repeat') === last?.again;
+    // A counter that is gone gave its place to this one, as when AUTO ends.
+    const stands = Boolean(last?.again) && (doc.elementFromPoint(last?.x ?? 0, last?.y ?? 0)?.closest('[data-repeat]')?.getAttribute('data-repeat') === last?.again || Boolean(el.closest('.stage') && !doc.querySelector(`[data-repeat="${CSS.escape(last?.again ?? '')}"]`)));
     const double = isDouble(last, now, stands);
     const ok = at >= shutUntil;
     // A tap that came too soon after the page moved did nothing, so the next one is no second half.
