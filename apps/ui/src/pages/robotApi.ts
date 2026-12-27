@@ -4,7 +4,7 @@
  */
 
 import { STATE_NOW_EVENT } from '../api.js';
-import { readSignal } from '../lib/link.js';
+import { LINK_MS, endAfter, isLate, readSignal, saveLimit, saveSignal } from '../lib/link.js';
 import { sendStopAll } from '../lib/stopSend.js';
 import { matchName } from '@openarena/domain';
 import { parseMatchKey } from '@openarena/event-log';
@@ -180,15 +180,30 @@ export interface BenchGatePanel {
 
 export const BENCH_STATUS_WORDS: Record<BenchStatus, string> = { pass: 'Passed', fail: 'Failed', notRun: 'Not run', stale: 'Out of date' };
 
+/** These stop a robot. The page speaks up soon, and the request stays on its way: a stop that comes late still helps. */
+const isStop = (action: string, body: Record<string, unknown>): boolean => action === 'disable' || action === 'team-stop' || action === 'bench-abort' || body.mark === 'stop';
+
+/** Sends one action, and never waits for ever. Nothing but a stop can arrive after its answer was given up. */
+async function send(action: string, body: Record<string, unknown>): Promise<unknown> {
+  const path = `/api/robot/${action}`;
+  const stop = isStop(action, body);
+  const limitMs = saveLimit(path, body);
+  const signal = stop || !limitMs ? saveSignal() : endAfter(limitMs, saveSignal());
+  const answer = fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal }).then((res) => res.json());
+  if (!stop) return answer;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new DOMException('No answer', 'AbortError')), LINK_MS)));
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+}
+
 /** Sends one bench action. Resolves to the refusal to show, or the report to save. */
 export async function benchAction(action: string, body: Record<string, unknown> = {}): Promise<{ says: string | null; report?: { name: string; mime: string; text: string } }> {
   try {
-    const res = await fetch(`/api/robot/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const json = (await res.json()) as { ok: boolean; says?: string; report?: { name: string; mime: string; text: string } };
+    const json = (await send(action, body)) as { ok: boolean; says?: string; report?: { name: string; mime: string; text: string } };
     if (!json.ok) return { says: json.says ?? 'OpenArena refused that bench action.' };
     return { says: null, ...(json.report ? { report: json.report } : {}) };
-  } catch {
-    return { says: CORE_UNREACHABLE };
+  } catch (err) {
+    return { says: lost(err) };
   }
 }
 
@@ -221,15 +236,16 @@ export async function fetchRobot(signal?: AbortSignal): Promise<RobotPanel> {
 /** Sends one robot action: the sentence to show when the core refused it, or null, and what to say when it acted but the event log does not have it yet. */
 export async function robotAction(action: string, body: Record<string, unknown> = {}): Promise<{ refused: string | null; notSaved: string | null }> {
   try {
-    const res = await fetch(`/api/robot/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    const json = (await res.json()) as { ok: boolean; says?: string; saved?: boolean };
+    const json = (await send(action, body)) as { ok: boolean; says?: string; saved?: boolean };
     if (!json.ok) return { refused: json.says ?? 'OpenArena refused that robot action.', notSaved: null };
     return { refused: null, notSaved: json.saved === false ? 'Done, but not saved to the event log yet.' : null };
-  } catch {
-    return { refused: CORE_UNREACHABLE, notSaved: null };
+  } catch (err) {
+    return { refused: lost(err), notSaved: null };
   }
 }
 
+const NO_ANSWER = 'OpenArena did not answer. It is not known whether this worked. If a robot is moving, call for the team STOP and a staff power cut.';
+const lost = (err: unknown): string => (isLate(err) ? NO_ANSWER : CORE_UNREACHABLE);
 const CORE_UNREACHABLE = 'OpenArena could not reach the core. If a robot is moving, call for the team STOP and a staff power cut.';
 
 /** What one Stop All press did, station by station. Never says a robot stopped: the tiles show that. */
