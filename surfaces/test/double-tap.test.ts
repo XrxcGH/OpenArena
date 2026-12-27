@@ -191,7 +191,7 @@ describe.skipIf(!browser)('a double tap on a tablet', () => {
     ['the head referee in a match that stopped', like(SCENES, /^1[01].*-head-/), BIG],
     ['the head referee with other teams', like(SCENES, /^12.*-head-/), BIG],
     ['the head referee in the review', like(SCENES, /^07[a-f]?-/), BIG],
-    ['the head referee with other reviews', like(SCENES, /^07[g-z]-/), BIG],
+    ['the head referee with other reviews', like(SCENES, /^07[g-z]\d?-/), BIG],
     ['the head referee who gives a card', like(SCENES, /^08[abeh]?-/), BIG],
     ['the head referee with cards', like(SCENES, /^(08[cdfgij]|09.?)-/), BIG],
     ['the panel without a crew', like(PLAIN_SCENES, /^20/), BIG],

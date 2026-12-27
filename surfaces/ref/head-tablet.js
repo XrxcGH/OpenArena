@@ -759,7 +759,8 @@ export function startHead(app, o) {
         return ask('Places', f.label ?? '', ...placesParts(f), h('div', { class: 'da' }, btn('go', close, 'DONE')));
       }
       case 'all':
-        return ask('All fouls', m().short, h('div', { class: 'lst', 'data-scroll': 'all' }, ...cards().map(cardRow), ...fouls().map(rowOf), ...(fouls().length ? [] : [h('p', {}, 'No fouls yet.')])), h('div', { class: 'da' }, btn('go', close, 'CLOSE')));
+        // High enough that CLOSE never lies over MINOR and MAJOR.
+        return ask('All fouls', m().short, h('div', { class: 'lst', style: 'min-height:264px', 'data-scroll': 'all' }, ...cards().map(cardRow), ...fouls().map(rowOf), ...(fouls().length ? [] : [h('p', {}, 'No fouls yet.')])), h('div', { class: 'da' }, btn('go', close, 'CLOSE')));
       case 'scores': {
         const v = rv.view;
         const paths = Object.entries(v.paths).filter(([p, i]) => (b.only ? b.only.includes(p) : /** @type {any} */ (i).entry !== 'headReferee'));
