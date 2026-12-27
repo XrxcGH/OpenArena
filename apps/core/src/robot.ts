@@ -112,7 +112,7 @@ export interface RobotServiceDeps {
   /** Resolves once all that was logged so far is on the disk; rejects when the disk refused it. Absent: append writes at once. */
   saved?: () => Promise<void>;
   /** Every stop of this run (stop-count.ts). Absent: only the stops this service saw. */
-  stops?: { value(): string; late(value: unknown): string | null };
+  stops?: { value(): string; late(value: unknown): string | null; stopped(stop: 'robot'): void };
   getState: () => OpenArenaState;
   /** True when this program's profile lists the FTC Driver Station link. */
   programAllowsFtcDs: () => boolean;
@@ -519,6 +519,7 @@ export class RobotService {
     // Stops first: always accepted, never gated, never confirmed. Each reaches a running bench run before anything else.
     if (action === 'stop-all') return this.stopPress(actor.label, body.press, actor.second ? 'secondDesk' : body.via === 'desktopKey' ? 'desktopKey' : undefined);
     const c = this.engine?.controller;
+    if (action === 'disable' || action === 'team-stop' || action === 'bench-abort' || (action === 'setting' && body.value === 'off')) this.deps.stops?.stopped('robot');
     if (action === 'disable') {
       this.stopGen += 1;
       const bench = this.stopBench(actor.label);

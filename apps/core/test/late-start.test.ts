@@ -118,6 +118,28 @@ describe('a start that arrives after a stop', () => {
     expect((await e.admin.post('/api/robot/stop-all', { stops: old })).status).toBe(200);
   });
 
+  it('is refused after a stop of every match that found none running', async () => {
+    const old = await shown();
+    expect((await e.ok('/api/match/abort')).says).toBe('No match is running.');
+    await refused(old, 'A match was stopped after this start. Start again if the field is clear.');
+    expect((await start(await shown())).status).toBe(200);
+  });
+
+  it('starts no robot after a robot was stopped, and still starts a match', async () => {
+    const say = 'A robot was stopped after this was pressed. Press it again if the field is clear.';
+    await e.ok('/api/session/sign-in', { role: 'admin', code: 'Kestrel-Harbor-42' });
+    const old = await shown();
+    let last = old;
+    // Also with nothing to stop yet: the press that would start it is still on its way.
+    for (const [action, body] of [['team-stop', {}], ['disable', {}], ['bench-abort', {}], ['setting', { value: 'off' }]] as const) {
+      await e.admin.post(`/api/robot/${action}`, body);
+      for (const go of ['go', 'team-init', 'bench-start']) expect([action, go, (await e.admin.post(`/api/robot/${go}`, { stops: last })).body.says]).toEqual([action, go, say]);
+      last = await shown();
+      expect((await e.admin.post('/api/robot/go', { stops: last })).body.says).not.toBe(say);
+    }
+    expect((await start(old)).status).toBe(200);
+  });
+
   it('leaves the state a log gives as it was', async () => {
     await e.ok('/api/robot/stop-all');
     expect(e.core.state()).not.toHaveProperty('stops');

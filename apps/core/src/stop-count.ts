@@ -12,10 +12,11 @@ import { randomUUID } from 'node:crypto';
 import type { AnyEnvelope } from '@openarena/event-log';
 import { says, type MessageId } from '@openarena/domain';
 
-type Stop = 'stopAll' | 'emergency' | 'match' | 'hold';
+/** `robot`: one robot or a bench test was stopped. It refuses robot starts only. */
+type Stop = 'stopAll' | 'emergency' | 'match' | 'hold' | 'robot';
 
 /** The one that says most comes first. */
-const SAYS: ReadonlyArray<[Stop, MessageId]> = [['stopAll', 'late.stopAll'], ['emergency', 'late.emergency'], ['match', 'late.match'], ['hold', 'late.hold']];
+const SAYS: ReadonlyArray<[Stop, MessageId]> = [['stopAll', 'late.stopAll'], ['emergency', 'late.emergency'], ['match', 'late.match'], ['hold', 'late.hold'], ['robot', 'late.robot']];
 
 function stopOf(ev: Pick<AnyEnvelope, 'type' | 'data'>): Stop | null {
   if (ev.type === 'desk.robot.stopAll') return 'stopAll';
@@ -42,8 +43,13 @@ export class StopCount {
     if (ev.type === 'match.loaded') this.#loaded.add(String((ev.data as { matchKey?: unknown }).matchKey));
     const stop = stopOf(ev);
     if (!stop) return;
-    this.#last.set(stop, (this.#count += 1));
+    this.stopped(stop);
     if (stop === 'stopAll' || stop === 'emergency') this.#loaded.clear();
+  }
+
+  /** A stop that may leave no event: nothing ran yet, but what would start it can be on its way. */
+  stopped(stop: Stop): void {
+    this.#last.set(stop, (this.#count += 1));
   }
 
   /** What a page sends back with a start. */
@@ -56,7 +62,8 @@ export class StopCount {
     if (value === undefined) return matchKey === undefined || this.#loaded.has(matchKey) ? null : says('late.noValue');
     if (value === this.value()) return null;
     const [run, count] = String(value).split('.');
-    const id = run === this.#run ? SAYS.find(([stop]) => (this.#last.get(stop) ?? 0) > Number(count))?.[1] : undefined;
-    return says(id ?? 'late.restarted');
+    if (run !== this.#run || !(Number(count) <= this.#count)) return says('late.restarted');
+    const id = SAYS.find(([stop]) => (stop !== 'robot' || matchKey === undefined) && (this.#last.get(stop) ?? 0) > Number(count))?.[1];
+    return id ? says(id) : null;
   }
 }

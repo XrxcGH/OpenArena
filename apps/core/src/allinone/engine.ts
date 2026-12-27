@@ -122,6 +122,8 @@ export interface EngineDeps {
   closing?: () => boolean;
   /** Why a start with this value came after a stop, or null (stop-count.ts). */
   late?: (value: unknown, matchKey: string) => string | null;
+  /** Every running match was stopped, and there was none: a start on its way is still from before the stop. */
+  stoppedNone?: () => void;
   /** Called once a commit is certain, before its first write: the live score catches up with the last entry. */
   beforeCommit?: (matchKey: string) => void;
   /** Remembers which device holds each scorer station across a restart. Absent: in memory only. */
@@ -924,6 +926,7 @@ export class Engine {
       }
     }
     if (failed) throw failed;
+    if (running.length === 0) this.d.stoppedNone?.();
     return { ok: true, events, says: running.length === 0 ? 'No match is running.' : `Stopped: ${running.map((r) => matchName(r.match)).join(', ')}.` };
   }
 

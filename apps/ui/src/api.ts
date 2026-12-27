@@ -22,6 +22,9 @@ export class ShutError extends Error {
 /** A core that is silent for this long is not answering. The page keeps its last state, marked as old. */
 export const SILENT_MS = 2000;
 
+/** The window event that has App.tsx read the state at once, not at its next turn. */
+export const STATE_NOW_EVENT = 'openarena:state-now';
+
 /** Reads full state from the core, with the core's own time at the answer (to the second). This page may run on a computer with another clock. */
 export async function fetchState(): Promise<{ state: OpenArenaState; coreNow: number }> {
   const res = await fetch('/api/state', { cache: 'no-store', signal: endAfter(LINK_MS) });

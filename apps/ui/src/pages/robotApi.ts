@@ -3,6 +3,7 @@
  * JSON body; the core answers them only on this computer.
  */
 
+import { STATE_NOW_EVENT } from '../api.js';
 import { readSignal } from '../lib/link.js';
 import { sendStopAll } from '../lib/stopSend.js';
 import { matchName } from '@openarena/domain';
@@ -257,6 +258,8 @@ export async function stopAll(): Promise<StopAllOutcome> {
   try {
     const json = (await sendStopAll()) as { ok: boolean; says?: string; stops?: Array<{ queued: boolean; says: string }>; aborted?: string[]; overrides?: string[]; saved?: boolean; waits?: { saved: boolean; says: string }; later?: boolean; note?: string };
     if (!json.ok) return { refused: [json.says ?? 'OpenArena refused Stop All.'], says: '' };
+    // A start pressed from here on is after this stop, so it must carry the new `stops`.
+    globalThis.window?.dispatchEvent?.(new Event(STATE_NOW_EVENT));
     const stops = json.stops ?? [];
     const refused = stops.filter((s) => !s.queued).map((s) => s.says);
     const line = stoppedMatchesLine(json.aborted ?? [], json.overrides ?? []);

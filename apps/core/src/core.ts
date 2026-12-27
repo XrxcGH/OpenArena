@@ -539,6 +539,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     eventKey,
     closing: () => switching(),
     late: (value, matchKey) => stopCount.late(value, matchKey),
+    stoppedNone: () => stopCount.stopped('match'),
     resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null,
     beforeCommit: (k) => liveScores?.flush(k),
     // Beside the sign-ins, not in the log: which tablet holds each scorer station, for this event only.

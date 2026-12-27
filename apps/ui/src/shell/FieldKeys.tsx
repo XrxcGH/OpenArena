@@ -10,6 +10,7 @@
 
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { OpenArenaState } from '@openarena/domain';
+import { STATE_NOW_EVENT } from '../api.js';
 import { DeskContext } from '../desk.js';
 import { KEY_ROWS, ROBOT_ON_ABORT, actionForKey, blocked, isTypingTarget, keyField, keySettingsStore, keysPausedStore, matchName, planAction, type KeyAction } from '../lib/fieldKeys.js';
 import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
@@ -229,7 +230,9 @@ export function FieldKeys({ state }: { state: OpenArenaState }) {
     const bridge = window.openarena?.desktop?.stopKey;
     if (!bridge) return;
     return bridge.onPressed((p) => {
-      if (p.mode === 'armed') notify(p.says, p.ok ? 'info' : 'err');
+      if (p.mode !== 'armed') return;
+      window.dispatchEvent(new Event(STATE_NOW_EVENT));
+      notify(p.says, p.ok ? 'info' : 'err');
     });
   }, []);
 
