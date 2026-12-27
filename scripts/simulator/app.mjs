@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
-import { removeFolder } from './guard.mjs';
+import { removeFolder, removeOldFolders, usedBy } from './guard.mjs';
 import { USUAL } from './programs.mjs';
 import { coreEnv, newEvent, openSimulation } from './run.mjs';
 
@@ -33,8 +33,10 @@ export function drive({ send, quit }) {
     async start(m) {
       if (!Object.hasOwn(USUAL, m.program)) throw new Error('The simulator does not know that program.');
       start = m;
-      event = newEvent();
+      // The app is the parent. Its core ends with it.
+      event = newEvent(undefined, [usedBy([process.pid, process.ppid])]);
       send({ t: 'made', env: coreEnv({ folder: event.folder, program: m.program, port: await freePort(), surfacesDir: m.surfacesDir, uiDir: m.uiDir }) });
+      removeOldFolders();
     },
     async core({ port }) {
       const usual = USUAL[start.program];

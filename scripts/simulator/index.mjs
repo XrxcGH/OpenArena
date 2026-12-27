@@ -168,7 +168,7 @@ try {
 }
 const missing = sim.view().steps.filter((s) => s.status === 'missing').map((s) => s.title);
 const todo = sim.view().steps.filter((s) => s.status === 'todo').map((s) => s.title);
-if (missing.length) console.log(`Not in this core yet: ${missing.join('; ')}.`);
+if (missing.length) console.log(`Not built yet: ${missing.join('; ')}.`);
 if (todo.length) console.log(`In this core, but the simulator does not play it yet: ${todo.join('; ')}.`);
 if (opt.exit) await end(sim.errors.length > 0 ? 1 : 0);
 console.log('The screens stay open. Ctrl+C ends it.');

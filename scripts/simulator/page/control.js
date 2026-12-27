@@ -1,6 +1,6 @@
 import { act, byId, clock, el, follow, nowLine, timeAt } from './shared.js';
 
-const STATUS = { done: 'DONE', now: 'NOW', later: '', missing: 'NOT IN THIS CORE', todo: 'TO DO IN THE SIMULATOR' };
+const STATUS = { done: 'DONE', now: 'NOW', later: '', missing: 'NOT BUILT YET', todo: 'NOT SHOWN YET' };
 let drawnDay = '';
 let drawnScreens = '';
 let drawnLines = '';

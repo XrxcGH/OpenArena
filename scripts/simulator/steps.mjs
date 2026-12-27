@@ -3,7 +3,7 @@
 // part:  which part of the day (PARTS), so the control page can jump there.
 // title: what the control page shows.
 // needs: a route the core must have, as text or as a pattern. A step whose
-//        route is not in this core is shown as NOT IN THIS CORE and skipped.
+//        route is not in this core is shown as NOT BUILT YET and skipped.
 // run:   async (sim) => {}. Use only the crew's devices (sim.desk, sim.ref,
 //        sim.admin, sim.tablets) and sim.pace.wait. A row with a route but no
 //        run is shown as TO DO once a core has the route.

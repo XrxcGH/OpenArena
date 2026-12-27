@@ -1,7 +1,8 @@
 // The event simulator: its clock, its scores, that it stays away from real
 // events, the doors to the core, and one small event from start to end.
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -10,7 +11,7 @@ import { allPaths, bracketView, defaultStations, entryProblems } from '@openaren
 import { startCore } from '../../apps/core/src/core.ts';
 import { ROUTES } from '../../apps/core/src/routes.ts';
 import { drive } from '../simulator/app.mjs';
-import { MARK, makeFolder, openEventProblem, removeFolder, writeNote } from '../simulator/guard.mjs';
+import { MARK, makeFolder, openEventProblem, removeFolder, removeOldFolders, usedBy, writeNote } from '../simulator/guard.mjs';
 import { INCIDENTS } from '../simulator/incidents.mjs';
 import { Pace } from '../simulator/pace.mjs';
 import { USUAL } from '../simulator/programs.mjs';
@@ -46,6 +47,18 @@ const ask = (port, path, { headers = {}, method = 'GET', body } = {}) =>
     req.on('error', fail);
     req.end(body);
   });
+
+/** A folder that a simulation left behind, with these lines in its note. */
+const left = (lines) => {
+  const dir = makeFolder();
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'event'));
+  writeFileSync(join(dir, 'event', 'log'), 'x');
+  writeNote(dir, lines);
+  return dir;
+};
+/** The id of a process that is gone. */
+const ended = () => spawnSync(process.execPath, ['-e', '']).pid;
 
 describe('the pace', () => {
   it('waits a quarter of the time at 4x, and lets a match run in real time', () => {
@@ -150,13 +163,56 @@ describe('staying away from real events', () => {
     }
   });
 
+  it('deletes what an earlier simulation left, and leaves every folder in doubt', () => {
+    const gone = left(['Admin code of this test event: x', usedBy([ended(), ended()])]);
+    const stays = {
+      'a process still runs': left([usedBy([ended(), process.pid])]),
+      'no process named, as the command leaves it': left([]),
+      'not a number': left([usedBy(['x'])]),
+      'an empty list': left([usedBy([])]),
+      'process 0': left([usedBy([0])]),
+      'another note': left([usedBy([ended()])]),
+      'no note': left([usedBy([ended()])]),
+    };
+    writeFileSync(join(stays['another note'], 'SIMULATION.txt'), `A real event.\n${usedBy([ended()])}\n`);
+    rmSync(join(stays['no note'], 'SIMULATION.txt'));
+    const otherName = folder();
+    writeNote(otherName, [usedBy([ended()])]);
+    stays['another name'] = otherName;
+    removeOldFolders();
+    expect(existsSync(gone)).toBe(false);
+    expect(readdirSync(tmpdir()).filter((n) => n.startsWith(basename(gone)))).toEqual([]);
+    for (const [why, dir] of Object.entries(stays)) expect(existsSync(join(dir, why === 'another name' ? 'SIMULATION.txt' : 'event')), why).toBe(true);
+  });
+
+  // Windows only: elsewhere an open file does not hold its folder.
+  it.runIf(process.platform === 'win32')('leaves a folder whole while a file in it is open, and does not fail', () => {
+    const dir = left([usedBy([ended()])]);
+    const fd = openSync(join(dir, 'event', 'log'), 'r');
+    removeOldFolders();
+    closeSync(fd);
+    expect(readFileSync(join(dir, 'event', 'log'), 'utf8')).toBe('x');
+    removeOldFolders();
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('says on the control page in plain words that a part is not built yet', () => {
+    const page = readFileSync(new URL('../simulator/page/control.js', import.meta.url), 'utf8');
+    expect(page).toContain("missing: 'NOT BUILT YET'");
+    expect(page).not.toMatch(/IN THIS CORE|IN THE SIMULATOR'/);
+  });
+
   it('refuses while another event is open here, and not for a simulation, an empty OpenArena, or another program', async () => {
     let event = { name: 'A real event' };
-    const openarena = await listen(createServer((req, res) => res.end(JSON.stringify(req.url === '/api/health' ? { ok: true, stream: 's' } : { event }))));
+    let simulation;
+    const openarena = await listen(createServer((req, res) => res.end(JSON.stringify(req.url === '/api/health' ? { ok: true, stream: 's' } : { event, simulation }))));
     const other = await listen(createServer((_req, res) => res.end('hello')));
     expect(await openEventProblem([openarena])).toMatch(/A real event/);
-    event = { name: `${MARK} FRC test event` };
+    event = { name: `${MARK} day of a real event` };
+    expect(await openEventProblem([openarena])).toMatch(/An event is open/);
+    simulation = true;
     expect(await openEventProblem([openarena])).toBeNull();
+    simulation = undefined;
     event = null;
     expect(await openEventProblem([openarena, other])).toBeNull();
   });
@@ -188,15 +244,18 @@ describe('inside the desktop app', () => {
     await app({ t: 'start', program: 'nothing' });
     expect(said.pop()).toMatchObject({ t: 'fatal' });
     const [program] = Object.keys(USUAL);
+    const old = left([usedBy([ended()])]);
     await app({ t: 'start', program, speed: 0, surfacesDir: 's', uiDir: 'u' });
     const { env } = said.pop();
     const dir = dirname(env.OPENARENA_DATA_DIR);
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
-    expect(env).toMatchObject({ OPENARENA_LAN: '0', OPENARENA_SETTINGS_DIR: join(dir, 'machine'), OPENARENA_PROGRAM: program });
+    expect(env).toMatchObject({ OPENARENA_SIMULATION: '1', OPENARENA_LAN: '0', OPENARENA_SETTINGS_DIR: join(dir, 'machine'), OPENARENA_PROGRAM: program });
     // Pinned to its own folder, so the simulated desk can open no other event.
     expect(env).not.toHaveProperty('OPENARENA_EVENTS_DIR');
     expect(Number(env.OPENARENA_PORT)).toBeGreaterThan(1023);
     expect(readdirSync(dir)).toEqual(['SIMULATION.txt']);
+    expect(readFileSync(join(dir, 'SIMULATION.txt'), 'utf8')).toContain(usedBy([process.pid, process.ppid]));
+    expect(existsSync(old)).toBe(false);
     await app({ t: 'stop' });
     expect(existsSync(dir)).toBe(true);
     await app({ t: 'remove' });
