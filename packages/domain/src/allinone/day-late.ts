@@ -235,11 +235,12 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
   // A day whose matches ran on past its own end carries the rest with it.
   const from = Math.max(played.get(qDay) ?? Math.max(c.first[qDay]!, dayAt(c, now) >= qDay ? now : -Infinity), behind.get(qDay) ?? -Infinity);
   const evenings: TimedBlock[] = [];
-  const inOrder = [...starts].sort((a, b) => a - b);
+  const inOrder = [...starts.map((t) => ({ from: t, to: t + c.busyMs, match: true })), ...placed.flat().map((b) => ({ ...b, match: false }))].sort((a, b) => a.from - b.from);
   for (let day = 0; day < qDay; day += 1) {
     let off = played.get(day) ?? c.first[day]!;
-    // The end of a day waits for the matches that run on past midnight, and what comes after them waits for it.
-    if (played.has(day)) for (const t of inOrder) if (t + c.busyMs > off && t - off < 60 * MIN) off = t + c.busyMs;
+    // The end of a day waits for the matches that run on past midnight, also behind a block, and what comes after them waits for it.
+    let until = off;
+    if (played.has(day)) for (const o of inOrder) if (o.to > until && o.from - until < 60 * MIN) [until, off] = [o.to, o.match ? o.to : off];
     evenings.push(...endBlocks(c, day, off, placed.flat()));
   }
   const after = runAfter(c, from, hasMatches, placed.map((list, day) => (day === qDay ? [...evenings.map((b) => ({ from: b.start, to: b.end })), ...list] : list)), gone, live, qDay);
