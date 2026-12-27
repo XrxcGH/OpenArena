@@ -283,7 +283,7 @@ export function startReferee(app, o) {
     const { lastTap } = ui;
     return [
       top([next(), ...(boxes.length ? [tabs([['auto', 'AUTO'], ['teleop', 'TELEOP']], auto ? 'auto' : 'teleop', (id) => { ui.tab = id; page.draw(); })] : [])], st),
-      band(st, notSent() ? `${notSent()} NOT SENT` : 'ALL SENT'),
+      band(st, notSent() ? `${notSent()} NOT SENT` : 'FOULS KEPT HERE'),
       plate({ y: st ? 105 : 122, w: 230, h: 92, size: 50, clock, st, bar: o.season() }),
       strip(h('b', { class: 'num' }, boxes.length ? `${auto ? 'AUTO' : 'TELEOP'} CLIMB` : 'FOULS'), auto && boxes.length && max !== undefined ? h('b', { class: 'num' }, `${n} OF ${max}`, late ? live(() => `, CLOSES IN ${until()}`) : '') : null),
       ...boxes.map((s) => climbRow(s, auto)),
