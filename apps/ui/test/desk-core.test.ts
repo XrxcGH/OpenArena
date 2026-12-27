@@ -124,6 +124,9 @@ describe.skipIf(!browser)('the desk on a real core', () => {
     };
     await press('Stop All');
     await wait(9500);
+    // The desk asks every 3 seconds whether saving works.
+    for (const end = performance.now() + 4000; performance.now() < end && !(await page.run<string>('document.body.innerText')).includes('Saving works'); ) await wait(100);
+    await wait(200);
     core.log.hold = hold;
     expect(hung).toBeGreaterThan(0);
     const said = await page.run<Array<[number, boolean, boolean, boolean, boolean]>>('window.said');
