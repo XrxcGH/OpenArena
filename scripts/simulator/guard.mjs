@@ -96,7 +96,7 @@ function noteOf(dir) {
 const USED_BY = 'Used by processes: ';
 export const usedBy = (pids) => `${USED_BY}${pids.join(', ')}`;
 
-/** False only when the system says that there is no such process. */
+/** False only when the system says that there is no such process. What is no process id counts as one that runs. */
 function mayRun(pid) {
   try {
     process.kill(pid, 0);
@@ -121,7 +121,7 @@ export function removeOldFolders() {
     const dir = join(tmpdir(), name);
     try {
       const pids = (noteOf(dir)?.split('\n').find((l) => l.startsWith(USED_BY)) ?? '').slice(USED_BY.length).split(', ').map(Number);
-      if (!pids.every((pid) => Number.isInteger(pid) && pid > 0 && !mayRun(pid))) continue;
+      if (!pids.every((pid) => !mayRun(pid))) continue;
       // Windows renames no folder with a file open in it, and only one of two starts gets it.
       const mine = `${dir}-old`;
       renameSync(dir, mine);

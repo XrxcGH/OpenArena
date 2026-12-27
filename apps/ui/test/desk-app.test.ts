@@ -193,7 +193,8 @@ describe.skipIf(!browser)('the desk window', () => {
       await until("document.querySelector('[role=dialog]')");
       await wait(400);
       expect(await seen(), `dialog at ${size.width}`).toEqual(good);
-      expect(await page.run(`[...document.querySelectorAll('[role=dialog]')].every((d) => d.getBoundingClientRect().top >= document.querySelector('.sim-band').getBoundingClientRect().bottom)`)).toBe(true);
+      // What dims the page starts right below the title bar, so its menus stay in reach.
+      expect(await page.run(`document.querySelector('.modal-backdrop').getBoundingClientRect().top - document.querySelector('.titlebar').getBoundingClientRect().bottom`)).toBe(0);
       await shot(`simulation-${size.width}`);
       await page.run(`[...document.querySelectorAll('[role=dialog] button')].find((b) => /^(cancel|go back|close)/i.test(b.textContent.trim())).click()`);
       await until("!document.querySelector('[role=dialog]')");
