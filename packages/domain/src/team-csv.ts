@@ -1,5 +1,5 @@
 import { guardFormula, readCsv, unguardFormula } from './allinone/csv.js';
-import { TEAM_CSV_COLUMNS, emptyTeam, type Team } from './team.js';
+import { TEAM_COLUMN_LABELS, TEAM_CSV_COLUMNS, emptyTeam, type Team } from './team.js';
 
 export interface TeamImport {
   teams: Team[];
@@ -8,9 +8,11 @@ export interface TeamImport {
   columns: Array<keyof Team>;
 }
 
-const COLUMN_BY_NAME = new Map(TEAM_CSV_COLUMNS.map((c) => [c.toLowerCase(), c]));
 /** "Display Name", "displayname" and "displayName" are the same column. */
-const columnOf = (name: string): keyof Team | undefined => COLUMN_BY_NAME.get(name.toLowerCase().replace(/[\s_-]/g, ''));
+const plain = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** Each column by its own name and by the name people read. */
+const COLUMN_BY_NAME = new Map(TEAM_CSV_COLUMNS.flatMap((c) => [[plain(c), c], [plain(TEAM_COLUMN_LABELS[c as keyof typeof TEAM_COLUMN_LABELS]), c]] as const));
+const columnOf = (name: string): keyof Team | undefined => COLUMN_BY_NAME.get(plain(name));
 
 /** A comma, or the semicolon or tab a spreadsheet writes in other countries: the one the first line has most of. */
 function separatorOf(csv: string): string {
@@ -32,12 +34,12 @@ export function parseTeamsCsv(csv: string, programId: string, numberPattern: str
   const [first, ...rest] = rows.map((r) => ({ line: r.line, cells: r.cells.map((c) => c.trim().replace(/\s*[\r\n]+\s*/g, ' ')) })).filter((r) => r.cells.some((c) => c !== ''));
   if (!first) return none('The file is empty.');
   const header = first.cells.map(columnOf);
-  if (header.every((h) => h === undefined)) return none(`The first line must name the columns, for example "number,displayName". It is ${first.cells.map((c) => `"${c}"`).join(', ')}. The columns are: ${TEAM_CSV_COLUMNS.join(', ')}.`);
+  if (header.every((h) => h === undefined)) return none(`The first line must name the columns, for example "Number,Team name". It is ${first.cells.map((c) => `"${c}"`).join(', ')}. The columns are: ${Object.values(TEAM_COLUMN_LABELS).join(', ')}.`);
   const unknown = first.cells.filter((c, i) => c !== '' && !header[i]);
-  if (unknown.length > 0) return none(`OpenArena does not know the column${unknown.length > 1 ? 's' : ''} ${unknown.map((u) => `"${u}"`).join(', ')}. Use only: ${TEAM_CSV_COLUMNS.join(', ')}.`);
-  if (!header.includes('number')) return none('The first line must name the columns, and one must be "number".');
-  const twice = header.find((h, i) => h && header.indexOf(h) !== i);
-  if (twice) return none(`The column "${twice}" is there twice. Leave one out.`);
+  if (unknown.length > 0) return none(`OpenArena does not know the column${unknown.length > 1 ? 's' : ''} ${unknown.map((u) => `"${u}"`).join(', ')}. Use only: ${Object.values(TEAM_COLUMN_LABELS).join(', ')}.`);
+  if (!header.includes('number')) return none('The first line must name the columns, and one must be Number.');
+  const twice = first.cells.filter((_c, i) => header[i] && header.indexOf(header[i]) !== header.lastIndexOf(header[i]));
+  if (twice.length > 0) return none(`The first line names the same column twice: ${twice.map((h) => `"${h}"`).join(', ')}. Leave one out.`);
   const noName = header.findIndex((h, i) => !h && rest.some((r) => r.cells[i]));
   if (noName >= 0) return none(`Column ${noName + 1} has values and no name. Name it, or leave it out.`);
   if (rest.length === 0) return none('The file names the columns and has no teams, so nothing was imported.');

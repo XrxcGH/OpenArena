@@ -5,7 +5,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { blankEvent, initialState, type DeskInfo, type MatchResult, type OpenArenaState, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { PAGES } from '../src/pages/index.js';
-import { ConfirmCorrection, RankingsTable, askToConfirm, correctionBody, dqAfter, dqLines, dqNote } from '../src/pages/Results.js';
+import { ConfirmCorrection, CorrectionValues, RankingsTable, askToConfirm, correctionBody, dqAfter, dqLines, dqNote } from '../src/pages/Results.js';
 
 const pack = JSON.parse(readFileSync(new URL('../../../packages/schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8')) as SeasonPack;
 
@@ -142,7 +142,7 @@ describe('results read in words', () => {
     expect(html).not.toContain('avgGears');
     expect(html).not.toContain('Random draw');
     expect(html).toContain('3.00');
-    expect(html).toContain('seeded random draw');
+    expect(html).toContain('random draw');
   });
 
   it('offers to correct anyway only when the core asks for a confirmation', () => {
@@ -163,11 +163,34 @@ describe('results read in words', () => {
     s.scoring.results.qm1!.sides[0]!.disqualified = ['99901'];
     const html = render('results', s);
     expect(html).toContain('Team 99901 (Red)');
-    expect(html).toContain('\u2715 Disqualified');
+    expect(html).toContain('<span>Disqualified</span>');
     expect(html).toContain('aria-label="Take back the disqualification of 99901"');
     expect(html).toContain('Team 99902 (Blue)');
     expect(html).toContain('Not disqualified');
     expect(html).toContain('aria-label="Disqualify 99902"');
+  });
+
+  it('puts Red and Blue in columns of their own, with every value of the match once', () => {
+    const at = (label: string, side: string | null, team: string | null = null) => ({ label, kind: 'count', min: 0, max: null, choices: null, side, team });
+    const paths = {
+      's.red.high': at('Red: High goal', 'red'),
+      's.blue.high': at('Blue: High goal', 'blue'),
+      'r.red.red1.leave': at('Red team 99901: Leave', 'red', '99901'),
+      'r.red.red2.leave': at('Red team 99903: Leave', 'red', '99903'),
+      'r.blue.blue1.leave': at('Blue team 99902: Leave', 'blue', '99902'),
+      'f.center.0': at('Center goal', null),
+    };
+    const html = renderToString(<CorrectionValues sides={['red', 'blue']} paths={paths} valueOf={(p) => (p === 's.blue.high' ? '7' : undefined)} onEdit={() => {}} />);
+    const rows = html.split('<tr>').slice(2).map((r) => ({ name: /<td>([^<]*)/.exec(r)![1], fields: [...r.matchAll(/aria-label="([^"]*)"[^>]*value="([^"]*)"/g)].map((m) => `${m[1]}=${m[2]}`) }));
+    expect(rows).toEqual([
+      { name: 'High goal', fields: ['Red: High goal=0', 'Blue: High goal=7'] },
+      { name: 'Leave, robot 1', fields: ['Red team 99901: Leave=0', 'Blue team 99902: Leave=0'] },
+      { name: 'Leave, robot 2', fields: ['Red team 99903: Leave=0'] },
+      { name: 'Center goal', fields: ['Center goal=0'] },
+    ]);
+    // A core that names no sides still shows every value, in one list.
+    const old = renderToString(<CorrectionValues sides={['red', 'blue']} paths={{ 's.red.high': { ...paths['s.red.high'], side: undefined } }} valueOf={() => '3'} onEdit={() => {}} />);
+    expect(old).toContain('aria-label="Red: High goal"');
   });
 
   it('sends the disqualified teams of a correction only when they change', () => {

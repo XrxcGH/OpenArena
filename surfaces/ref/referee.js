@@ -47,7 +47,7 @@ import {
   whatLine,
   zeroLine,
 } from './review-words.js';
-import { touchGuard } from '../shared/guard.js';
+import { TWICE_MS, repeats, shut, touchGuard } from '../shared/guard.js';
 import { PANEL_SAYS, SAYS, fill } from '../shared/says.js';
 
 restartOnError();
@@ -79,6 +79,8 @@ let editing = false;
 let marking = {};
 /** @type {string | null} The match the page last drew. */
 let drawn = null;
+/** Where the page's buttons stand, as last drawn. */
+let rows = '';
 /** @type {HTMLElement | null} The band over the last review while the desk does not answer. */
 let lostBand = null;
 /** @type {{ step: 'pick' } | { step: 'confirm', team: string } | null} The disqualify guard: pick a team, then ask again. */
@@ -112,7 +114,7 @@ const sideWord = (id) => sideLabel(id, season.profile?.sides ?? []);
 /** A time of day with seconds, such as 10:41:07. @param {string} iso */
 const timeOf = (iso) => {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : timeText(d.getTime(), true);
+  return Number.isNaN(d.getTime()) ? '' : timeText(d.getTime());
 };
 
 /** Where a review stands, for the line that says what was done. @param {any} r */
@@ -146,6 +148,7 @@ async function refresh() {
       if (!lostBand?.isConnected) {
         lostBand = band({ tone: 'warn', icon: 'bang', ...SAYS.reconnecting });
         app.prepend(lostBand);
+        moved();
       }
       return;
     }
@@ -301,8 +304,8 @@ function control(path, info, value, onSet) {
     return seg;
   }
   const n = typeof value === 'number' ? value : 0;
-  const minus = h('button', { type: 'button', 'aria-label': `One less: ${info.label}` }, ['\u2212']);
-  const plus = h('button', { type: 'button', 'aria-label': `One more: ${info.label}` }, ['+']);
+  const minus = repeats(h('button', { type: 'button', 'aria-label': `One less: ${info.label}` }, ['\u2212']), `${path} -1`);
+  const plus = repeats(h('button', { type: 'button', 'aria-label': `One more: ${info.label}` }, ['+']), `${path} +1`);
   minus.disabled = n <= (info.min ?? 0);
   plus.disabled = info.max !== null && info.max !== undefined && n >= info.max;
   minus.addEventListener('click', () => onSet(n - 1, -1));
@@ -319,6 +322,15 @@ function render() {
     return;
   }
   if (!redraw(document, app, draw)) lastShape = '';
+  else moved();
+}
+
+/** A row that went away moves the next one up, and a line on top moves everything down: no tap counts just then. */
+function moved() {
+  const top = app.getBoundingClientRect?.().top ?? 0;
+  const now = [...(app.querySelectorAll?.('button') ?? [])].map((b) => (b.closest('.fs-confirm') ? 'sheet' : Math.round(b.getBoundingClientRect().top - top))).join();
+  if (rows && now !== rows) shut(TWICE_MS);
+  rows = now;
 }
 
 /** A card with its head, and a sum at the head's right. @param {string} title @param {string | null} sum @param {...Node} body */
@@ -384,7 +396,7 @@ function draw() {
   const candidates = /** @type {Array<{ matchKey: string, state: string, title?: string, unfinished?: boolean }>} */ (r.candidates ?? []);
   const v = r.view;
   if (candidates.length > 1 || (!v && candidates.length > 0) || chosen) {
-    const pick = h('select', { 'aria-label': 'Match' }, [h('option', { value: '' }, ['Match waiting for review'])]);
+    const pick = h('select', { 'aria-label': 'Match' }, [h('option', { value: '' }, ['Choose a match'])]);
     for (const c of candidates) {
       const rec = tabletState()?.matches?.byKey?.[c.matchKey];
       pick.append(h('option', { value: c.matchKey }, [pickerLabel(c, rec ? matchTitle(rec.match) : null)]));
@@ -431,7 +443,11 @@ function draw() {
     setChips(null, null);
     current = null;
     actions.classList.add('fs-hidden');
-    app.append(h('div', { class: 'empty', role: 'status' }, [h('p', { class: 'empty-title' }, ['No match is waiting for review.']), h('p', { class: 'empty-sub' }, [r.reviewWaiting ?? ''])]));
+    const stopped = candidates.filter((c) => c.state === 'aborted').map((c) => c.title ?? c.matchKey);
+    app.append(h('div', { class: 'empty', role: 'status' }, [
+      h('p', { class: 'empty-title' }, [stopped.length > 0 ? `${stopped.join(' and ')} ${stopped.length === 1 ? 'was' : 'were'} stopped.` : 'No match is waiting for review.']),
+      h('p', { class: 'empty-sub' }, [stopped.length > 0 ? 'Tell the desk: replay it, score what was played, or unload it.' : r.reviewWaiting ?? '']),
+    ]));
     return;
   }
   const state = v.record.state;
@@ -441,6 +457,8 @@ function draw() {
   // The core's marks, with the ones on their way.
   const dq = new Set(v.dqMarks ?? []);
   for (const [team, on] of Object.entries(marking)) on ? dq.add(team) : dq.delete(team);
+  // Another screen marked the team this one was asking about.
+  if (dqStep?.step === 'confirm' && dq.has(dqStep.team)) dqStep = null;
   /** @type {Array<{ team: string, counts: string }>} */
   const noShows = v.noShows ?? [];
   // A commit that stopped partway: it can only be committed again, with its disqualified teams while no score is saved.
@@ -489,11 +507,15 @@ function draw() {
           lost: (r.stations ?? []).filter((/** @type {any} */ s) => v.lost[s.stationId] !== undefined && !sentFinal.has(s.stationId)).map((/** @type {any} */ s) => ({ station: stationName(s.stationId), part: (v.entered ?? []).some((/** @type {any} */ x) => x.stationId === s.stationId && x.entered > (x.refereeChanged ?? 0)) })),
           practice: Boolean(v.practice),
           unfinished: again,
+          foulsOpen: open && !v.foulsChecked,
+          notEntered: open ? (v.entered ?? []).reduce((/** @type {number} */ n, /** @type {any} */ x) => n + x.untouched.length, 0) : 0,
         }),
       ),
     );
   }
 
+  /** @type {Node[]} What goes under the values the head referee acts on. */
+  const below = [];
   // Differences: settle each with one tap on the value that counts.
   if (v.differences.length > 0) {
     const rows = [];
@@ -529,7 +551,10 @@ function draw() {
       const w = pathWords(d.path, { fields, periods, labels, fallback: d.label, team: info.team });
       rows.push(h('div', { class: 'rcpt' }, [icon('check'), ' ', settledLine(w, valueWord(v.flat[d.path], info.kind, labels), '')]));
     }
-    app.append(card('Differences', `${unsettled.length} to settle`, h('div', { class: 'card-body' }, rows)));
+    const differ = card('Differences', `${unsettled.length} to settle`, h('div', { class: 'card-body' }, rows));
+    // While the match runs nobody can settle them, and they come and go: under the fouls, which stand still.
+    if (running) below.push(differ);
+    else app.append(differ);
   }
 
   // Every value the head referee set, fouls aside, with a way back to the scorer's. The commit sheet lists them too.
@@ -565,8 +590,6 @@ function draw() {
   if (open && refereeCount > 0) app.append(card('Set by the head referee', String(refereeCount), h('div', { class: 'card-body' }, [h('p', { class: 'ask' }, [refereeSays]), ...refereeRows()])));
 
   // Breakdown by part, then the total. It goes under what the head referee acts on.
-  /** @type {Node[]} */
-  const below = [];
   const bd = refBreakdown(v.parts ?? {}, totals, season.pack);
   if (bd) {
     below.push(
@@ -605,7 +628,7 @@ function draw() {
     if (open) {
       const done = v.foulsChecked;
       const words = PANEL_SAYS[done ? 'review.foulsDone' : 'review.foulsAsk'];
-      const b = h('button', { type: 'button', ...(done ? {} : { class: 'primary' }) }, [done ? 'Undo' : 'Fouls checked']);
+      const b = h('button', { type: 'button', ...(done ? {} : { class: 'primary' }) }, [done ? 'Undo' : 'Mark fouls as checked']);
       if (done) b.setAttribute('aria-label', 'Undo Fouls checked');
       b.disabled = confirming !== null || Object.keys(inflight).length + Object.keys(marking).length > 0;
       b.addEventListener('click', () => void record('/api/review/fouls-checked', { matchKey: r.matchKey, checked: !done }));
@@ -705,7 +728,7 @@ function draw() {
         const value = path in pending ? pending[path] : v.flat[path];
         const w = pathWords(path, { fields, periods, labels, fallback: info.label, team: info.team });
         const said = v.adjusted.includes(path) || path in pending ? Object.entries(sawValues([path], v.entries)[path] ?? {}).map(([id, x]) => `${stationName(id)} ${valueWord(x, info.kind, labels)}`) : [];
-        const notes = [v.adjusted.includes(path) ? 'Set by the head referee' : '', ...said, path in pending ? 'Not saved' : ''].filter(Boolean).join(' \u00b7 ');
+        const notes = [...said, path in pending ? 'Not saved' : ''].filter(Boolean).join(' \u00b7 ');
         body.push(h('div', { class: 'frow' }, [h('span', { class: 'fl' }, [whatLine(w), ...(notes ? [h('small', {}, [notes])] : [])]), control(path, info, value, (nv) => stage(path, nv, v.entries))]));
       }
       const reasonInput = h('input', { type: 'text', placeholder: 'Reason, kept in the log', 'aria-label': 'Reason for the change' });
@@ -748,12 +771,15 @@ function draw() {
         render();
       });
       dqBody.push(h('div', { class: 'inline' }, [b, h('span', { class: 'tb-hint' }, [DQ_WORDS.hint])]));
-    } else if (dqStep.step === 'pick') {
+    } else {
+      const asked = dqStep.step === 'confirm' ? dqStep.team : null;
+      // The teams keep their place, and the question comes as a sheet at the foot: no answer lies where a team was tapped.
       const teams = v.record.match.sides.flatMap((/** @type {any} */ s) =>
         s.teams
           .filter((/** @type {string} */ t) => !dq.has(t))
           .map((/** @type {string} */ t) => {
-            const b = h('button', { type: 'button', class: 'fs-dq' }, [t]);
+            const name = pub?.teams?.[t];
+            const b = h('button', { type: 'button', class: 'fs-dq', 'data-side': s.id, 'aria-pressed': String(t === asked) }, [t, ...(name ? [h('small', {}, [name])] : [])]);
             b.addEventListener('click', () => {
               dqStep = { step: 'confirm', team: t };
               render();
@@ -767,19 +793,6 @@ function draw() {
         render();
       });
       dqBody.push(h('p', { class: 'ask' }, [DQ_WORDS.pick]), h('div', { class: 'inline' }, [...teams, back]));
-    } else {
-      const team = dqStep.team;
-      const back = h('button', { type: 'button' }, [DQ_WORDS.back]);
-      back.addEventListener('click', () => {
-        dqStep = null;
-        render();
-      });
-      const yes = h('button', { type: 'button', class: 'fs-dq', 'aria-pressed': 'true' }, [DQ_WORDS.yes(team)]);
-      yes.addEventListener('click', () => {
-        dqStep = null;
-        void mark(r.matchKey, team, true);
-      });
-      dqBody.push(h('p', { class: 'ask' }, [h('b', {}, [DQ_WORDS.ask(team)]), ' ', DQ_WORDS.sure]), h('div', { class: 'inline' }, [back, yes]));
     }
     for (const t of dq) {
       const undo = h('button', { type: 'button' }, [DQ_WORDS.undo]);
@@ -829,7 +842,8 @@ function draw() {
     blockers: v.blockers.length,
     pending: Object.keys(pending).length + Object.keys(inflight).length + Object.keys(marking).length,
   });
-  actions.classList.toggle('fs-hidden', !(open || again) || confirming !== null || returning !== null);
+  const dqTeam = (open || again) && dqStep?.step === 'confirm' ? dqStep.team : null;
+  actions.classList.toggle('fs-hidden', !(open || again) || confirming !== null || returning !== null || dqTeam !== null);
   hint.textContent = '';
   backBtn.disabled = !open;
   commitBtn.textContent = action.label;
@@ -842,6 +856,34 @@ function draw() {
     const losing = v.dqLoses ? v.record.match.sides.filter((/** @type {any} */ s) => v.dqLoses.sides.includes(s.id) || s.teams.some((/** @type {string} */ t) => out.includes(t))).map((/** @type {any} */ s) => s.id) : [];
     app.append(...commitSheet(r.matchKey, matchTitle(v.record.match), totals, out, losing, noShows, v.tiebreak ?? null, committed || refereeCount === 0 ? [] : [h('p', {}, [refereeSays]), h('div', { class: 'set-list' }, refereeRows())]));
   } else if (returning) app.append(...returnSheet(r.matchKey, matchTitle(v.record.match)));
+  else if (dqTeam) app.append(...dqSheet(r.matchKey, dqTeam));
+}
+
+/** Asks again before a team is disqualified, as a sheet like the commit one. @param {string} matchKey @param {string} team */
+function dqSheet(matchKey, team) {
+  const yes = h('button', { type: 'button', class: 'primary big' }, [DQ_WORDS.yes(team)]);
+  yes.addEventListener('click', () => {
+    dqStep = null;
+    void mark(matchKey, team, true);
+  });
+  const cancel = () => {
+    dqStep = { step: 'pick' };
+    render();
+  };
+  const back = h('button', { type: 'button', class: 'big' }, [DQ_WORDS.back]);
+  back.addEventListener('click', cancel);
+  const scrim = h('div', { class: 'scrim', 'aria-hidden': 'true' });
+  scrim.addEventListener('click', cancel);
+  const name = tabletState()?.teams?.[team];
+  return [
+    scrim,
+    h('div', { class: 'fs-confirm', role: 'group', 'aria-labelledby': 'dq-title' }, [
+      h('h2', { id: 'dq-title' }, [DQ_WORDS.ask(team)]),
+      ...(name ? [h('p', { class: 'sum' }, [name])] : []),
+      h('p', {}, [DQ_WORDS.sure]),
+      h('div', { class: 'fs-confirm-actions' }, [yes, back]),
+    ]),
+  ];
 }
 
 // The first tap opens the send-back sheet, which asks what the scorers should check.
@@ -948,7 +990,8 @@ function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak,
       ...refereeSet,
       ...words.noShows.map((x) => h('p', { class: 'dq-on' }, [x])),
       h('p', { class: dqList.length ? 'dq-on' : 'fs-muted' }, [words.dq, ' ', words.note]),
-      h('div', { class: 'fs-confirm-actions' }, [back, yes]),
+      // The answer is not where Commit score was.
+      h('div', { class: 'fs-confirm-actions' }, [yes, back]),
     ]),
   ];
 }

@@ -20,7 +20,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   referee: 'Referee',
   official: 'Official',
   fieldLead: 'Field lead',
-  judgeAdvisor: 'Judge Advisor',
+  judgeAdvisor: 'Judge advisor',
   admin: 'Admin',
 };
 

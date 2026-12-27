@@ -3,6 +3,7 @@ import { MATCH_STATE_LABELS, MATCH_STATE_TONE, isPracticeMatch, matchShort, side
 import { useDesk } from '../desk.js';
 import { eventTimeToIso, timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { Settle } from '../shell/Settle.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { useAction, useNow } from './allinone/client.js';
@@ -78,7 +79,7 @@ export function SchedulePage({ state }: PageProps) {
 
   return (
     <>
-      <PageHeader title="Schedule" sub="Make a qualification schedule, read its quality lines, and publish it." />
+      <PageHeader title="Schedule" sub="Make the qualification schedule, check it, and publish it." />
       {published ? (
         <Callout>The qualification schedule is published, so it cannot be generated again. For a no-show, a withdrawal, or a late team, use Change the schedule below.</Callout>
       ) : noTeams ? (
@@ -116,7 +117,7 @@ export function SchedulePage({ state }: PageProps) {
                   </span>
                 ) : null}
               </Labeled>
-              <Labeled label="Seed">
+              <Labeled label="Shuffle number (optional)">
                 <input className="input" value={form.seed} onChange={set('seed')} />
               </Labeled>
               <Labeled label="Lunch from">
@@ -136,7 +137,7 @@ export function SchedulePage({ state }: PageProps) {
                 {generate.busy ? 'Generating' : 'Generate a draft'}
               </button>
             </div>
-            <ReplyLine reply={generate.reply} done="Draft generated. Read the quality lines below, then publish." />
+            <ReplyLine reply={generate.reply} done="Draft generated. Check it below, then publish." />
           </details>
         </Section>
       )}
@@ -162,16 +163,18 @@ export function SchedulePage({ state }: PageProps) {
             </label>
           ) : null}
           <PastStarts says={past} accepted={pastOk} onAccept={(yes) => setPastId(yes ? draft.draftId : null)} />
-          <div className="actions end">
-            <button
-              type="button"
-              className="btn primary"
-              disabled={publish.busy || draftComing || !pastOk || (toAccept > 0 && !accept)}
-              onClick={() => void publish.run('/api/schedule/publish', { draftId: draft.draftId, acceptFailedChecks: accept })}
-            >
-              {draftComing ? 'Waiting for the new draft' : 'Publish this schedule'}
-            </button>
-          </div>
+          <Settle on={draft.draftId}>
+            <div className="actions end">
+              <button
+                type="button"
+                className="btn primary"
+                disabled={publish.busy || draftComing || !pastOk || (toAccept > 0 && !accept)}
+                onClick={() => void publish.run('/api/schedule/publish', { draftId: draft.draftId, acceptFailedChecks: accept })}
+              >
+                {draftComing ? 'Waiting for the new draft' : 'Publish this schedule'}
+              </button>
+            </div>
+          </Settle>
           <ReplyLine reply={publish.reply} done="Schedule published." />
           <MatchTable state={state} matches={draft.matches} />
         </Section>
@@ -212,7 +215,7 @@ function MatchTable({ state, matches, withState = false }: { state: OpenArenaSta
               <th>Match</th>
               {showField ? <th>Field</th> : null}
               <th>Time</th>
-              <th>Sides</th>
+              <th>Alliances</th>
               {withState ? <th>State</th> : null}
             </tr>
           </thead>

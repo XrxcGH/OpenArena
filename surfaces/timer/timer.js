@@ -118,6 +118,8 @@ function render(ctx) {
   el.dataset.state = view.state;
   const { station, plate } = view;
   const before = view.state === 'waiting' || view.state === 'pre';
+  // During a match the call for a tap is a thin line, so the clock keeps its size.
+  soundPrompt.toggleAttribute('data-thin', !before);
   // Before a match a station screen is its team's number and nothing else.
   const alone = station !== null && before && station.team !== '';
   el.dataset.view = alone ? 'team' : station ? 'station' : 'field';
@@ -145,6 +147,7 @@ function render(ctx) {
   const per = byId('per');
   clock.classList.toggle('fs-hidden', alone);
   per.classList.toggle('fs-hidden', alone);
+  clock.toggleAttribute('data-one', plate.clock.startsWith('1'));
   if (!same(clock, [plate.clock, plate.dead])) clock.replaceChildren(plate.dead ? h('span', { class: 'none', 'aria-label': 'No time' }, h('i', {}, '-'), h('b', {}, ':'), h('i', {}, '-'), h('i', {}, '-')) : plate.clock);
   if (!same(per, [plate.icon, plate.per, plate.sec])) per.replaceChildren(...(plate.per ? [icon(plate.icon), h('span', {}, plate.per), ...(plate.sec ? [h('b', {}, plate.sec)] : [])] : []));
   const goal = byId('goal');
@@ -162,6 +165,7 @@ const TEAM_TIGHT = 0.045;
 /** The station's own goal, in a band under the clock. @param {HTMLElement} el @param {import('./timer-view.js').GoalBar} g */
 function renderGoal(el, g) {
   el.toggleAttribute('data-off', !g.on);
+  el.toggleAttribute('data-unknown', !g.known);
   el.toggleAttribute('data-warn', g.warn);
   el.replaceChildren(h('span', {}, g.on ? icon('aim') : null, icon('goal'), g.word), ...(g.sec ? [h('span', { class: 'nxt', 'data-only': !g.next }, g.next, h('b', {}, g.sec))] : []));
 }

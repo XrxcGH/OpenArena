@@ -147,7 +147,7 @@ describe('FRC: no robot control', () => {
 
   it('the event bar on an FTC event is unchanged: the badge and Stop All', () => {
     const t = text(eventBar(stubDesk('ftc', { experimental: true }), stubState()));
-    expect(t).toContain('! Robot control switch: experimental');
+    expect(t).toContain('Robot control switch: experimental');
     expect(t).toContain('Stop All');
     expect(t).not.toContain('Stop match');
     // The Events home (no event open) keeps Stop All too.

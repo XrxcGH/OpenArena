@@ -119,16 +119,19 @@ describe.skipIf(!browser)('the Matches page', () => {
     await clock(/^\D*3:[2-4]/);
   });
 
+  /** A question takes no answer right after it comes up (Settle.tsx). */
+  const SETTLE = 650;
   const LAPTOP = { width: 1366, height: 768 };
   const open = async (data: unknown, ready: string, name: string) => {
     await page.openHtml(html(data), LAPTOP);
     await page.run(`new Promise((done, fail) => { const from = Date.now(); const look = () => (document.body.innerText.toUpperCase().includes(${JSON.stringify(ready.toUpperCase())}) ? done() : Date.now() - from > 5000 ? fail(new Error('The page never said ' + ${JSON.stringify(ready)} + ': ' + document.body.innerText)) : setTimeout(look, 20)); look(); })`);
+    await page.run(`new Promise((done) => setTimeout(done, ${SETTLE}))`);
     if (process.env.LAYOUT_SHOTS) {
       mkdirSync(process.env.LAYOUT_SHOTS, { recursive: true });
       writeFileSync(join(process.env.LAYOUT_SHOTS, `crew-${name}.png`), await page.screenshot());
     }
   };
-  const press = (label: string) => page.run(`(() => { const all = [...document.querySelectorAll('button')]; const el = all.filter((x) => x.innerText.trim().toUpperCase() === ${JSON.stringify(label.toUpperCase())}).at(-1); if (!el) throw new Error('No button in ' + all.map((x) => x.innerText).join(' | ')); el.click(); return new Promise((done) => setTimeout(done, 100)); })()`);
+  const press = (label: string) => page.run(`(() => { const all = [...document.querySelectorAll('button')]; const el = all.filter((x) => x.innerText.trim().toUpperCase() === ${JSON.stringify(label.toUpperCase())}).at(-1); if (!el) throw new Error('No button in ' + all.map((x) => x.innerText).join(' | ')); el.click(); return new Promise((done) => setTimeout(done, SETTLE)); })()`.replace('SETTLE', String(SETTLE)));
   const buttons = () => page.run<string[]>(`[...document.querySelectorAll('button')].map((x) => x.textContent.trim())`);
   const posts = () => page.run<Array<{ path: string; body: any }>>('window.posts');
 
@@ -137,7 +140,7 @@ describe.skipIf(!browser)('the Matches page', () => {
     expect((await buttons()).join('|')).not.toMatch(/Set for replay|Score what was played|Unload/i);
     await press('Take over here…');
     await page.run(`(() => { const i = document.querySelector('#mb-take-over input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '64813'); i.dispatchEvent(new Event('input', { bubbles: true })); return new Promise((done) => setTimeout(done, 100)); })()`);
-    await press('Take over here');
+    await press('Yes, take over');
     expect(await posts()).toEqual([{ path: '/api/head-referee/claim', body: { fieldId: '1', pin: '64813', takeOver: true } }]);
     // With the job here, the desk decides, and nobody asks for an Official as well.
     await open(crewGiven('aborted', 4, (crew) => void (crew.head.holder = 'you')), 'Set for replay', 'stopped-here');
@@ -189,7 +192,7 @@ describe.skipIf(!browser)('the Matches page', () => {
       const setup = startingCrew('frc', pack, ['1']);
       return { ...g, crewPage: true, replies: { ...g.replies, '/api/crew': { ok: true, setup, starting: setup, pinSet: true, foulRecord: 'full', foulRecordLocked: false, countOnlyAllowed: true, seats: [], referees: [], fields: [field] } } };
     };
-    const free = (i: number) => page.run<boolean>(`(() => { const el = [...document.querySelectorAll('.crew-seat button')].filter((x) => x.innerText.trim().toUpperCase() === 'FREE')[${i}]; el.click(); return new Promise((done) => setTimeout(() => done(el.disabled), 100)); })()`);
+    const free = (i: number) => page.run<boolean>(`(() => { const el = [...document.querySelectorAll('.crew-seat button')].filter((x) => x.innerText.trim().toUpperCase() === 'FREE')[${i}]; el.click(); return new Promise((done) => setTimeout(() => done(el.disabled), ${SETTLE})); })()`);
     await open(crewPage(null), 'RED NEAR', 'free');
     await free(0);
     expect(await posts()).toEqual([]);

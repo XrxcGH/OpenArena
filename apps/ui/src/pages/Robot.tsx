@@ -7,6 +7,7 @@ import type { PageProps } from './index.js';
 import { BenchView } from './robot/Bench.js';
 import { HubStatusPanel } from './robot/HubStatus.js';
 import { HUB_LINK_WORDS, LATCH_WORDS, fetchRobot, robotAction, stopAll, type RobotPanel, type RobotStationView } from './robotApi.js';
+import { Icon } from '../shell/icons.js';
 import './Robot.css';
 
 const POLL_MS = 250;
@@ -60,13 +61,18 @@ export function RobotPage({ state }: PageProps) {
 
   useEffect(() => {
     let cancelled = false;
+    // One question at a time, like usePoll: a silent core leaves room for Stop All.
+    let asking = false;
     const tick = async () => {
+      if (asking) return;
+      asking = true;
       try {
-        const p = await fetchRobot();
+        const p = await fetchRobot(AbortSignal.timeout(10_000));
         if (!cancelled) setPanel(p);
       } catch {
         if (!cancelled) setPanel(null);
       }
+      asking = false;
     };
     void tick();
     const timer = setInterval(tick, POLL_MS);
@@ -111,7 +117,7 @@ export function RobotPage({ state }: PageProps) {
           })
         }
       >
-        <span aria-hidden="true">✕</span> Stop All
+        <Icon name="stop" size={18} /> Stop All
       </button>
       {refused ? (
         <Callout kind="err" role="alert" className="robot-reply">
@@ -164,7 +170,7 @@ export function RobotPage({ state }: PageProps) {
                 </button>
               }
             >
-              {panel.says.join(' ')}
+              {panel.says.map((s) => s.replace(`${robotEmptyTitle(panel)}. `, '').replace('FTC robot control is off. ', '')).join(' ')}
             </EmptyState>
           ) : (
             panel.says.map((s) => <p key={s}>{s}</p>)
@@ -194,14 +200,13 @@ function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => v
       <div className="card-head">
         <span className="truncate">{name}</span>
         <span className="spacer" />
-        {s.latch === 'match' ? <span className="badge err">✕ Latched</span> : null}
+        {s.latch === 'match' ? <span className="badge err"><Icon name="x" size={14} /> Latched</span> : null}
       </div>
       <div className="card-body">
       <dl className="kv facts">
         <dt>Link</dt>
         <dd className={link.ok ? 'link-ok' : 'link-bad'}>
-          {link.ok ? '✓ ' : '! '}
-          {link.text}
+          <Icon name={link.ok ? 'check' : 'alert'} size={14} /> {link.text}
         </dd>
         <dt>Robot</dt>
         <dd>{s.robotState ?? 'Unknown'}</dd>
@@ -218,9 +223,9 @@ function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => v
         <dd>{s.enabled ? 'Yes' : 'No'}</dd>
       </dl>
       <div className="marks">
-        <span className={`badge ${s.stopReceived ? 'ok' : 'off'}`}>{s.stopReceived ? '✓' : '○'} STOP received</span>
-        <span className={`badge ${s.opModeEnded ? 'ok' : 'off'}`}>{s.opModeEnded ? '✓' : '○'} OpMode ended</span>
-        {s.silent ? <span className="badge err">✕ OpenArena silent</span> : null}
+        <span className={`badge ${s.stopReceived ? 'ok' : 'off'}`}><Icon name={s.stopReceived ? 'check' : 'dot'} size={14} /> STOP received</span>
+        <span className={`badge ${s.opModeEnded ? 'ok' : 'off'}`}><Icon name={s.opModeEnded ? 'check' : 'dot'} size={14} /> OpMode ended</span>
+        {s.silent ? <span className="badge err"><Icon name="x" size={14} /> OpenArena silent</span> : null}
       </div>
       <ul className="says">
         {s.says.map((line) => (

@@ -79,15 +79,15 @@ describe('event bar', () => {
     });
   });
 
-  it('keeps Hold event, Stop All, and Emergency outside the fitted part, in the order of every crew screen', () => {
+  it('keeps Hold event, Emergency, and Stop All outside the fitted part, with Stop All last at the far right', () => {
     const html = render(true, false);
     const fit = divAt(html, html.indexOf('<div class="connbar-fit"'));
     expect(fit).not.toContain('Emergency');
     expect(fit).not.toContain('Stop All');
     const after = html.slice(html.indexOf(fit) + fit.length);
     expect(after.indexOf('Hold event')).toBeGreaterThanOrEqual(0);
-    expect(after.indexOf('Stop All')).toBeGreaterThan(after.indexOf('Hold event'));
-    expect(after.indexOf('> Emergency')).toBeGreaterThan(after.indexOf('Stop All'));
+    expect(after.indexOf('> Emergency')).toBeGreaterThan(after.indexOf('Hold event'));
+    expect(after.indexOf('Stop All')).toBeGreaterThan(after.indexOf('> Emergency'));
   });
 
   it('says KEPT COPY, and since when, while the open event is a folder from before a restore', () => {

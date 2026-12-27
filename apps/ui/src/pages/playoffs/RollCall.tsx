@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { clockNow, rollCallView, runBeforeStart, selectionSettings, type OpenArenaState } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useNow, type useAction } from '../allinone/client.js';
+import { Settle } from '../../shell/Settle.js';
 import { Ico, Side, mmss } from './stage.js';
 
 type Pack = Pick<SeasonPack, 'alliances' | 'playoffFormats'>;
@@ -10,20 +11,15 @@ const SAYS = { notAsked: 'NOT ASKED', here: 'HERE', left: 'LEFT' } as const;
 
 /**
  * Before alliance selection: who is at the field. Nobody starts as here, and START SELECTION waits until every team is
- * HERE or LEFT. LEFT takes a second press, because that team cannot play in the playoffs.
+ * HERE or LEFT. LEFT asks first, because that team cannot play in the playoffs.
  */
 export function RollCall({ state, pack, act, count, ready, onStart, warn }: { state: OpenArenaState; pack: Pack; act: ReturnType<typeof useAction>; count: number; ready: boolean; onStart: () => void; warn?: ReactNode }) {
   const now = useNow(250);
   const { teams, missing, paged } = rollCallView(state);
   const [page, setPage] = useState(0);
+  /** The question stays until it is answered: a late YES must never fall on the tile, which says HERE. */
   const [leaving, setLeaving] = useState<string | null>(null);
   const [captains, setCaptains] = useState(false);
-  // The second press must follow the first: after a few seconds the question goes away by itself.
-  useEffect(() => {
-    if (!leaving) return undefined;
-    const t = setTimeout(() => setLeaving(null), 5000);
-    return () => clearTimeout(t);
-  }, [leaving]);
   const s = selectionSettings(state, pack);
   const clock = state.playoffs.rollCall?.clock ?? null;
   const c = clock ? clockNow(clock, now) : null;
@@ -74,6 +70,8 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
             </div>
           }
         >
+          {/* Each of these presses turns into its opposite. */}
+          <Settle on={`${onScreens} ${c?.mode}`}>
           {full ? null : (
             <button type="button" className={`wide tall${onScreens ? '' : ' vio'}`} onClick={() => tell('/page', { on: !onScreens })}>
               {onScreens ? 'TAKE OFF THE SCREENS' : 'PAGE THESE TEAMS'}
@@ -95,6 +93,7 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
           ) : (
             <button type="button" className="wide line" onClick={() => tell('/clock', { action: 'start' })}>{`START THE BREAK, ${Math.floor((s.breakBeforeSec || 480) / 60)} MIN`}</button>
           )}
+          </Settle>
         </Side>
         <div className="ps-right">
           <div className="ps-head">
@@ -130,8 +129,21 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
             </div>
           ) : (
             <div className="ps-roll">
-              {(pages[at] ?? []).map((t) => (
-                <div key={t.team} className={`ps-rt ${t.st}${leaving === t.team ? ' sure' : ''}`}>
+              {(pages[at] ?? []).map((t) => leaving === t.team && t.st === 'notAsked' ? (
+                <div key={t.team} className="ps-rt sure">
+                  <Settle on={t.team}>
+                    <button type="button" aria-label={`Yes, team ${t.team} has left`} onClick={() => mark(t.team, 'left')}>
+                      <b>{t.team}</b>
+                      <small>YES, IT LEFT</small>
+                    </button>
+                    <button type="button" className="lv" aria-label={`No, team ${t.team} stays`} onClick={() => setLeaving(null)}>
+                      NO
+                    </button>
+                  </Settle>
+                </div>
+              ) : (
+                <div key={t.team} className={`ps-rt ${t.st}`}>
+                  <Settle on={t.st}>
                   <button type="button" aria-label={`Team ${t.team}, rank ${t.rank}, ${SAYS[t.st].toLowerCase()}. ${t.st === 'notAsked' ? 'Mark it here' : 'Ask it again'}`} onClick={() => mark(t.team, t.st === 'notAsked' ? 'here' : 'notAsked')}>
                     <i>{t.rank}</i>
                     <b>{t.team}</b>
@@ -141,10 +153,11 @@ export function RollCall({ state, pack, act, count, ready, onStart, warn }: { st
                     </small>
                   </button>
                   {t.st === 'notAsked' ? (
-                    <button type="button" className="lv" aria-label={leaving === t.team ? `Team ${t.team} has left: press again` : `Team ${t.team} has left`} onClick={() => mark(t.team, 'left')}>
-                      {leaving === t.team ? 'PRESS AGAIN' : 'LEFT'}
+                    <button type="button" className="lv" aria-label={`Team ${t.team} has left`} onClick={() => mark(t.team, 'left')}>
+                      LEFT
                     </button>
                   ) : null}
+                  </Settle>
                 </div>
               ))}
             </div>

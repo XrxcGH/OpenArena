@@ -10,8 +10,9 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
   const notSaved = (id: 'emergency.raisedNotSaved' | 'emergency.clearedNotSaved') => (deps.unsaved() > 0 ? { saved: false, says: says(id) } : {});
 
   // Emergency is never gated on this computer: any plain browser here raises and clears it.
+  // A second desk raises it too, also just after its sign-in ended.
   on('POST', '/api/emergency/raise', async (ctx) => {
-    if (!ctx.loopback && !needDesk(ctx)) return;
+    if (!ctx.loopback && !deps.secondDesk.mayStop(ctx.req) && !needDesk(ctx)) return;
     if (ctx.body.confirm !== true) return refuse(ctx, 400, says('emergency.confirmRaise'));
     const kind = ctx.body.kind as EmergencyKind;
     if (!EMERGENCY_KINDS.includes(kind)) return refuse(ctx, 400, 'Choose evacuate, shelter, medical, hold, or a custom message.');

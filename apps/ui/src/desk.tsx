@@ -6,7 +6,7 @@
 
 import { createContext, useContext } from 'react';
 import type { DeskInfo } from '@openarena/domain';
-import { linkDown, readSignal, saveSignal } from './lib/link.js';
+import { deskShut, linkDown, readSignal, saveSignal } from './lib/link.js';
 import { withSignIn } from './lib/signInAsk.js';
 
 export async function fetchDesk(): Promise<DeskInfo> {
@@ -20,8 +20,8 @@ export type PostResult<T = Record<string, unknown>> = ({ ok: true } & T) | { ok:
 /** POSTs JSON to a desk route. Codes go only in this body, never in the address. A refusal for want of a sign-in asks for the code, then sends again. */
 export async function post<T = Record<string, unknown>>(path: string, body: unknown): Promise<PostResult<T>> {
   try {
-    if (linkDown.get()) throw new Error('no link');
-    const { res, data } = await withSignIn(async () => {
+    if (linkDown.get() && !deskShut.get()) throw new Error('no link');
+    const send = async () => {
       const res = await fetch(path, {
         method: 'POST',
         credentials: 'same-origin',
@@ -31,7 +31,9 @@ export async function post<T = Record<string, unknown>>(path: string, body: unkn
       });
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
       return { res, data, status: res.status, signIn: data.signIn };
-    });
+    };
+    // Behind the door of a second desk (shell/SecondDoor.tsx) no dialog could ask.
+    const { res, data } = await (deskShut.get() ? send() : withSignIn(send));
     if (!res.ok || data.ok === false) {
       return { ok: false, status: res.status, body: data, says: typeof data.says === 'string' ? data.says : `OpenArena refused that (${res.status}).`, ...(Array.isArray(data.problems) ? { problems: data.problems as string[] } : {}), ...(typeof data.code === 'string' ? { code: data.code } : {}) };
     }

@@ -19,6 +19,7 @@ import { Modal } from './Modal.js';
 import { pressStopAll } from './stopPress.js';
 import { notify } from './toast.js';
 import { usePad } from './usePad.js';
+import { Icon } from './icons.js';
 import './FieldKeys.css';
 
 /** The window event the Help menu sends to open the keys dialog. */
@@ -49,7 +50,7 @@ export function DialogStopAll({ state }: { state?: Pick<OpenArenaState, 'robot'>
       {...(robotUi ? {} : { title: STOP_MATCH_SAYS })}
       onClick={() => pressStopAll(robotUi ? undefined : STOP_MATCH_DONE)}
     >
-      <span aria-hidden="true">✕</span> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
+      <Icon name="stop" size={18} /> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
     </button>
   );
 }
@@ -96,7 +97,7 @@ export function KeyTable({ state }: { state?: Pick<OpenArenaState, 'robot'> | nu
                 <kbd className="kbd">{r.key}</kbd>
               </td>
               <td>{r.does}</td>
-              <td>{!robotUi && r.key === 'Shift+A' ? 'Asks first.' : r.when}</td>
+              <td>{robotUi ? r.when : r.key === 'Shift+A' ? 'Asks first.' : r.when.replace(' Robot control must be off.', '')}</td>
             </tr>
           ))}
         </tbody>

@@ -9,7 +9,7 @@
 import { h } from './dom.js';
 import { icon } from './crew-icons.js';
 import { clockView } from './clock.js';
-import { isTyping, touchGuard } from './guard.js';
+import { TWICE_MS, isTyping, openTaps as openShut, repeats, shut, tapOk, touchGuard } from './guard.js';
 
 /** @typedef {import('./crew-icons.js').CrewIcon} CrewIcon */
 /** @typedef {Node | string | null | undefined | false} Kid */
@@ -19,21 +19,6 @@ import { isTyping, touchGuard } from './guard.js';
 export const DRAWN = { width: 1180, height: 820 };
 /** A new page ignores taps this long: the finger was on its way to the page before. */
 export const PAGE_MS = 1000;
-/** A question box opens on a tap of the same person, so it waits less. */
-export const BOX_MS = 400;
-/** After a row moved, the list ignores taps this long. */
-export const MOVED_MS = 500;
-
-/** On the steady clock, so a tablet that sets its clock back does not ignore taps for an hour. */
-let shutUntil = 0;
-/** Ignores every tap for a while, except STOP. @param {number} ms */
-export function shut(ms) {
-  shutUntil = Math.max(shutUntil, performance.now() + ms);
-}
-/** Whether a tap counts now. */
-export const tapOk = () => performance.now() >= shutUntil;
-/** A second tap on the same foul button this soon is the same press. */
-export const TWICE_MS = 500;
 let lastPress = { id: '', at: 0 };
 /** Whether this press is a new one, and not the second half of a double tap. @param {string} id @param {number} [now] */
 export function newPress(id, now = performance.now()) {
@@ -43,7 +28,7 @@ export function newPress(id, now = performance.now()) {
 }
 /** For tests. */
 export const openTaps = () => {
-  shutUntil = 0;
+  openShut();
   lastPress = { id: '', at: 0 };
 };
 
@@ -110,7 +95,7 @@ export function mountStage(app, view) {
       drawn = key;
       if (v.name !== name) {
         if (name) shut(PAGE_MS);
-      } else if ((v.box ?? '') !== box) shut(v.box ? BOX_MS : MOVED_MS);
+      } else if ((v.box ?? '') !== box) shut(TWICE_MS);
       name = v.name;
       box = v.box ?? '';
     }
@@ -485,10 +470,10 @@ export function numberBox(o) {
       h(
         'div',
         { class: 'keys' },
-        ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => btn('', () => key(k), k)),
+        ...['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((k) => repeats(btn('', () => key(k), k), `key ${k}`)),
         named('Clear', btn('', () => { p.text = ''; p.fresh = false; o.change(); }, icon('x'))),
-        btn('', () => key('0'), '0'),
-        named('Last number away', btn('', () => { p.text = p.fresh ? '' : p.text.slice(0, -1); p.fresh = false; o.change(); }, icon('back'))),
+        repeats(btn('', () => key('0'), '0'), 'key 0'),
+        repeats(named('Last number away', btn('', () => { p.text = p.fresh ? '' : p.text.slice(0, -1); p.fresh = false; o.change(); }, icon('back'))), 'key back'),
       ),
     ),
     h('div', { class: 'da two2' }, btn('gh', o.cancel, 'CANCEL'), btn('go', () => o.save(n), `SET ${n}`)),
@@ -518,4 +503,4 @@ export function crewLook() {
   return app;
 }
 
-export { isTyping };
+export { TWICE_MS, isTyping, repeats, shut, tapOk };

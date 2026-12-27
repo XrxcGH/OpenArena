@@ -4,8 +4,10 @@ import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { crewPresets, isDeskOnly, moveOrder, moveWords, presetOf, scorersEach, seatWords, withPreset, withScorers } from '../lib/crew.js';
 import { Icon } from '../shell/icons.js';
+import { MainOnly } from '../shell/MainOnly.js';
 import { Modal } from '../shell/Modal.js';
 import { Callout, UrlText } from '../shell/pageKit.js';
+import { Settle } from '../shell/Settle.js';
 import { get, useAction, usePoll, type Reply } from './allinone/client.js';
 import { ReplyLine } from './allinone/parts.js';
 import { QrCode } from './Displays.js';
@@ -170,9 +172,11 @@ export function CrewPage({ state }: PageProps) {
         <Row title="Head referee PIN" sub="For cards, and to use another tablet">
           <div className="crew-pin">
             <b className={`crew-word ${view.pinSet ? 'ok' : 'warn'}`}>{view.pinSet ? 'Set' : 'Not set'}</b>
-            <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setPin(true)}>
-              {view.pinSet ? 'Change the PIN' : 'Set the PIN'}
-            </button>
+            <MainOnly>
+              <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setPin(true)}>
+                {view.pinSet ? 'Change the PIN' : 'Set the PIN'}
+              </button>
+            </MainOnly>
           </div>
         </Row>
       </div>
@@ -241,14 +245,14 @@ function FieldCrew({ field, many, onNames, onTurned }: { field: Field; many: boo
         <h2>{many ? `Tablets, ${field.label}` : 'Tablets'}</h2>
         {field.referees.length > 0 ? (
           names ? (
-            <>
+            <Settle on="names">
               <button type="button" className="btn" onClick={() => setNames(null)}>
                 Cancel
               </button>
               <button type="button" className="btn primary" onClick={() => void saveNames()}>
                 Save the names
               </button>
-            </>
+            </Settle>
           ) : (
             <button type="button" className="btn" onClick={() => {
                 const now = Object.fromEntries(field.referees.map((r) => [r.refereeId, r.name ?? '']));
@@ -322,10 +326,10 @@ function FieldCrew({ field, many, onNames, onTurned }: { field: Field; many: boo
                   {mayMove ? (
                     <span>
                       <button type="button" className="btn" aria-label="Fewer matches" disabled={act.busy || field.rotation[kind] <= 0} onClick={() => move(kind, -1)}>
-                        −
+                        <Icon name="minus" size={14} />
                       </button>
                       <button type="button" className="btn" aria-label="More matches" disabled={act.busy || field.rotation[kind] >= 20} onClick={() => move(kind, 1)}>
-                        +
+                        <Icon name="plus" size={14} />
                       </button>
                     </span>
                   ) : null}
@@ -337,9 +341,11 @@ function FieldCrew({ field, many, onNames, onTurned }: { field: Field; many: boo
                   <b>{moveOrder(field.now, field.rotation.direction)}</b>
                   {mayMove ? (
                     <span>
-                      <button type="button" className="btn" disabled={act.busy} onClick={() => void turn({ direction: field.rotation.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise' })}>
-                        Turn it around
-                      </button>
+                      <Settle on={field.rotation.direction}>
+                        <button type="button" className="btn" disabled={act.busy} onClick={() => void turn({ direction: field.rotation.direction === 'counterclockwise' ? 'clockwise' : 'counterclockwise' })}>
+                          Turn it around
+                        </button>
+                      </Settle>
                     </span>
                   ) : null}
                 </div>

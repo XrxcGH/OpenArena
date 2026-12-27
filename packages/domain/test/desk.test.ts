@@ -104,13 +104,31 @@ describe('team CSV', () => {
     expect(read('number,\n99901,A').problems[0]).toBe('Column 2 has values and no name. Name it, or leave it out.');
   });
   it('refuses a column named twice, a file with no teams, and one that does not name its columns', () => {
-    expect(read('number,displayName,Displayname\n99901,A,B').problems).toEqual(['The column "displayName" is there twice. Leave one out.']);
+    expect(read('number,displayName,Displayname\n99901,A,B').problems).toEqual(['The first line names the same column twice: "displayName", "Displayname". Leave one out.']);
     expect(read('number,displayName\n,\n').problems).toEqual(['The file names the columns and has no teams, so nothing was imported.']);
     expect(read('99901,Alpha').problems[0]).toMatch(/^The first line must name the columns, for example/);
   });
   it('holds a team number to the highest one of the program, except for teams that are on the list already', () => {
     expect(read('number\n99901', 25599).problems[0]).toContain('above the highest number this program allows (25599)');
     expect(parseTeamsCsv('number\n99901', 'frc', FTC.pattern, FTC.rule, 25599, ['99901']).problems).toEqual([]);
+  });
+  it('reads the names people see on the page as the columns', () => {
+    const r = parseTeamsCsv('Number,Team name,Say it as,Pit\n99901,Gears,Geers,A1', 'ftc', FTC.pattern, FTC.rule);
+    expect(r.problems).toEqual([]);
+    expect(r.teams[0]).toMatchObject({ number: '99901', displayName: 'Gears', pronunciation: 'Geers', pitLocation: 'A1' });
+    const twice = parseTeamsCsv('number,Team name,displayName\n99901,a,b', 'ftc', FTC.pattern, FTC.rule);
+    expect(twice.teams).toEqual([]);
+    expect(twice.problems[0]).toMatch(/same column twice/);
+  });
+  it('reads rows copied from a spreadsheet, and columns with nothing in their head', () => {
+    const r = parseTeamsCsv('Number\tTeam name\n99901\tGears, Inc.', 'ftc', FTC.pattern, FTC.rule);
+    expect(r.problems).toEqual([]);
+    expect(r.teams[0]).toMatchObject({ number: '99901', displayName: 'Gears, Inc.' });
+    const empty = parseTeamsCsv('Number,Team name,,\n99901,Gears,,', 'ftc', FTC.pattern, FTC.rule);
+    expect(empty.problems).toEqual([]);
+    expect(empty.teams[0]).toMatchObject({ number: '99901', displayName: 'Gears' });
+    // A value under such a head would be lost without a word.
+    expect(parseTeamsCsv('Number,Team name,\n99901,Gears,x', 'ftc', FTC.pattern, FTC.rule).problems[0]).toBe('Column 3 has values and no name. Name it, or leave it out.');
   });
   it('refuses unknown columns by name, before reading any row', () => {
     const r = parseTeamsCsv('number,studentName\n99901,x', 'ftc', FTC.pattern, FTC.rule);

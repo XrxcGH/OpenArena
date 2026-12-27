@@ -10,6 +10,7 @@ import { HOLD_WORDS } from '@openarena/domain';
 import { HoldDialog } from '../../shell/Hold.js';
 import { Icon } from '../../shell/icons.js';
 import { Modal } from '../../shell/Modal.js';
+import { Settle, useSettling } from '../../shell/Settle.js';
 import type { Reply } from './client.js';
 import { ReplyLine } from './parts.js';
 import { sinceClock, type SendBackChoice } from './board.js';
@@ -181,9 +182,11 @@ export function CardPanel({ crew, busy, onRead }: { crew: DeskCrewView; busy: bo
           </p>
         ))}
       </div>
-      <button type="button" className="btn primary" disabled={busy || crew.submit.state !== 'submitted'} onClick={onRead}>
-        {cards.length > 1 ? 'Cards announced' : 'Card announced'}
-      </button>
+      <Settle on="cards">
+        <button type="button" className="btn primary" disabled={busy || crew.submit.state !== 'submitted'} onClick={onRead}>
+          {cards.length > 1 ? 'Cards announced' : 'Card announced'}
+        </button>
+      </Settle>
     </div>
   );
 }
@@ -215,10 +218,13 @@ export function HeadRefereeLost({ saved, missingFor, onAnother, onDesk }: { save
 export function StoppedPanel({ stopped, line, note, children }: { stopped: Pick<StoppedView, 'by' | 'device' | 'clock'> | null; line: string; note: string; children: ReactNode }) {
   return (
     <div className="mb-stopped">
-      <Icon name="stop" size={72} />
-      <h3>{stopped?.by ? `Stopped by ${stopped.by}` : 'This match was stopped'}</h3>
+      <h3>
+        <Icon name="stop" size={44} /> {stopped?.by ? `Stopped by ${stopped.by}` : 'This match was stopped'}
+      </h3>
       <p>{[stopped?.device && stopped.device !== stopped.by ? stopped.device : '', stopped?.clock ? `${stopped.clock} on the clock` : '', line].filter(Boolean).join(' · ')}</p>
-      <div className="mb-decide">{children}</div>
+      <div className="mb-decide">
+        <Settle on="stopped">{children}</Settle>
+      </div>
       <p className="mb-note">{note}</p>
     </div>
   );
@@ -250,7 +256,7 @@ export function TakeOverDialog({ busy, reply, onClose, onTakeOver }: { busy: boo
             Cancel
           </button>
           <button type="submit" form="mb-take-over" className="btn primary hold-act" disabled={busy || pin === ''}>
-            Take over here
+            Yes, take over
           </button>
         </>
       }
@@ -291,8 +297,10 @@ export function BoardFoot({ left, title, sub, alarm, children }: { left?: ReactN
 
 /** The big press. Locked, it keeps its place and says why through `why`. */
 export function Go({ children, locked, busy, why, plain, onClick }: { children: ReactNode; locked?: boolean; busy: boolean; why?: string; plain?: boolean; onClick: () => void }) {
+  // Load, Start and Post come up in the same place: a double tap on one never presses the next.
+  const settling = useSettling(typeof children === 'string' ? children : 0);
   return (
-    <button type="button" className={`btn mb-go${plain || locked ? '' : ' primary'}`} disabled={busy || locked} title={locked ? why : undefined} onClick={onClick}>
+    <button type="button" className={`btn mb-go${plain || locked ? '' : ' primary'}`} disabled={busy || locked} title={locked ? why : undefined} onClick={(e) => settling(e) || onClick()}>
       {locked ? <Icon name="lock" size={20} /> : null}
       {children}
     </button>
@@ -315,7 +323,7 @@ export function SendBackDialog({ short, to, choices, busy, reply, onClose, onSen
             Cancel
           </button>
           <button type="button" className="btn primary hold-act mb-wide" disabled={busy || !ready} onClick={() => ready && onSend(picked, text)}>
-            <Icon name="undo" size={20} /> Send back
+            <Icon name="undo" size={20} /> Yes, send it back
           </button>
         </>
       }
@@ -368,7 +376,7 @@ export function ReplayDialog({ short, cards, busy, reply, onClose, onReplay }: {
             disabled={busy || !ready}
             onClick={() => onReplay({ cause, ...(cause === 'other' ? { text: text.trim() } : {}), ...(asks.length > 0 ? { cards: Object.fromEntries(asks.map((c) => [c.cardId, caused[c.cardId]!])) } : {}) })}
           >
-            {cause && asks.some((c) => !(c.cardId in caused)) ? 'Answer the card first' : `Replay ${short}`}
+            {cause && asks.some((c) => !(c.cardId in caused)) ? 'Answer the card first' : `Yes, replay ${short}`}
           </button>
         </>
       }

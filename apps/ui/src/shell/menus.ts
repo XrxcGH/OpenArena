@@ -1,4 +1,4 @@
-import { GROUNDWORK_URL, PRODUCT_NAME } from '@openarena/domain';
+import { GROUNDWORK_URL, MAIN_ONLY_SAYS, PRODUCT_NAME } from '@openarena/domain';
 import { KEYS_HELP_EVENT } from './FieldKeys.js';
 import { requestPractice } from '../lib/practice.js';
 import { setUiScale, stepUiScale, UI_SCALES } from '../lib/uiScale.js';
@@ -7,6 +7,21 @@ import type { Theme } from './EventBar.js';
 import type { MenuEntry } from './Menu.js';
 import { setNavCollapsed } from './navCollapse.js';
 import type { TitleMenu } from './TitleBar.js';
+
+type Editable = HTMLInputElement | HTMLTextAreaElement;
+const editableOf = (el: unknown): Editable | null => ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && !el.disabled && !el.readOnly ? el : null);
+
+/** The text field the person was in. A press on a menu takes the focus before the menu is built, so it is kept here. */
+let lastField: Editable | null = null;
+if (typeof document !== 'undefined') {
+  document.addEventListener?.('focusin', (e) => {
+    if (!(e.target as Element).closest?.('.tb-menubar, .menu')) lastField = editableOf(e.target);
+  });
+  // A press beside every field leaves it too. Another window in front does not.
+  document.addEventListener?.('focusout', (e) => {
+    if (!e.relatedTarget && document.hasFocus()) lastField = null;
+  });
+}
 
 /** The title bar's menus: File, Edit, View, Event, and Help. Items are built when a menu opens. */
 export function buildMenus(c: {
@@ -17,6 +32,8 @@ export function buildMenus(c: {
   scale: number;
   emergencyUp: boolean;
   matchRunning: boolean;
+  /** The desk of a second computer. */
+  second?: boolean;
   go: (id: string) => void;
   setTheme: (t: Theme) => void;
   restartCore: () => Promise<void>;
@@ -34,10 +51,10 @@ export function buildMenus(c: {
       access: 0,
       items: () => [
         ...c.eventItems,
-        page('Make a backup', 'reports'),
-        page('Export teams', 'teams'),
+        page('Back up now…', 'reports'),
+        page('Export teams (CSV)…', 'teams'),
         { kind: 'sep' },
-        { label: 'Restart the core', onSelect: () => void c.restartCore(), disabled: c.matchRunning, ...(c.matchRunning ? { desc: 'After this match ends' } : {}) },
+        { label: 'Restart OpenArena', onSelect: () => void c.restartCore(), disabled: c.matchRunning || c.second, ...(c.second ? { desc: MAIN_ONLY_SAYS } : c.matchRunning ? { desc: 'After this match ends' } : {}) },
         ...(bridge ? [{ kind: 'sep' as const }, { label: 'Stop OpenArena', onSelect: () => void bridge.stop() }] : []),
       ],
     },
@@ -46,16 +63,14 @@ export function buildMenus(c: {
       label: 'Edit',
       access: 0,
       items: () => {
-        // Read the field that had the focus before the menu took it.
-        const el = document.activeElement;
-        const editable = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? (!el.disabled && !el.readOnly ? el : null) : null;
+        const editable = editableOf(document.activeElement) ?? (lastField?.isConnected ? editableOf(lastField) : null);
         const run = (cmd: string) => () => {
           editable?.focus();
           document.execCommand(cmd);
         };
         const text = (label: string, cmd: string, shortcut: string): MenuEntry => ({ label, onSelect: run(cmd), disabled: !editable, shortcut });
         return [
-          ...(editable ? [] : [{ kind: 'title' as const, label: 'Click in a text field to edit its text' }]),
+          ...(editable ? [] : [{ kind: 'note' as const, label: 'Click in a text field first.' }]),
           text('Undo', 'undo', 'Ctrl+Z'),
           text('Redo', 'redo', 'Ctrl+Y'),
           { kind: 'sep' },
@@ -100,8 +115,8 @@ export function buildMenus(c: {
         { kind: 'sep' },
         c.emergencyUp
           ? { label: 'Clear the emergency banner', onSelect: () => c.openEmergency('clear'), disabled: !c.inShell }
-          : { label: 'Raise the emergency banner', onSelect: () => c.openEmergency('raise'), disabled: !c.inShell },
-        { label: 'Show a status card', onSelect: () => c.openStatusCard(), disabled: !c.inShell },
+          : { label: 'Emergency…', onSelect: () => c.openEmergency('raise'), disabled: !c.inShell },
+        { label: 'Show a status card…', onSelect: () => c.openStatusCard(), disabled: !c.inShell },
       ],
     },
     {

@@ -1,10 +1,10 @@
 /**
  * The status words Groundwork products share: a noun,
- * a colon, and a lowercase state, always with a glyph, so color is never the
+ * a colon, and a lowercase state, always with an icon, so color is never the
  * only cue. Kinetic says "Robot: connected"; OpenArena says "Field: connected".
  */
 
-import { DISK_LOW_BYTES, MATCH_STATE_TONE, lossOpen, matchShort, message, says, type DeskInfo, type MatchState, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
+import { DISK_LOW_BYTES, MATCH_STATE_LABELS, MATCH_STATE_TONE, lossOpen, matchShort, message, says, type DeskInfo, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
 import { coreNow } from '../lib/coreClock.js';
 import { eventTimeToIso } from '../lib/time.js';
 
@@ -12,24 +12,12 @@ export type Tone = 'ok' | 'info' | 'warn' | 'err' | 'off';
 
 export interface StatusWord {
   tone: Tone;
-  glyph: string;
+  /** A name in icons.tsx. */
+  icon: string;
   text: string;
 }
 
-/** What the status bar says a match on the field is doing, in all-in-one mode. */
-export const FIELD_STATE_WORDS: Record<MatchState, string> = {
-  scheduled: 'loaded',
-  loaded: 'loaded',
-  running: 'running',
-  scoring: 'scoring',
-  underReview: 'in review',
-  committed: 'committed',
-  posted: 'posted',
-  aborted: 'stopped',
-  replayPending: 'waiting for a replay',
-};
-
-const TONE_GLYPH: Record<Exclude<Tone, 'off'>, string> = { ok: '✓', info: '●', warn: '!', err: '✕' };
+const TONE_ICON: Record<Exclude<Tone, 'off'>, string> = { ok: 'check', info: 'dot', warn: 'alert', err: 'x' };
 
 /**
  * The field: in linked mode the field adapter's state; in all-in-one mode the match on the field and what it is
@@ -41,38 +29,41 @@ export function fieldStatus(state: OpenArenaState | null, desk: DeskInfo | null)
     const row = desk?.sources.find((s) => s.id === 'field');
     return fieldWord(row?.state ?? 'absent');
   }
-  if (mode === null) return { tone: 'off', glyph: '⏻', text: 'Field: not set up' };
+  if (mode === null) return { tone: 'off', icon: 'power', text: 'Field: not set up' };
   const on = Object.entries(state?.matches.onField ?? {}).find(([, k]) => k && state?.matches.byKey[k]);
-  if (!on || !state) return { tone: 'ok', glyph: '✓', text: 'Field: all-in-one' };
+  if (!on || !state) return { tone: 'info', icon: 'dot', text: 'Field: no match loaded' };
   const m = state.matches.byKey[on[1]!]!;
   const fields = state.event.settings?.fields ?? desk?.event?.fields ?? [];
   const prefix = fields.length > 1 ? (fields.find((f) => f.fieldId === on[0])?.label ?? on[0]) : 'Field';
   const t = MATCH_STATE_TONE[m.state];
   const tone: Exclude<Tone, 'off'> = t === 'off' ? 'info' : t;
-  return { tone, glyph: TONE_GLYPH[tone], text: `${prefix}: ${matchShort(m.match)} ${FIELD_STATE_WORDS[m.state]}` };
+  return { tone, icon: TONE_ICON[tone], text: `${prefix}: ${matchShort(m.match)} ${MATCH_STATE_LABELS[m.state === 'scheduled' ? 'loaded' : m.state].toLowerCase()}` };
 }
 
 export function fieldWord(s: SourceState): StatusWord {
   switch (s) {
     case 'live':
-      return { tone: 'ok', glyph: '✓', text: 'Field: connected' };
+      return { tone: 'ok', icon: 'check', text: 'Field: connected' };
     case 'connecting':
-      return { tone: 'info', glyph: '…', text: 'Field: connecting…' };
+      return { tone: 'info', icon: 'clock', text: 'Field: connecting…' };
     case 'stale':
     case 'changed':
-      return { tone: 'warn', glyph: '⟲', text: 'Field: reconnecting' };
+      return { tone: 'warn', icon: 'undo', text: 'Field: reconnecting' };
     case 'off':
-      return { tone: 'off', glyph: '⏻', text: 'Field: off' };
+      return { tone: 'off', icon: 'power', text: 'Field: off' };
     default:
-      return { tone: 'err', glyph: '✕', text: 'Field: disconnected' };
+      return { tone: 'err', icon: 'x', text: 'Field: disconnected' };
   }
 }
 
+/** The core has not answered for a while: everything on the page is as old as its last answer. */
+export const NOT_ANSWERING: StatusWord = { tone: 'err', icon: 'alert', text: 'OpenArena is not answering' };
+
 /** The core link, shown in place of the field while the core cannot be reached. */
 export function coreStatus(kind: 'connecting' | 'up' | 'down'): StatusWord {
-  if (kind === 'up') return { tone: 'ok', glyph: '✓', text: 'Core: connected' };
-  if (kind === 'down') return { tone: 'err', glyph: '✕', text: 'Core: disconnected' };
-  return { tone: 'info', glyph: '…', text: 'Core: connecting…' };
+  if (kind === 'up') return { tone: 'ok', icon: 'check', text: 'OpenArena: connected' };
+  if (kind === 'down') return { tone: 'err', icon: 'x', text: 'OpenArena: disconnected' };
+  return { tone: 'info', icon: 'clock', text: 'OpenArena: connecting…' };
 }
 
 /**
@@ -116,7 +107,7 @@ export function logDamageNotes(desk: DeskInfo | null, open = false): string[] {
 
 /** What each setup file this start found damaged means, one sentence pair per file. */
 export function setupRepairNotes(desk: DeskInfo | null): string[] {
-  return (desk?.health?.setupRepairs ?? []).map((r) => r.keptAs === null ? says(r.file === 'event.json' ? 'setup.eventMissing' : 'setup.teamsMissing') : says(r.file === 'event.json' ? 'setup.eventRepaired' : r.fromLog ? 'setup.teamsRepaired' : 'setup.teamsLost').replace('{kept}', r.keptAs));
+  return (desk?.health?.setupRepairs ?? []).map((r) => r.level ? says('setup.levelBack').replaceAll('{was}', r.level.was).replaceAll('{now}', r.level.now) : r.keptAs === null ? says(r.file === 'event.json' ? 'setup.eventMissing' : 'setup.teamsMissing') : says(r.file === 'event.json' ? 'setup.eventRepaired' : r.fromLog ? 'setup.teamsRepaired' : 'setup.teamsLost').replace('{kept}', r.keptAs));
 }
 
 /** The desk plans for a new certificate from this long before it is made, or as soon as it falls before the event ends. */
@@ -154,7 +145,7 @@ export function deskFaults(desk: DeskInfo | null): DeskFault[] {
   const damage = logDamageNotes(desk).filter((_n, i) => !desk?.health?.logDamage?.[i]?.confirmedLost);
   if (damage.length > 0) faults.push({ tone: 'err', text: desk?.health?.logDamage?.every((d) => d.parted) ? 'Results missing' : 'Event log damaged', says: damage.join(' ') });
   const repairs = setupRepairNotes(desk);
-  if (repairs.length > 0) faults.push({ tone: 'warn', text: desk?.health?.setupRepairs?.some((r) => r.keptAs !== null) ? 'Event file damaged' : 'Event file missing', says: repairs.join(' ') });
+  if (repairs.length > 0) faults.push({ tone: 'warn', text: desk?.health?.setupRepairs?.some((r) => r.keptAs !== null) ? 'Event file damaged' : desk?.health?.setupRepairs?.every((r) => r.level) ? 'Event level set back' : 'Event file missing', says: repairs.join(' ') });
   if (desk?.health?.snapshotOk === false) faults.push({ tone: 'warn', text: 'Disk write failed', says: says('log.snapshotFailed') });
   if (desk?.lan?.tls?.authorityReplacedAt) faults.push({ tone: 'warn', text: 'New certificate', says: newCertificate(desk) });
   else if (desk?.lan?.tls?.oldAuthorityUntil) faults.push({ tone: 'warn', text: 'Old certificate', says: certificateNote(desk)! });
@@ -169,5 +160,5 @@ export function deskFaults(desk: DeskInfo | null): DeskFault[] {
 export function restartNoticeText(reasons: readonly RestartReason[] | undefined): string {
   if (!reasons || reasons.length === 0) return says('setup.restartNeeded');
   if (reasons.length === 1) return says(`restart.${reasons[0]!}`);
-  return `${reasons.map((r) => message(`restart.${r}`).what).join(' ')} Restart the core between matches to use these changes.`;
+  return `${reasons.map((r) => message(`restart.${r}`).what).join(' ')} Restart OpenArena between matches to use these changes.`;
 }

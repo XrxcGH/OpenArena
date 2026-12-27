@@ -53,8 +53,12 @@ export interface Display {
   drop(): Promise<void>;
   /** Presses the middle of an element with the mouse, as a person does. */
   press(selector: string): Promise<void>;
+  /** A tap of a finger at this point of the page. */
+  tap(x: number, y: number): Promise<void>;
   /** Runs an expression in the page. */
   run<T>(expression: string): Promise<T>;
+  /** Real presses of the mouse at a place, one after the other as fast as a hand can. */
+  mouse(x: number, y: number, presses: number): Promise<void>;
   screenshot(): Promise<Buffer>;
   close(): Promise<void>;
 }
@@ -145,7 +149,7 @@ export async function startDisplay(browser: string): Promise<Display> {
         if (${ready}) {
           await document.fonts.ready;
           requestAnimationFrame(() => requestAnimationFrame(done));
-        } else if (Date.now() - from > 10000) fail(new Error('The page never drew.'));
+        } else if (Date.now() - from > 10000) fail(new Error('The page never drew: ' + location.href + ' ' + document.body?.innerText));
         else setTimeout(look, 20);
       };
       look();
@@ -158,12 +162,14 @@ export async function startDisplay(browser: string): Promise<Display> {
       cut = false;
       await setSize(size);
       await send('Page.navigate', { url: `${base}/s/${page}/?motion=none${query}` });
-      const ready = page === 'ref' || page === 'score' ? '.stage .tb' : '.arena, #selection';
+      const ready = page === 'ref' || page === 'score' ? '.stage .tb, .fs-work .totals, .fs-work .sc-match, .fs-work .empty-sub, .fs-signin' : '.arena, #selection';
       await until(`location.pathname === '/s/${page}/' && (location.search.includes('over=video') ? document.getElementById('standby')?.classList.contains('fs-hidden') : [...document.querySelectorAll('${ready}')].some((el) => !el.classList.contains('fs-hidden')))`);
     },
     async visit(url, size, ready, cookies) {
       await send('Page.navigate', { url: 'about:blank' });
       await until("location.href === 'about:blank'");
+      // The core's own certificate, which this browser was never set up for.
+      if (url.startsWith('https:')) await send('Security.setIgnoreCertificateErrors', { ignore: true });
       await send('Network.clearBrowserCookies');
       if (cookies.size > 0) await send('Network.setCookies', { cookies: [...cookies].map(([name, value]) => ({ name, value, url: new URL(url).origin })) });
       await setSize(size);
@@ -197,6 +203,19 @@ export async function startDisplay(browser: string): Promise<Display> {
       const at = await run(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+    },
+    async tap(x, y) {
+      // Both at once: a finger does not wait for a busy page before it lifts.
+      await Promise.all(['mousePressed', 'mouseReleased'].map((type) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })));
+    },
+    async mouse(x, y, presses) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      for (let n = 1; n <= presses; n += 1) {
+        const at = { x, y, button: 'left', clickCount: n };
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
+        if (n < presses) await new Promise((done) => setTimeout(done, 90));
+      }
     },
     async screenshot() {
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');

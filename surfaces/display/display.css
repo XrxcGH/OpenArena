@@ -7,7 +7,8 @@
 .big [data-at='right'] .side { left: auto; right: calc(64 * var(--px)); flex-direction: row-reverse; }
 /* Room for three digits and the arrow beside ALLIANCE. */
 .big[data-playoff] .side { gap: calc(14 * var(--px)); }
-.big[data-playoff] .goal { gap: 0.22em; }
+.big[data-playoff] .goal { gap: 0.3em; }
+.big[data-playoff]:has(.side .cd) :is(.side, .side-alliance) { gap: calc(20 * var(--px)); }
 .big[data-playoff]:has(.side .cd) .side { font-size: calc(43 * var(--px)); }
 .big .side-alliance { --card: calc(43 * var(--px)); }
 .big .pts { position: absolute; top: calc(326 * var(--px)); left: calc(97 * var(--px)); width: calc(502 * var(--px)); transform: translateY(-50%); text-align: center; font-size: var(--a-score); }
@@ -19,6 +20,8 @@
 .big [data-at='right'] .tm { padding: 0 calc(44 * var(--px)) 0 calc(30 * var(--px)); }
 .big .tm[data-count='4'] { font-size: calc(54 * var(--px)); }
 .big .tm[data-count='4']:has(.tn .cd) { font-size: calc(48 * var(--px)); }
+/* Clear of the clock plate, which stands higher here. */
+.big[data-small][data-playoff] .side { top: calc(28 * var(--px)); }
 .big[data-small] .tm { height: calc(126 * var(--px)); }
 .big .out { flex-direction: column; font-size: calc(46 * var(--px)); }
 .big .plate { left: calc(890 * var(--px)); top: calc(326 * var(--px)); }
@@ -37,7 +40,8 @@
 .strip .goal { padding: 0.24em 0.5em; }
 .strip .goal .wd, .strip .cw { font-size: calc(24 * var(--px)); }
 .strip .goal[data-word='FUEL'] .wd { display: none; }
-.strip .side-alliance { --card: calc(27 * var(--px)); }
+.strip .side-alliance { --card: calc(29 * var(--px)); }
+.strip .side-alliance .cd { width: calc(26 * var(--px)); box-shadow: 0 0 0 calc(1 * var(--px)) var(--b-paper); }
 .strip .pts { font-size: calc(86 * var(--px)); }
 .strip:has(.sc .cd) .side { font-size: calc(24 * var(--px)); }
 .strip .sc { gap: calc(12 * var(--px)); }
@@ -66,7 +70,9 @@
 .next .t { display: flex; align-items: center; gap: calc(26 * var(--px)); font-size: calc(108 * var(--px)); }
 .next [data-four] .t { font-size: calc(100 * var(--px)); }
 .next [data-at='right'] .t { flex-direction: row-reverse; }
-.next .pos { width: calc(73 * var(--px)); height: calc(73 * var(--px)); background: var(--b-paper); color: var(--c); display: grid; place-items: center; font-size: calc(52 * var(--px)); letter-spacing: 0; }
+.next .pos { width: calc(73 * var(--px)); height: calc(73 * var(--px)); background: var(--b-paper); color: var(--c); display: grid; place-items: center; font-size: calc(52 * var(--px)); letter-spacing: 0; padding-top: calc(3 * var(--px)); }
+.next .tn { position: relative; top: calc(1.5 * var(--px)); }
+.next .side-alliance { --card: calc(46 * var(--px)); }
 .next .tn { --card: calc(68 * var(--px)); }
 .next .tn:has(.cd) { gap: calc(20 * var(--px)); }
 .next [data-at='right'] .tn { flex-direction: row-reverse; }
@@ -114,11 +120,13 @@
 .rb[data-won] .mv { font-size: calc(40 * var(--px)); }
 .rb .mv[data-up] { background: var(--b-green); }
 .rb .mv .ic { width: 0.8em; height: 0.8em; }
+.rb .mv:not([data-up]) .ic { transform: rotate(180deg); }
 .rb[data-won] .tm small { font-size: calc(54 * var(--px)); }
 .rb .tm[data-ranked] { height: calc(172 * var(--px)); }
 /* A card from this match: the whole place is the card, in words. */
 .rb .tm[data-tall] { height: calc(164 * var(--px)); }
 .rb .tm[data-tall][data-ranked] { height: calc(222 * var(--px)); }
+.rb[data-won] .tm[data-tall][data-ranked] { height: calc(234 * var(--px)); }
 .rb .tm[data-tall] > div { align-self: stretch; justify-content: flex-end; margin: calc(10 * var(--px)) 0; width: calc(100% - calc(16 * var(--px))); padding-bottom: calc(18 * var(--px)); }
 .rb .tm > [data-given] { position: relative; border-radius: var(--d-corner-xs); }
 .rb .tm > [data-given] .cw { position: absolute; top: calc(20 * var(--px)); padding: 0; background: none; box-shadow: none; font-size: calc(24 * var(--px)); letter-spacing: 0; }
@@ -137,6 +145,7 @@
 .rb[data-dq] .pts { font-size: calc(128 * var(--px)); }
 .blocks .band { position: absolute; left: 0; right: 0; top: 0; height: calc(80 * var(--px)); background: var(--b-paper); display: flex; align-items: center; justify-content: center; gap: calc(30 * var(--px)); font-size: calc(58 * var(--px)); letter-spacing: 0.06em; }
 .blocks .band span { display: flex; align-items: center; gap: calc(18 * var(--px)); color: var(--b-vio); font-size: calc(44 * var(--px)); letter-spacing: 0.02em; }
+.blocks .band .ic { transform: translateY(calc(-3 * var(--px))); }
 .blocks[data-band='tie'] { gap: 0; box-shadow: var(--b-shade); }
 .blocks[data-band='tie'] .rb { height: calc(520 * var(--px)); box-shadow: none; }
 .blocks[data-band='tie'] .pts { font-size: calc(240 * var(--px)); }
@@ -146,6 +155,15 @@
 .blocks[data-band='broke'] .pts { font-size: calc(150 * var(--px)); }
 .blocks[data-band='broke'] .rb[data-won] .pts { font-size: calc(204 * var(--px)); }
 
+/* With no score cards under them the blocks take their room. */
+.blocks[data-alone] { height: calc(912 * var(--px)); }
+.blocks[data-alone] .rb { height: calc(800 * var(--px)); }
+.blocks[data-alone] .rb[data-won] { height: calc(890 * var(--px)); }
+.blocks[data-alone] .rb:not([data-dq]) .pts { font-size: calc(270 * var(--px)); }
+.blocks[data-alone] .rb[data-won] .pts { font-size: calc(400 * var(--px)); }
+.blocks[data-alone] .rb .pts[data-wide] { font-size: calc(210 * var(--px)); }
+.blocks[data-alone] .rb[data-won] .pts[data-wide] { font-size: calc(340 * var(--px)); }
+
 /* The score cards, and the ranking points. */
 .why { position: absolute; left: calc(80 * var(--px)); right: calc(80 * var(--px)); top: calc(760 * var(--px)); height: calc(276 * var(--px)); display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: calc(16 * var(--px)); }
 .why .part { background: var(--b-paper); box-shadow: var(--b-shade-s); padding: calc(24 * var(--px)) calc(16 * var(--px)) calc(18 * var(--px)); display: grid; grid-template-rows: calc(44 * var(--px)) 1fr 1fr; gap: calc(10 * var(--px)); min-width: 0; }
@@ -153,9 +171,9 @@
 .why .l .ic { width: calc(36 * var(--px)); height: calc(36 * var(--px)); color: var(--b-vio); }
 .why .nb { background: var(--c); color: var(--b-paper); display: grid; place-items: center; font-size: calc(54 * var(--px)); letter-spacing: -0.02em; }
 .why .nb[data-off] { background: var(--b-gone); color: var(--b-mute); }
-.why[data-cards='5'] .l, .why[data-cards='6'] .l { font-size: calc(24 * var(--px)); letter-spacing: 0; gap: calc(7 * var(--px)); white-space: nowrap; text-align: left; }
-.why[data-cards='5'] .l .ic, .why[data-cards='6'] .l .ic { width: calc(30 * var(--px)); height: calc(30 * var(--px)); }
-.why[data-cards='5'] .part:not(.rp), .why[data-cards='6'] .part:not(.rp) { padding-left: calc(12 * var(--px)); padding-right: calc(12 * var(--px)); }
+.why[data-small] .l { font-size: calc(24 * var(--px)); letter-spacing: 0; gap: calc(7 * var(--px)); white-space: nowrap; text-align: left; }
+.why[data-small] .l .ic { width: calc(30 * var(--px)); height: calc(30 * var(--px)); }
+.why[data-small] .part:not(.rp) { padding-left: calc(12 * var(--px)); padding-right: calc(12 * var(--px)); }
 .why .rp { column-gap: calc(18 * var(--px)); padding: calc(24 * var(--px)) calc(18 * var(--px)) calc(18 * var(--px)); }
 .why .h { display: grid; place-items: center; font-size: calc(24 * var(--px)); letter-spacing: 0; text-align: center; }
 /* Over a bar the heading starts where the number and the bar start. */
@@ -174,7 +192,7 @@
 /* Champion */
 .champ { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; }
 .champ .cup { width: calc(330 * var(--px)); height: calc(330 * var(--px)); margin-top: calc(64 * var(--px)); border-radius: 50%; background: var(--b-gold); display: grid; place-items: center; font-size: calc(200 * var(--px)); box-shadow: 0 0 0 calc(14 * var(--px)) var(--b-paper), var(--b-shade); flex: none; }
-.champ h1 { margin: calc(52 * var(--px)) 0 0; font-weight: 900; font-size: calc(150 * var(--px)); letter-spacing: -0.02em; color: var(--b-paper); }
+.champ h1 { margin: calc(52 * var(--px)) 0 0; font-weight: 900; font-size: calc(150 * var(--px)); letter-spacing: -0.02em; color: var(--b-paper); position: relative; left: calc(-2 * var(--px)); }
 .champ .who { display: flex; align-items: center; margin-top: calc(44 * var(--px)); background: var(--b-paper); box-shadow: var(--b-shade); height: calc(180 * var(--px)); }
 .champ .a { width: calc(230 * var(--px)); height: calc(180 * var(--px)); background: var(--b-gold); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(10 * var(--px)); padding-top: calc(12 * var(--px)); font-size: calc(116 * var(--px)); }
 .champ .a small { font-size: calc(30 * var(--px)); }
@@ -194,6 +212,8 @@
 .delay { position: absolute; left: 0; right: 0; top: calc(264 * var(--px)); height: calc(540 * var(--px)); display: grid; align-content: center; justify-items: center; gap: calc(56 * var(--px)); color: var(--b-paper); text-align: center; isolation: isolate; }
 .delay::before { content: ''; position: fixed; left: 0; right: 0; top: calc(var(--tall) + calc(264 * var(--px))); height: calc(540 * var(--px)); background: var(--b-ink); opacity: 0.96; z-index: -1; }
 .delay b { display: flex; align-items: center; gap: calc(50 * var(--px)); font-size: calc(210 * var(--px)); color: var(--b-gold); white-space: nowrap; }
+/* The clock has empty space in its box. */
+.delay b .ic { margin-left: -0.057em; }
 .delay b[data-long] { font-size: calc(150 * var(--px)); }
 .delay span { font-size: calc(110 * var(--px)); }
 .delay p { margin: 0; max-width: calc(1700 * var(--px)); font-family: var(--theme-font-body); font-size: calc(56 * var(--px)); font-weight: 600; line-height: 1.2; text-wrap: balance; }

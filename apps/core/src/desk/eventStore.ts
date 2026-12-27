@@ -6,7 +6,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { canonicalize, type DeskTeamsSet } from '@openarena/event-log';
 import { blankEvent, initialState, says, type EventSettings, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
 import { Line, atomicWriteLater, jsonText, prepareLater, removeLater, type EventFolder } from '../folder.js';
@@ -189,15 +189,16 @@ export class EventStore {
    * one step, since `inForce` must run at once after an answer; the old file goes back in the rare case of a problem.
    *
    * `logged`: whether `problems` also put the change in the log. Then it is in force from there on, and the next start
-   * takes it from the log, so nothing is asked again and no file goes back. `behind` gets the disk's error if the file does not follow.
+   * takes it from the log, so nothing is asked again and no file goes back. `next` is asked once the saves before this
+   * one are over. `behind` gets the disk's error if the file does not follow.
    */
-  #save(name: string, next: unknown, old: () => unknown, problems: () => string[] | Promise<string[]>, inForce: () => void, logged: () => boolean = () => false, behind: (err: Error) => void = () => undefined): Promise<string[]> {
+  #save(name: string, next: () => unknown, old: () => unknown, problems: () => string[] | Promise<string[]>, inForce: () => void, logged: () => boolean = () => false, behind: (err: Error) => void = () => undefined): Promise<string[]> {
     return this.line.add(async () => {
       const refused = (err: unknown): never => {
         throw new SetupWriteError(err);
       };
       const file = this.folder.path(name);
-      const ready = await prepareLater(file, jsonText(next)).catch(refused);
+      const ready = await prepareLater(file, jsonText(next())).catch(refused);
       let found: string[];
       try {
         found = await problems();
@@ -230,7 +231,15 @@ export class EventStore {
 
   /** Resolves with the problems that kept it from being saved, or with none once it is on the disk and in force. */
   saveEvent(next: StoredEvent, problems: () => string[] = () => []): Promise<string[]> {
-    return this.#save('event.json', next, () => this.#event, problems, () => (this.#event = next));
+    return this.#save('event.json', () => next, () => this.#event, problems, () => (this.#event = next));
+  }
+
+  /** Puts the event level of a recount in the file, on top of whatever is saved before it, once the log has the recount. Rejects when the disk refused that. */
+  async saveLevel(eventTier: string, saved: () => Promise<void>): Promise<void> {
+    const logged = saved();
+    logged.catch(() => undefined);
+    let next: StoredEvent;
+    await this.#save('event.json', () => (next = { ...this.#event!, eventTier }), () => this.#event, () => logged.then(() => []), () => (this.#event = next), () => true);
   }
 
   /**
@@ -238,7 +247,7 @@ export class EventStore {
    * saved; it rejects when the disk refused it, and then the file is as it was. From then on the log decides (takeMode).
    */
   saveMode(next: StoredEvent, log: () => Promise<string[]>): Promise<string[]> {
-    return this.#save('event.json', next, () => this.#event, log, () => (this.#event = next), () => true);
+    return this.#save('event.json', () => next, () => this.#event, log, () => (this.#event = next), () => true);
   }
 
   /** At a start: the mode in the log is the event's. event.json has another one when the disk refused one of the two. */
@@ -248,13 +257,32 @@ export class EventStore {
     // An older log may not name the field system.
     if (event.fieldSystemMode === fieldMode && (!fieldSystem || event.fieldSystemSource === fieldSystem)) return;
     this.#event = { ...event, fieldSystemMode: fieldMode, fieldSystemSource: fieldSystem };
-    this.saveEvent(this.#event).catch(() => undefined); // The next start finds the same.
+    this.#rewrite();
+  }
+
+  /**
+   * takeMode for the event level, once results count by it: it can no longer change without a line in the log.
+   * `recounted`: the last change of it by a recount. A file from before that only did not follow. Any other one means
+   * that the log lacks what set it, so the desk is told.
+   */
+  takeLevel(level: string, label: (tier: string) => string, recounted?: { from: string; at: string }): void {
+    const event = this.#event;
+    const was = event?.eventTier || 'standard';
+    if (!event?.wizardCompletedAt || was === (level || 'standard')) return;
+    if (was !== recounted?.from || statSync(this.folder.path('event.json')).mtimeMs > Date.parse(recounted.at)) this.repairs.push({ file: 'event.json', keptAs: null, fromLog: true, level: { was: label(was), now: label(level) } });
+    this.#event = { ...event, eventTier: level };
+    this.#rewrite();
+  }
+
+  /** Writes what a start took from the log. The next start finds the same when the disk refuses it. */
+  #rewrite(): void {
+    this.#save('event.json', () => this.#event, () => this.#event, () => [], () => undefined).catch(() => undefined);
   }
 
   /** See saveEvent, and saveMode for a list that `problems` logs, which `logged` then says. Rejects with FileBehindError when only the log has it: the notes are in the file alone. */
   saveTeams(teams: Team[], problems: () => string[] | Promise<string[]> = () => [], logged?: () => boolean): Promise<string[]> {
     const next = sorted(teams);
-    return this.#save('teams.json', next, () => this.#teams, problems, () => (this.#teams = next), logged, (err) => {
+    return this.#save('teams.json', () => next, () => this.#teams, problems, () => (this.#teams = next), logged, (err) => {
       throw new FileBehindError(err);
     });
   }

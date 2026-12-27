@@ -7,6 +7,7 @@
 import { cleanCode, crewRefusal, says, type Role } from '@openarena/domain';
 import { codeDevice } from '../desk/access.js';
 import { sessionCookie } from '../desk/request.js';
+import { secondNever } from '../desk/second-desk.js';
 import type { ApiDeps, ApiRoute } from './api.js';
 import type { CommandResult } from './engine.js';
 import type { Crew } from './crew.js';
@@ -159,7 +160,7 @@ export const CREW_API_ROUTES: readonly ApiRoute[] = [
     // False when it was so already: then the page has nothing of its own to undo.
     return { ...v, body: { ...(v.body as object), changed: r.events.some((e) => e.type === 'desk.crew.set') } };
   }),
-  { method: 'POST', path: '/api/crew/pin', roles: ['admin'], loopbackOnly: false, says: 'Sets the head referee PIN.', handle: (d, c) => withCrew(d, () => setPin(d, c)) },
+  { method: 'POST', path: '/api/crew/pin', roles: ['admin'], ...secondNever('PINs are set only there.'), says: 'Sets the head referee PIN.', handle: (d, c) => withCrew(d, () => setPin(d, c)) },
   command('/api/crew/places', HEAD, 'Changes who stands where (head referee).', (crew, c) => crew.setPlaces(c.actor, c.body)),
   command('/api/crew/rotation', HEAD, 'Sets after how many matches the referees move (head referee).', (crew, c) => crew.setRotation(c.actor, c.body)),
   post('/api/crew/link', ['admin'], 'A join link for one tablet of the crew. The link before it stops working.', (crew, c, d) => {
@@ -172,7 +173,7 @@ export const CREW_API_ROUTES: readonly ApiRoute[] = [
     if (typeof c.body.seatId === 'string') d.crewAccess!.cancelJoin(c.body.seatId);
     return { status: 200, body: { ok: true } };
   }),
-  command('/api/crew/free', ['desk', 'admin'], 'Frees the seat of a tablet, so another one can join.', (crew, c) => crew.freeSeat(c.actor, c.body.seatId)),
+  post('/api/crew/free', ['desk', 'admin'], 'Frees the seat of a tablet, so another one can join.', async (crew, c) => reply(await crew.freeSeat(c.actor, c.body.seatId))),
   post('/api/crew/join', [], 'A tablet joins the crew with the code of its join link.', (crew, c, d) => {
     const seatId = d.crewAccess!.joinSeat(c.body.token, c.device);
     if (!seatId || !crew.seatRole(seatId)) return no(crewRefusal('linkBad'));

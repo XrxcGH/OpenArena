@@ -3,7 +3,7 @@
  * box has focus (audit medium 14, referee half), and runs it once after.
  */
 import { describe, expect, it } from 'vitest';
-import { SETTLE_MS, isTyping, touchGuard } from '../shared/guard.js';
+import { SETTLE_MS, TWICE_MS, isDouble, isTyping, touchGuard } from '../shared/guard.js';
 
 type El = { tagName: string; type?: string };
 
@@ -81,5 +81,23 @@ describe('touchGuard', () => {
     f.fire('root:focusout');
     f.runTimers();
     expect(f.draws()).toBe(1);
+  });
+});
+
+describe('a double tap', () => {
+  const tap = (at: number, x = 100, again = '') => ({ x, y: 100, at, again });
+  it('is one tap, on any button, and quick taps in a row stay one', () => {
+    expect(isDouble(null, tap(0))).toBe(false);
+    expect(isDouble(tap(0), tap(TWICE_MS - 1, 110))).toBe(true);
+    expect(isDouble(tap(0), tap(TWICE_MS))).toBe(false);
+    expect(isDouble(tap(0), tap(100, 200))).toBe(false);
+  });
+  it('counts twice only on the same counter', () => {
+    expect(isDouble(tap(0, 100, 'red+'), tap(100, 100, 'red+'))).toBe(false);
+    expect(isDouble(tap(0, 100, 'red+'), tap(100, 100, 'blue+'))).toBe(true);
+    expect(isDouble(tap(0, 100, 'red+'), tap(100))).toBe(true);
+    // Small keys side by side: the first one still stands where it was, so the second tap was meant for its neighbor.
+    expect(isDouble(tap(0, 100, 'key1'), tap(100, 130, 'key4'), true)).toBe(false);
+    expect(isDouble(tap(0, 100, 'key1'), tap(100), true)).toBe(true);
   });
 });

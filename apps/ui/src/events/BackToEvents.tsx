@@ -23,7 +23,7 @@ export function BackToEvents() {
   };
   return (
     <div className="toolbar">
-      <button type="button" className="btn ghost" disabled={busy} onClick={() => void back()}>
+      <button type="button" className="btn" disabled={busy} onClick={() => void back()}>
         Back to events
       </button>
       {done ? <BeforeRestart done={done} onContinue={() => void restartForSwitch()} /> : null}

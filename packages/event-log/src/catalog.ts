@@ -117,11 +117,14 @@ export interface StoppedBy {
   device: string;
 }
 
+/** How a Stop All came: the armed key of the desktop app, or a second desk. */
+export type StopVia = 'desktopKey' | 'secondDesk';
+
 export interface MatchAborted extends MatchKeyOnly {
   /** Absent on a stop of one match, and in older logs. */
   cause?: 'stopAll' | 'eventClosed';
   officialOverride?: boolean;
-  via?: 'desktopKey';
+  via?: StopVia;
   /** Absent in logs from before the crew, and when the event closed. */
   stoppedBy?: StoppedBy;
 }
@@ -633,8 +636,8 @@ export interface DeskRobotEnable {
 export interface DeskRobotStopAll {
   matchKey: string | null;
   byRole: string;
-  /** Set only when the desk's armed Stop All key sent it. Absent in older logs and from the on-screen button. */
-  via?: 'desktopKey';
+  /** Absent in older logs and from the on-screen button of the OpenArena computer. */
+  via?: StopVia;
 }
 
 export interface DeskRobotFtcCommand {

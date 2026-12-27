@@ -271,7 +271,11 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .eq p { font: 600 25px var(--body); margin-top: 8px }
 .da { display: grid; gap: 18px }
 .da.two2 { grid-template-columns: 260px 1fr }
+/* CANCEL on the right, where the button that asked is. */
+.da.two3 { grid-template-columns: 1fr 260px }
 .da.ed3 { grid-template-columns: 220px 260px 1fr }
+/* SAVE ends before + RULE and CHANGE, where the box was opened. */
+.ed .da.ed3 { grid-template-columns: 190px 230px 1fr; padding-right: 162px }
 .da button { font: 800 27px var(--head) }
 .lockd { border: 3px dashed var(--dash); color: var(--mute) }
 .rm { border: 3px solid var(--red); color: var(--red) }
@@ -316,6 +320,8 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .ys .yn:not(:only-child) { height: 64px }
 .yn button { height: 100%; background: var(--soft); font: 800 30px var(--head) }
 .yn .lab { font-size: 22px }
+/* Nobody answered yet: NO counts, but nobody tapped it. */
+.yn .un1 { background: none; color: var(--mute); box-shadow: none; border: 3px dashed var(--mute) }
 .bots.pk .bot { grid-template-rows: 44px 1fr }
 .bots.pk .h { font-size: 31px }
 .ys:has(.yn+.yn) { gap: 10px; padding: 7px 16px }
@@ -548,6 +554,8 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .c1 .dt .t4 button { font-size: 24px !important }
 .c1 .dt .pick .crd { width: 20px; height: 28px }
 .mf { height: 68px; border-radius: 12px; background: var(--note); display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 20px; font: 800 23px var(--head) }
+/* ADD IT is on the left, away from the CHANGE that was tapped. */
+.mf:has(.ad) { flex-direction: row-reverse; padding: 0 20px 0 6px }
 .mf span { display: flex; align-items: center; gap: 12px }
 .mf .i { font-size: 27px }
 .mf .en { padding-right: 16px; color: var(--go) }
@@ -733,6 +741,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 
 /* STOP MATCH, always in reach of the head referee while a match runs. */
 .tab .stm { height: 60px; padding: 0 22px; gap: 12px; background: var(--card-red); color: var(--paper); border-radius: 10px; font: 800 24px var(--head); box-shadow: inset 0 0 0 3px var(--paper) }
+.tb .stm, .stm-room { width: 240px }
 .tab .stm .i { font-size: 30px }
 .tb .stm span { display: grid; gap: 4px; line-height: 1; text-align: left }
 .tb .stm small { font: 800 17px/1 var(--head) }
@@ -860,8 +869,8 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .rfe .n4 .bot .b { gap: 6px; padding: 8px }
 .rfe .n4 .bot .b button { font-size: 28px; letter-spacing: -.03em }
 
-/* STOP beside a question box: the box covers the bar, and STOP is never covered. */
-.tab .stm.beside { position: absolute; right: 6px; top: calc(50% - 130px); width: 76px; height: 260px; padding: 0; flex-direction: column; gap: 14px; font-size: 22px; z-index: 12 }
+/* STOP beside a question box: the box covers the bar, and STOP is never covered. Up by its place in the bar, where no button opens a question. */
+.tab .stm.beside { position: absolute; right: 6px; top: 8px; width: 76px; height: 230px; padding: 0; flex-direction: column; gap: 14px; font-size: 22px; z-index: 12 }
 .tab .stm.beside .i { font-size: 44px }
 
 /* A team of the alliance that does not play this match. */

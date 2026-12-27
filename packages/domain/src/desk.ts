@@ -43,6 +43,15 @@ export interface SessionInfo {
   expiresAt: string;
   /** The scorer station this session holds, if any. Absent from an older core. */
   station?: string | null;
+  /** Set for the desk on a second computer: what it calls itself. */
+  desk?: string;
+}
+
+/** The desk on a second computer, as the desk page shows it. */
+export interface SecondDeskInfo {
+  on: boolean;
+  /** This page is a second desk: its name. Null on the OpenArena computer. */
+  here: string | null;
 }
 
 export interface LockoutInfo {
@@ -173,6 +182,8 @@ export interface SetupRepair {
   keptAs: string | null;
   /** True when the event log had a copy; false when the new file is empty. */
   fromLog: boolean;
+  /** event.json had another event level than the one every saved result was counted by. The log's one is used again. */
+  level?: { was: string; now: string };
 }
 
 export interface CoreHealth {
@@ -234,6 +245,8 @@ export interface DeskInfo {
   deskAccess?: { trusted: boolean; window: boolean; trustBrowsers: boolean; windowRequired: boolean };
   /** Live feed sockets by surface. Absent from an older core. */
   screens?: ScreenSeen[];
+  /** Absent from an older core. A second desk gets no folder paths: they are empty. */
+  secondDesk?: SecondDeskInfo;
 }
 
 /** Which surface a live feed socket belongs to, from its ?surface= query. */

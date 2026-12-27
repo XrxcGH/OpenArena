@@ -35,7 +35,7 @@ describe('the Stop All button of the page', () => {
     await vi.advanceTimersByTimeAsync(SEND_TIMEOUT_MS);
     expect(bar()).toContain('Stop All is not confirmed. Stop the robots by hand now.');
     await vi.advanceTimersByTimeAsync(2 * SEND_TIMEOUT_MS);
-    expect((await result).says).toContain('Qualification 1 stopped.');
+    expect((await result).says).toContain('Qualification 1 is stopped.');
     expect(sent.map((s) => s.press.copy)).toEqual([1, 2, 3, 4]);
     expect(new Set(sent.map((s) => `${s.press.id} ${s.press.at}`)).size).toBe(1);
     expect(bar()).toBe('');

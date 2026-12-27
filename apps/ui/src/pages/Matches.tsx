@@ -24,6 +24,7 @@ import {
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
+import { requestCorrection } from '../lib/correct.js';
 import { stampOf, startOf, timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { useStopLabel } from '../shell/FieldKeys.js';
@@ -252,7 +253,7 @@ export function MatchesPage({ state }: PageProps) {
                     <tr>
                       <th>Match</th>
                       <th>Field</th>
-                      <th>Sides</th>
+                      <th>Alliances</th>
                       <th>State</th>
                       <th>Score</th>
                     </tr>
@@ -645,7 +646,7 @@ function FieldConsole({
               ? `The head referee decides on the tablet: play it again${canScore ? ', or score what was played' : ''}.`
               : deskDecides
               ? `The desk decides what happens next: set it for a replay, ${canScore}or unload it.`
-              : `An Official decides what happens next: set it for a replay, ${canScore}or unload it. Each asks for an Official sign-in on this computer, with the admin code.`
+              : `Decide what happens next: set it for a replay, ${canScore}or unload it. Each asks for an Official sign-in on this computer, with the admin code.`
           }
         >
           {elsewhere && !deskDecides ? (
@@ -704,9 +705,9 @@ function FieldConsole({
     if (notTold)
       return (
         <BoardFoot alarm title="Robots are not stopped" sub={`${short} is stopped. Tell the drivers to stop their robots`}>
-          <button type="button" className="btn mb-go" disabled={act.busy} onClick={() => void run('/api/match/drivers-told', { matchKey: key })}>
+          <Go plain busy={act.busy} onClick={() => void run('/api/match/drivers-told', { matchKey: key })}>
             Drivers told
-          </button>
+          </Go>
         </BoardFoot>
       );
     if (std?.state === 'aborted') return <BoardFoot title={record?.stopped?.driversTold ? 'The drivers were told' : 'Score it or play it again'} />;
@@ -719,9 +720,9 @@ function FieldConsole({
     if (std?.state === 'loaded')
       return (
         <BoardFoot title={held ? 'Teams keep their rest' : why.length > 0 ? `${why.length} ${why.length === 1 ? 'thing is' : 'things are'} missing` : lastPosted ? `${matchShort(lastPosted.match)} is posted, ${short} is loaded` : `${short} is loaded`}>
-          <button type="button" className="btn mb-go" disabled={act.busy} onClick={() => void run('/api/match/unload', { matchKey: key })}>
+          <Go plain busy={act.busy} onClick={() => void run('/api/match/unload', { matchKey: key })}>
             <Icon name="undo" size={20} /> {`Unload ${short}`}
-          </button>
+          </Go>
           <Go locked={why.length > 0 || Boolean(held)} why={why[0] ?? 'The event is held.'} busy={act.busy} onClick={() => void run('/api/match/start', { matchKey: key })}>{`Start ${short}`}</Go>
         </BoardFoot>
       );
@@ -743,8 +744,8 @@ function FieldConsole({
       return (
         <BoardFoot
           left={
-            <button type="button" className="btn mb-go" title="Corrections are on Results and rankings, for a signed-in Official." onClick={() => go('results')}>
-              Correct score…
+            <button type="button" className="btn mb-go" title="Opens the correction of this match on Results and rankings, for a signed-in Official." onClick={() => (requestCorrection(key!), go('results'))}>
+              Correct score
             </button>
           }
           title={resultStays.title}
@@ -757,7 +758,7 @@ function FieldConsole({
       return (
         <BoardFoot left={backButton} title={nextShort ? `${nextShort} is next` : playoff ? 'The next match is not known yet' : 'Last match'}>
           <Go locked={(review?.view?.blockers.length ?? 1) > 0} why={review?.view?.blockers[0] ?? 'Waiting for the counts.'} busy={act.busy || !inReview} onClick={() => setCommitting(true)}>
-            Commit result…
+            Commit score…
           </Go>
         </BoardFoot>
       );
@@ -779,9 +780,11 @@ function FieldConsole({
         <section className="mb" aria-label={`${label}${record ? `, ${name}` : ''}`}>
           <ScoreBand sides={band} clock={plate[0]} word={plate[1]} />
           <div className="mb-body">
+            {/* Under the score, where the footer never covers it. */}
+            {std?.state === 'aborted' ? <WaitingLine wait={wait} now={now} /> : null}
             {body}
             <ReplyLine reply={act.reply && !act.reply.ok && !dialogOpen ? act.reply : null} onRetry={act.retry} />
-            {held && std?.state !== 'aborted' ? null : (
+            {held || std?.state === 'aborted' ? null : (
               <WaitingLine wait={wait} now={now}>
                 {noLink && !elsewhere ? (
                   <button type="button" className="btn" disabled={act.busy} aria-haspopup="dialog" onClick={() => setLosing(noLink)}>
@@ -840,7 +843,7 @@ function FieldConsole({
                 <>
                   <div className="mc-phase">Match over</div>
                   <div className="mc-winner">{heading || 'Waiting for the head referee'}</div>
-                  {totals ? <div className="mc-sub">{`${leader ? `${sideLabel(leader)} leads` : 'Level'}, unofficial. The final score shows when ${crew ? 'the desk posts' : 'the head referee commits'} it.`}</div> : null}
+                  {totals ? <div className="mc-sub">{`${leader ? `${sideLabel(leader)} leads` : 'Tied'}, unofficial. The final score shows when ${crew ? 'the desk posts' : 'the head referee commits'} it.`}</div> : null}
                 </>
               ) : record.state === 'aborted' ? (
                 <>
@@ -873,8 +876,8 @@ function FieldConsole({
                   <th>Station</th>
                   <th>Team</th>
                   <th>Tablet</th>
-                  <th>Values</th>
-                  <th>Entry</th>
+                  <th>Filled in</th>
+                  <th>Count</th>
                 </tr>
               </thead>
               <tbody>
@@ -908,10 +911,10 @@ function FieldConsole({
                       <td>
                         {entry
                           ? sentFinal.has(s.stationId) || entry.final
-                            ? `Sent final, revision ${entry.rev}`
+                            ? entry.rev > 1 ? `Done, sent ${entry.rev} times` : 'Done'
                             : lostHere[s.stationId]
-                              ? `Lost, revision ${entry.rev} stands`
-                              : `Revision ${entry.rev}`
+                              ? 'Marked lost. What it sent counts'
+                              : 'Counting'
                           : lostHere[s.stationId]
                             ? 'Marked lost'
                             : record?.state === 'loaded'
@@ -1007,7 +1010,7 @@ function FieldConsole({
               <p>{message('aio.commitUnfinished').todo}</p>
             </Callout>
             <div className="mc-actions">
-              <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
+              <a className="btn" href="/s/ref/" target="_blank" rel="noreferrer">
                 Open the head referee panel
               </a>
             </div>
@@ -1024,10 +1027,13 @@ function FieldConsole({
                 ))}
               </div>
             ) : null}
-            <p className={`aio-check ${review.view?.foulsChecked ? 'pass' : 'fail'}`}>{foulsLine(review.view?.foulsChecked, state.event.settings?.timeZone)}</p>
+            <p className={`mc-tablet ${review.view?.foulsChecked ? 'ok' : 'warn'}`}>
+              <Icon name={review.view?.foulsChecked ? 'check' : 'alert'} size={14} />
+              {foulsLine(review.view?.foulsChecked, state.event.settings?.timeZone)}
+            </p>
             {(review.view?.dqMarks ?? []).length > 0 ? <p className="mc-sub">{`Marked for disqualification: ${review.view!.dqMarks!.join(', ')}. It takes effect with the commit.`}</p> : null}
             <div className="mc-actions">
-              <a className="btn ghost" href="/s/ref/" target="_blank" rel="noreferrer">
+              <a className="btn" href="/s/ref/" target="_blank" rel="noreferrer">
                 Open the head referee panel
               </a>
             </div>
@@ -1084,6 +1090,7 @@ function ProjectorCard({ field }: { field: FieldNow }) {
   const held = field.record?.state === 'committed' && !practice;
   return (
     <Section title="On the projector">
+      <div className="mc-proj">
       {held ? (
         <div className="mc-thumbs">
           <figure className="mc-thumb">
@@ -1110,6 +1117,7 @@ function ProjectorCard({ field }: { field: FieldNow }) {
           <dd>{then}</dd>
         </dl>
       ) : null}
+      </div>
     </Section>
   );
 }
@@ -1153,9 +1161,7 @@ function UpNextCard({ field, timeZone, matches, card, now }: { field: FieldNow; 
               {startWords}
               <div className="mc-qline">
                 {next.match.sides.map((s) => (
-                  <span key={s.id} className={`chip mc-bar${s.id === 'red' || s.id === 'blue' ? ` ${s.id}` : ''}`}>
-                    {s.teams.length > 0 ? `${sideLabel(s.id)} ${sideTeams(s).join(' ')}` : `${sideLabel(s.id)} open`}
-                  </span>
+                  <SideTeams key={s.id} id={s.id} teams={sideTeams(s)} />
                 ))}
               </div>
             </dd>

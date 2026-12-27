@@ -123,9 +123,11 @@ function world(each: number, pack: any) {
     return { playoffs: { selection: { status, picksPerAlliance: each - 1, alliances, onClock: status === 'open' ? { alliance: 5 } : null, last: status === 'open' ? { team: '99905', response: 'declined', alliance: 4 } : null }, bracket: null, byMatch: {} } as never };
   };
   const dq = { winner: 'red', tie: false, reason: 'disqualification' };
-  /** The eight alliance bracket after its first round, with this match, alliance 8 against 5, in the upper bracket. `m7` is who won it, and `end` plays the rest: alliance 8 is the champion. */
-  const bracket = (m7: 5 | 8 | null = null, end = false) => {
-    const lineup = (n: number) => Array.from({ length: each }, (_, i) => team(n * 10 + i));
+  /** The eight alliance bracket after its first round, with this match, alliance 8 against 5, in the upper bracket. `m7` is who won it, and `end` plays the rest: alliance 8 is the champion. With `four` every alliance has a fourth team. */
+  const bracket = (m7: 5 | 8 | null = null, end = false, four = false) => {
+    // Alliances 8 and 5 play this match, so their teams are the ones on the field, with the team that sits out there.
+    const lineup = (n: number) => (n === 8 ? red : n === 5 ? blue : Array.from({ length: each }, (_, i) => team(n * 10 + i)));
+    const spare: Record<number, string> = { 8: '99980', 5: '99981' };
     /** Where the sides of the later matches come from. */
     const ref = (word: string, n: number) => `${word} of playoff match ${n}`;
     const FROM: Record<string, [string, string]> = {
@@ -143,7 +145,7 @@ function world(each: number, pack: any) {
       row('M9', 'lower', lost, end ? 2 : null, end ? 5 : null), late('M10', 'lower', 7, 1, 1), row('M11', 'upper', m7, end ? 3 : null, end ? 8 : null),
       late('M12', 'lower', 1, 5, 5), late('M13', 'lower', 3, 5, 3), late('M14', 'finals', 8, 3, 8), late('M15', 'finals', 8, 3, 8),
     ];
-    return { playoffs: { selection: { status: 'final', picksPerAlliance: each - 1, alliances: [1, 2, 3, 4, 5, 6, 7, 8].map((alliance) => ({ alliance, lineup: lineup(alliance) })) }, bracket: { formatId: 'double-8', series: [...upper, ...rest], champion }, byMatch: league.playoffs.byMatch } as never };
+    return { playoffs: { selection: { status: 'final', picksPerAlliance: each - 1, alliances: [1, 2, 3, 4, 5, 6, 7, 8].map((alliance) => ({ alliance, lineup: lineup(alliance), ...(four ? { members: [...lineup(alliance), spare[alliance] ?? team(alliance * 10 + each)] } : {}) })) }, bracket: { formatId: 'double-8', series: [...upper, ...rest], champion }, byMatch: league.playoffs.byMatch } as never };
   };
   /** This match with teams that sit out, as the core sends them from the lineups. */
   const sitting = (shown: Shown, sitsOut: { red: string[]; blue: string[] }): Shown => {
@@ -166,7 +168,23 @@ function states(each: number, pack: any): Record<string, Shown> {
   const { rec, later, show, live, result, without, started, posted, league, M, M7, OT, card, other, selection, bracket, marked, carried, withCards, now, iso } = w;
   const two = { event: { name: EVENT, fields: FIELDS } };
   // The first championship has no goals yet: a win still gives points.
-  const noGoals = (s: Shown): Shown => ({ ...s, season: { ...(s.season as any), pack: { ...pack, rpGoals: [] } } });
+  const noGoals = (s: Shown): Shown => {
+    for (const side of (s.state as any).results.now.sides) side.rankingPoints = side.rankingPoints.win ? { win: side.rankingPoints.win } : {};
+    return { ...s, season: { ...(s.season as any), pack: { ...pack, rpGoals: [] } } };
+  };
+  /** A red card in a qualification match: the core disqualifies that team alone. */
+  const oneOut = (r: ReturnType<typeof result>, out: string) => {
+    for (const s of r.results.now!.sides as any[]) s.disqualified = s.teams.filter((t: string) => t === out);
+    return r;
+  };
+  /** The bracket with four teams an alliance, and its fifth match planned. */
+  const fourNext = () => {
+    const p = bracket(null, false, true) as any;
+    p.playoffs.byMatch = { m9: { red: 1, blue: 4, sitsOut: { red: ['99913'], blue: ['99943'] } } };
+    p.playoffs.bracket.series.find((x: any) => x.seriesId === 'M5').matchKeys = ['m9'];
+    p.playoffs.bracket.series.find((x: any) => x.seriesId === 'M7').matchKeys = [];
+    return p;
+  };
   const mid = (p: any) => (p.startSec + p.endSec) / 2;
   const out: Record<string, Shown> = {
     'before the first match': show(later(40 * MIN)),
@@ -229,10 +247,14 @@ function states(each: number, pack: any): Record<string, Shown> {
     // In the playoffs a card is the alliance's. These two have a team's beside it, for the most marks a row can hold.
     'cards on every row and four teams, setting up': marked(show([rec('now', 'loaded', M), ...later(7 * MIN)], { ...league, ...carried })),
     'cards on every row and four teams, live': marked(show([rec('now', 'running', { ...started(5), ...M }), ...later(7 * MIN)], { ...live(1287, 1264), ...league, ...carried })),
-    'cards and four teams, live': marked(show([rec('now', 'running', { ...started(5), ...M7 })], { ...live(1287, 1264), ...bracket(), cards: { ...carried.cards, teams: {} } })),
-    'cards and four teams, final': marked(show([rec('now', 'posted', { ...posted, ...M7 })], { ...withCards(result(1264, 0), [{ side: 'red', team: null, card: 'yellow' }, { side: 'blue', team: null, card: 'red' }]), ...bracket(8) })),
+    'cards and four teams, live': marked(show([rec('now', 'running', { ...started(5), ...M7 })], { ...live(1287, 1264), ...bracket(null, false, true), cards: { ...carried.cards, teams: {} } })),
+    'cards and four teams, final': marked(show([rec('now', 'posted', { ...posted, ...M7 })], { ...withCards(without(result(1264, 264, w.dq)), [{ side: 'red', team: null, card: 'yellow' }, { side: 'blue', team: null, card: 'red' }]), ...bracket(8, false, true) })),
     'cards of two teams, live': show([rec('now', 'running', started(5)), ...later(7 * MIN)], { ...live(), cards: { ...carried.cards, alliances: {} } }),
-    'cards of two teams, final': show([rec('now', 'posted', posted), ...later(7 * MIN)], withCards(result(287, 264), [{ side: 'red', team: w.red[0]!, card: 'yellow' }, { side: 'blue', team: w.blue[1]!, card: 'red' }])),
+    'cards of two teams, final': show([rec('now', 'posted', posted), ...later(7 * MIN)], withCards(oneOut(result(287, 264), w.blue[1]!), [{ side: 'red', team: w.red[0]!, card: 'yellow' }, { side: 'blue', team: w.blue[1]!, card: 'red' }])),
+    'four teams, up next': show([...w.pace, rec('m9', 'scheduled', { at: 7 * MIN, level: 'playoff', set: 5, number: 1, teams: [['99910', '99911', '99912'].slice(0, each), ['99940', '99941', '99942'].slice(0, each)] as never })], fourNext()),
+    'four teams, late': show([...w.pace, rec('m9', 'scheduled', { at: -35 * MIN, level: 'playoff', set: 5, number: 1, teams: [['99910', '99911', '99912'].slice(0, each), ['99940', '99941', '99942'].slice(0, each)] as never })], fourNext()),
+    'four teams, champion': show([rec('now', 'posted', { ...started(300), ...M })], { ...result(287, 264), ...bracket(8, true, true) }),
+    'four teams, bracket part way': show([rec('past1', 'posted', { ...started(900), number: 126 })], bracket(null, false, true)),
     'bracket, part way': show([rec('past1', 'posted', { ...started(900), number: 126 })], bracket()),
     'bracket, champion': show([rec('now', 'posted', { ...posted, ...M })], { ...result(1287, 1264), ...bracket(8, true) }),
     emergency: show([rec('now', 'loaded')], { alerts: { emergency: { kind: 'shelter', message: EMERGENCY_DEFAULT_TEXT.shelter }, statusCard: null } }),
@@ -246,15 +268,16 @@ const SCREENS: Array<{ name: string; page: Page; query: string; names?: boolean 
   { name: 'display-swapped', page: 'display', query: '&reversed=1' },
   { name: 'display-video', page: 'display', query: '&over=video' },
   { name: 'pit', page: 'pit', query: '', names: true },
+  { name: 'pit-on-its-side', page: 'pit', query: '&side' },
   { name: 'timer', page: 'timer', query: '' },
   { name: 'station', page: 'timer', query: '&station=blue2', names: true },
 ];
 
 /** States that change nothing on the other screens, so only these run them. */
 const ONLY: Array<[RegExp, string[]]> = [
-  [/no score yet|^two fields/, ['display', 'pit']],
+  [/no score yet|^two fields/, ['display', 'pit', 'pit-on-its-side']],
   [/^alliance selection/, ['display']],
-  [/^cards |^bracket/, ['display', 'display-swapped', 'display-video', 'pit']],
+  [/^cards |^bracket|^four teams/, ['display', 'display-swapped', 'display-video', 'pit', 'pit-on-its-side']],
 ];
 /** Over video only the strip shows, and only while a match is played or checked. */
 const ON_STRIP = /^(live|stopped|scorers|under|committed|practice, live|two fields, (?!setting)|copy|cards .*, live|emergency)/;
@@ -272,9 +295,9 @@ const browser = findBrowser();
 let page: Display;
 
 /** Each look of the open page: both themes at 1080 and 720 lines. The theme is a mark on the page, as event-theme.js sets it. */
-async function check(name: string, periods: string[] = []): Promise<string[]> {
+async function check(name: string, periods: string[] = [], sizes = [HD, TV]): Promise<string[]> {
   const out: string[] = [];
-  for (const size of [HD, TV]) {
+  for (const size of sizes) {
     await page.resize(size);
     for (const theme of ['iris', 'graphite']) {
       await page.run(`document.documentElement.setAttribute('data-event-theme', '${theme}')`);
@@ -418,6 +441,29 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
     }
   });
 
+  it('keeps numbers, boxes and times apart, evenly, where the room is small', { timeout: 60_000 }, async () => {
+    const UP = { width: 1080, height: 1920 };
+    const w = world(3, readSeason('frc-2026-rebuilt'));
+    /** The free pixels between the drawn text of neighbors, left to right. */
+    const gaps = (parts: string) => page.run<number[]>(`(() => { const b = [...document.querySelectorAll('${parts}')].map((e) => { const r = document.createRange(); r.selectNodeContents(e); const t = r.getBoundingClientRect(); return e.matches('.out') ? e.getBoundingClientRect() : t; }).sort((x, y) => x.left - y.left); return b.slice(1).map((x, i) => x.left - b[i].right); })()`);
+    const last = w.show([w.rec('now', 'posted', w.started(300))], w.result(287, 264) as never);
+    (last.state as any).results.now.sides.forEach((s: any, i: number) => (s.score = i ? 2 : 9));
+    await page.open(last, UP, '', 'pit');
+    for (const side of ['red', 'blue']) {
+      const [a, b, c] = (await gaps(`#strip [data-side="${side}"] :is(.tn, .pts)`)) as [number, number, number];
+      const [near, one, two] = side === 'red' ? [c, a, b] : [a, b, c];
+      expect(Math.abs(one - two), side).toBeLessThan(2);
+      expect(near, side).toBeGreaterThan(one + 10);
+    }
+    const four = w.sitting(w.show([w.rec('now', 'running', { ...w.started(60), ...w.M }), ...w.later(7 * MIN)], { ...w.league, ...w.live() } as never), { red: ['99980'], blue: ['99981'] });
+    await page.open(four, UP, '', 'pit');
+    expect((await gaps('#strip .out'))[0]).toBeGreaterThan(20);
+    // Ten minutes late, with two-digit hours.
+    const late = w.show([...w.later(-10 * MIN)], {} as never);
+    await page.open(late, UP, '', 'pit');
+    expect((await gaps('#next .r:nth-child(2) :is(.w, .gv)'))[0]).toBeGreaterThan(14);
+  });
+
   it('draws the calm ground of a delay card over the lines of the background', { timeout: 60_000 }, async () => {
     await page.open(states(3, readSeason('frc-2026-rebuilt'))['status card']!, HD);
     // A ground with a negative z-index falls behind the page's background when the card is no layer of its own.
@@ -439,13 +485,14 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
         for (const name of Object.keys(states(each, pack)).filter((n) => (names ? /^(setting|live, (?!no score))|^final/.test(n) : ONLY.every(([what, on]) => !what.test(n) || on.includes(s.name))))) {
           // Made now, so a posted final is still inside its hold.
           const shown = states(each, pack)[name]!;
-          await page.open(shown, HD, s.query, s.page);
+          // Opened at the size it is looked at: a page that turns is drawn again a tick later.
+          await page.open(shown, s.query === '&side' ? { width: 1080, height: 1920 } : HD, s.query, s.page);
           if (s.query === '&over=video' && !ON_STRIP.test(name)) {
             expect(await page.run('document.body.innerText.trim()'), name).toBe('');
             continue;
           }
           if (shown.events?.length) await page.run(`new Promise((done) => { const look = () => ([...document.querySelectorAll('.plate, #clock')].some((e) => /\\d:\\d\\d/.test(e.textContent)) ? done() : setTimeout(look, 20)); look(); })`);
-          found.push(...(await check(`${s.name}, ${each} a side, ${name}`, s.page === 'display' && !names && /^live(?!.*status card)/.test(name) ? BAR[pack.packId] : [])));
+          found.push(...(await check(`${s.name}, ${each} a side, ${name}`, s.page === 'display' && !names && /^live(?!.*status card)/.test(name) ? BAR[pack.packId] : [], s.query === '&side' ? [{ width: 1080, height: 1920 }] : undefined)));
           if (s.page === 'display' && /^(?!up next).*(playoff|overtime|disqualified)/.test(name)) {
             const b = ['RED ALLIANCE 8', 'BLUE ALLIANCE 5'];
             expect(await page.run(NAMES), name).toEqual(s.query === '&reversed=1' ? b.reverse() : b);

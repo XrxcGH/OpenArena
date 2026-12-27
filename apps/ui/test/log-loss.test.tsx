@@ -37,13 +37,13 @@ describe('results that the event log lost', () => {
     expect(notice('matches', { ...loss, confirmedLost: true })).toBe('');
   });
 
-  it('are in the ready check, and no Log OK stands beside them', () => {
+  it('are in the ready check, and no Saving works stands beside them', () => {
     const says = logLossSays(stubDesk([loss]))!;
     expect(says.tone).toBe('err');
     const input = { teams: 1, qualMatches: 1, published: true, lan: { listening: [], pending: [], problem: null }, defaultCode: false, scorers: null, screens: null, backup: null, robot: { offered: false, setting: 'off' as const } };
     expect(readinessItems({ ...input, logLoss: says })[0]).toMatchObject({ id: 'eventLog', tone: 'err', page: 'reports', says: expect.stringContaining('Q3, Q4') as string });
-    expect(bar(stubDesk([loss]))).not.toContain('Log OK');
-    expect(bar(stubDesk([{ ...loss, confirmedLost: true }]))).toContain('Log OK');
+    expect(bar(stubDesk([loss]))).not.toContain('Saving works');
+    expect(bar(stubDesk([{ ...loss, confirmedLost: true }]))).toContain('Saving works');
     expect(bar(stubDesk([{ ...loss, confirmedLost: true }]))).not.toContain('Event log damaged');
     expect(logLossSays(stubDesk([], { backupsUnread: true }))).toMatchObject({ tone: 'warn' });
     expect(logLossSays(stubDesk([]))).toBeNull();

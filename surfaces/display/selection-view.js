@@ -149,7 +149,7 @@ export function selectionPage(s, nowMs) {
   const keys = [];
   if (heir) keys.push('next');
   if (teams.some((t) => t.look === 'cap')) keys.push('cap');
-  if (teams.some((t) => t.look === 'no' || t.look === 'may')) keys.push('no');
+  if (teams.some((t) => t.look === 'no')) keys.push('no');
   const n = before ? teams.length : s.left;
   return withList('list', before ? `${n} OTHER ${n === 1 ? 'TEAM' : 'TEAMS'}` : keys.length > 2 ? `${n} LEFT` : `${n} ${n === 1 ? 'TEAM' : 'TEAMS'} LEFT`, teams, keys);
 }

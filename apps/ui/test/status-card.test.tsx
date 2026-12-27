@@ -39,7 +39,7 @@ describe('status cards from the desk', () => {
   it('opens from the Event menu', () => {
     const opened: string[] = [];
     const menus = buildMenus({ inShell: true, theme: 'dark', colors: 'iris', collapsed: false, scale: 1, emergencyUp: false, matchRunning: false, go: () => {}, setTheme: () => {}, restartCore: async () => {}, openEmergency: () => {}, openStatusCard: () => opened.push('card'), eventItems: [] });
-    const item = menus.find((m) => m.id === 'event')!.items().find((e) => 'label' in e && e.label === 'Show a status card') as { onSelect: () => void };
+    const item = menus.find((m) => m.id === 'event')!.items().find((e) => 'label' in e && e.label === 'Show a status card…') as { onSelect: () => void };
     item.onSelect();
     expect(opened).toEqual(['card']);
   });

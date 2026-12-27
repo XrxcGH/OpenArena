@@ -7,7 +7,7 @@
  * was refused. Nothing here touches a surface or the network.
  */
 
-import { formatAt, formatMatchKey, type AnyEnvelope, type EventType, type StoppedBy, type Confidence, type EnvelopeInput, type MatchOutcome, type Visibility } from '@openarena/event-log';
+import { formatAt, formatMatchKey, type AnyEnvelope, type EventType, type StoppedBy, type StopVia, type Confidence, type EnvelopeInput, type MatchOutcome, type Visibility } from '@openarena/event-log';
 import {
   clockWords,
   STATE_WORDS,
@@ -45,6 +45,7 @@ import {
   planScheduleFit,
   playoffOutcome,
   playoffWrites,
+  waitsForEarlier,
   PLAYOFF_SAYS,
   says,
   scheduleFitSteps,
@@ -140,6 +141,8 @@ export interface Actor {
   head?: { event: string; fieldIds: string[] };
   /** True on the OpenArena computer. */
   here?: boolean;
+  /** True on the desk of a second computer. */
+  second?: boolean;
 }
 
 const refuse = (says: string, status = 409, problems?: string[], code?: RefusalCode): CommandResult<never> => ({ ok: false, status, says, ...(problems ? { problems } : {}), ...(code ? { code } : {}) });
@@ -760,6 +763,7 @@ export class Engine {
     if (!record) return { missing: [], blockers: [...blockers, says('aio.matchNotFound')] };
     const why = this.#canMove(record, 'start');
     if (why) blockers.push(why);
+    else if (waitsForEarlier(this.state, matchKey)) blockers.push(PLAYOFF_SAYS.startsTooEarly(matchName(record.match)));
     // Practice starts with zero tablets; tablets that sign in can still score it.
     const missing = this.#practice(record) ? [] : this.crew?.fieldOf(record) ? this.crew.missing(record) : this.missingStations().map((stationId) => ({ stationId, label: this.#stationLabel(stationId) }));
     return { missing, blockers };
@@ -773,6 +777,7 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'start');
     if (why) return refuse(why);
+    if (waitsForEarlier(this.state, record.match.matchKey)) return refuse(PLAYOFF_SAYS.startsTooEarly(matchName(record.match)));
     if (this.state.alerts.emergency) return refuse(says('emergency.blocksStart'));
     const missing = this.startCheck(record.match.matchKey).missing;
     const labels = missing.map((m) => m.label).join(', ');
@@ -858,7 +863,7 @@ export class Engine {
    * never thrown, so the next match is still aborted. `only` leaves out the
    * running matches it is false for.
    */
-  stopAllAborts(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll', only: (r: MatchRecord) => boolean = () => true): { aborted: string[]; overrides: string[]; failed: number } {
+  stopAllAborts(byRole: string, via?: StopVia, cause: 'stopAll' | 'eventClosed' = 'stopAll', only: (r: MatchRecord) => boolean = () => true): { aborted: string[]; overrides: string[]; failed: number } {
     const aborted: string[] = [];
     const overrides: string[] = [];
     let failed = 0;
@@ -922,7 +927,7 @@ export class Engine {
   #stopper(actor: Actor, record: MatchRecord): StoppedBy {
     // Also when it stops the other field.
     if (this.crew && this.crew.headField(actor) !== null) return { role: 'headReferee', device: 'HEAD REFEREE TABLET' };
-    return { role: byOf(actor, ['official', 'desk']), device: actor.here ? 'THIS COMPUTER' : 'DESK' };
+    return { role: byOf(actor, ['official', 'desk']), device: actor.here ? 'THIS COMPUTER' : actor.second ? 'SECOND DESK' : 'DESK' };
   }
 
   /** Somebody told the drivers of a stopped match to stop their robots. */
@@ -1556,6 +1561,12 @@ export class Engine {
     if (why) return refuse(why);
     const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
     if (reason.length > 200) return refuse('Keep the reason to 200 characters.', 422);
+    // Pressed twice: it went back already, and no scorer sent a final since. A new reason still goes to the scorers.
+    const key = record.match.matchKey;
+    const back = this.state.scoring.returned?.[key];
+    if (record.state === 'scoring' && back !== undefined && (reason === '' || reason === back) && !Object.values(this.state.scoring.entries[key] ?? {}).some((e) => e.final)) {
+      return { ok: true, events: [], says: `${matchName(record.match)} is with the scorers.` };
+    }
     const started = record.state === 'scoring' ? this.startReview(actor, { matchKey: record.match.matchKey }) : null;
     if (started && !started.ok) return started;
     return {

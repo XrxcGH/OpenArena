@@ -1,14 +1,35 @@
 /** The emergency banner and status card: the strip under the event bar, and the dialogs that raise them. */
 
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, STATUS_CARD_LABELS, says, type EmergencyKind, type OpenArenaState, type ScreenSeen, type StatusCardKind } from '@openarena/domain';
-import { post, useDesk } from '../desk.js';
+import { DeskContext, post, useDesk } from '../desk.js';
 import { coreNow } from '../lib/coreClock.js';
 import { eventNow, eventTimeToIso, timeOf } from '../lib/time.js';
 import { Modal, Problems } from './Modal.js';
+import { notify } from './toast.js';
 
 const PUBLIC_SCREENS: ReadonlyArray<ScreenSeen['kind']> = ['display', 'pit', 'timer'];
 const TABLETS: ReadonlyArray<ScreenSeen['kind']> = ['score', 'ref'];
+
+/** The screens the public sees and the crew's tablets, counted apart. Null before the core said. */
+export function screenCounts(screens: ReadonlyArray<Pick<ScreenSeen, 'kind'>> | undefined): { screens: number; tablets: number } | null {
+  if (!screens) return null;
+  const count = (kinds: ReadonlyArray<ScreenSeen['kind']>) => screens.filter((s) => kinds.includes(s.kind)).length;
+  return { screens: count(PUBLIC_SCREENS), tablets: count(TABLETS) };
+}
+
+/** While the core does not answer, for example because the disk hangs: what the page shows is old, and a press may wait. */
+export function NotAnswering({ since, timeZone }: { since: number; timeZone?: string }) {
+  return (
+    <div className="desk-emergency" role="alert">
+      <span className="kind">OpenArena is not answering</span>
+      <span className="desk-emergency-text">
+        <span>If a robot must stop, stop it by hand now.</span>
+        <span className="more">{`This page shows how things were at ${timeOf(new Date(since), timeZone)}. Nothing you press is confirmed.`}</span>
+      </span>
+    </div>
+  );
+}
 
 /** Where an emergency banner shows. The front page and the test card do not show it, and a crew tablet warns no crowd. */
 export function bannerReach(screens: ReadonlyArray<Pick<ScreenSeen, 'kind'>> | undefined): { says: string; seen: boolean } {
@@ -36,8 +57,10 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
       {e ? (
         <div className="desk-emergency" role="alert">
           <span className="kind">{EMERGENCY_LABELS[e.kind]}</span>
-          <span>{e.message}</span>
-          <span style={{ opacity: 0.8 }}>{bannerReach(desk.screens).says} Up since {timeOf(e.raisedAt, tz)}</span>
+          <span className="desk-emergency-text">
+            <span>{e.message}</span>
+            <span className="more">{bannerReach(desk.screens).says} Up since {timeOf(e.raisedAt, tz)}.</span>
+          </span>
           <button type="button" className="btn" onClick={onClear}>
             Clear banner
           </button>
@@ -66,8 +89,10 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
 
 const EMERGENCY_KINDS: EmergencyKind[] = ['evacuate', 'shelter', 'medical', 'hold', 'custom'];
 
-export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: OpenArenaState; onClose: () => void }) {
-  const { desk, toast } = useDesk();
+/** Also on a second desk that was just signed out and loaded again: it knows nothing of the event then. */
+export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'clear'; state: OpenArenaState | null; onClose: () => void }) {
+  const desk = useContext(DeskContext)?.desk;
+  const toast = notify;
   const [kind, setKind] = useState<EmergencyKind>('hold');
   const [text, setText] = useState<string>(EMERGENCY_DEFAULT_TEXT.hold);
   const [busy, setBusy] = useState(false);
@@ -80,13 +105,13 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
     if (r.saved === false) toast(String(r.says), 'warn');
     if (r.stillRunning) toast(String(r.stillRunning), 'warn');
     else if (r.saved !== false) {
-      const reach = bannerReach(desk.screens);
+      const reach = bannerReach(desk?.screens);
       toast(mode === 'raise' ? `The emergency banner is up. ${reach.says}` : 'The emergency banner is cleared.', mode === 'raise' && !reach.seen ? 'warn' : 'ok');
     }
     onClose();
   };
   if (mode === 'clear') {
-    const e = state.alerts.emergency;
+    const e = state?.alerts.emergency;
     return (
       <Modal
         title="Clear the emergency banner"
@@ -98,7 +123,7 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
               Keep it up
             </button>
             <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy}>
-              Clear banner
+              Yes, clear it
             </button>
           </>
         }

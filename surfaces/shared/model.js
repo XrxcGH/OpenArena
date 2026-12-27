@@ -279,15 +279,16 @@ function plannedWithTimes(state, nowMs, fieldId) {
     let least = own && late ? nowMs : scheduled;
     if (own) {
       if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
-      before = { scheduled, atMs: least, fieldId: record.match.fieldId };
+      before = { scheduled, atMs: record.state === 'loaded' ? nowMs : least, fieldId: record.match.fieldId };
     }
     if (cycle === null || prev === null) {
       if (own && least > scheduled) return { record, atMs: least, label: ESTIMATE };
       return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: late ? LATE : SCHEDULED };
     }
-    let at = Math.max(prev + cycle * 1000, nowMs);
-    if (Number.isFinite(least)) at = Math.max(at, least);
-    prev = at;
+    const free = Math.max(prev + cycle * 1000, nowMs);
+    const at = Number.isFinite(least) ? Math.max(free, least) : free;
+    // A loaded match does not wait for its time, so one played before its turn moves nothing back.
+    prev = record.state === 'loaded' ? free : at;
     return { record, atMs: at, label: ESTIMATE };
   });
 }
@@ -386,6 +387,24 @@ export function recordSystem(state) {
  * @typedef {{ id: string, label: string, teams: Array<{ number: string, name: string, surrogate: boolean }>, score: number | null, word: '' | 'Leading' | 'Level' | 'Winner' | 'Tie' }} SideView
  * @typedef {{ kind: 'final' | 'unofficial' | 'live' | 'none', sides: SideView[], label: string, plain: boolean }} ScoreView
  */
+
+/**
+ * Every team of an alliance, also the one that sits out: the captain first,
+ * then the picks and the backup. A match with another team keeps its own.
+ * @param {PublicState} state
+ * @param {number | null} alliance
+ * @param {string[]} [playing] The teams of its match.
+ * @returns {string[]}
+ */
+export function allianceTeams(state, alliance, playing = []) {
+  const a = /** @type {any[]} */ (state.playoffs?.selection?.alliances ?? []).find((x) => x.alliance === alliance);
+  const listed = /** @type {string[]} */ (a?.members ?? [a?.captain, ...(a?.picks ?? []), a?.backup].filter(Boolean));
+  const all = listed.length ? listed : (a?.lineup ?? []);
+  return alliance !== null && all.length >= playing.length && playing.every((t) => all.includes(t)) ? all : playing;
+}
+
+/** True once a match was started. Before that nobody outside the crew knows who plays in an alliance with a spare team. @param {MatchRecord} record */
+export const hasStarted = (record) => !UPCOMING.has(record.state);
 
 /**
  * A match's sides with their teams and no score, for a match not yet played.

@@ -17,7 +17,7 @@ export function AboutPage(_props: PageProps) {
   return (
     <>
       <PageHeader title="About" />
-      <Card title={`About ${PRODUCT_NAME}`}>
+      <Card title="This version">
         <div className="about-head">
           <div className="about-tile" aria-hidden="true">
             <OpenArenaMark />
@@ -25,7 +25,7 @@ export function AboutPage(_props: PageProps) {
           <div className="col" style={{ gap: 2 }}>
             <span className="about-name">{PRODUCT_NAME}</span>
             <span style={{ color: 'var(--text-2)' }}>{PRODUCT_TAGLINE}</span>
-            <span className="mono muted" style={{ fontSize: 12.5 }}>
+            <span className="mono muted" style={{ fontSize: 'var(--t-small)' }}>
               {desk.version}
             </span>
           </div>
@@ -33,15 +33,21 @@ export function AboutPage(_props: PageProps) {
         <dl className="kv" style={{ marginTop: 20 }}>
           <dt>Platform</dt>
           <dd className="mono">{window.openarena?.desktop ? `${platform}, desktop app` : `${platform}, browser`}</dd>
-          <dt>Event-log format version</dt>
+          <dt>Log format</dt>
           <dd className="mono">{SCHEMA_VERSION} (draft)</dd>
-          <dt>Core address</dt>
+          <dt>Address on this computer</dt>
           <dd className="mono">{desk.lan.loopbackUrl}</dd>
-          <dt>Field system adapter</dt>
+          <dt>Field system</dt>
           <dd className="mono">{desk.event?.fieldSystemMode === 'linked' ? modeBadge('linked', fieldSystemLabel(desk, desk.event.fieldSystemSource)) : 'None (all-in-one)'}</dd>
+          {desk.event?.hostName ? (
+            <>
+              <dt>Hosted by</dt>
+              <dd>{desk.event.hostName}</dd>
+            </>
+          ) : null}
           <dt>Data folder</dt>
           <dd>
-            <CopyPath path={desk.dataDir} label="Copy the data folder path" />
+            {desk.dataDir ? <CopyPath path={desk.dataDir} label="Copy the data folder path" /> : 'On the OpenArena computer'}
           </dd>
           <dt>Source code</dt>
           <dd className="mono">{REPO_URL}</dd>

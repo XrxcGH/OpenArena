@@ -10,11 +10,10 @@
  * pit list on.
  */
 
-import { afterMatch, barView, boardSides, cardFrame, codeOf, isAgain, plateOf } from '../shared/board-view.js';
-import { bracketBoard } from '../shared/bracket-view.js';
+import { afterMatch, barView, boardSides, cardFrame, codeOf, countsWins, finalWords, plateOf } from '../shared/board-view.js';
 import { laterDay } from '../shared/event-time.js';
-import { deckRows, halfWord, isPractice, lastResult, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
-import { ESTIMATE } from '../shared/says.js';
+import { allianceTeams, deckRows, halfWord, isPractice, lastResult, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
+import { LATE_FROM_MIN, nextRows } from '../shared/next-rows.js';
 
 /** Rankings rows on a page, matches in the schedule, and teams in a column of the pit list. */
 export const PIT_RANKS = 8;
@@ -22,8 +21,6 @@ export const PIT_NEXT = 5;
 export const PIT_LIST_ROWS = 8;
 /** Columns of the pit list. */
 export const PIT_LIST_COLUMNS = 6;
-/** Late from this many minutes on. Under it the pit says on time. */
-export const LATE_FROM_MIN = 5;
 
 /**
  * @typedef {import('../shared/model.js').PublicState} PublicState
@@ -35,8 +32,7 @@ export const LATE_FROM_MIN = 5;
  * @typedef {import('../shared/board-view.js').BarPart} BarPart
  * @typedef {{ kind: 'field' | 'last', small: string, code: string, sides: BoardSide[], plate: PlateView, bar: BarPart[], lost: boolean }} MatchStrip
  * @typedef {{ kind: 'card', word: string, message: string, back: string } | { kind: 'none' } | MatchStrip} PitStrip
- * @typedef {{ id: string, alliance: number | null, teams: string[], from: string }} RowSide
- * @typedef {{ code: string, time: string, first: boolean, sides: RowSide[] }} NextRow
+ * @typedef {{ code: string, time: string, given: string, first: boolean, sides: import('../shared/next-rows.js').RowSide[] }} NextRow
  * @typedef {{ timing?: Timing | null, stopped?: Record<string, number>, labels?: SideLabel[], lost?: boolean, clockText: (ms: number) => string }} PitOptions
  */
 
@@ -57,13 +53,14 @@ export function pitStrip(state, nowMs, opts) {
     return { kind: 'card', word: c.kind, message: c.message, back: c.back };
   }
 
+  const code = (/** @type {import('../shared/model.js').Match} */ m) => finalWords(codeOf(m), countsWins(state));
   const record = deckRows(state, nowMs, null).find((r) => r.now !== '')?.record;
   if (record) {
     const stoppedAt = opts.stopped?.[record.match.matchKey];
     const lost = Boolean(opts.lost) && record.state === 'running';
     const plate = plateOf(opts.timing ?? null, record, nowMs, { stoppedAt, lost });
     if (record.state === 'aborted' && !plate.dead) Object.assign(plate, { per: 'STOPPED', sec: '' });
-    return { kind: 'field', small: isPractice(record.match) ? 'PRACTICE' : 'ON FIELD', code: codeOf(record.match), sides: boardSides(state, record, labels), plate, bar: barView(opts.timing ?? null, record, nowMs, stoppedAt), lost };
+    return { kind: 'field', small: isPractice(record.match) ? 'PRACTICE' : 'ON FIELD', code: code(record.match), sides: boardSides(state, record, labels), plate, bar: barView(opts.timing ?? null, record, nowMs, stoppedAt), lost };
   }
 
   const last = lastResult(state, null, labels).record;
@@ -72,49 +69,45 @@ export function pitStrip(state, nowMs, opts) {
     const won = sides.find((s) => halfWord(s) === 'winner');
     const word = won ? `${sideLabel(won.id, labels).toUpperCase()} WINS` : sides.some((s) => halfWord(s) === 'tie') ? 'TIE' : 'RESULT';
     // Never LAST or FINAL here: beside the FINALS of the table that reads as the end of the event.
-    return { kind: 'last', small: 'JUST PLAYED', code: codeOf(last.match), sides: boardSides(state, last, labels, sides, state.results[last.match.matchKey]?.cards ?? []), plate: { clock: word, icon: 'check', per: '', sec: '', dark: false, dead: false }, bar: [], lost: false };
+    return { kind: 'last', small: 'JUST PLAYED', code: code(last.match), sides: boardSides(state, last, labels, sides, state.results[last.match.matchKey]?.cards ?? []).map((s) => wholeSide(state, s)), plate: { clock: word, icon: 'check', per: '', sec: '', dark: false, dead: false }, bar: [], lost: false };
   }
   return { kind: 'none' };
 }
 
+/** After a match a side is its whole alliance, with the team that sat out in its place. @param {PublicState} state @param {BoardSide} side @returns {BoardSide} */
+function wholeSide(state, side) {
+  if (!side.out) return side;
+  const all = allianceTeams(state, side.alliance, side.teams.map((t) => t.number));
+  const more = side.out.split(' ').map((number) => ({ number, name: teamName(state, number), card: state.cards?.teams[number] ?? null, given: false, rank: null, move: 0 }));
+  return { ...side, out: '', teams: [...side.teams, ...more].sort((a, b) => all.indexOf(a.number) - all.indexOf(b.number)) };
+}
+
 /**
- * The next matches: the ones not on a field yet, in order, then the bracket
- * matches whose alliances are not known yet, with where each side comes from.
- * `late` is how many minutes behind the first one is, null when the times
- * say nothing about today.
+ * The next matches in the order they are played: the ones not on a field yet,
+ * and the bracket matches whose alliances are not known yet, with where each
+ * side comes from. `late` is how many minutes behind the first one is, null
+ * when the times say nothing about today. `about`: on a late day every time
+ * is ABOUT, with the given one beside it.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {PitOptions} opts
- * @returns {{ rows: NextRow[], late: number | null }}
+ * @returns {{ rows: NextRow[], late: number | null, about: boolean }}
  */
 export function pitNext(state, nowMs, opts) {
-  const deck = deckRows(state, nowMs, null).filter((r) => r.now === '');
-  const bracket = Boolean(state.playoffs?.bracket);
-  /** @type {NextRow[]} */
-  const rows = deck.slice(0, PIT_NEXT).map((r, i) => {
-    const alliances = state.playoffs?.byMatch?.[r.record.match.matchKey];
-    const day = laterDay(r.atMs, nowMs).split(',')[0];
-    return {
-      code: codeOf(r.record.match) + (isAgain(r.record) ? ' AGAIN' : ''),
-      time: r.atMs === null ? (bracket ? 'TIME LATER' : '') : [day, opts.clockText(r.atMs)].filter(Boolean).join(' ').toUpperCase(),
+  const onField = new Set(deckRows(state, nowMs, null).filter((r) => r.now !== '').map((r) => r.record.match.matchKey));
+  const { rows, late, about } = nextRows(state, nowMs, { skip: (r) => onField.has(r.match.matchKey) });
+  const time = (/** @type {number | null} */ ms) => (ms === null ? '' : [laterDay(ms, nowMs).split(',')[0], opts.clockText(ms)].filter(Boolean).join(' ').toUpperCase());
+  return {
+    late: late === null ? null : Math.max(0, late),
+    about,
+    rows: rows.slice(0, PIT_NEXT).map((r, i) => ({
+      code: finalWords(r.code, countsWins(state)),
+      time: r.shown === null ? (state.playoffs?.bracket ? 'TIME LATER' : '') : `${r.about && !about ? 'ABOUT ' : ''}${time(r.shown)}`,
+      given: about ? time(r.given) : '',
       first: i === 0,
-      sides: boardSides(state, r.record, []).map((s) => ({ id: s.id, alliance: alliances?.[s.id] ?? null, teams: s.teams.map((t) => t.number), from: '' })),
-    };
-  });
-  if (state.playoffs?.bracket) {
-    const ids = deck[0]?.record.match.sides.map((s) => s.id) ?? ['red', 'blue'];
-    for (const box of bracketBoard(state).boxes) {
-      if (rows.length >= PIT_NEXT) break;
-      if (box.red.alliance !== null && box.blue.alliance !== null) continue;
-      rows.push({ code: box.name, time: 'TIME LATER', first: false, sides: ids.map((id) => ({ id, alliance: (id === 'red' ? box.red : box.blue).alliance, teams: (id === 'red' ? box.red : box.blue).teams, from: (id === 'red' ? box.red : box.blue).from })) });
-    }
-  }
-  const first = deck[0];
-  const planned = first ? Date.parse(first.record.match.scheduledStart) : NaN;
-  const known = first && first.atMs !== null && Number.isFinite(planned) && !laterDay(first.atMs, nowMs);
-  // An estimate is late by how far it is behind the plan; any other time by how far it is in the past.
-  const late = known ? Math.max(0, Math.floor(((first.label === ESTIMATE ? /** @type {number} */ (first.atMs) : nowMs) - planned) / 60_000)) : null;
-  return { rows, late };
+      sides: r.sides,
+    })),
+  };
 }
 
 /** The tag beside the wall clock: "ON TIME", "12 MIN LATE", or nothing. With a status card up it never says on time. @param {number | null} late @param {boolean} [held] @returns {{ word: string, tone: 'late' | 'ok' } | null} */
@@ -145,13 +138,13 @@ export function pitAlliances(state) {
   const series = /** @type {any[]} */ (state.playoffs?.bracket?.series ?? []);
   if (!series.length) return [];
   const champion = state.playoffs?.bracket?.champion;
-  const list = /** @type {Array<{ alliance: number, lineup: string[] }>} */ (state.playoffs?.selection?.alliances ?? []);
+  const list = /** @type {Array<{ alliance: number }>} */ (state.playoffs?.selection?.alliances ?? []);
   return list.map((a) => {
     const mine = series.filter((s) => s.red === a.alliance || s.blue === a.alliance);
     const open = mine.some((s) => s.status !== 'decided' && s.status !== 'notNeeded');
     // A finalist waits for the last final even while no match of its own is open.
     const out = champion !== a.alliance && !open && mine.some((s) => s.status === 'decided' && s.winner !== a.alliance) && (typeof champion === 'number' || !mine.some((s) => s.column === 'finals'));
-    return { alliance: a.alliance, teams: a.lineup, out };
+    return { alliance: a.alliance, teams: allianceTeams(state, a.alliance), out };
   });
 }
 

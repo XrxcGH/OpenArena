@@ -132,6 +132,8 @@
 .tb-seg {
   display: inline-flex;
   align-items: center;
+  height: 20px;
+  line-height: 20px;
   flex: none;
   min-width: 0;
   color: var(--titlebar-muted);

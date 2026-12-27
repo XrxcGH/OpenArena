@@ -70,8 +70,8 @@ describe('readinessItems', () => {
     // In setup, before the saved network is served.
     expect(item(readinessItems(happy({ defaultCode: true, lan: { listening: [], pending: ['192.168.1.20'], problem: null } })), 'adminCode').tone).toBe('warn');
     const alone = item(readinessItems(happy({ defaultCode: true, lan: { listening: [], pending: [], problem: null } })), 'adminCode');
-    expect(alone.tone).toBe('ok');
-    expect(alone.says).toMatch(/still the default, 2027/);
+    expect(alone.tone).toBe('note');
+    expect(alone.says).toMatch(/Still the default, 2027/);
   });
 
   it('names scorer stations here and missing', () => {
@@ -128,7 +128,9 @@ describe('readinessItems', () => {
     expect(item(readinessItems(happy({ backup: { label: 'USB drive', sameDrive: false, lastOk: false } })), 'backup').tone).toBe('err');
     const same = item(readinessItems(happy({ backup: { label: 'This computer', sameDrive: true, lastOk: null } })), 'backup');
     expect(same.tone).toBe('warn');
-    expect(same.says).toContain('This computer');
+    expect(same.says).toMatch(/^On, but only on this computer\. Choose a USB drive/);
+    // The default folder says so on its own, whichever drive the events are on.
+    expect(item(readinessItems(happy({ backup: { label: 'This computer', isDefault: true, sameDrive: false, lastOk: true } })), 'backup').says).toBe(same.says);
     expect(item(readinessItems(happy()), 'backup')).toMatchObject({ tone: 'ok', says: 'On, to USB drive.' });
   });
 

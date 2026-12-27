@@ -6,7 +6,7 @@
  */
 
 import {
-  READY_GLYPH,
+  READY_ICON,
   READY_TONE_WORD,
   isLoopbackAddress,
   isPracticeMatch,
@@ -21,6 +21,8 @@ import { useDesk } from '../desk.js';
 import { robotControlOffered } from '../lib/program.js';
 import { usePoll } from '../pages/allinone/client.js';
 import { logLossSays, readyHint } from './LogLoss.js';
+import { useStopLabel } from './FieldKeys.js';
+import { Icon } from './icons.js';
 import { Card } from './pageKit.js';
 import './Readiness.css';
 
@@ -48,7 +50,7 @@ export function ReadinessList({ items, go }: { items: ReadyItem[]; go?: (page: s
       {items.map((x) => (
         <li key={x.id} className={`ready-item ${x.tone}`}>
           <span className="ready-glyph" aria-hidden="true">
-            {READY_GLYPH[x.tone]}
+            <Icon name={READY_ICON[x.tone]} size={16} />
           </span>
           <span className="sr-only">{READY_TONE_WORD[x.tone]}</span>
           <span className="ready-text">
@@ -56,7 +58,7 @@ export function ReadinessList({ items, go }: { items: ReadyItem[]; go?: (page: s
             <span className="ready-says">{x.says}</span>
           </span>
           {go && x.page && (x.tone === 'warn' || x.tone === 'err') && GO_LABEL[x.page] ? (
-            <button type="button" className="btn small ghost" onClick={() => go(x.page!)}>
+            <button type="button" className="btn small" onClick={() => go(x.page!)}>
               {GO_LABEL[x.page]}
             </button>
           ) : null}
@@ -91,7 +93,7 @@ export function readinessInput(desk: DeskInfo, state: OpenArenaState, live: Read
     scorers: live ? live.stations.map((s) => ({ label: s.label, here: s.here })) : null,
     screens: desk.screens ? desk.screens.map((s) => ({ kind: s.kind, station: s.station, ...(s.sound === undefined ? {} : { sound: s.sound }) })) : null,
     logLoss: logLossSays(desk),
-    backup: live?.backup ? { label: live.backup.label, sameDrive: live.backup.sameDrive, lastOk: live.backup.lastOk } : null,
+    backup: live?.backup ? { label: live.backup.label, isDefault: live.backup.isDefault, sameDrive: live.backup.sameDrive, lastOk: live.backup.lastOk } : null,
     robot: { offered: robotControlOffered(desk), setting: state.robot.setting?.value ?? 'off' },
   };
 }
@@ -117,15 +119,16 @@ export function wizardReadinessInput(desk: DeskInfo): ReadinessInput {
 export function ReadinessCard({ state }: { state: OpenArenaState }) {
   const { desk, go } = useDesk();
   const live = useReadiness();
+  const stop = useStopLabel(state);
   const items = readinessItems(readinessInput(desk, state, live));
   const started = Object.values(state.matches.byKey).some((r) => r.startedAt !== null && !isPracticeMatch(r.match));
   const n = items.filter((x) => x.tone === 'warn' || x.tone === 'err').length;
-  const badge = n === 0 ? <span className="badge ok">✓ Ready</span> : <span className="badge warn">{`! ${n} to check`}</span>;
+  const badge = n === 0 ? <span className="badge ok"><Icon name="check" size={14} /> Ready</span> : <span className="badge warn"><Icon name="alert" size={14} /> {`${n} to check`}</span>;
   return (
     <Card title="Ready check" actions={badge}>
       <p className="ready-headline">{readinessHeadline(items, started)}</p>
       <ReadinessList items={items} go={go} />
-      <p className="hint">{readyHint(desk)}</p>
+      <p className="hint">{readyHint(desk, stop)}</p>
     </Card>
   );
 }

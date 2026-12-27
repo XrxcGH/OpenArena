@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { TEAM_CSV_COLUMNS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
+import { TEAM_COLUMN_LABELS, duplicateNumbers, emptyTeam, says, teamsToCsv, type Team } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { setupKey, useKept } from '../lib/kept.js';
 import { pitByTeam, usePits, type PitsView } from '../lib/pits.js';
@@ -10,21 +10,15 @@ import { DialogStopAll } from '../shell/FieldKeys.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Icon } from '../shell/icons.js';
 import { Card, TableBox } from '../shell/pageKit.js';
+import { Settle, useSettling } from '../shell/Settle.js';
 import type { PageProps } from './index.js';
 
-const COLUMN_LABELS: Record<string, string> = {
-  number: 'Number',
-  displayName: 'Team name',
-  shortName: 'Short name',
-  pronunciation: 'Say it as',
-  city: 'City',
-  region: 'Region',
-  pitLocation: 'Pit',
-  notes: 'Desk notes (private)',
-};
+const COLUMN_LABELS: Record<string, string> = { ...TEAM_COLUMN_LABELS, notes: 'Desk notes (private)' };
 
 export function TeamsPage(_props: PageProps) {
   const { desk, toast } = useDesk();
+  // Read once, so the import card never moves under a press of Import.
+  const [listFirst] = useState(desk.teams.length > 0);
   const exportCsv = async () => {
     // With a pit layout the pit comes from it, as in the table below.
     const r = await get('/api/pits');
@@ -44,15 +38,16 @@ export function TeamsPage(_props: PageProps) {
       <PageHeader title="Teams" sub={`${desk.teams.length} teams. Team numbers and team names only: no people, contacts, or photos.`}>
         {desk.teams.length > 0 ? (
           <button type="button" className="btn" onClick={() => void exportCsv()}>
-            Export CSV
+            Export teams (CSV)
           </button>
         ) : null}
       </PageHeader>
       <AdminGate what="change the team list" standalone>
-        <Card title="Import from CSV">
+        {listFirst ? <TeamTable /> : null}
+        <Card title="Import a team list">
           <TeamImport />
         </Card>
-        <TeamTable />
+        {listFirst ? null : <TeamTable />}
       </AdminGate>
     </>
   );
@@ -185,12 +180,11 @@ export function TeamImport({ next, nav, children }: { next?: () => void; nav?: R
     <>
       {losing ? <LosePitsDialog says={losing.says} items={losing.items} busy={busy} onYes={() => void submit(true, losing.then)} onClose={() => setLosing(null)} /> : null}
       <p className="hint">
-        Columns: {TEAM_CSV_COLUMNS.join(', ')}. Only number is required. {program ? program.teamNumberRule : ''} The first line names the columns, for example{' '}
-        <span className="mono">number,displayName</span>. Paste the list, or drop a CSV file on this page. A team on the list keeps what the file has no column for.
+        Paste a list, or drop a CSV file on this page. The first line names the columns: {Object.values(TEAM_COLUMN_LABELS).join(', ')}. Only Number is required. {program ? program.teamNumberRule : ''} A team on the list keeps what the file has no column for.
       </p>
       <Problems items={problems.slice(0, 8)} />
       <div className="field-row">
-        <label htmlFor="team-csv">CSV</label>
+        <label htmlFor="team-csv">Team list, one team on each line</label>
         <textarea id="team-csv" className="textarea mono" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} />
       </div>
       <div className="actions">
@@ -204,7 +198,7 @@ export function TeamImport({ next, nav, children }: { next?: () => void; nav?: R
             version.current = desk.teamsVersion;
             setReplace(e.target.checked);
           }} />
-          Replace the whole list (otherwise teams merge by number)
+          Replace the whole list. If this is off, new teams are added and teams with the same number are updated.
         </label>
         <span className="spacer" />
         <button type="button" className="btn primary" disabled={busy || !csv.trim()} onClick={() => void submit()}>
@@ -250,6 +244,8 @@ function TeamTable() {
     setRows((r) => r.map((t, j) => (j === i ? { ...t, ...patch } : t)));
   };
   const dup = duplicateNumbers(rows);
+  // The next row, or Save teams, comes up where the row that went stood.
+  const settling = useSettling(rows.length);
   const save = async (allowLosing = false) => {
     setBusy(true);
     // The core checks the list before it asks about pits, so a list it cannot take never asks.
@@ -289,7 +285,7 @@ function TeamTable() {
       title="Team list"
       actions={
         rows.length > 0 ? (
-          <button type="button" className="btn ghost small" onClick={addRow}>
+          <button type="button" className="btn small" onClick={addRow}>
             <Icon name="plus" size={14} />
             Add a team
           </button>
@@ -313,11 +309,11 @@ function TeamTable() {
             : null
         }
       >
-        <table className="table">
+        <table className="table team-table">
           <thead>
             <tr>
               {cols.map((c) => (
-                <th key={c}>{COLUMN_LABELS[c]}</th>
+                <th key={c} className={`col-${c}`}>{COLUMN_LABELS[c]}</th>
               ))}
               <th className="actions" aria-label="Remove" />
             </tr>
@@ -326,16 +322,17 @@ function TeamTable() {
             {rows.map((t, i) => (
               <tr key={i}>
                 {cols.map((c) => (
-                  <td key={c}>
+                  <td key={c} className={`col-${c}`}>
                     {c === 'pitLocation' && !typedPit ? (
                       <span className="mono">{pitOf.get(t.number)?.label ?? (pits ? <span className="muted">None</span> : null)}</span>
                     ) : (
-                      <input className={`input${c === 'number' ? ' mono' : ''}`} aria-label={`${COLUMN_LABELS[c]}, row ${i + 1}`} value={t[c]} maxLength={c === 'notes' ? 200 : 80} style={c === 'number' ? { width: '9ch' } : undefined} onChange={(e) => edit(i, { [c]: e.target.value } as Partial<Team>)} />
+                      <input className={`input${c === 'number' ? ' mono' : ''}`} aria-label={`${COLUMN_LABELS[c]}, row ${i + 1}`} value={t[c]} title={t[c] || undefined} maxLength={c === 'notes' ? 200 : 80} onChange={(e) => edit(i, { [c]: e.target.value } as Partial<Team>)} />
                     )}
                   </td>
                 ))}
                 <td className="actions">
-                  <button type="button" className="btn ghost icon small" aria-label={`Remove team ${t.number}`} title="Remove" onClick={() => {
+                  <button type="button" className="btn ghost icon small" aria-label={`Remove team ${t.number}`} title="Remove" onClick={(e) => {
+                    if (settling(e)) return;
                     setDirty(true);
                     setRows((r) => r.filter((_x, j) => j !== i));
                   }}>
@@ -352,20 +349,22 @@ function TeamTable() {
       ) : null}
       {merged ? <TeamsChangedDialog theirs={merged.theirs} clashes={merged.clashes} onAdd={addTheirs} onClose={() => setChanged(false)} /> : null}
       {dirty ? (
-        <div className="actions">
-          <span className="hint">Unsaved changes</span>
-          <span className="spacer" />
-          <button type="button" className="btn" disabled={busy} onClick={() => {
-            setDirty(false);
-            setRows(desk.teams);
-            setProblems([]);
-          }}>
-            Undo changes
-          </button>
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
-            Save teams
-          </button>
-        </div>
+        <Settle on={rows.length}>
+          <div className="actions">
+            <span className="hint">Unsaved changes</span>
+            <span className="spacer" />
+            <button type="button" className="btn" disabled={busy} onClick={() => {
+              setDirty(false);
+              setRows(desk.teams);
+              setProblems([]);
+            }}>
+              Undo changes
+            </button>
+            <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
+              Save teams
+            </button>
+          </div>
+        </Settle>
       ) : null}
     </Card>
   );

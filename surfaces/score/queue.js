@@ -36,7 +36,8 @@ export const HELD_HEAD = 'Not sent';
 export const HELD_NOTE = 'The desk refused these entries. They stay on this tablet until you send them again or discard them.';
 export const SEND_AGAIN = 'Send again';
 export const DISCARD = 'Discard';
-export const DISCARD_CONFIRM = 'Tap again to discard';
+export const DISCARD_CONFIRM = 'Yes, throw these away';
+export const DISCARD_KEEP = 'Keep them';
 export const OTHER_EVENT = 'From another event. It cannot be sent here.';
 export const EARLIER_RUN_SAYS = 'This entry was for an earlier run of this match. The replay starts empty.';
 

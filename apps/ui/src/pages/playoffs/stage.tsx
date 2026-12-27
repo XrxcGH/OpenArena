@@ -36,13 +36,6 @@ export const mmss = (ms: number) => {
 
 export const list = (n: readonly number[]) => (n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : String(n[0] ?? ''));
 
-/** False for a moment after `key` changes, so the second half of a double tap does not press what just came up there. */
-export function useSettled(key: unknown, ms = 400): () => boolean {
-  const at = useRef({ key, t: 0 });
-  if (at.current.key !== key) at.current = { key, t: performance.now() };
-  return () => performance.now() - at.current.t >= ms;
-}
-
 /** The dark panel on the left: who, their teams, the clock, and the buttons that fit this moment. */
 export function Side({ top, who, own = [], ownButton, tone = '', clock, note, mid, children }: { top: string; who: string; own?: string[]; ownButton?: ReactNode; tone?: '' | 'up' | 'wait'; clock?: { leftMs: number; ofMs: number }; note?: ReactNode; mid?: ReactNode; children?: ReactNode }) {
   return (

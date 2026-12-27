@@ -12,6 +12,7 @@ import { LIBRARY_SAYS } from './library.js';
 import { LogWriteError } from '../log.js';
 import type { MachineStore } from './machine.js';
 import { refuse, type Ctx, type Handler } from './request.js';
+import type { SecondDesk } from './second-desk.js';
 import type { DeskTrust } from './trust.js';
 import type { UpdateHold } from '../update-hold.js';
 
@@ -63,6 +64,7 @@ export interface DeskDeps {
   backupsUnread: () => boolean;
   snapshotOk: () => boolean;
   deskTrust: DeskTrust;
+  secondDesk: SecondDesk;
   /** Called after event.json, teams.json, or the mode changes, so the event log catches up. */
   afterSetupChange: () => void;
   /** Restarts the core once this answer is out. Null: no one can start this run again. */
@@ -132,6 +134,13 @@ export function createDeskKit(deps: DeskDeps) {
     return false;
   };
 
+  /** The main desk ended this second desk's sign-in while its change was on its way. True when it refused. */
+  const secondEnded = (ctx: Ctx): boolean => {
+    if (!ctx.second || deps.secondDesk.of(ctx.req)) return false;
+    refuse(ctx, 401, says('second.ended'));
+    return true;
+  };
+
   /** Step-up: the admin code typed again for changes that need it. */
   const stepUp = async (ctx: Ctx): Promise<boolean> => {
     const code = ctx.body.adminCode;
@@ -144,19 +153,20 @@ export function createDeskKit(deps: DeskDeps) {
       refuse(ctx, 403, r.says);
       return false;
     }
-    return true;
+    return !secondEnded(ctx);
   };
 
   /**
    * 2027 is public and some other codes are easy to guess, so none is the code
-   * while robot control is on: for this event, or on this computer, where
-   * another event may have it on. The refusal, or null.
+   * while the second desk is on, or robot control is: for this event, or on
+   * this computer, where another event may have it on. The refusal, or null.
    */
   const codeBlocked = (code: string): string | null => {
+    if (deps.machine.settings.secondDesk && isEasyCode(code)) return says(cleanCode(code) === DEFAULT_ADMIN_CODE ? 'second.noDefaultCode' : 'second.noEasyCode');
     if (!deps.machine.settings.experimental.ftcRobotControlUnverified && (deps.state().robot.setting?.value ?? 'off') === 'off') return null;
     if (cleanCode(code) === DEFAULT_ADMIN_CODE) return says('robot.noDefaultCode');
     return isEasyCode(code) ? says('robot.noEasyCode') : null;
   };
 
-  return { deps, routes, on, write, configChanged, setupChanged, needAdmin, noEventOpen, needDesk, stepUp, codeBlocked };
+  return { deps, routes, on, write, configChanged, setupChanged, needAdmin, noEventOpen, needDesk, secondEnded, stepUp, codeBlocked };
 }

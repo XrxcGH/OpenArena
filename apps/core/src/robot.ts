@@ -20,7 +20,7 @@
 
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
-import type { DeskRobotSetting, EnvelopeInput } from '@openarena/event-log';
+import type { DeskRobotSetting, EnvelopeInput, StopVia } from '@openarena/event-log';
 import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, says as line, type BenchGate, type MatchRecord, type OpenArenaState, type Role } from '@openarena/domain';
 import {
   MODE_D_TEST2_NOTE,
@@ -44,7 +44,7 @@ import { robotPhaseTimes, type SeasonPack } from '@openarena/schemas';
 
 export type RobotSettingValue = 'off' | 'test' | 'on';
 
-const EXPERIMENTAL_OFF = 'The experimental switch in Settings is off. An admin turns it on there first.';
+const EXPERIMENTAL_OFF = 'The experimental switch in Settings is off. An admin turns it on in Settings.';
 /** Every start turns robot control off: after a restart, a restore, an upgrade, or opening another event, a person turns it on again. */
 export const ROBOT_STOPPED_AT_RESTART = 'Robot control turned off when OpenArena started. Turn it on again in Settings to reconnect.';
 const ROBOT_OFF = 'Robot control is off. The admin turns it on in Settings first.';
@@ -59,6 +59,8 @@ export interface RobotActor {
   label: string;
   /** The device a wrong admin code here counts against, with its wrong codes at every other door (see codeDevice). */
   device?: string;
+  /** The desk of a second computer. */
+  second?: boolean;
 }
 
 /** The highest role a session holds, for the log; `loopback` when there is none. */
@@ -67,8 +69,8 @@ export function actorLabel(roles: readonly Role[]): string {
   return 'loopback';
 }
 
-/** Who a Stop All names on the screens. Its route answers only this computer, and the key is on it too. */
-export const stoppedHere = (byRole: string, via?: 'desktopKey') => ({ role: byRole === 'loopback' ? 'desk' : byRole, device: via ? 'STOP KEY' : 'THIS COMPUTER' });
+/** Who a Stop All names on the screens. Its route answers only this computer, which has the key too, and a second desk. */
+export const stoppedHere = (byRole: string, via?: StopVia) => ({ role: byRole === 'loopback' ? 'desk' : byRole, device: via === 'secondDesk' ? 'SECOND DESK' : via ? 'STOP KEY' : 'THIS COMPUTER' });
 
 /** The result of one Stop All for one station. */
 export interface StationStopResult {
@@ -143,7 +145,7 @@ export interface RobotServiceDeps {
    * its cause, who pressed it, how, and whether it overrode the Official.
    * Absent (standalone tests): stopAll writes plain match.aborted lines itself.
    */
-  abortRunning?: (byRole: string, via?: 'desktopKey', cause?: 'stopAll' | 'eventClosed', only?: (r: MatchRecord) => boolean) => { aborted: string[]; overrides: string[]; failed: number };
+  abortRunning?: (byRole: string, via?: StopVia, cause?: 'stopAll' | 'eventClosed', only?: (r: MatchRecord) => boolean) => { aborted: string[]; overrides: string[]; failed: number };
 }
 
 /** The hub status panel, as GET /api/robot serves it. Display only. */
@@ -510,7 +512,7 @@ export class RobotService {
    */
   async act(action: string, body: Record<string, unknown>, actor: RobotActor = LOOPBACK_ACTOR): Promise<RobotResult> {
     // Stops first: always accepted, never gated, never confirmed. Each reaches a running bench run before anything else.
-    if (action === 'stop-all') return this.stopPress(actor.label, body.press, body.via === 'desktopKey' ? 'desktopKey' : undefined);
+    if (action === 'stop-all') return this.stopPress(actor.label, body.press, actor.second ? 'secondDesk' : body.via === 'desktopKey' ? 'desktopKey' : undefined);
     const c = this.engine?.controller;
     if (action === 'disable') {
       this.stopGen += 1;
@@ -592,7 +594,7 @@ export class RobotService {
    * stops everything. Only a later copy that finds a core started after the press looks at the time:
    * a match that started after the press is another match, unless it already ran when this core started. In doubt it stops.
    */
-  private stopPress(byRole: string, raw: unknown, via?: 'desktopKey'): RobotResult {
+  private stopPress(byRole: string, raw: unknown, via?: StopVia): RobotResult {
     const press = (raw ?? {}) as { id?: unknown; at?: unknown; copy?: unknown };
     if (typeof press.id !== 'string') return this.stopAll(byRole, via);
     const done = this.presses.get(press.id);
@@ -614,7 +616,7 @@ export class RobotService {
    * matches that started by then: robot control is off when a core starts, so
    * whatever a robot does now came later.
    */
-  stopAll(byRole: string, via?: 'desktopKey', cause: 'stopAll' | 'eventClosed' = 'stopAll', before?: number): RobotResult {
+  stopAll(byRole: string, via?: StopVia, cause: 'stopAll' | 'eventClosed' = 'stopAll', before?: number): RobotResult {
     const only = (r: MatchRecord) => before === undefined || this.leftRunning.get(r.match.matchKey) === r.startedAt || !(Date.parse(r.startedAt ?? '') > before);
     if (before === undefined) this.stopGen += 1;
     const c = before === undefined ? this.engine?.controller : undefined;

@@ -148,7 +148,7 @@ export function commitSummary(title, totals, side, dq, losing = [], noShows = []
     noShows: [...(zero.length ? [noShowLine('review.noShowZero', zero)] : []), ...(uncounted.length ? [noShowLine('review.noShowOut', uncounted)] : [])],
     note: practice ? say('review.commitPractice').what : `${say('review.commitNote').what} ${say('review.commitNote').todo}`,
     back: 'Go back',
-    yes: 'Commit score',
+    yes: 'Yes, commit it',
   };
 }
 
@@ -161,10 +161,10 @@ export function returnWords(title) {
   return {
     title: `Send ${title} back to the scorers?`,
     label: 'What should the scorers check?',
-    placeholder: 'Such as: recount Red gears in AUTO',
+    placeholder: 'For example: count Red AUTO again',
     note: 'Every scorer tablet unlocks and shows this. Each station checks its values and sends final again.',
     back: 'Go back',
-    yes: 'Send back',
+    yes: 'Yes, send it back',
     done: 'Sent back to the scorers.',
   };
 }
@@ -193,6 +193,8 @@ export const COMMITTED_PRACTICE = say('review.committedPractice').what;
  *   counts: { sentFinal: number, stations: number },
  *   notFinal: string[],
  *   lost?: Array<{ station: string, part: boolean }>,
+ *   foulsOpen?: boolean,
+ *   notEntered?: number,
  *   practice?: boolean,
  *   unfinished?: boolean,
  * }} BandInput
@@ -248,6 +250,9 @@ export function reviewBand(i) {
       todo: fill(line.todo, { names: andList(i.notFinal), have: i.notFinal.length === 1 ? 'has' : 'have' }),
     };
   }
+  // What is still open for a person, though nothing stops the commit: never "ready" beside it.
+  const open = i.practice ? [] : [i.foulsOpen ? say('review.foulsOpen').what : '', i.notEntered ? fill(say('review.notEntered').what, { values: i.notEntered === 1 ? '1 value was' : `${i.notEntered} values were` }) : ''].filter(Boolean);
+  const ready = open.length ? open.join(' ') : say('review.ready').what;
   // "All" counts finals that were sent, never a station marked lost.
   if (i.counts.sentFinal < i.counts.stations) {
     const lost = i.lost ?? [];
@@ -257,10 +262,10 @@ export function reviewBand(i) {
       part.length ? fill(say('review.lostPart').what, { stations: andList(part) }) : '',
       settledLine,
     ];
-    return { tone: lost.length ? 'warn' : 'info', icon: lost.length ? 'bang' : 'clock', what: `${fill(say('review.sentCount').what, { sent: i.counts.sentFinal, stations: i.counts.stations })} ${say('review.ready').what}`, todo: todo.filter(Boolean).join(' ') };
+    return { tone: lost.length ? 'warn' : 'info', icon: lost.length ? 'bang' : 'clock', what: `${fill(say('review.sentCount').what, { sent: i.counts.sentFinal, stations: i.counts.stations })} ${ready}`, todo: todo.filter(Boolean).join(' ') };
   }
   const all = i.counts.stations === 1 ? say('review.oneSent').what : i.counts.stations === 2 ? say('review.bothSent').what : i.counts.stations > 2 ? fill(say('review.allSent').what, { count: numberWord(i.counts.stations) }) : '';
-  return { tone: 'go', icon: 'check', what: `${all ? `${all} ` : ''}${say('review.ready').what}`, todo: settledLine };
+  return { tone: open.length ? 'warn' : 'go', icon: open.length ? 'bang' : 'check', what: `${all ? `${all} ` : ''}${ready}`, todo: settledLine };
 }
 
 /**
@@ -391,14 +396,14 @@ export function dropReason(what, value) {
 }
 
 /**
- * What each station had sent for some values on the review this panel shows. It goes with a value the head referee
+ * What each station had sent, and the head referee had set, for some values on the review this panel shows. It goes with a value the head referee
  * sets, so the core can refuse one that would override a scorer's value the panel has not shown yet.
  * @param {string[]} paths
  * @param {Record<string, { flat?: Record<string, unknown> }>} entries
  * @returns {Record<string, Record<string, unknown>>}
  */
 export function sawValues(paths, entries) {
-  return Object.fromEntries(paths.map((p) => [p, Object.fromEntries(Object.entries(entries).flatMap(([id, e]) => (id !== 'headReferee' && e.flat && p in e.flat ? [[id, e.flat[p]]] : [])))]));
+  return Object.fromEntries(paths.map((p) => [p, Object.fromEntries(Object.entries(entries).flatMap(([id, e]) => (e.flat && p in e.flat ? [[id, e.flat[p]]] : [])))]));
 }
 
 /** The reason logged when the head referee changes a foul count. @param {string} label @param {number} by */
@@ -461,7 +466,7 @@ export function stationRow(station, entry, lost, time, n = null) {
   const ms = station.lastSeenMsAgo;
   const tablet = ms === null ? { ok: false, text: 'Not signed in' } : ms < 20_000 ? { ok: true, text: 'Here' } : { ok: false, text: `Asleep, last seen ${Math.round(ms / 1000)} s ago` };
   const part = n ? `, ${enteredWords(n)}` : '';
-  const words = !entry ? (lost !== undefined ? 'Marked lost' : 'Nothing sent') : lost !== undefined && !entry.final ? `Marked lost. Revision ${entry.rev} stands${part}` : `Revision ${entry.rev}${part}`;
+  const words = !entry ? (lost !== undefined ? 'Marked lost' : 'Nothing sent') : lost !== undefined && !entry.final ? `Marked lost. What it sent stands${part}` : `Sent${part}`;
   const sent = entry?.final && entry.enteredAt ? time(entry.enteredAt) : 'Not sent';
   return { tablet, entry: words, sent };
 }

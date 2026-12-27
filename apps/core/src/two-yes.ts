@@ -4,7 +4,8 @@
  *
  * Each yes is one line in the log (`desk.config.changed`, section `agree`), so it is still there after a restart. The
  * second yes is written together with what it decides, in one line: a full disk leaves the first yes and changes
- * nothing. Nothing else waits for an answer here, so Stop All and Emergency never do.
+ * nothing. A yes the disk refuses never was: it is read from the log each time, and what was decided on it while both
+ * still waited is refused with it. Nothing else waits for an answer here, so Stop All and Emergency never do.
  */
 
 import { createHash } from 'node:crypto';
@@ -34,11 +35,13 @@ import {
   type YesWho,
   type Yeses,
 } from '@openarena/domain';
+import { asking } from './answers.js';
 import type { ApiDeps, ApiRoute } from './allinone/api.js';
 import { deviceRef } from './allinone/crew-access.js';
 import { source } from './allinone/crew-api.js';
 import type { Engine } from './allinone/engine.js';
 import { codeDevice } from './desk/access.js';
+import type { EventLog } from './log.js';
 import { LOSS_SECTION, type LossDeps } from './log-loss.js';
 
 type Ctx = Parameters<ApiRoute['handle']>[1];
@@ -69,50 +72,67 @@ export interface TwoYesDeps {
   engine: Engine;
   loss: LossDeps;
   now: () => number;
-  /** Every entry of the event, read once. */
-  events: () => readonly AnyEnvelope[];
+  log: Pick<EventLog, 'all' | 'events' | 'waiting'>;
   /** Brings event.json up to the event level of a recount. */
   setupChanged: () => void;
 }
 
+/** The question of each kind that has a yes, and the last no to it. */
+interface Asked {
+  open: Map<YesKind, Question & { yes: Yeses }>;
+  no: Map<YesKind, { at: string; who: YesWho | 'desk' }>;
+}
+
+function follow({ open, no: noes }: Asked, ev: AnyEnvelope): void {
+  const close = (kind: YesKind): void => {
+    open.delete(kind);
+    noes.delete(kind);
+  };
+  const data = ev.data as Record<string, unknown>;
+  if (ev.type === 'desk.settings.applied' && data.recount) return close('recount');
+  if (ev.type !== 'desk.config.changed') return;
+  if (data.section === LOSS_SECTION && data.action === 'lost') return close('lostResults');
+  if (data.section !== AGREE) return;
+  const { action, kind, id, who, how, device, change, reason } = data as unknown as AgreeLine;
+  if (action === 'no') {
+    open.delete(kind);
+    noes.set(kind, { at: ev.at, who });
+    return;
+  }
+  const before = open.get(kind);
+  noes.delete(kind);
+  open.set(kind, { kind, id, ...(change ? { change } : {}), ...(reason ? { reason } : {}), yes: { ...(before?.id === id ? before.yes : {}), [who]: { at: ev.at, how, device } } });
+}
+
 export class TwoYes {
-  /** The question of each kind that has a yes, and the last no to it. */
-  readonly #open = new Map<YesKind, Question & { yes: Yeses }>();
-  readonly #no = new Map<YesKind, { at: string; who: YesWho | 'desk' }>();
+  /** What the saved entries say, up to `#read` of this log file. */
+  readonly #saved: Asked = { open: new Map(), no: new Map() };
+  #read: number;
 
   constructor(private readonly d: TwoYesDeps) {
-    for (const ev of d.events()) this.#follow(ev);
+    for (const ev of d.log.all()) follow(this.#saved, ev);
+    this.#read = d.log.events.length;
   }
 
-  #follow(ev: AnyEnvelope): void {
-    const data = ev.data as Record<string, unknown>;
-    if (ev.type === 'desk.settings.applied' && data.recount) return this.#close('recount');
-    if (ev.type !== 'desk.config.changed') return;
-    if (data.section === LOSS_SECTION && data.action === 'lost') return this.#close('lostResults');
-    if (data.section !== AGREE) return;
-    const { action, kind, id, who, how, device, change, reason } = data as unknown as AgreeLine;
-    if (action === 'no') {
-      this.#open.delete(kind);
-      this.#no.set(kind, { at: ev.at, who });
-      return;
-    }
-    const before = this.#open.get(kind);
-    this.#no.delete(kind);
-    this.#open.set(kind, { kind, id, ...(change ? { change } : {}), ...(reason ? { reason } : {}), yes: { ...(before?.id === id ? before.yes : {}), [who]: { at: ev.at, how, device } } });
-  }
-
-  #close(kind: YesKind): void {
-    this.#open.delete(kind);
-    this.#no.delete(kind);
+  /** What is asked now. A page sees what is saved; a yes or a no also counts what waits for the disk before it. */
+  #asks(): Asked {
+    const { log, engine } = this.d;
+    // An answer that depends on what waits goes out once that is saved (core.ts).
+    void engine.state;
+    for (; this.#read < log.events.length; this.#read += 1) follow(this.#saved, log.events[this.#read]!);
+    if (asking.getStore()?.reads) return this.#saved;
+    const now: Asked = { open: new Map(this.#saved.open), no: new Map(this.#saved.no) };
+    for (const ev of log.waiting) follow(now, ev);
+    return now;
   }
 
   #write(data: Omit<AgreeLine, 'section'>, by: string): void {
-    this.#follow(this.d.engine.writeDesk('desk.config.changed', { section: AGREE, ...data, byRole: by }, by));
+    this.d.engine.writeDesk('desk.config.changed', { section: AGREE, ...data, byRole: by }, by);
   }
 
   /** The yeses to this very question that still count. */
   #yes(q: Question): Yeses {
-    const open = this.#open.get(q.kind);
+    const open = this.#asks().open.get(q.kind);
     if (open?.id !== q.id) return {};
     return Object.fromEntries(Object.entries(open.yes).filter(([, y]) => yesLives(y, this.d.now())));
   }
@@ -192,7 +212,7 @@ export class TwoYes {
     if (kind !== 'recount') return no('Choose what to agree on.', 400);
     const waits = this.recountWaits();
     if (waits) return no(waits);
-    const open = this.#open.get('recount');
+    const open = this.#asks().open.get('recount');
     const live = open && Object.keys(this.#yes(open)).length > 0 ? open : null;
     let q: Question;
     if (change && typeof change === 'object') {
@@ -252,7 +272,7 @@ export class TwoYes {
   /** Takes every yes to a question back. */
   refuse(d: ApiDeps, c: Ctx): Reply {
     const kind = c.body.kind as YesKind;
-    const open = this.#open.get(kind);
+    const open = this.#asks().open.get(kind);
     if (!open || (c.body.id !== undefined && c.body.id !== open.id)) return done();
     const who = d.engine.crew?.headField(c.actor) != null ? 'headReferee' : 'desk';
     this.#write({ action: 'no', kind, id: open.id, who }, who);
@@ -262,15 +282,14 @@ export class TwoYes {
   #confirmLost(yes: Record<YesWho, Yes>): Reply {
     const lost = this.#lost()!;
     this.d.loss.log({ section: LOSS_SECTION, action: 'lost', losses: lost.losses, yes, byRole: 'admin' });
-    this.#close('lostResults');
     return done({ decided: true, says: lost.matches.length > 0 ? `${andList(lost.matches)} ${lost.matches.length === 1 ? 'is' : 'are'} on record as lost.` : 'The loss is on record.' });
   }
 
-  #countAgain(d: ApiDeps, q: Question, yes: Record<YesWho, Yes>): Reply {
+  async #countAgain(d: ApiDeps, q: Question, yes: Record<YesWho, Yes>): Promise<Reply> {
     const { engine } = this.d;
     const plan = this.#plan(q.change!)!;
     const choice = this.choices().find((x) => x.key === q.change!.key && x.value === q.change!.value)!;
-    // One line has the new number, the new points and both yeses, so a full disk never leaves half of it.
+    // One line has the new number, the new points and both yeses, so a cut save never leaves half of it.
     engine.writeCrew(
       'desk.settings.applied',
       {
@@ -282,21 +301,14 @@ export class TwoYes {
       },
       'admin',
     );
-    this.#close('recount');
-    const saved = this.finish();
-    const backup = d.backupNow('commit');
-    return done({ decided: true, backup, says: saved ? 'The ranking points are counted again.' : 'The ranking points are counted again, but the new ranking is not saved yet. Free disk space or check the drive, then press Save the ranking.' });
+    this.finish();
+    return done({ decided: true, backup: await d.backupNow('commit'), says: 'The ranking points are counted again.' });
   }
 
-  /** Writes what follows from a recount. False when the disk refuses it: the page then offers it again. */
-  finish(): boolean {
-    try {
-      this.d.engine.catchUpRankings();
-      this.d.setupChanged();
-      return true;
-    } catch {
-      return false;
-    }
+  /** Writes what follows from a recount: in the same save as its line, or after a start that found only that line. */
+  finish(): void {
+    this.d.engine.catchUpRankings();
+    this.d.setupChanged();
   }
 
   told(screens: boolean): Reply {
@@ -318,7 +330,8 @@ export class TwoYes {
       const what = lost.matches.length > 0 ? `These results are gone: ${andList(lost.matches)}.` : 'OpenArena does not know which results are missing.';
       questions.push({ kind: 'lostResults', id: lost.q.id, title: 'Are these results lost?', lines: [what, 'The matches stay without them, unless the desk enters them again.'], yes: this.#yes(lost.q) });
     }
-    const open = this.#open.get('recount');
+    const { open: asked, no: noes } = this.#asks();
+    const open = asked.get('recount');
     const yes = open ? this.#yes(open) : {};
     const plan = open?.change && Object.keys(yes).length > 0 ? this.#plan(open.change) : null;
     if (open && plan) {
@@ -328,7 +341,7 @@ export class TwoYes {
       const lines = [`${choice.says}.`, `Reason: ${open.reason}`, `Scores and winners stay. ${moves === 0 ? 'No team changes rank.' : `${moves} ${moves === 1 ? 'team changes' : 'teams change'} rank.`}`, this.#alliances(), waits].filter((x) => x !== null);
       questions.push({ kind: 'recount', id: open.id, title: 'Count the ranking again?', lines, yes, change: open.change!, reason: open.reason! });
     }
-    return { questions, pinSet: d.crewAccess?.pinSet() ?? false, tablet: crew?.headTablet() ?? 'none', youAreHead: crew?.headField(c.actor) != null, no: Object.fromEntries(this.#no) };
+    return { questions, pinSet: d.crewAccess?.pinSet() ?? false, tablet: crew?.headTablet() ?? 'none', youAreHead: crew?.headField(c.actor) != null, no: Object.fromEntries(noes) };
   }
 }
 
@@ -341,6 +354,17 @@ export const AGREE_API_ROUTES: readonly ApiRoute[] = [
   { method: 'POST', path: '/api/agree/yes', roles: ROLES, loopbackOnly: false, says: 'The yes of the event lead (admin code) or the head referee (PIN or own tablet).', handle: (d, c) => d.yes?.give(d, c) ?? off() },
   { method: 'POST', path: '/api/agree/no', roles: ROLES, loopbackOnly: false, says: 'Takes the yeses to one question back.', handle: (d, c) => d.yes?.refuse(d, c) ?? off() },
   { method: 'GET', path: '/api/recount', roles: ROLES, loopbackOnly: false, says: 'The ranking numbers that may go back to the official ones, with the ranks that change.', handle: (d) => (d.yes ? done(d.yes.recountView()) : off()) },
-  { method: 'POST', path: '/api/recount/finish', roles: DESK, loopbackOnly: false, says: 'Saves the ranking of a recount again after a full disk.', handle: (d) => (!d.yes ? off() : d.yes.finish() ? done({ says: 'The ranking is saved.' }) : no(says('log.writeFailed'), 500)) },
+  {
+    method: 'POST',
+    path: '/api/recount/finish',
+    roles: DESK,
+    loopbackOnly: false,
+    says: 'Saves the ranking of a recount again after a full disk.',
+    handle: (d) => {
+      if (!d.yes) return off();
+      d.yes.finish();
+      return done({ says: 'The ranking is saved.' });
+    },
+  },
   { method: 'POST', path: '/api/recount/told', roles: DESK, loopbackOnly: false, says: 'Records that the teams know of a recount, and may show a status card.', handle: (d, c) => d.yes?.told(c.body.screens === true) ?? off() },
 ];

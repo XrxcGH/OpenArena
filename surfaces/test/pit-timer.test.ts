@@ -120,7 +120,7 @@ describe('the next matches in the pit', () => {
   });
 
   it('says on time up to four minutes, then how late', () => {
-    const late = (min: number) => lateTag(pitNext(schedule(2, 'loaded'), T0 + (14 + min) * 60_000, opts).late)?.word;
+    const late = (min: number) => lateTag(pitNext(schedule(2, 'running'), T0 + (14 + min) * 60_000, opts).late)?.word;
     expect(late(-10)).toBe('ON TIME');
     expect(late(4)).toBe('ON TIME');
     expect(late(12)).toBe('12 MIN LATE');
@@ -130,9 +130,9 @@ describe('the next matches in the pit', () => {
 
   it('never says on time, or a start before play goes on, while a status card is up', () => {
     const card = (min: number | null) => ({ ...schedule(2, 'loaded'), alerts: { emergency: null, statusCard: { kind: 'technicalDelay', message: '', returnAt: min === null ? null : iso(T0 + min * 60_000) } } });
-    // Match 3 is planned at 14 and match 4 at 21: they keep the 7 minutes between them.
+    // Match 3 is planned at 14 and match 4 at 21: they keep the 7 minutes between them, rounded up.
     const held = pitNext(card(40), T0, opts);
-    expect(held.rows.map((r) => r.time)).toEqual(['T+47', 'T+54', 'T+61', 'T+68', 'T+75']);
+    expect(held.rows.map((r) => r.time)).toEqual(['T+50', 'T+55', 'T+65', 'T+70', 'T+75']);
     expect(lateTag(held.late, true)).toEqual({ word: '33 MIN LATE', tone: 'late' });
     // A return before the match is due, one that has passed, and none change no time.
     for (const min of [5, -5, null]) expect(pitNext(card(min), T0, opts).rows[0]?.time, String(min)).toBe('T+14');

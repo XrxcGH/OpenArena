@@ -79,7 +79,7 @@ export function UpdateCardView({ view: v, blocked, act, now }: { view: OpenArena
             </button>
           </>
         )}
-        <button type="button" className="btn ghost" onClick={act.whatsNew}>
+        <button type="button" className="btn" onClick={act.whatsNew}>
           {v.state === 'failed' ? 'Open the release page' : 'What is new'}
         </button>
       </div>
@@ -178,7 +178,7 @@ export function UpdateQuestion({ version, inProgress, backsUp, start, onClose, o
             Not now
           </button>
           <button type="button" className={`btn ${inProgress ? 'warn' : 'primary'}`} disabled={busy} onClick={() => void go()}>
-            {busy ? 'Starting the update' : 'Update now'}
+            {busy ? 'Starting the update' : 'Yes, install it'}
           </button>
         </>
       }

@@ -4,6 +4,7 @@ import { post, useDesk } from '../desk.js';
 import { robotNotOffered, robotUiShown } from '../lib/program.js';
 import { AdminGate, PageHeader, useAdmin } from '../shell/AdminGate.js';
 import { AppearanceCard } from '../shell/AppearanceCard.js';
+import { MainOnly, useSecondDesk } from '../shell/MainOnly.js';
 import { Problems } from '../shell/Modal.js';
 import { UpdateCard } from '../shell/UpdateCard.js';
 import { Callout, Card, Segmented, Switch } from '../shell/pageKit.js';
@@ -18,12 +19,14 @@ export function SettingsPage({ state }: PageProps) {
       <PageHeader title="Settings" sub="Settings for this computer. Event settings are on the Event page." />
       <AppearanceCard />
       <UpdateCard state={state} />
-      <Card title="Core">
+      <Card title="Restart">
         <div className="card-row">
-          <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
-          <button type="button" className="btn" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
-            Restart the core now
-          </button>
+          <p>Restart OpenArena between matches after a setup change. Screens keep their last picture while it restarts.</p>
+          <MainOnly>
+            <button type="button" className="btn" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
+              Restart OpenArena now
+            </button>
+          </MainOnly>
         </div>
       </Card>
       {/* A program with no robot control (FRC): one plain card in place of both robot cards. */}
@@ -53,6 +56,7 @@ export function SettingsPage({ state }: PageProps) {
 function RobotSwitch() {
   const { desk, refresh, toast } = useDesk();
   const on = desk.app.experimental.ftcRobotControlUnverified;
+  const second = useSecondDesk();
   const [ack, setAck] = useState(false);
   const [adminCode, setAdminCode] = useState('');
   const [problems, setProblems] = useState<string[]>([]);
@@ -65,25 +69,33 @@ function RobotSwitch() {
     if (!r.ok) return setProblems([r.says]);
     setProblems([]);
     setAck(false);
-    toast(next ? 'The experimental switch is on. Robot control still has its own gates on the event.' : 'The experimental switch is off, and robot control is off with it.');
+    toast(next ? 'The experimental switch is on. It also needs to be turned on for this event.' : 'The experimental switch is off, and robot control is off with it.');
     await refresh();
   };
   return (
     <>
       <p className="hint">Turning it on needs the acknowledgment and the admin code. Turning it off needs neither.</p>
       <Callout kind="warn">{UNVERIFIED_LABEL}</Callout>
-      <p>Bench tests not yet passed: {FTC_BENCH_TESTS.join(', ')}.</p>
-      <p>Even when the switch is on, FTC robot control works only at a Groundwork in-house event in all-in-one mode, with its own gates on the event.</p>
+      <details className="aio-more" style={{ marginBottom: 'var(--space-3)' }}>
+        <summary>{FTC_BENCH_TESTS.length} bench tests have not passed yet.</summary>
+        <p>{FTC_BENCH_TESTS.join(', ')}</p>
+      </details>
+      <p>Even when the switch is on, FTC robot control works only at a Groundwork in-house event in all‑in‑one mode. It also needs to be turned on for this event.</p>
       {!on && desk.adminCode.isDefault ? <Callout kind="info">{says('robot.defaultCode')}</Callout> : null}
       <Problems items={problems} />
       {on ? (
         <Switch checked label="Robot control on this computer" disabled={busy} onChange={(v) => void (v ? undefined : set(false))} />
+      ) : second ? (
+        <MainOnly>{null}</MainOnly>
       ) : (
         <div className="col" style={{ gap: 'var(--space-3)' }}>
           <label className="checkbox">
             <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />I read this: robot control is experimental and unverified.
           </label>
-          <input className="input" style={{ alignSelf: 'flex-start' }} type="password" autoComplete="current-password" aria-label="Admin code" placeholder="Admin code" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
+          <div className="field-row" style={{ alignSelf: 'flex-start', margin: 0 }}>
+            <label htmlFor="robot-switch-code">Admin code</label>
+            <input id="robot-switch-code" className="input" type="password" autoComplete="current-password" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
+          </div>
           <Switch checked={false} label="Robot control on this computer" disabled={busy || !ack || !adminCode} onChange={(v) => void (v ? set(true) : undefined)} />
         </div>
       )}
@@ -98,6 +110,7 @@ function RobotSwitch() {
  */
 function RobotControlTest({ state }: PageProps) {
   const { toast, go } = useDesk();
+  const second = useSecondDesk();
   const setting = state.robot.setting ?? { value: 'off', transport: null, acknowledgedUnverified: false, changedAt: null };
   const [transport, setTransport] = useState<'sim' | 'bench' | 'practice'>('sim');
   const [team, setTeam] = useState('');
@@ -136,7 +149,9 @@ function RobotControlTest({ state }: PageProps) {
         {setting.transport ? ` (${setting.transport === 'sim' ? 'simulator' : setting.purpose === 'practice' ? 'this laptop as the Driver Station, practice matches' : 'this laptop, bench tests on one hub'})` : ''}. This beta allows test only, with adults only.
       </p>
       <Problems items={problems} />
-      {setting.value === 'off' ? (
+      {setting.value === 'off' && second ? (
+        <MainOnly>{null}</MainOnly>
+      ) : setting.value === 'off' ? (
         <form
           className="col"
           style={{ gap: 'var(--space-3)' }}

@@ -29,7 +29,7 @@ export const SCORER_WORDS = {
   reviewing: 'The head referee is reviewing.',
   committedHint: 'The final score is committed.',
   foulsNote: 'Fouls are set by the head referee, not on this tablet.',
-  steps: ['Sent final', 'Head referee reviewing', 'Final score'],
+  steps: ['Sent final', 'Head referee review', 'Final score'],
 };
 
 /**
@@ -79,6 +79,9 @@ export function sentBackBand(reason = '') {
 /** Under review, and this tablet never sent final. @type {Line} */
 export const REVIEW_BAND = PANEL_SAYS['scorer.review'];
 
+/** The score is final: nothing is left to do for this match. @type {Line} */
+export const DONE_BAND = { what: 'This match is finished. Wait for the next match.', todo: '' };
+
 /** A loaded match: entry waits for the start. @type {Line} */
 export const CLOSED_BAND = PANEL_SAYS['scorer.closedStation'];
 
@@ -118,8 +121,8 @@ export const fieldStripLabel = (field) => `${field} \u00b7 ${SCORER_WORDS.youSco
 /** "Opens at 0:30" on a card whose period has not started. @param {string} time */
 export const opensAt = (time) => `Opens at ${time}`;
 
-/** The disabled Send final before the match ends: "Send final opens at 0:00". @param {string} time */
-export const sendFinalOpensAt = (time) => `Send final opens at ${time}`;
+/** The disabled Send final before the match ends: "You can send at 0:00". @param {string} time */
+export const sendFinalOpensAt = (time) => `You can send at ${time}`;
 
 /** The last step once committed: "Final score: Red 87". @param {string} score */
 export const finalScoreStep = (score) => (score ? `Final score: ${score}` : 'Final score');

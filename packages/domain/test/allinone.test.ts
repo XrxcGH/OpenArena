@@ -337,7 +337,7 @@ describe('scorer stations and head referee review', () => {
     expect(commitBlockers(lost)).toEqual([]);
   });
 
-  it('builds the committed score with ranking points, and says Leading or Level before commit', () => {
+  it('builds the committed score with ranking points, and says Leading or Tied before commit', () => {
     const flat = { 's.red.autoGears': 3, 'r.red.red1.autoLeave': true, 's.blue.teleopGears': 4, 's.blue.majorFouls': 1, 'f.planterOwner.0': 'blue', 'f.planterGears.0': 2 };
     const b = breakdownFromFlat(pack, sides, flat);
     expect(flattenBreakdown(b)['s.red.autoGears']).toBe(3);
@@ -348,7 +348,7 @@ describe('scorer stations and head referee review', () => {
     expect(c.pack.rp.red).toEqual({ win: 3 });
     expect(c.pack.aggregates.red!.totalNoFouls).toBe(15);
     expect(liveComparisonWord([30, 14])).toBe('Leading');
-    expect(liveComparisonWord([14, 14])).toBe('Level');
+    expect(liveComparisonWord([14, 14])).toBe('Tied');
   });
 });
 
