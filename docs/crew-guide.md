@@ -15,7 +15,7 @@ OpenArena updates itself. You can see how on the **Settings** page, under **Upda
 
 - Connect the laptop to the internet a day or more before the event, open OpenArena, and wait until **Updates** says **Up to date** or **Ready**.
 - If it says **Ready**, close OpenArena while the laptop is online, and leave it on. The update installs, and OpenArena opens again in about a minute.
-- During an event an update waits by itself. Do not press **Update now** at an event unless the maintainers tell you to.
+- During an event, and while a tablet is connected, an update waits by itself. Do not press **Update now** at an event unless the maintainers tell you to.
 - Keep the first and last day of each event right. OpenArena uses them to know when an event is on, also when you close the event for the night.
 - If OpenArena is gone after an update, run the file in `%APPDATA%\OpenArena\updates`, or download it again. Your events are safe.
 - To stop updates, turn off **Update by itself**. That needs the admin code.
@@ -28,10 +28,23 @@ Do this before the event day. It is for an event that OpenArena scores (all-in-o
 1. On the **Events** list, press **New event**, then **Start setup**. If an event is open, use **File**, then **New event**.
 2. Go through the steps: the admin code, whose event it is, the program and mode, the name and dates, the network, and the teams. Read the ready check, then press **Finish setup**.
 3. Open **Teams** to add or change teams later. Finish the list before you make the schedule.
-4. Open **Schedule**. Under **Make the schedule**, check the day's times. OpenArena works out how many matches fit and gives every team the same number. To choose the number yourself, open **Set the matches per team yourself**.
+4. Make the schedule. To plan the whole day with lunch, breaks, and awards, use **Day plan** (next section) and skip steps 4 and 5. For the matches only, open **Schedule**. Under **Make the schedule**, check the day's times. OpenArena works out how many matches fit and gives every team the same number. To choose the number yourself, open **Set the matches per team yourself**.
 5. Read the draft and the lines that check it, then press **Publish this schedule**. If a line is marked Check, tick the box that says you read it first.
 
 You cannot make the schedule again after you publish it. For a no-show, a withdrawal, a late team, or a swap, use **Change the schedule** on the same page.
+
+## Plan the day
+
+1. Open **Day plan** and answer the six questions: how many teams, how many days and their times, when lunch is, the playoffs and the selection, fun matches, and awards. **Use the N in the team list** fills in the number of teams. **More** has the time between matches and other times.
+2. Press **Make my day**. Each day gets its own tab.
+3. On a day's tab, tap a block to change its length or time, to move it with **Earlier** or **Later**, or to remove it. **Add** puts in a break, a ceremony, practice, or a block of your own.
+4. If teams get fewer matches than you want, press **See ways** and **Choose** one. **Undo** takes back the last change.
+5. On **Breaks and awards**, set the minutes of each playoff break, and add each award with its name and place. With no playoffs the tab is called **Awards**.
+6. Press **Make the schedule**. The number of teams in the plan must be the number in the team list. Press **See the matches** to read them. If you change the plan after this, press **Make it again**.
+7. Press **Publish the schedule**. If a check failed, read it first. You can then still publish.
+8. Open **Print** for the match schedule, the day plan, the playoff schedule, and the award order. Two copies of a page can differ: use the one with the higher plan number.
+
+After you publish, the teams, the days, and the first match of each day stay as they are. A block that has started cannot change. OpenArena leaves time for fun matches, but it does not run them yet.
 
 ## Place the teams in the pits
 
@@ -41,6 +54,26 @@ You cannot make the schedule again after you publish it. For a no-show, a withdr
 4. Press **Save a PDF to print** for a paper map. In a browser, press **Open a tab to print**.
 5. To show each team's pit on the pit display, turn on **Show the pit list on the pit display**. Any device on the event network can then read the list.
 
+## Set up the referee crew
+
+With a crew, each referee and scorer has a tablet with a place of its own. Without one, scoring works with the scorer and head referee pages only.
+
+1. Open **Crew** and press **Start with the full crew**. Each press on this page saves at once.
+2. Check the rows. **Crew** is the number of tablets, or **Desk only**. **Head referee** is **On a tablet** or **At the desk**. **A tablet is missing** says whether a match may start without one: **Do not start** or **Ask the desk**.
+3. Choose the **Foul record** before the first match, also before a practice match. It is locked after that.
+4. Next to **Head referee PIN**, press **Set the PIN**. This works on the OpenArena computer only and needs the admin code. The PIN cannot be the admin code. Tell it to the head referee only.
+5. Set up the certificate on each tablet: **Displays**, **Set up each device once**.
+6. Under **Tablets**, press **Join code** on a place and scan the code with the tablet for that place. A code is for one tablet, and a new code ends the old one.
+7. On the **HEAD REFEREE** card, press **Open on a tablet** and scan the code. Sign in as head referee with the admin code, then type the PIN and press **START**.
+8. Run a practice match with the whole crew.
+
+To change a tablet, press **Free** on its place, then give the new tablet a **Join code**. Change the crew and the places between matches only.
+
+**Who stands where.** Referees change places after a match is posted, as often as you set it. Each tablet shows **YOU STAND AT** and the next place, so look at it before each match. The head referee does not move.
+
+- On the head referee's tablet, press **PLACES**. Tap two places to swap them. **MOVE IN QUALIFICATION** and **MOVE IN PLAYOFFS** set how often places move, and **DIRECTION** sets which way.
+- When the head referee is at the desk, the same settings are on **Crew**, under **Who stands where**.
+
 ## Start of an event day
 
 1. Plug in the laptop and the event network, then open **OpenArena**.
@@ -48,7 +81,7 @@ You cannot make the schedule again after you publish it. For a no-show, a withdr
 3. Check the mode badge. It says whether OpenArena scores the event (all-in-one) or a field system does (linked). This beta cannot read a field system, so in linked mode screens show no matches, schedule, or scores.
 4. Open **Overview** and read the **Ready check** card. Fix each row marked to check.
 5. Open **Reports and backup** and set the USB backup (next section).
-6. Open **Join codes**. Open the audience display, field timer, and pit display, and scan the codes with the tablets. Each tablet asks for the admin code. The page it opened decides whether it signs in as a scorer or as the head referee.
+6. Open **Join codes**. Open the audience display, field timer, and pit display, and scan the codes with the tablets. Each tablet asks for the admin code. The page it opened decides whether it signs in as a scorer or as the head referee. With a referee crew, take the codes for referees and scorers from **Crew** instead.
 7. If OpenArena shows a **Restart** notice, press **Restart OpenArena now** between matches.
 8. In all-in-one mode, run a practice match: **Event** menu, then **Start a practice match**. It does not count toward rankings.
 
@@ -56,6 +89,16 @@ During the day:
 
 - **Lunch or a delay:** **Event** menu, then **Show a status card…**. Pick the kind, add a line and a return time if you like, and press **Show card**. Press **Clear card** at the top of the window when you resume.
 - **Emergency:** press **Emergency** on the top bar. The banner stays on the audience display, field timer, pit display, and tablets until someone clears it. The front page and the test card do not show it, so do not leave a public screen on those.
+
+## When the day runs late
+
+1. Open **Day plan**, then **Today**. It says how many minutes late the field is.
+2. Wait until the match on the field ends, then read **Ways to go on**. You can keep going, play fewer fun matches, make breaks and awards shorter, or end later.
+3. Press **Choose** on one and check the new times.
+4. Press **Publish new times**, or **Put it back**. Teams see the old times until you publish.
+5. Print the new pages and tell the teams.
+
+No match is dropped or starts earlier than its published time, and lunch keeps its length.
 
 ## Use a second desk
 
@@ -77,26 +120,64 @@ A second computer on the event network can open the desk too, such as a laptop a
 
 - **The red button** is at the far right of the top bar on every page: **Stop All**, or **Stop match** at an event where OpenArena does not control the robots. It stops the match on every field. A desktop key can do the same: set it on **Field tools**, in the **Stop All key** card (**Stop match key** at an event with no robot control).
 - **The head referee** has the same button on the tablet.
+- **EMERGENCY** on a referee or scorer tablet calls the desk. It does not stop the match. At the desk, press **Answer** and go there.
 - **OpenArena may not reach the robots.** At an FRC event, and at an FTC event without robot control, the button stops the match and the clock, not the robots. Tell every drive team to stop its robot, with its own Driver Station.
 - **If the page says that OpenArena is not answering,** no press is confirmed. Stop the robots by hand.
 - **End early** is for a match that is over before its time. It asks first, then scores what was played.
 - **Abort** stops the match without a score. It asks for an Official sign-in.
 
-After a stop, **Matches** shows who stopped the match and when. The head referee decides what comes next. When the desk has that job, the choices are on **Matches**:
+After a stop, **Matches** shows who stopped the match and when. The head referee decides what comes next. On a head referee tablet of a crew, the choices are **REPLAY...** and **SCORE WHAT WAS PLAYED**. When the desk has that job, the choices are on **Matches**:
 
 - **Set for replay:** the match is played again. The first try stays in the log.
 - **Score what was played:** the match goes to review with the values entered so far.
 - **Unload:** the match goes back to the schedule. Load it again later.
 
+## Score a match with a referee crew
+
+**Referees**
+
+1. During the match, tap the team if you know it, then **MINOR** or **MAJOR** under the alliance that made the foul. **+ RULE** adds the rule, and **UNDO** takes back the last tap. Some places also tap climbs.
+2. After the match, read your list. **ADD FOUL** adds one, and **CHANGE** corrects one.
+3. Give a thumb. **READY** means your calls are right. **TALK FIRST** means you need the head referee, so walk over.
+
+**Scorers** check their count after the match and press **DONE**.
+
+If a tablet loses its link, keep going. It keeps your calls and sends them later.
+
+**Head referee**
+
+1. For a card, press **CARD**. Pick the team, the color, and the rule, then press the button that names the card. A second yellow is a red. Only the head referee gives cards.
+2. After the match, look at the thumbs. Talk to everyone on **TALK FIRST**, then press **WE TALKED**. **GO WITHOUT** goes on without a person who does not answer.
+3. Where two counts differ, tap the right one or press **TYPE**. For a missing number, press **TYPE** or **ZERO**.
+4. Read the fouls to the end of the list. If there are none, press **NO FOULS IS RIGHT**.
+5. Press **SUBMIT TO DESK**. **BACK TO REVIEW** takes it back. If anything changes after that, look again and submit again.
+
+**Desk**
+
+1. On **Matches**, wait for the head referee. With a crew there is no **Commit score**: the post saves the score.
+2. If there is a yellow or red card, read the lines under **Read this aloud** to the audience, word for word. Then press **Card announced**. You cannot post before that.
+3. Press **Post**, or **Post and load** when the next match is ready.
+4. If something is wrong, press **Send back**, pick **Wrong card**, **Wrong score**, or **Other**, and press **Yes, send it back**.
+
+**When the head referee is at the desk,** press **Open the review** on **Matches** and do the same steps there.
+
+**When the head referee's tablet stops working:**
+
+- Use another tablet. On **Crew**, press **Use another tablet** and scan the code. Sign in, type the PIN, and press **TAKE OVER HERE**.
+- Or take the job over at the desk. On **Matches**, press **Take over here…**. The head referee types the PIN and presses **Yes, take over**. The button shows when a match was stopped, or when something waits for the head referee. To give the job back, type the PIN on the tablet.
+- To keep the job at the desk for the rest of the event, set **Head referee** to **At the desk** on **Crew**, between matches.
+
 ## Scores and results
+
+The first three points are for an event without a referee crew. With one, use the section above.
 
 - **From the match to the screens:** each scorer presses **Send final to the head referee**. The head referee checks the score and presses **Commit score**. The desk then presses **Post** on **Matches**, or **Post and load** when the next match is ready. Screens show the final score only after that.
 - **A recount:** the head referee sends the match back with **Send back to scorers**. If a scorer then sends another value than the one the head referee set, the head referee panel lists it under **Differences**. Tap the value that counts. The match cannot be committed before that.
 - **Drop:** the panel lists each value the head referee set. Press **Drop** next to one to let the scorer's value count again. If no scorer sent one, it counts as zero.
 - **Correct a committed score:** press **Correct score** on **Matches**, or open **Results and rankings** and find **Correct a committed score**. Pick the match, change the values, type a reason, and press **Correct the score**. It asks for the admin code. The old result stays in the log, and the rankings follow the new one.
 - **Disqualify a team, or take it back, after the commit:** use the same form. Press **Disqualify** or **Take back** next to the team. Read what it changes before you press **Correct the score**.
-- **A ranking bonus or the event level was wrong:** before the first result, change it on **Event** with the head referee. After it, open **Results and rankings** and press **Count again**. Pick what was wrong. The number can only go back to the official one. Read which ranks change, and type a reason. The event lead types the admin code, and the head referee types their PIN there or presses **YES** on their own tablet. Both must answer within 30 minutes, and never while a match runs. Scores and winners stay. Then tell the teams.
-- **Results are lost:** if the event log is damaged and no backup has the results, press **They are lost** on the red notice. The event lead and the head referee both say yes, the same way. **Keep the warning** changes nothing, and matches can go on.
+- **A ranking bonus or the event level was wrong:** before the first result, change it on **Event** with the head referee. After it, open **Results and rankings** and press **Count again**. Pick what was wrong. The number can only go back to the official one. Read which ranks change, and type a reason. The event lead types the admin code and presses **Yes**. Then the head referee types their PIN there and presses **Yes**, or presses **YES, COUNT AGAIN** on their own tablet. Both must answer within 30 minutes, and never while a match runs. Scores and winners stay. Then tell the teams, or press **Show it on the screens**.
+- **Results are lost:** if the event log is damaged and no backup has the results, press **They are lost** on the red notice. The event lead and the head referee both say yes, the same way. On the tablet the button is **YES, THEY ARE LOST**. Then enter the lost matches again from paper. **Keep the warning** changes nothing, and matches can go on.
 
 ## Alliances and playoffs
 
@@ -125,7 +206,7 @@ OpenArena backs up after every committed score and every 5 minutes. Until you pi
 4. Press **Set backup folder**. A first backup is written right away, into a folder named `openarena-backup-` followed by the event key.
 5. Check the page now and then for **Last good backup**. Before you unplug the drive, press **Back up now** and wait for **Backup written**.
 
-A backup holds the event log, the event settings, and the team list. It does not hold the admin code, network choices, the security certificate, or the exports.
+A backup holds the event log, the event settings, and the team list. It does not hold the admin code, the head referee PIN, network choices, the security certificate, or the exports.
 
 ## Set up tablets again after a certificate change
 
@@ -167,7 +248,7 @@ Use this when the event laptop is broken or has to leave. You need the USB drive
 7. Press **Restart now and restore**. Use that button. If OpenArena restarts any other way, the restore does not run, and you prepare it again.
 8. The head referee opens **Matches** and presses **Confirm the next match is** (the match it names). Nothing starts until then. Check the results and schedule against your paper records, because anything entered after the last backup is not there.
 9. Set the USB backup folder again (see above).
-10. Set up each tablet and screen again. The new laptop has a new address and certificate, so open **Displays** and follow **Set up each device once**, then use **Join codes**.
+10. Set up each tablet and screen again. The new laptop has a new address and certificate, so open **Displays** and follow **Set up each device once**, then use **Join codes**. With a referee crew, set the head referee PIN again on **Crew**, and give each place a new **Join code** there.
 
 ## After a restore: two rows for one event
 
