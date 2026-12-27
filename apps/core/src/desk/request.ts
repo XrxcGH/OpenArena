@@ -107,6 +107,7 @@ export const clearSessionCookie = (ctx: Ctx) => ctx.res.setHeader('Set-Cookie', 
 export function requestContext(req: IncomingMessage, res: ServerResponse, url: URL, access: AccessStore, trust: DeskTrust, secondDesk: SecondDesk): Ctx {
   const cookies = parseCookies(req.headers.cookie);
   const knownDevice = /^[A-Za-z0-9_-]{16,64}$/.test(cookies.fs_device ?? '');
+  const device = knownDevice ? cookies.fs_device! : randomBytes(18).toString('base64url');
   const token = cookies.fs_session;
   const s = access.session(token);
   const loopback = isPlainLoopback(req);
@@ -118,14 +119,14 @@ export function requestContext(req: IncomingMessage, res: ServerResponse, url: U
     url,
     body: {},
     turn: 0,
-    device: knownDevice ? cookies.fs_device! : randomBytes(18).toString('base64url'),
+    device,
     loopback,
     secure: Boolean((req.socket as TLSSocket).encrypted),
     session: s ? { role: s.role, roles: rolesOf(s), expiresAt: s.expiresAt } : null,
     token,
     deskTrusted: trust.isDesk(req),
     deskWindow: trust.window(req),
-    source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback, gone: gone.signal },
+    source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback, gone: gone.signal, issued: device },
     second: secondDesk.of(req),
   };
   if (!cookies.fs_device) res.setHeader('Set-Cookie', deviceCookie(ctx));

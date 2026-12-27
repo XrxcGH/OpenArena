@@ -62,6 +62,8 @@ interface Zone {
   format: Intl.DateTimeFormat;
   /** Offsets asked before, by quarter of an hour: clocks change on one. A plan asks for the same times hundreds of times. */
   known: Map<number, number>;
+  /** Times written before, for the same reason. */
+  written: Map<number, string>;
 }
 const zones = new Map<string, Zone>();
 
@@ -84,7 +86,7 @@ function readOffset(format: Intl.DateTimeFormat, ms: number): number {
 
 function zoneOf(timeZone: string): Zone {
   let zone = zones.get(timeZone);
-  if (!zone) zones.set(timeZone, (zone = { format: new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }), known: new Map() }));
+  if (!zone) zones.set(timeZone, (zone = { format: new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }), known: new Map(), written: new Map() }));
   return zone;
 }
 
@@ -98,7 +100,13 @@ export class Clock {
 
   write(ms: number): string {
     const whole = Math.round(ms);
-    return formatAt(new Date(whole), offsetIn(this.#zone, whole));
+    const { written } = this.#zone;
+    const known = written.get(whole);
+    if (known !== undefined) return known;
+    if (written.size > 5000) written.clear();
+    const text = formatAt(new Date(whole), offsetIn(this.#zone, whole));
+    written.set(whole, text);
+    return text;
   }
 
   /** "9:05 AM", in the event's zone. */

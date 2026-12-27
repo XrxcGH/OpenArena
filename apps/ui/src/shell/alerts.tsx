@@ -164,7 +164,7 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
       if (open) onClose();
       return;
     }
-    const r = await post('/api/emergency/clear', { confirm: true });
+    const r = await post('/api/emergency/clear', { confirm: true, id: state?.alerts.emergency?.eventId });
     setBusy(false);
     if (!r.ok) return setProblems(r.problems ?? [r.says]);
     if (r.saved === false) toast(String(r.says), 'warn');
@@ -184,9 +184,12 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
             <button type="button" className="btn" onClick={onClose} disabled={busy}>
               Keep it up
             </button>
-            <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy}>
-              Yes, clear it
-            </button>
+            {/* The banner can change under this question: a press meant for the one before it never clears the new one. */}
+            <Settle on={e?.eventId}>
+              <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy}>
+                Yes, clear it
+              </button>
+            </Settle>
           </>
         }
       >

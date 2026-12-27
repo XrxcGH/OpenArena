@@ -5,8 +5,9 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, readDayPlan, runDay, says, shapeFromProfile, solveDay, takeSettings, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, readDayPlan, runDay, says, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
+import { runInSlices } from './slices.js';
 
 export interface DayDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
@@ -159,13 +160,14 @@ export class Day {
   }
 
   /** Why a draft made from the plan is old: a setting or the plan moved its times since. Null when it is not, or was made another way. */
-  oldDraft(draftId: unknown): CommandResult<never> | null {
+  async oldDraft(draftId: unknown): Promise<CommandResult<never> | null> {
     const { drafts, day: saved } = this.d.state().schedule;
     const draft = typeof draftId === 'string' ? drafts[draftId] : undefined;
     const season = this.#season();
     // A draft of an older version does not say it came from the plan, but the plan still names it.
     if (!draft || !saved || !(draft.dayPlan || saved.draftId === draftId) || this.#published() || 'ok' in season) return null;
-    const { starts } = solveDay(followSettings(saved.plan, season), season);
+    const { starts } = (await runInSlices(solveDaySteps(followSettings(saved.plan, season), season)))!;
+    if (this.d.state().schedule.day !== saved || canonicalize(this.#season()) !== canonicalize(season)) return refuse('The plan or the event settings changed just now. Look at Day plan, then publish again.');
     const same = starts.length === draft.matches.length && draft.matches.every((m, i) => Date.parse(m.scheduledStart) === starts[i]);
     return same ? null : refuse('The day plan gives other match times now than when this schedule was made. Look at Day plan, then press "Make the schedule" again.');
   }
@@ -180,7 +182,8 @@ export class Day {
     const asked = followSettings(saved.plan, season);
     const teams = this.d.state().teams.order.length;
     if (teams !== asked.teams) return refuse(`The plan is for ${asked.teams} teams and the team list has ${teams}. Set the plan to ${teams} teams first.`);
-    const day = solveDay(asked, season);
+    const day = await runInSlices(solveDaySteps(asked, season), gone);
+    if (!day) return refuse('The page closed before the schedule was made.');
     // The matches are made around the lunches where they stand now, so the plan keeps them there.
     const plan = day.settled ?? asked;
     if (day.each === 0) return refuse('Not one match each fits.', 422, day.problems.filter((p) => p.level === 'red').map((p) => p.says));
@@ -193,13 +196,13 @@ export class Day {
     return { ok: true, events: [...made.events, ev], says: `The schedule is made: ${day.each} matches each.` };
   }
 
-  publish(actor: Actor, input: Input): CommandResult {
+  async publish(actor: Actor, input: Input): Promise<CommandResult> {
     const saved = this.d.state().schedule.day;
     if (!saved) return refuse('Make the day plan first.');
     const old = this.#old(input.rev);
     if (old) return old;
     if (!saved.draftId) return refuse('The schedule is old. Make it again.');
-    return this.oldDraft(saved.draftId) ?? this.e.publishSchedule(actor, { draftId: saved.draftId, acceptFailedChecks: input.acceptFailedChecks });
+    return (await this.oldDraft(saved.draftId)) ?? this.e.publishSchedule(actor, { draftId: saved.draftId, acceptFailedChecks: input.acceptFailedChecks });
   }
 
   /** Publishes the times of one way through a late day, or of the plan as it is now. */

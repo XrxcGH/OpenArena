@@ -9,7 +9,7 @@
  */
 
 import { barView, boardTitle, codeOf, fieldTag, isAgain, kindOf, plateOf, roundOf } from '../shared/board-view.js';
-import { clockView } from '../shared/clock.js';
+import { clockView, startMs } from '../shared/clock.js';
 import { goalAt } from '../shared/goal-shifts.js';
 import { laterDay } from '../shared/event-time.js';
 import { publicTimes } from '../shared/next-rows.js';
@@ -72,7 +72,7 @@ const GOAL_WARN_SEC = 3;
  */
 export function goalBar(pack, record, side, nowMs) {
   if (!pack?.goalShifts || record.state !== 'running' || !record.startedAt) return null;
-  const elapsed = (nowMs - Date.parse(record.startedAt)) / 1000;
+  const elapsed = (nowMs - startMs(record.startedAt)) / 1000;
   const goal = goalAt(pack.goalShifts, pack.periods, elapsed, side, record.goalFirst?.side);
   const period = pack.periods.find((p) => elapsed >= p.startSec && elapsed < p.endSec);
   if (!period) return null;

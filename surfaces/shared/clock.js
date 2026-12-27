@@ -24,6 +24,23 @@
  * }} ClockView
  */
 
+/** How far the core's clock was set since a match started, by its start. @type {Record<string, number>} */
+let moved = {};
+
+/** Taken with each reading of the core's clock (client.js), so the two always fit. @param {Record<string, number>} [by] */
+export function setMoved(by) {
+  moved = by ?? {};
+}
+
+/**
+ * When a match started by the core's clock as it is now, in ms, or NaN. Every clock counts from here. `startedAt`
+ * itself stays the name of the run.
+ * @param {string | null | undefined} startedAt
+ */
+export function startMs(startedAt) {
+  return startedAt ? Date.parse(startedAt) + (moved[startedAt] ?? 0) : NaN;
+}
+
 /** "m:ss" for a whole number of seconds; never negative. @param {number} sec */
 export function formatClock(sec) {
   const s = Math.max(0, Math.floor(sec));
@@ -72,7 +89,7 @@ function mainClock(timing, playedSec) {
  * @returns {ClockView}
  */
 export function clockView(timing, record, nowMs, stoppedAt) {
-  const started = record.startedAt ? Date.parse(record.startedAt) : NaN;
+  const started = startMs(record.startedAt);
   const elapsed = Number.isFinite(started) ? (nowMs - started) / 1000 : 0;
 
   if (!timing || timing.periods.length === 0) {

@@ -105,7 +105,8 @@ export const INCIDENTS = [
         await sim.pace.wait({ seconds: 30, min: 2000, label: 'Emergency test: every screen shows the banner' });
       } finally {
         // A person on the wall may have cleared it.
-        if ((await sim.state()).alerts.emergency) await sim.desk.must('/api/emergency/clear', { confirm: true });
+        const { emergency } = (await sim.state()).alerts;
+        if (emergency) await sim.desk.must('/api/emergency/clear', { confirm: true, id: emergency.eventId });
       }
     },
   },

@@ -6,6 +6,7 @@
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { Agent, request } from 'node:https';
 import { connect, type Socket } from 'node:net';
+import { connect as tlsConnect } from 'node:tls';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -250,7 +251,7 @@ describe('a disk that hangs', () => {
     expect(raise).toMatchObject({ status: 200 });
     disk.release();
     good(await off);
-    good(await main.post('/api/emergency/clear', { confirm: true }));
+    good(await main.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId }));
   }, 20_000);
 
   it('a change of a second desk that waits behind another save is refused once it is turned off', async () => {
@@ -315,8 +316,71 @@ describe('sent again, or in a crowd', () => {
     over = true;
     await Promise.all(all);
     expect(codes.filter((c) => c !== 200)).toEqual([]);
-    good(await main.post('/api/emergency/clear', { confirm: true }));
+    good(await main.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId }));
   }, 60_000);
+});
+
+describe('an address that is turned away for too many requests', () => {
+  /** Requests sent all at once on one connection, as a page gone wrong does. Done once the core drops it. */
+  const pile = (localAddress: string) =>
+    new Promise<void>((done) => {
+      const s = tlsConnect({ host: AWAY, port, ca, localAddress, checkServerIdentity: () => undefined } as object, () => void s.write(`GET /api/health HTTP/1.1\r\nHost: ${AWAY}:${port}\r\n\r\n`.repeat(400)));
+      s.on('error', () => undefined).on('close', () => done()).resume();
+    });
+  const answer = (d: Away, method: string, path: string, data?: unknown) => d.send(method, path, data).then((r) => r.status, () => 'dropped');
+
+  it('still gets Stop All and Emergency through from its second desk, and nothing else', async () => {
+    const d = await deskAway('127.0.0.5');
+    await pile('127.0.0.5');
+    expect(await answer(d, 'GET', '/api/health')).toBe('dropped');
+    expect(await answer(d, 'POST', '/api/robot/stop-all', {})).toBe(200);
+    expect(await answer(d, 'POST', '/api/emergency/raise', { confirm: true, kind: 'hold' })).toBe(200);
+    expect(await answer(d, 'GET', '/api/desk')).toBe('dropped');
+    good(await main.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId }));
+    // An address without a second desk gets no connection at all.
+    await pile('127.0.0.6');
+    expect(await answer(new Away('127.0.0.6'), 'POST', '/api/robot/stop-all', {})).toBe('dropped');
+  }, 30_000);
+
+  it('gets a stop through while the pages open there keep asking', async () => {
+    const d = await deskAway('127.0.0.11');
+    await pile('127.0.0.11');
+    let on = true;
+    const pages = Array.from({ length: 5 }, async () => {
+      while (on) {
+        await answer(d, 'GET', '/api/state');
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    });
+    await new Promise((r) => setTimeout(r, 4000));
+    const got = [];
+    for (let i = 0; i < 4; i += 1) got.push(await answer(d, 'POST', '/api/robot/stop-all', {}));
+    on = false;
+    await Promise.all(pages);
+    expect(got).toEqual([200, 200, 200, 200]);
+  }, 30_000);
+
+  it('gets only so many connections for its stops, so a flood of them costs the core no more than before', async () => {
+    const d = await deskAway('127.0.0.10');
+    await pile('127.0.0.10');
+    const from = performance.now();
+    let open = 0;
+    await Promise.all(
+      Array.from({ length: 200 }, () => new Promise<void>((done) => {
+        const s = tlsConnect({ host: AWAY, port, ca, localAddress: '127.0.0.10', checkServerIdentity: () => undefined } as object, () => {
+          open += 1;
+          s.write(`GET /api/health HTTP/1.1\r\nHost: ${AWAY}:${port}\r\n\r\n`);
+        });
+        s.on('error', () => undefined).on('close', () => done()).resume();
+      })),
+    );
+    // 20, then 20 a second.
+    expect(open).toBeLessThanOrEqual(21 + ((performance.now() - from) / 1000) * 20);
+    // The allowance fills up again while the address stays away.
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(await answer(d, 'POST', '/api/robot/stop-all', {})).toBe(200);
+    expect(await answer(d, 'GET', '/api/health')).toBe('dropped');
+  }, 30_000);
 });
 
 describe('what stays on the OpenArena computer', () => {

@@ -119,7 +119,7 @@ describe('experimental FTC robot control in the core', () => {
     expect(r.json.says).toMatch(/no robot can start/);
     expect(core.state().robot.setting.value).toBe('off');
     expect((await post('stop-all', {})).status).toBe(200);
-    expect((await desk.post('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await desk.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
   });
 
   it('turns on the simulator, runs a match, and Stop All latches the robot for the match', async () => {

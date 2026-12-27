@@ -52,6 +52,7 @@ import { Playoffs } from './allinone/playoffs.js';
 import { Day } from './allinone/day.js';
 import { Pits } from './allinone/pits.js';
 import { MatchTimer } from './allinone/match-timer.js';
+import { ClockSet } from './clock-set.js';
 import { LiveScoreFeed } from './allinone/live-score.js';
 import { PackRegistry } from './allinone/packs.js';
 import { publicSeason } from './season.js';
@@ -162,6 +163,8 @@ const SWITCH_RESTART_MS = 10_000;
 
 export interface StartOptions {
   now?: () => Date;
+  /** A clock that nobody sets. Defaults to the computer's steady one, or to `now` when that is given. */
+  steady?: () => number;
   /** The event-loop monitor the watchdog heartbeat reads; one is made when absent. */
   monitor?: LoopLagMonitor;
   /** Least ms between live score writes per match (tests shorten it). */
@@ -528,12 +531,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const packs = options.packs ?? new PackRegistry();
   let playoffs: Playoffs | null = null;
   let liveScores: LiveScoreFeed | null = null;
+  const clockSet = new ClockSet(() => nowFn().getTime(), options.steady ?? (options.now ? () => nowFn().getTime() : () => performance.now()));
   const engine = new Engine({
     append,
     appendSafety,
     state: readable,
     saved: () => log.settled(),
     now: nowFn,
+    startMs: (at) => clockSet.startMs(at),
     packs,
     program,
     eventKey,
@@ -763,6 +768,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   undo.push(() => timer.stopAll());
   bus.subscribe(timer.onEvent);
   timer.resume(state);
+  bus.subscribe(clockSet.onEvent);
+  clockSet.resume(state);
   const feed = (liveScores = new LiveScoreFeed({ totals: (k) => engine.liveTotals(k), write: (k, s) => void engine.writeLiveScore(k, s), now: () => nowFn().getTime(), ...(options.liveScoreGapMs !== undefined ? { gapMs: options.liveScoreGapMs } : {}) }));
   undo.push(() => feed.stop());
   for (const ev of log.events.slice(-bus.size)) feed.track(ev);
@@ -908,7 +915,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       await stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, nowFn());
       return [];
     },
-    configChanged: (section: string, byRole: string) => fileChanged({ section, byRole }),
+    configChanged: (section: string, byRole: string, more: object = {}) => fileChanged({ section, ...more, byRole }),
     now: () => nowFn().getTime(),
     playoffs,
     loss,
@@ -1126,6 +1133,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs().map((p) => (p === engine.seasonPack() ? engine.pack()! : p)), state.event.settings?.eventTier),
     // The pack the event scores with, so public results carry points by period.
     getPack: () => engine.pack(),
+    getMoved: () => clockSet.moved(),
     ...(options.now ? { now: options.now } : {}),
   };
   const server = trackConnections(createOpenArenaServer(serverDeps));

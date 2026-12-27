@@ -22,6 +22,18 @@ function separatorOf(csv: string): string {
 }
 
 /**
+ * Whether a comma in a name may have moved the rest of a row one column on, which a spare column would hide. The row
+ * then has another number of values than the first line, or a value behind the name has a space before it and the name
+ * has none. A name in quotes is whole.
+ */
+function mayBeCut(raw: readonly string[], inQuotes: readonly boolean[], header: ReadonlyArray<keyof Team | undefined>): boolean {
+  const name = header.indexOf('displayName');
+  const behind = raw.slice(name + 1).filter((c) => c.trim() !== '');
+  if (name < 0 || inQuotes[name] || behind.length === 0) return false;
+  return raw.length !== header.length || (/^\s/.test(behind[0]!) && /^\S/.test(raw[name]!));
+}
+
+/**
  * Reads a team CSV with a header row. A column OpenArena does not know is refused by name. `max`: the highest team
  * number of the program. Teams in `listed` are on the list already, so an earlier version took their number.
  */
@@ -29,9 +41,10 @@ export function parseTeamsCsv(csv: string, programId: string, numberPattern: str
   const none = (problem: string): TeamImport => ({ teams: [], problems: [problem], columns: [] });
   // Excel may name its separator in a line of its own.
   const text = csv.replace(/^\uFEFF/, '').replace(/^sep=.(?=\r?\n)/i, '');
-  const { rows, open } = readCsv(text, separatorOf(text));
+  const separator = separatorOf(text);
+  const { rows, open } = readCsv(text, separator);
   if (open !== null) return none(`Line ${open} opens a quote (") that never closes. Close it, then import again.`);
-  const [first, ...rest] = rows.map((r) => ({ line: r.line, cells: r.cells.map((c) => c.trim().replace(/\s*[\r\n]+\s*/g, ' ')) })).filter((r) => r.cells.some((c) => c !== ''));
+  const [first, ...rest] = rows.map((r) => ({ line: r.line, inQuotes: r.inQuotes, raw: r.cells, cells: r.cells.map((c) => c.trim().replace(/\s*[\r\n]+\s*/g, ' ')) })).filter((r) => r.cells.some((c) => c !== ''));
   if (!first) return none('The file is empty.');
   const header = first.cells.map(columnOf);
   if (header.every((h) => h === undefined)) return none(`The first line must name the columns, for example "Number,Team name". It is ${first.cells.map((c) => `"${c}"`).join(', ')}. The columns are: ${Object.values(TEAM_COLUMN_LABELS).join(', ')}.`);
@@ -45,9 +58,13 @@ export function parseTeamsCsv(csv: string, programId: string, numberPattern: str
   if (rest.length === 0) return none('The file names the columns and has no teams, so nothing was imported.');
   const teams: Team[] = [];
   const problems: string[] = [];
-  for (const { line, cells } of rest) {
+  for (const { line, raw, inQuotes, cells } of rest) {
     if (cells.slice(header.length).some((c) => c !== '')) {
       problems.push(`Line ${line} has more values than columns: ${cells.map((c) => `"${c}"`).join(', ')}. Put a name with a comma in quotes, such as "Smith, Jones and Co".`);
+      continue;
+    }
+    if (separator === ',' && mayBeCut(raw, inQuotes, header)) {
+      problems.push(`Line ${line} may have a comma inside a name: ${cells.map((c) => `"${c}"`).join(', ')}. Put a name with a comma in quotes, such as "Smith, Jones and Co". If these are separate values, use as many commas as the first line and no space after them.`);
       continue;
     }
     const team = emptyTeam('', programId);

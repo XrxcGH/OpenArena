@@ -9,6 +9,7 @@ import { codeDevice } from '../desk/access.js';
 import { sessionCookie } from '../desk/request.js';
 import { secondNever } from '../desk/second-desk.js';
 import type { ApiDeps, ApiRoute } from './api.js';
+import { deviceRef } from './crew-access.js';
 import type { CommandResult } from './engine.js';
 import type { Crew } from './crew.js';
 
@@ -30,7 +31,7 @@ function reply(r: CommandResult<unknown>): Reply {
   return { status: 200, body: { ok: true, seq: r.events.at(-1)?.seq ?? null, ...(r.says ? { says: r.says } : {}), ...((r.body as object | undefined) ?? {}) } };
 }
 
-export const source = (c: Ctx) => ({ address: (c.req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback: c.loopback });
+export const source = (c: Ctx) => ({ address: (c.req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback: c.loopback, issued: c.device });
 
 function withCrew(d: ApiDeps, run: (crew: Crew) => Reply | Promise<Reply>): Reply | Promise<Reply> {
   return d.engine.crew ? run(d.engine.crew) : no(crewRefusal('noCrew'));
@@ -103,9 +104,11 @@ async function setPin(d: ApiDeps, c: Ctx): Promise<Reply> {
   const r = await d.access.check(codeDevice(c.req), code, source(c));
   if (!r.ok) return { status: 403, body: { ok: false, says: r.says, ...(r.lockedUntil ? { lockedUntil: r.lockedUntil } : {}) } };
   if (cleanCode(pin) === cleanCode(code)) return { status: 400, body: { ok: false, says: 'Choose a PIN that is not the admin code.' } };
+  const replaced = d.crewAccess!.pinSet();
   const set = await d.crewAccess!.setPin(pin);
   if (!set.ok) return { status: 400, body: { ok: false, says: set.problems.join(' '), problems: set.problems } };
-  d.configChanged('crewPin', 'admin');
+  // The two yeses of two people follow this line (two-yes.ts).
+  d.configChanged('crewPin', 'admin', { replaced, device: deviceRef(c.actor.device ?? c.device), here: c.loopback });
   return { status: 200, body: { ok: true, says: 'The head referee PIN is set.' } };
 }
 

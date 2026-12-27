@@ -88,6 +88,8 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     if (ctx.body.confirm !== true) return refuse(ctx, 400, says('emergency.confirmClear'));
     const current = deps.state().alerts.emergency;
     if (!current) return refuse(ctx, 409, says('emergency.noneUp'));
+    // A newer banner is never taken down by a clear meant for the one before it. A clear that names none may be that.
+    if (ctx.body.id !== current.eventId) return refuse(ctx, 409, says('emergency.otherUp'));
     const role = ctx.session?.role ?? 'desk';
     write('emergency.cleared', { kind: current.kind, clearedBy: role }, 'public', role, deps.appendSafety);
     await deps.safetySaved();

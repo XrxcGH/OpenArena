@@ -5,6 +5,7 @@ const T0 = Date.parse('2027-02-06T17:00:00.300Z');
 let core: () => number;
 let asked = 0;
 let answers = true;
+let moved: Record<string, number> | null;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -15,11 +16,12 @@ beforeEach(() => {
   core = () => T0 + performance.now() - from;
   asked = 0;
   answers = true;
+  moved = null;
   vi.stubGlobal('fetch', async (url: string) => {
     expect(url).toBe('/api/time');
     asked += 1;
     if (!answers) throw new Error('no link');
-    return new Response(JSON.stringify({ now: core() }));
+    return new Response(JSON.stringify({ now: core(), ...(moved ? { moved } : {}) }));
   });
 });
 afterEach(() => {
@@ -61,6 +63,25 @@ it('follows a core whose clock was set, and asks again after an answer that neve
   // An answer with no time in it changes nothing.
   await followCore(Number.NaN);
   expect(asked).toBe(3);
+});
+
+it.each([600_000, -600_000])("keeps the clock of a running match when the core's clock is set (%i ms)", async (by) => {
+  const { coreNow, followCore } = await import('../src/lib/coreClock.js');
+  const { consoleClock } = await import('../src/pages/allinone/console.js');
+  const { clockBackSays } = await import('../src/shell/ClockBack.js');
+  const { default: pack } = await import('@openarena/schemas/data/packs/frc-2026-rebuilt.json');
+  await followCore(header());
+  const startedAt = new Date(core() - 30_000).toISOString();
+  const record = { state: 'running', startedAt, match: { matchKey: 'qm4', level: 'qualification', number: 4 } } as never;
+  const clock = () => consoleClock(pack as never, record, coreNow());
+  const before = clock();
+  const old = core;
+  core = () => old() + by;
+  moved = { [startedAt]: by };
+  await followCore(header());
+  expect(coreNow()).toBe(core());
+  expect(clock()).toEqual(before);
+  expect(clockBackSays({ matches: { byKey: { qm4: record } } } as never, coreNow())).toBeNull();
 });
 
 it("sends a press of Stop All, and reads ages and the schedule form, in the core's time", async () => {

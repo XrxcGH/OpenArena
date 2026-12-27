@@ -40,6 +40,11 @@ export type RouteReach = { loopbackOnly: false; secondDesk?: undefined } | { loo
 /** How long after its last answer a second desk that was signed in may still stop robots and raise the emergency. */
 export const STOP_PASS_MS = 10 * 60_000;
 
+/** Each device's last moment as a second desk, on the disk, so its pass to stop outlives a restart of the core. */
+const SEEN_FILE = 'second-desk-seen.json';
+/** How far the file may lag behind while a second desk is in use: it asks every second. */
+const SEEN_SAVE_MS = 30_000;
+
 export const HERE_ONLY = 'This page opens only on the OpenArena computer.';
 
 export interface SecondRefusal {
@@ -59,8 +64,14 @@ export class SecondDesk {
   /** The disk refused a turn-off, so the file still says on. */
   #owed = false;
   #saving = false;
+  #seenSavedAt = -Infinity;
 
-  constructor(private readonly deps: { access: AccessStore; machine: Pick<MachineStore, 'settings' | 'update'>; now: () => number }) {}
+  constructor(private readonly deps: { access: AccessStore; machine: Pick<MachineStore, 'settings' | 'update' | 'readJson' | 'writeLater'>; now: () => number }) {
+    const now = deps.now();
+    for (const [device, s] of Object.entries(deps.machine.readJson<Record<string, { at: number; address?: string }>>(SEEN_FILE) ?? {})) {
+      if (typeof s?.at === 'number' && s.at <= now && now < s.at + STOP_PASS_MS) this.#seen.set(device, { at: s.at, address: s.address });
+    }
+  }
 
   isOpen(): boolean {
     return !this.#shut && this.deps.machine.settings.secondDesk && this.deps.access.hasCode() && !this.deps.access.codeTooEasy();
@@ -106,7 +117,13 @@ export class SecondDesk {
     if (!s?.secondDesk || !rolesOf(s).includes('desk')) return null;
     const now = this.deps.now();
     for (const [device, { at }] of this.#seen) if (at + STOP_PASS_MS <= now) this.#seen.delete(device);
+    const isNew = this.#seen.get(s.device)?.address !== req.socket.remoteAddress;
     this.#seen.set(s.device, { at: now, address: req.socket.remoteAddress });
+    if (isNew || Math.abs(now - this.#seenSavedAt) >= SEEN_SAVE_MS) {
+      this.#seenSavedAt = now;
+      // Nobody waits for it, and without it only a restart ends the pass sooner.
+      void this.deps.machine.writeLater(SEEN_FILE, Object.fromEntries(this.#seen)).catch(() => undefined);
+    }
     return s.secondDesk;
   }
 

@@ -6,6 +6,11 @@
  * second yes is written together with what it decides, in one line: a full disk leaves the first yes and changes
  * nothing. A yes the disk refuses never was: it is read from the log each time, and what was decided on it while both
  * still waited is refused with it. Nothing else waits for an answer here, so Stop All and Emergency never do.
+ *
+ * Whoever knows the admin code can set the PIN, and so knows it. A new PIN in place of another one takes every open yes
+ * back, and the device that set it gives no yes of the head referee for as long as a yes lives. The first PIN of an
+ * event does neither: the desk may be the only computer, and there the head referee types a PIN of their own after the
+ * event lead typed the admin code.
  */
 
 import { createHash } from 'node:crypto';
@@ -17,6 +22,7 @@ import {
   lossOpen,
   matchName,
   packWithRules,
+  YES_LIVE_MS,
   planRecount,
   qualificationStandings,
   recountChoices,
@@ -77,20 +83,38 @@ export interface TwoYesDeps {
   setupChanged: () => void;
 }
 
-/** The question of each kind that has a yes, and the last no to it. */
+/** The section of a new head referee PIN. With `replaced`, there was another one before it. */
+export const PIN_SECTION = 'crewPin';
+/** Where a PIN was set. `here`: on the OpenArena computer, where every browser is the same device. */
+export interface PinSetAt {
+  replaced: boolean;
+  device: string;
+  here: boolean;
+}
+
+/** The question of each kind that has a yes, the last no to it, and where the PIN was last replaced. */
 interface Asked {
   open: Map<YesKind, Question & { yes: Yeses }>;
   no: Map<YesKind, { at: string; who: YesWho | 'desk' }>;
+  pin?: PinSetAt & { at: string };
 }
 
-function follow({ open, no: noes }: Asked, ev: AnyEnvelope): void {
+function follow(asked: Asked, ev: AnyEnvelope): void {
+  const { open, no: noes } = asked;
   const close = (kind: YesKind): void => {
     open.delete(kind);
     noes.delete(kind);
   };
   const data = ev.data as Record<string, unknown>;
   if (ev.type === 'desk.settings.applied' && data.recount) return close('recount');
+  // A yes was for the ranks that came from the scores as they were.
+  if (ev.type === 'score.corrected') return void open.delete('recount');
   if (ev.type !== 'desk.config.changed') return;
+  if (data.section === PIN_SECTION && data.replaced === true) {
+    open.clear();
+    asked.pin = { ...(data as unknown as PinSetAt), at: ev.at };
+    return;
+  }
   if (data.section === LOSS_SECTION && data.action === 'lost') return close('lostResults');
   if (data.section !== AGREE) return;
   const { action, kind, id, who, how, device, change, reason } = data as unknown as AgreeLine;
@@ -121,7 +145,7 @@ export class TwoYes {
     void engine.state;
     for (; this.#read < log.events.length; this.#read += 1) follow(this.#saved, log.events[this.#read]!);
     if (asking.getStore()?.reads) return this.#saved;
-    const now: Asked = { open: new Map(this.#saved.open), no: new Map(this.#saved.no) };
+    const now: Asked = { ...this.#saved, open: new Map(this.#saved.open), no: new Map(this.#saved.no) };
     for (const ev of log.waiting) follow(now, ev);
     return now;
   }
@@ -257,6 +281,7 @@ export class TwoYes {
     // The code check takes a moment, and a match may have started or the other person answered since.
     const q = this.#asked(c);
     if ('status' in q) return q;
+    if (who === 'headReferee' && this.#setPinHere(device, c.loopback || c.req.socket.remoteAddress === c.req.socket.localAddress)) return no('The head referee PIN was changed on this device. For 30 minutes after that, the head referee says yes on their own tablet, or types the PIN on another device.', 409, { code: 'pinChanged' });
     if (q.id !== first.id) return no('This changed in the meantime. Read it again.', 409, { code: 'changed' });
     const yes = this.#yes(q);
     const other = who === 'eventLead' ? yes.headReferee : yes.eventLead;
@@ -267,6 +292,12 @@ export class TwoYes {
     const both = who === 'eventLead' ? { eventLead: mine, headReferee: other } : { eventLead: other, headReferee: mine };
     if (sameHands(both.eventLead, both.headReferee)) return no('Both yeses would come from this one device. The head referee types their PIN.', 409, { code: 'sameDevice' });
     return q.kind === 'recount' ? this.#countAgain(d, q, both) : this.#confirmLost(both);
+  }
+
+  /** This device replaced the PIN a short time ago, so whoever holds it may not be the head referee. `here`: this computer, also when its browser opened the network address. */
+  #setPinHere(device: string, here: boolean): boolean {
+    const { pin } = this.#asks();
+    return pin !== undefined && Math.abs(this.d.now() - Date.parse(pin.at)) < YES_LIVE_MS && (pin.device === device || (pin.here && here));
   }
 
   /** Takes every yes to a question back. */

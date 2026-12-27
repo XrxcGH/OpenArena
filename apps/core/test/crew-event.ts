@@ -41,13 +41,15 @@ export const id = (kind: string) => `${kind}-fixture${(ids += 1)}`;
 export class Event {
   core!: RunningCore;
   skew = 0;
+  /** A clock that nobody sets. Absent: it goes with `skew`, so that skips time. */
+  steady?: () => number;
   readonly devices = new Map<string, Device>();
   constructor(readonly name: string) {}
 
   async open(program: 'frc' | 'ftc', eventKey: string): Promise<void> {
     this.core = await startCore(
       { dataDir: join(root, this.name, 'data'), settingsDir: join(root, this.name, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey, program, version: 'test' },
-      { loopbackIsDesk: false, now: () => new Date(Date.now() + this.skew) },
+      { loopbackIsDesk: false, now: () => new Date(Date.now() + this.skew), ...(this.steady ? { steady: this.steady } : {}) },
     );
   }
 

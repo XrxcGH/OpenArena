@@ -115,6 +115,8 @@ export interface EngineDeps {
   /** Resolves once all that is logged is on the disk; rejects when the disk refused it (core.ts). Absent (engine tests): each append is. */
   saved?: () => Promise<void>;
   now: () => Date;
+  /** When a match started by the clock as it is now, in ms (clock-set.ts). Absent: as its start was written. */
+  startMs?: (startedAt: string) => number;
   packs: PackRegistry;
   /** Program and event key from the core's config, used until the event is saved. */
   program: string;
@@ -1325,9 +1327,14 @@ export class Engine {
   // Goals that take turns (the pack's `goalShifts`)
   // -------------------------------------------------------------------------
 
+  /** When a match started, in ms by the clock as it is now, also after somebody set it. */
+  startMs(startedAt: string): number {
+    return this.d.startMs?.(startedAt) ?? Date.parse(startedAt);
+  }
+
   /** Seconds since a running match started. */
   #elapsed(record: MatchRecord): number {
-    return record.startedAt ? (this.d.now().getTime() - Date.parse(record.startedAt)) / 1000 : 0;
+    return record.startedAt ? (this.d.now().getTime() - this.startMs(record.startedAt)) / 1000 : 0;
   }
 
   /**
@@ -1398,7 +1405,7 @@ export class Engine {
   /** Writes the public live score: side totals and game pieces only, never a breakdown, a station, or a tablet. */
   writeLiveScore(matchKey: string, sides: LiveSides): AnyEnvelope {
     const record = this.#match(matchKey);
-    const started = record?.state === 'running' && record.startedAt ? Date.parse(record.startedAt) : NaN;
+    const started = record?.state === 'running' && record.startedAt ? this.startMs(record.startedAt) : NaN;
     const clock = Number.isFinite(started) ? Math.max(0, Math.floor((this.d.now().getTime() - started) / 1000)) : undefined;
     return this.#write('score.realtime', { matchKey, sides }, { visibility: 'public', by: 'core', matchKey, confidence: 'derived', ...(clock !== undefined ? { matchClock: clock } : {}) });
   }

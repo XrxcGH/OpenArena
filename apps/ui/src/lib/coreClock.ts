@@ -18,6 +18,12 @@ export const coreTimeKnown = (): boolean => known;
 /** The core's time, in ms. */
 export const coreNow = (): number => Date.now() + offset;
 
+/** How far the core's clock was set since a match started, by its start. It comes with the exact time, so the two always fit. */
+let moved: Record<string, number> = {};
+
+/** When a match started by the core's clock as it is now, in ms. */
+export const startMs = (startedAt: string): number => Date.parse(startedAt) + (moved[startedAt] ?? 0);
+
 /** How far the answer's whole second may lie behind the time this page counts, with the way here. */
 const FITS_MS = { ahead: 500, behind: 2500 };
 /** An answer that took longer says too little about the time. */
@@ -37,10 +43,11 @@ export async function followCore(answeredAt: number): Promise<void> {
     const sent = Date.now();
     const tick = performance.now();
     const res = await fetch('/api/time', { cache: 'no-store', signal: endAfter(SLOW_MS) });
-    const { now } = (await res.json()) as { now: number };
+    const { now, moved: by } = (await res.json()) as { now: number; moved?: Record<string, number> };
     const took = performance.now() - tick;
     if (!Number.isFinite(now) || took > SLOW_MS) return;
     offset = now - (sent + took / 2);
+    moved = by ?? {};
     measured = true;
   } catch {
     // The next state answer asks again.

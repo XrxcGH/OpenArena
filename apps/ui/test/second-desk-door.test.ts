@@ -154,7 +154,7 @@ describe.skipIf(!browser)('the door of the second desk', () => {
     await press('Raise banner');
     await until(`!${button('Raise banner')}`);
     expect(core.state().alerts.emergency?.kind).toBe('hold');
-    await good('/api/emergency/clear', { confirm: true });
+    await good('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId });
     await signIn();
     await until("document.querySelector('.connbar-time')?.checkVisibility()");
     expect(await page.run(`document.querySelector('#ev-host')?.value`)).toBe('Half typed');

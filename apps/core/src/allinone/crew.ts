@@ -1172,7 +1172,8 @@ export class Crew {
   #blockers(m: Found): Array<{ code: SubmitBlockCode; count: number; says: string }> {
     const ended = m.cm.endedAt ? Date.parse(m.cm.endedAt) : null;
     if (m.record.state === 'committed' || m.record.state === 'posted') return [];
-    if (!this.#over(m) || (ended !== null && this.#ms() - ended < AFTER_END_MS)) return [{ code: 'notOver', count: 1, says: 'REVIEW AFTER MATCH' }];
+    // An end that lies in the future: the clock was set back since.
+    if (!this.#over(m) || (ended !== null && this.#ms() >= ended && this.#ms() - ended < AFTER_END_MS)) return [{ code: 'notOver', count: 1, says: 'REVIEW AFTER MATCH' }];
     const people = this.#people(m);
     const view = this.e.reviewView(m.record.match.matchKey);
     const places = new Set(m.field.places.map((p) => p.placeId));
@@ -1480,7 +1481,7 @@ export class Crew {
     const { at, role, device, driversTold } = r.stopped;
     return {
       at,
-      clock: r.startedAt === null ? null : this.#clock((Date.parse(at) - Date.parse(r.startedAt)) / 1000),
+      clock: r.startedAt === null ? null : this.#clock((Date.parse(at) - this.e.startMs(r.startedAt)) / 1000),
       by: role === HEAD_PLACE ? 'HEAD REFEREE' : ((ROLE_LABELS as Record<string, string>)[role] ?? role).toUpperCase(),
       device,
       driversTold: driversTold ?? null,

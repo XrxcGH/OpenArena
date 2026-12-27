@@ -89,6 +89,8 @@ export interface CodeSource {
   loopback: boolean;
   /** Aborts when the request is gone, so its code no longer waits for a turn. */
   gone?: AbortSignal;
+  /** The cookie the answer gives a device that had none. A wrong code it sent without one counts there too. */
+  issued?: string;
 }
 
 /**
@@ -419,7 +421,7 @@ export class AccessStore {
     if (!this.#code) return { ok: false, says: ACCESS_SAYS.noCode };
     if (this.#closed) return { ok: false, says: ACCESS_SAYS.busy };
     const known = !source.loopback && this.#known.has(device);
-    if (!source.loopback && !known) return this.#checkNew(device, code, source.address.replace(/^::ffff:/, ''), t, source.gone);
+    if (!source.loopback && !known) return this.#checkNew(device, code, source.address.replace(/^::ffff:/, ''), t, source);
     const slotKey = source.loopback ? 'loopback' : 'known';
     const checking = this.#checking.get(slotKey) ?? 0;
     if (source.loopback) {
@@ -432,7 +434,7 @@ export class AccessStore {
     if (checking >= DOOR_CONCURRENT_CHECKS) return { ok: false, says: ACCESS_SAYS.busy };
     this.#checking.set(slotKey, checking + 1);
     try {
-      return await this.#checkOne(device, code, source.loopback ? [THIS_COMPUTER] : []);
+      return await this.#checkOne(device, code, source.loopback ? [THIS_COMPUTER] : [], false, source.issued);
     } finally {
       const left = (this.#checking.get(slotKey) ?? 1) - 1;
       if (left > 0) this.#checking.set(slotKey, left);
@@ -449,7 +451,7 @@ export class AccessStore {
   }
 
   /** A code from a device on the network that has not signed in with the current code: it takes its turn. */
-  async #checkNew(device: string, code: string, address: string, t: number, gone?: AbortSignal): Promise<CheckResult> {
+  async #checkNew(device: string, code: string, address: string, t: number, { gone, issued }: CodeSource): Promise<CheckResult> {
     const locked = this.#addressLocked(address, t);
     if (locked) return locked;
     const later = (): CheckResult => ({ ok: false, says: this.#slow(this.now().getTime()) ? ACCESS_SAYS.networkSlow : ACCESS_SAYS.busy });
@@ -477,7 +479,7 @@ export class AccessStore {
     });
     if ('refused' in turn) return turn.refused;
     try {
-      const r = await this.#checkOne(device, code, [address, NETWORK_DEVICES], turn.first);
+      const r = await this.#checkOne(device, code, [address, NETWORK_DEVICES], turn.first, issued);
       if (r.ok) this.#record.delete(address);
       return r;
     } finally {
@@ -551,7 +553,7 @@ export class AccessStore {
     for (const w of this.#waiting.splice(0)) w.go({ refused: { ok: false, says: ACCESS_SAYS.busy } });
   }
 
-  async #checkOne(device: string, code: string, sources: string[], first = false): Promise<CheckResult> {
+  async #checkOne(device: string, code: string, sources: string[], first = false, issued?: string): Promise<CheckResult> {
     const setting = this.#codeSets;
     // A code that was changed while this one was being checked is not the code anymore.
     if (typeof code === 'string' && code.length > 0 && code.length <= 256 && (await this.#matches(code)) && setting === this.#codeSets) {
@@ -572,6 +574,7 @@ export class AccessStore {
     this.#doors.set(device, door);
     door.lastMissAt = missAt;
     door.misses += 1;
+    if (issued && device.startsWith('no-cookie:')) this.#doors.set(issued, { ...this.#door(issued), misses: 1, lastMissAt: missAt });
     if (door.misses >= LOCK_AFTER_MISSES) {
       const ms = Math.min(FIRST_LOCK_MS * 2 ** door.locks, LOCK_CAP_MS);
       door.locks += 1;

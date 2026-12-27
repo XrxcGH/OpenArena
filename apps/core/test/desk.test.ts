@@ -392,9 +392,26 @@ describe('emergency banner', () => {
     expect(last.type).toBe('emergency.raised');
     expect(last.visibility).toBe('public');
     expect((await call('/api/emergency/raise', { kind: 'custom', message: 'x'.repeat(101), confirm: true })).json.says).toMatch(/at most 100 characters/);
-    expect((await call('/api/emergency/clear', { confirm: true })).status).toBe(200);
+    expect((await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
     expect(core.state().alerts.emergency).toBeNull();
-    expect((await call('/api/emergency/clear', { confirm: true })).json.says).toBe('No emergency banner is up.');
+    expect((await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).json.says).toBe('No emergency banner is up.');
+  });
+
+  it('clears only the banner it names, never a newer one', async () => {
+    const up = () => core.state().alerts.emergency;
+    const raise = async (kind: string) => expect((await call('/api/emergency/raise', { kind, confirm: true })).status).toBe(200);
+    await raise('hold');
+    const hold = up()!.eventId;
+    await raise('evacuate');
+    // The clear of HOLD arrives late, or comes from a page that names nothing.
+    for (const id of [hold, undefined]) {
+      const r = await call('/api/emergency/clear', { confirm: true, id });
+      expect(r.status).toBe(409);
+      expect(r.json.says).toContain('Another emergency banner is up now, so nothing was cleared.');
+      expect(up()?.kind).toBe('evacuate');
+    }
+    expect((await call('/api/emergency/clear', { confirm: true, id: up()!.eventId })).status).toBe(200);
+    expect(up()).toBeNull();
   });
 
   it('shows and clears a status card', async () => {
@@ -662,7 +679,7 @@ describe('desk trust, codes file, and staged restores', () => {
       expect((await call('/api/status-card', { kind: 'cleared' }, { window: true })).status).toBe(200);
       // Emergency answers any plain browser on this computer.
       expect((await call('/api/emergency/raise', { confirm: true, kind: 'hold' })).status).toBe(200);
-      expect((await call('/api/emergency/clear', { confirm: true })).status).toBe(200);
+      expect((await call('/api/emergency/clear', { confirm: true, id: c.state().alerts.emergency?.eventId })).status).toBe(200);
       expect((await call('/api/desk')).json.deskAccess.trusted).toBe(false);
       expect((await call('/api/desk', undefined, { window: true })).json.deskAccess).toMatchObject({ trusted: true, window: true });
       expect((await call('/api/session')).json.roles).toEqual([]);

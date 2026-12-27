@@ -83,6 +83,9 @@ const WAITING_READS = 3;
 const TURNED_AWAY_MS = 10_000;
 const LONGEST_AWAY_MS = 120_000;
 const FORGIVEN_MS = 600_000;
+/** Connections an address with a second desk may still open for its stops while it is turned away, and per second after that. Its open pages ask about twice a second each, and must not use them all up. */
+const STOP_CONNECTIONS = 20;
+const STOP_CONNECTIONS_PER_S = 20;
 /** What arrives on a connection is read this much at a time, so a pile of requests is dropped before most of it is read. */
 const SIP_BYTES = 512;
 /** A browser sends about 20. */
@@ -111,6 +114,8 @@ export interface ServerDeps {
   /** The event's scoring pack, so public results carry points by period. Absent or null: results have no parts. */
   getPack?: () => SeasonPack | null;
   now?: () => Date;
+  /** How far the clock was set since a match started, by its start (clock-set.ts). */
+  getMoved?: () => Record<string, number>;
   /** Serve HTTPS with this certificate (LAN endpoints); plain HTTP when absent (this computer). */
   tls?: { cert: string; key: string };
   /** POST and desk routes (apps/core/src/desk/api.ts). */
@@ -464,7 +469,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   const now = deps.now ?? (() => new Date());
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES, autoPong: false });
   const feedReads = new Allowance(FEED_READS_PER_S, FEED_READS_PER_S);
-  const addresses = new Map<string, { open: number; opens: Allowance; reads: Allowance; awayUntil: number; timesAway: number; connections: number }>();
+  const addresses = new Map<string, { open: number; opens: Allowance; reads: Allowance; awayUntil: number; timesAway: number; connections: number; stops: Allowance }>();
   const waiting = new WeakMap<object, number>();
   let feedsOpen = 0;
   /** The state as of the last event, and what it showed once that was needed. */
@@ -531,6 +536,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const { socket } = req;
     const ahead = waiting.get(socket) ?? 0;
     if (dropped.has(socket)) return;
+    if (turnedAway(socket.remoteAddress) && !stopsFromDesk(req)) return drop(socket);
     if (ahead >= WAITING_READS) {
       turnAway(addressOf(socket.remoteAddress ?? ''));
       return drop(socket);
@@ -574,7 +580,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     if (path === '/api/health') return sendJson(res, 200, { ok: true, version: deps.version, stream: deps.getStream(), lastSeq: deps.getState().meta.lastSeq });
     if (path === '/api/time') {
       const t = now();
-      return sendJson(res, 200, { now: t.getTime(), at: formatAt(t) });
+      const moved = deps.getMoved?.() ?? {};
+      return sendJson(res, 200, { now: t.getTime(), at: formatAt(t), ...(Object.keys(moved).length > 0 ? { moved } : {}) });
     }
     if (path === '/api/state') {
       // Any program on this computer may read this, so pits (locks, reasons, seed) come only from /api/pits, after a sign-in.
@@ -669,6 +676,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   }
 
   const turnedAway = (address = '') => !isLoopback(address) && (addresses.get(address)?.awayUntil ?? 0) > performance.now();
+  /** A second desk is at this address, so its connections are read up to the first request that is no stop. */
+  const stopsComeFrom = (address = '') => deps.tls !== undefined && deps.secondDesk?.usedFrom(address) === true;
   function turnAway(from: ReturnType<typeof addressOf>): void {
     const at = performance.now();
     if (from.awayUntil > at) return;
@@ -682,7 +691,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const address = socket.remoteAddress ?? '';
     if (isLoopback(address)) return;
     const from = addressOf(address);
-    if (turnedAway(address) || from.connections >= ADDRESS_CONNECTIONS || (connections >= ALL_CONNECTIONS && !deps.secondDesk?.usedFrom(address))) return void socket.destroy();
+    if ((turnedAway(address) && !(stopsComeFrom(address) && from.stops.take())) || from.connections >= ADDRESS_CONNECTIONS || (connections >= ALL_CONNECTIONS && !deps.secondDesk?.usedFrom(address))) return void socket.destroy();
     from.connections += 1;
     connections += 1;
     socket.once('close', () => {
@@ -697,7 +706,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     const [read] = socket.listeners('data') as Array<(chunk: Buffer) => void>;
     if (!read || socket.destroyed) return;
     const take = (chunk: Buffer) => {
-      if (turnedAway(socket.remoteAddress)) return drop(socket);
+      if (turnedAway(socket.remoteAddress) && !stopsComeFrom(socket.remoteAddress)) return drop(socket);
       for (let at = 0; at < chunk.length && !socket.destroyed; at += SIP_BYTES) {
         // The reader has enough for now: the rest waits until it goes on.
         if (socket.isPaused()) return void socket.unshift(chunk.subarray(at));
@@ -722,7 +731,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     if (!from) {
       // Forget addresses with nothing open and full allowances, so the list stays small.
       if (addresses.size > ALL_LINKS) for (const [k, a] of addresses) if (a.open === 0 && a.connections === 0 && a.opens.full() && a.reads.full() && (a.awayUntil === 0 || a.awayUntil + FORGIVEN_MS < performance.now())) addresses.delete(k);
-      addresses.set(address, (from = { open: 0, opens: new Allowance(NEW_LINKS, NEW_LINKS_PER_S), reads: new Allowance(READS, READS_PER_S), awayUntil: 0, timesAway: 0, connections: 0 }));
+      addresses.set(address, (from = { open: 0, opens: new Allowance(NEW_LINKS, NEW_LINKS_PER_S), reads: new Allowance(READS, READS_PER_S), awayUntil: 0, timesAway: 0, connections: 0, stops: new Allowance(STOP_CONNECTIONS, STOP_CONNECTIONS_PER_S) }));
     }
     return from;
   }
@@ -763,6 +772,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       return refuse('403 Forbidden');
     }
     const address = req.socket.remoteAddress ?? '';
+    if (turnedAway(address)) return void socket.destroy();
     // The page tries again on its own, a little later each time.
     if (!enter(address)) return refuse('503 Service Unavailable');
     socket.once('close', () => leave(address));
@@ -885,7 +895,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       bytes = read;
       answered = false;
       answer();
-      send({ t: 'beat' });
+      send({ t: 'beat', now: now().getTime() });
       if (ws.readyState === ws.OPEN) ws.ping();
     }, BEAT_MS);
     ws.on('close', () => {

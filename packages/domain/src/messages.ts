@@ -298,6 +298,7 @@ export const MESSAGES = {
   'late.noValue': m('late.noValue', 'Stop All or an emergency came after this match was loaded.', 'If the field is clear, unload the match, load it again, and start it.'),
   'match.neverStarted': m('match.neverStarted', 'This match was stopped before it started, so there is nothing to score.', 'Set it for a replay, or unload it to put it back in the schedule.'),
   'match.neverStartedPractice': m('match.neverStartedPractice', 'This practice match was stopped before it started, so there is nothing to score.', 'Run it again, or discard it.'),
+  'emergency.otherUp': m('emergency.otherUp', 'Another emergency banner is up now, so nothing was cleared.', 'Read the banner, then clear it if it is safe.'),
   'emergency.noneUp': m('emergency.noneUp', 'No emergency banner is up.', ''),
 
   // Status cards on the desk.

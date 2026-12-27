@@ -77,7 +77,9 @@ export function matchFrame(state, record, opts) {
   const lost = Boolean(opts.lost) && record.state === 'running';
   // A stopped match keeps the last live score this screen saw.
   const live = opts.live?.[record.match.matchKey] ?? null;
-  const scores = stopped ? live : view.kind === 'none' ? null : view.sides;
+  const own = state.mode.fieldMode === 'allInOne' && ['running', 'scoring', 'underReview'].includes(record.state);
+  // Nobody has sent a score yet, so it is 0. A field this screen only copies may have one that did not get here.
+  const scores = stopped ? live : view.kind !== 'none' ? view.sides : own ? record.match.sides.map((s) => ({ id: s.id, score: 0 })) : null;
   // A match that just started has no count yet: it starts from 0, as its score does.
   const counted = live ?? (record.state === 'running' && state.mode.fieldMode === 'allInOne' ? record.match.sides.map((s) => ({ id: s.id, pieces: 0 })) : null);
   return {
