@@ -132,6 +132,26 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
     }, 30_000);
   }
 
+  it.skipIf(Boolean(only))('shows every word of an emergency, also the longest one of our own, and the page starts below it', async () => {
+    await open(desk(SCENES[0]!.make()), SCENES[0]!.page);
+    for (const size of [BIG, SMALL, { width: 820, height: 1180 }]) {
+      await b.resize(size);
+      for (const [kind, message] of [['custom', 'Everybody in the north stands: please walk to the main hall now and wait there for the event crew. Go.'.slice(0, 100)], ['custom', 'W'.repeat(100)], ['shelter', 'Go to the nearest inside room, away from windows. Follow staff directions.']]) {
+        const [cut, page, band] = await b.run<[boolean, number, number]>(`import('/s/shared/client.js').then(async (m) => {
+          const el = document.getElementById('emergency');
+          m.showEmergency(el, ${JSON.stringify({ kind, message })});
+          await new Promise((r) => setTimeout(r, 550));
+          m.showEmergency(el, ${JSON.stringify({ kind, message })});
+          const box = el.getBoundingClientRect();
+          const out = [...el.querySelectorAll('p')].some((p) => { const r = document.createRange(); r.selectNodeContents(p); return [...r.getClientRects()].some((x) => x.width && (x.left < 0 || x.right > innerWidth || x.top < box.top || x.bottom > box.bottom + 1)); });
+          return [out, document.querySelector('.stage').getBoundingClientRect().top, box.bottom];
+        })`);
+        expect(cut, `${kind} at ${size.width}`).toBe(false);
+        expect(page, `${kind} at ${size.width}`).toBeGreaterThanOrEqual(band - 1);
+      }
+    }
+  }, 30_000);
+
   it.skipIf(Boolean(only))('keeps CLOSE in the list of all fouls clear of MINOR, MAJOR and CARD', async () => {
     const out: string[] = [];
     for (const n of [0, 1, 3, 4, 12]) {

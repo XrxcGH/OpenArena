@@ -850,6 +850,9 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 #emergency.crew { position: absolute; left: 0; right: 0; top: 0; z-index: 9; min-height: 76px; padding: 12px 24px; display: flex; align-items: center; gap: 20px; background: var(--card-red); color: var(--paper) }
 #emergency.crew .fs-emergency-kind { font: 800 34px/1 var(--head); text-transform: uppercase; white-space: nowrap }
 #emergency.crew .fs-emergency-message { font: 700 22px/1.2 var(--body) }
+/* A message of our own is the whole banner. All of it has to be read, on as many lines as it takes. */
+#emergency.crew[data-kind='custom'] .fs-emergency-kind { min-width: 0; font-size: 28px; line-height: 1.15; text-transform: none; white-space: normal; overflow-wrap: anywhere }
+#emergency.crew[data-kind='custom'] .fs-emergency-message { display: none }
 
 /* The sign-in form of act.js in this look. */
 #app .fs-signin { width: min(560px, 92vw); margin: 12vh auto 0; background: var(--paper); border-radius: 16px; padding: 28px; display: grid; gap: 16px; font: 600 20px var(--body) }
