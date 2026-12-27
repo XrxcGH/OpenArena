@@ -41,6 +41,8 @@ Released 2026-12-27. A large release: a day plan, tablets for the referee crew, 
 - **Crew page**: set the size of the crew, the head referee PIN, and who stands where, and let tablets join with a QR code. An event with no crew set up scores as before.
 - **Referee tablet**: fouls by team, climbs, your place now and next, and **READY** or **TALK FIRST** after the match. FRC referees move around the field every few matches. The head referee sets how often and in which direction.
 - **Head referee tablet**: every foul in one list, warnings and yellow and red cards, STOP MATCH, and **SUBMIT TO DESK**. A second yellow is red, and a red card in the playoffs counts for the whole alliance. The desk reads a card aloud before it posts the result.
+- **Head referee at the desk**: an event with no tablet for the head referee reviews and submits at the desk. The head referee types the PIN for each card. If their tablet is gone after a match, press **Review at the desk** on Matches.
+- **Correct a score**: at an event with a crew, the form on Results and rankings also asks for the head referee PIN.
 - **Scorer tablet**: big buttons, the match clock, and which HUB is on in FRC. An FRC event can have 1 or 2 scorers for each alliance, and OpenArena shows where two differ.
 - **Lost Wi-Fi**: fouls and cards stay on the tablet and are sent when the link is back.
 - **EMERGENCY on referee and scorer tablets** calls the desk with a sound. It does not stop the match.

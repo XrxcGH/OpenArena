@@ -186,7 +186,7 @@ export function CrewPage({ state }: PageProps) {
           <b>
             <Icon name="check" size={20} /> {act.busy ? 'Saving' : 'Saved'}
           </b>
-          <small>Can change between matches</small>
+          <small>Can change between matches. When a match is over, the review can move to the desk.</small>
         </p>
         {undo && JSON.stringify(undo.after) === JSON.stringify(setup) ? (
           <button type="button" className="btn" disabled={act.busy} onClick={() => void save(undo.setup, null)}>
