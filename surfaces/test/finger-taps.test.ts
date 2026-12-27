@@ -313,6 +313,163 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     expect(d.view.count.total.red.minor).toBe(5);
   }, 30_000);
 
+  it('count on the button beside the last one, but not on one that the first tap brought up', async () => {
+    const button = (label: string, word: string) => b.run<At>(`(() => { const r = [...document.querySelector('.yn[aria-label="${label}"]').querySelectorAll('button')].find((x) => x.textContent === '${word}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const d = await open('02b-scorer-ftc-auto', PHONE);
+    const [leave, park] = [await button('25502 LEAVE', 'YES'), await button('25502 PARK', 'YES')];
+    expect(Math.hypot(leave.x - park.x, leave.y - park.y)).toBeLessThan(40);
+    await finger(leave);
+    await wait(300);
+    await finger(park);
+    await wait(1300);
+    expect(entries(d).at(-1)!.body.values).toMatchObject({ 'r.red.red2.autoLeave': true, 'r.red.red2.autoPark': true });
+
+    // Buttons 20 px apart. The first one puts another one in the place of the second.
+    await b.run(`(() => { window.hit = []; const w = document.createElement('div'); w.style = 'position:fixed;inset:0;z-index:99;background:#fff'; const add = (name, y) => { const x = document.createElement('button'); x.textContent = name; x.style = 'position:absolute;left:100px;width:100px;height:18px;top:' + y + 'px'; x.addEventListener('click', () => { window.hit.push(name); if (name === 'asks') { w.children[1].remove(); add('yes', 120); } }); w.append(x); }; add('asks', 100); add('there', 120); add('other', 140); document.body.append(w); })()`);
+    await wait(700);
+    await finger({ x: 150, y: 149 });
+    await wait(60);
+    await finger({ x: 150, y: 129 });
+    expect(await b.run('window.hit')).toEqual(['other', 'there']);
+    await wait(700);
+    await finger({ x: 150, y: 109 });
+    for (let i = 0; i < 3; i += 1) {
+      await wait(60);
+      await finger({ x: 150, y: 129 });
+    }
+    expect(await b.run('window.hit')).toEqual(['other', 'there', 'asks']);
+    // A counter first, then the button beside it that does not count.
+    await b.run(`(() => { window.hit = []; [...document.querySelectorAll('button')].find((x) => x.textContent === 'other').dataset.repeat = 'z'; })()`);
+    await wait(700);
+    await finger({ x: 150, y: 149 });
+    await wait(60);
+    await finger({ x: 150, y: 129 });
+    await wait(60);
+    expect(await b.run('window.hit')).toEqual(['other', 'yes']);
+  }, 30_000);
+
+  it('never make the count of a referee jump', async () => {
+    const d = await open('04c-referee-count-only');
+    const api = d.api!;
+    d.api = (path, body) => {
+      if (path === '/api/foul/count') d.view.count[body.side][body.kind] += body.by;
+      return api(path, body);
+    };
+    // Each answer to a tap takes long, so the page asks while the core has the tap already.
+    await b.run(`(() => { const real = window.fetch; window.fetch = async (url, o) => { const r = await real(url, o); if (String(url).startsWith('/api/foul/count')) await new Promise((done) => setTimeout(done, 450)); return r; }; window.seen = []; const look = () => { const n = document.querySelector('.fh.red .maj b').textContent; if (window.seen.at(-1) !== n) window.seen.push(n); requestAnimationFrame(look); }; look(); })()`);
+    const major = await b.run<At>(`(() => { const r = document.querySelector('.fh.red .maj').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    for (let i = 0; i < 8; i += 1) {
+      await finger(major);
+      await wait(680);
+    }
+    await wait(2500);
+    expect(await b.run('window.seen')).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
+    expect(d.view.count.red.major).toBe(9);
+  }, 30_000);
+
+  it('go out when the link is back, for the totals of the head referee', async () => {
+    const total = () => b.run<string>(`document.querySelector('.k4 b').textContent`);
+    // The core never got the tap, or it got it and its answer was lost. The page may be loaded again.
+    for (const [got, again] of [[false, false], [true, false], [false, true], [true, true]]) {
+      const name = `got ${got}, again ${again}`;
+      const d = await open('07f-head-count-only');
+      const api = d.api!;
+      let link: 'up' | 'down' | 'no totals' = 'up';
+      d.api = (path, body) => {
+        const count = path === '/api/foul/total';
+        if (count && (link === 'up' || (link === 'down' && got))) {
+          if (d.view.count.total[body.side][body.kind] !== body.saw) return { status: 409, body: { ok: false, code: 'changed', says: 'The number changed.' } };
+          d.view.count.total[body.side][body.kind] = body.value;
+        }
+        return link === 'up' || (link === 'no totals' && !count) ? api(path, body) : null;
+      };
+      const more = await spot('One more', 0);
+      await finger(more);
+      await wait(600);
+      link = 'down';
+      for (let i = 0; i < 3; i += 1) {
+        await finger(more);
+        await wait(400);
+      }
+      await wait(1200);
+      expect(await total(), name).toBe('6');
+      expect(await foot(), name).toContain('SAVED ON THIS TABLET');
+      if (again) {
+        link = 'no totals';
+        await b.reload(`document.querySelector('.k4 b')`);
+        await wait(300);
+        expect(await total(), name).toBe('6');
+      }
+      link = 'up';
+      await wait(3000);
+      expect(d.view.count.total.red.minor, name).toBe(6);
+      expect(await total(), name).toBe('6');
+      expect(await b.run<string>('document.body.innerText'), name).not.toMatch(/did not answer|changed/);
+    }
+  }, 90_000);
+
+  it('call no foul before the start, and one at once after it', async () => {
+    const d = await open('06c-head-places');
+    const flags = () => b.run<boolean[]>(`[...document.querySelectorAll('.hh .fl button')].map((x) => x.disabled)`);
+    expect(await flags()).toEqual([true, true, false, true, true, false]);
+    // The feed says that the match runs before the next answer does.
+    const startedAt = new Date().toISOString();
+    Object.assign((d.state as any).matches.byKey['demo:qm14'], { state: 'running', startedAt });
+    await b.reload(`document.querySelector('.hh .fl')`);
+    await wait(1200);
+    expect(await flags()).toEqual(Array(6).fill(false));
+    await finger(await spot('MINOR'));
+    await wait(200);
+    expect(d.posts.filter((p) => p.path === '/api/foul/add').map((p) => p.body.startedAt)).toEqual([startedAt]);
+  }, 30_000);
+
+  it('count at once on a page that opened by itself, and a page that is not ready looks so', async () => {
+    // The match starts: the page before had nothing to tap.
+    const d = await open('01i-scorer-wait');
+    const api = d.api!;
+    let runs = false;
+    d.api = (path, body) => {
+      const a = api(path, body) as any;
+      if (runs && path.startsWith('/api/score/context')) a.body.matches[0].state = 'running';
+      return a;
+    };
+    const ready = `document.querySelector('.cnt .lead1')`;
+    runs = true;
+    for (let left = 200; left > 0 && !(await b.run<boolean>(`Boolean(${ready})`)); left -= 1) await wait(20);
+    await finger(await spot('+1'));
+    expect(await lead()).toBe(1);
+    await wait(1200);
+    // The same after a reload in the match.
+    await b.reload(ready);
+    await finger(await spot('+1'));
+    expect(await lead()).toBe(2);
+    await wait(1200);
+
+    // DONE opens the next page. Until it takes taps, its buttons look so.
+    await open('01g-scorer-frc-after');
+    const soon = () => b.run<string>(`(() => { const x = [...document.querySelectorAll('.ft button')].find((e) => e.textContent.includes('CHANGE MY COUNT')); return x ? getComputedStyle(x).opacity : ''; })()`);
+    await finger(await spot('DONE'));
+    let look = '';
+    for (let left = 60; left > 0 && !(look = await soon()); left -= 1) await wait(20);
+    expect(Number(look)).toBeLessThan(0.6);
+    await wait(1100);
+    expect(await soon()).toBe('1');
+  }, 30_000);
+
+  it('say SAVED only when something is saved', async () => {
+    const d = await open('01-scorer-frc', BIG, { flat: {} });
+    expect(await foot()).not.toContain('SAVED');
+    d.down = true;
+    await wait(2000);
+    expect(await foot()).toContain('NO LINK');
+    expect(await foot()).not.toContain('SAVED');
+    d.down = false;
+    await wait(2000);
+    await finger(await spot('+1'));
+    await wait(1300);
+    expect(await foot()).toMatch(/^SAVED(?! ON)/);
+  }, 30_000);
+
   it('count once with a finger, the mouse, a pen, the keyboard, and a screen reader', async () => {
     await open('01-scorer-frc');
     const one = await spot('+1');

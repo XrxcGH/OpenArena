@@ -10,7 +10,7 @@ import { get, post } from '../shared/act.js';
 import { TWICE_MS, ask, band, bar, btn, climbs, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, shut, some, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
 import { tabletNow, tabletState } from '../shared/tablet.js';
 import { robotPaths } from '../score/entry.js';
-import { callId, unsent, withCalls, withTaps } from './calls.js';
+import { callId, unsent, unsure, withCalls, withTaps } from './calls.js';
 
 /** AUTO climbs can still be tapped this long after TELEOP began. */
 export const AUTO_LATE_SEC = 5;
@@ -49,6 +49,8 @@ const placeTone = (place) => tone(place?.sides?.[0] ?? (/^(RED|BLUE)\b/.exec(pla
 export function startReferee(app, o) {
   /** @type {any} */
   let v = o.first;
+  /** The count in `v` is from before every tap that still waits. */
+  let sure = false;
   let offline = false;
   let busy = false;
   const ui = {
@@ -95,7 +97,13 @@ export function startReferee(app, o) {
     if (r.status === 401 || r.status === 403) return o.lost();
     offline = r.status === 0 || r.status >= 500;
     if (r.ok) {
-      calls.settle(from);
+      const same = r.foulRecord === 'countOnly' && only() && r.match?.matchKey === key() && r.match?.startedAt === v.match?.startedAt;
+      // The number from before those taps stays, so none of them shows twice.
+      if (sure && same && unsure(calls.calls, from)) r.count = v.count;
+      else {
+        sure = !unsure(calls.calls, from);
+        calls.settle(from);
+      }
       v = r;
       entry.use(v.you?.boxes?.length ? (v.you.stationId ?? v.you.placeId) : null);
       if (key() !== ui.match) {

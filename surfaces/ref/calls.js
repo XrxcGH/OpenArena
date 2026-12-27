@@ -9,8 +9,8 @@
  */
 
 /**
- * @typedef {{ path: string, body: Record<string, any>, says: string, at: number, sentAt?: number, show?: Record<string, any> }} Call
- *   `says`: the call in words, for the screen when the core refuses it. `sentAt`: when the core had it. `show`: what the page draws until the core answers.
+ * @typedef {{ path: string, body: Record<string, any>, says: string, at: number, tried?: boolean, sentAt?: number, show?: Record<string, any> }} Call
+ *   `says`: the call in words, for the screen when the core refuses it. `tried`: it went out, so the core may have it. `sentAt`: when the core had it. `show`: what the page draws until the core answers.
  * @typedef {{ status: number, ok: boolean, says?: string, code?: string, problems?: string[] }} Reply
  * @typedef {import('../shared/crew-parts.js').Foul} Foul
  */
@@ -29,6 +29,9 @@ export const unsent = (calls) => calls.filter((c) => c.sentAt === undefined);
 
 /** Takes out the calls that an answer already shows: those the core had before the page asked. @param {Call[]} calls @param {number} askedAt */
 export const settled = (calls, askedAt) => calls.filter((c) => c.sentAt === undefined || c.sentAt >= askedAt);
+
+/** Whether an answer may show some of these taps already, and nobody can tell which: they were on their way when the page asked. @param {Call[]} calls @param {number} askedAt */
+export const unsure = (calls, askedAt) => calls.some((c) => c.path === '/api/foul/count' && (c.sentAt === undefined ? c.tried : c.sentAt >= askedAt));
 
 /** An id for a foul, a card, or a tap. @param {string} kind */
 export function callId(kind) {
@@ -123,6 +126,7 @@ export function startCalls(o) {
   let running = null;
   const run = async () => {
     for (let c = unsent(line.calls)[0]; c; c = unsent(line.calls)[0]) {
+      c.tried = true;
       const r = await o.post(c.path, c.body);
       const how = answerOf(r);
       if (how === 'wait') return false;

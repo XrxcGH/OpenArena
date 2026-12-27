@@ -89,6 +89,11 @@ export const openTaps = () => {
   shutUntil = 0;
 };
 
+/** When a finger or the mouse last came down, on the steady clock. */
+let pressedAt = -Infinity;
+/** How long ago somebody last touched this page, in ms. */
+export const pressedAgo = () => performance.now() - pressedAt;
+
 /** @typedef {{ x: number, y: number, at: number, again: string }} Tap `again`: the counter it was on, or '' for every other button */
 
 /**
@@ -109,9 +114,33 @@ export function repeats(b, id) {
 }
 
 /**
+ * A button by its place and its words, and the words beside it: a list that moved up has the same button in the same place,
+ * but not beside the same words. What stood under the first tap may change by it, and numbers may too.
+ * @param {Element} b @param {{ x: number, y: number }} at the first tap
+ */
+function looksOf(b, at) {
+  const under = (/** @type {DOMRect} */ r) => at.x >= r.left && at.x <= r.right && at.y >= r.top && at.y <= r.bottom;
+  const r = b.getBoundingClientRect();
+  if (under(r)) return null;
+  const beside = [...(b.parentElement?.children ?? [])].filter((x) => x !== b && !under(x.getBoundingClientRect())).map((x) => x.textContent);
+  return JSON.stringify([...[r.left, r.top, r.width, r.height].map(Math.round), b.getAttribute('aria-label'), b.textContent?.replace(/\d+/g, '#'), beside]);
+}
+
+/** The other buttons that a finger could reach from here by a small step. @param {Document} doc @param {{ x: number, y: number }} at */
+function around(doc, at) {
+  return [...doc.querySelectorAll('button')].flatMap((b) => {
+    const r = b.getBoundingClientRect();
+    if (b.disabled || Math.hypot(Math.max(r.left - at.x, 0, at.x - r.right), Math.max(r.top - at.y, 0, at.y - r.bottom)) >= NEAR_PX) return [];
+    // A button that lies under a question is not there yet.
+    return doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button') === b ? [looksOf(b, at)] : [];
+  });
+}
+
+/**
  * A question opens under the finger that asked for it, and a list moves up
  * under the finger that took a row away. So on every tablet page a double tap
- * is one tap, whatever it lands on. STOP and EMERGENCY always answer.
+ * is one tap, whatever it lands on. STOP and EMERGENCY always answer. A second
+ * tap on another button that stood there before the first one is meant.
  *
  * A browser makes no click of fingers that are down at the same time. So a
  * finger on a counter counts when it lifts there, and so does each of several
@@ -121,6 +150,10 @@ export function repeats(b, id) {
 export function guardPresses(doc) {
   /** @type {Tap | null} */
   let last = null;
+  /** What stood around the last tap that counted, before it did anything. @type {{ x: number, y: number, all: Array<string | null> }} */
+  let before = { x: 0, y: 0, all: [] };
+  /** When the last finger came down. */
+  let downAt = 0;
   /** The fingers that are down, by pointer. `many`: another one was down at the same time. @type {Map<number, { el: Element, again: string, at: number, x: number, y: number, many: boolean }>} */
   const fingers = new Map();
   /** The fingers that counted when they lifted, for a moment. @type {Array<{ id: number, x: number, y: number, at: number }>} */
@@ -164,12 +197,14 @@ export function guardPresses(doc) {
     sent = null;
   };
   /** The click a browser makes of a finger that counted already. @param {any} e */
-  const counted = (e) => e.isTrusted && e.detail !== 0 && e.pointerType !== 'mouse' && lifted.some((x) => e.timeStamp - x.at < TWICE_MS && (x.id === e.pointerId || Math.hypot(e.clientX - x.x, e.clientY - x.y) < NEAR_PX));
+  const counted = (e) => e.isTrusted && e.detail !== 0 && e.pointerType !== 'mouse' && lifted.some((x) => e.timeStamp - x.at < TWICE_MS && (x.id === e.pointerId || ((x.at >= downAt || !e.pointerId) && Math.hypot(e.clientX - x.x, e.clientY - x.y) < NEAR_PX)));
   doc.addEventListener('scroll', (e) => {
     rolled = { on: /** @type {Node} */ (e.target), at: e.timeStamp };
   }, true);
   doc.addEventListener('pointerdown', (e) => {
+    pressedAt = performance.now();
     if (!byLift(e)) return;
+    downAt = e.timeStamp;
     // The first finger: one that is still here never told that it lifted.
     if (e.isPrimary) {
       fingers.clear();
@@ -203,8 +238,10 @@ export function guardPresses(doc) {
     const now = { x, y, at, again: el.getAttribute('data-repeat') ?? '' };
     // A counter that is gone gave its place to this one, as when AUTO ends.
     const stands = Boolean(last?.again) && (doc.elementFromPoint(last?.x ?? 0, last?.y ?? 0)?.closest('[data-repeat]')?.getAttribute('data-repeat') === last?.again || Boolean(el.closest('.stage') && !doc.querySelector(`[data-repeat="${CSS.escape(last?.again ?? '')}"]`)));
-    const double = isDouble(last, now, stands);
+    const looks = el.matches('button') ? looksOf(el, before) : null;
+    const double = isDouble(last, now, stands) && !(looks && before.all.includes(looks));
     const ok = at >= shutUntil;
+    if (!double && ok) before = { x, y, all: around(doc, now) };
     // A tap that came too soon after the page moved did nothing, so the next one is no second half.
     if (double || ok) last = now;
     if (el.matches('.stm, .cs-call') || (!double && ok)) return;

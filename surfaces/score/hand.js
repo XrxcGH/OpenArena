@@ -133,6 +133,8 @@ export function startHand() {
   const status = () => {
     const s = entry.status(match().matchKey);
     if (s === 'refused') return note('warn', 'NOT TAKEN', 'bad');
+    // Nothing was entered yet, so nothing is saved.
+    if (!Object.keys(values()).length) return entry.offline ? note('nolink', 'NO LINK', 'bad') : null;
     if (entry.offline || s === 'waiting') return note('clock', 'SAVED ON THIS TABLET', 'bad');
     if (s === 'sending') return note('clock', 'SENDING', '');
     return note('check', 'SAVED');
