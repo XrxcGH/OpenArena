@@ -178,6 +178,10 @@
   padding: 13px 9px;
   font-size: 19px;
 }
+.mb-half[data-scored][data-big]:not([data-many]) .mb-teams span {
+  padding: 11px 7px;
+  font-size: 16px;
+}
 .mb-plate {
   position: absolute;
   left: 50%;
@@ -234,6 +238,15 @@
   grid-auto-columns: minmax(0, 1fr);
   gap: 16px;
   min-height: 210px;
+}
+/* After a match the line comes first, and the tiles are lower, so all of it stands above the footer. */
+.mb-wait + .mb-tiles {
+  flex: 1;
+  min-height: 172px;
+}
+.mb-wait + .mb-tiles .mb-tile {
+  gap: 14px;
+  padding: 12px;
 }
 .mb-tile,
 .mb-card,
@@ -671,7 +684,7 @@
 .mb-ask span {
   flex: 1;
 }
-@media (max-width: 1180px) {
+@media (max-width: 1360px) {
   .mb-half {
     padding-right: 130px;
   }
@@ -691,7 +704,8 @@
     padding: 13px 8px;
     font-size: 18px;
   }
-  .mb-half[data-scored] .mb-teams span {
+  .mb-half[data-scored]:not([data-many]) .mb-teams span,
+  .mb-half[data-scored][data-big]:not([data-many]) .mb-teams span {
     padding: 9px 6px;
     font-size: 14px;
   }

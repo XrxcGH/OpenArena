@@ -99,6 +99,16 @@ export function Strip({ blocks, times, timeZone, now, chosen, onPick }: { blocks
   const from = Math.floor(first / 60_000) * 60_000 - minute(first) * 60_000;
   const to = from + Math.max(1, Math.ceil((last - from) / HOUR - 1e-6)) * HOUR;
   const x = (ms: number) => ((ms - from) / (to - from)) * 100;
+  /** The widest part of a block that no later block covers: its name stands there. */
+  const free = (b: TimedBlock) => {
+    let best = { from: b.start, to: b.start };
+    let at = b.start;
+    for (const o of [...blocks.filter((o) => !o.inside && o.start > b.start && o.start < b.end).sort((p, q) => p.start - q.start), { start: b.end, end: b.end }]) {
+      if (o.start - at > best.to - best.from) best = { from: at, to: o.start };
+      at = Math.max(at, Math.min(o.end, b.end));
+    }
+    return best;
+  };
   const text = (b: TimedBlock) => (b.matches ? `Q${b.matches[0]} to Q${b.matches[1]}` : b.kind === 'doors' ? 'Doors' : b.kind === 'selection' ? 'Selection' : b.title);
   return (
     <section className="day-strip" aria-label="The day drawn to scale">
@@ -106,9 +116,10 @@ export function Strip({ blocks, times, timeZone, now, chosen, onPick }: { blocks
         {blocks.map((b) => {
           const width = x(b.end) - x(b.start);
           const label = text(b);
+          const open = free(b);
           return (
-            <button type="button" tabIndex={-1} key={`${b.id}-${b.start}`} title={`${b.title}, ${times.full(b.start)} to ${times.full(b.end)}`} disabled={!onPick} onClick={() => onPick?.(b.inside && b.kind === 'awards' ? b.inside : b.id)} className={`k-${b.kind}${b.inside ? ' in' : ''}${chosen === b.id ? ' on' : ''}${now !== undefined && b.end <= now ? ' past' : ''}`} style={{ left: `${x(b.start)}%`, width: `max(3px, calc(${width}% - 2px))` }}>
-              {!b.inside && width * 9 > label.length * 10 ? label : ''}
+            <button type="button" tabIndex={-1} key={`${b.id}-${b.start}`} title={`${b.title}, ${times.full(b.start)} to ${times.full(b.end)}`} disabled={!onPick} onClick={() => onPick?.(b.inside && b.kind === 'awards' ? b.inside : b.id)} className={`k-${b.kind}${b.inside ? ' in' : ''}${chosen === b.id ? ' on' : ''}${now !== undefined && b.end <= now ? ' past' : ''}`} style={{ left: `${x(b.start)}%`, width: `max(3px, calc(${width}% - 2px))`, paddingLeft: `max(0%, ${x(open.from) - x(b.start)}%)`, paddingRight: `max(0%, ${x(b.end) - x(open.to)}%)` }}>
+              {!b.inside && (x(open.to) - x(open.from)) * 9 > label.length * 10 ? label : ''}
             </button>
           );
         })}

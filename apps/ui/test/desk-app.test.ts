@@ -119,6 +119,39 @@ describe.skipIf(!browser)('the desk window', () => {
       await until(`window.posts.some((x) => x.path === '${path}')`);
     });
 
+  it('keeps three teams of a side in one row beside scores of 100 and more', { timeout: 60_000 }, async () => {
+    const g = given('committed');
+    const { sides } = g.state.matches.byKey.qm1!.match;
+    sides.forEach((s, i) => (s.teams = [1, 2, 3].map((t) => String(25500 + i * 3 + t))));
+    for (const scores of [[66, 113], [188, 188]]) {
+      g.state.scoring.results = {
+        qm1: {
+          matchKey: 'qm1', eventId: 'qm1', official: true, source: 'openarena', result: { winner: 'blue', tie: false }, breakdown: { sides: {}, field: {} }, committedAt: '2027-02-06T10:42:30.000-08:00',
+          sides: sides.map((s, i) => ({ ...s, score: scores[i], disqualified: [], surrogates: [], rankingPoints: {}, aggregates: {} })),
+        },
+      } as never;
+      await open(g);
+      for (const width of [1920, 1366, 1361, 1360, 1280]) {
+        await page.resize({ width, height: 768 });
+        await wait(150);
+        const band = await page.run<{ scores: string[]; rows: number[] }>(`(() => { const half = [...document.querySelectorAll('.mb-half')]; return { scores: half.map((h) => h.querySelector('b').textContent), rows: half.map((h) => new Set([...h.querySelectorAll('.mb-teams > span')].map((e) => Math.round(e.getBoundingClientRect().top))).size) }; })()`);
+        expect(band, `${width} px`).toEqual({ scores: scores.map(String), rows: [1, 1] });
+      }
+      await page.resize(SIZE);
+      await wait(150);
+      await shot(`score-${scores.join('-')}`);
+    }
+  });
+
+  it('says who everybody waits for after a match above the footer', { timeout: 60_000 }, async () => {
+    await open(given('scoring'));
+    await until("document.querySelector('.mb-wait')");
+    await shot('waiting-first');
+    const at = await page.run<{ bottom: number; foot: number; first: boolean }>(`(() => { const w = document.querySelector('.mb-wait'); return { bottom: w.getBoundingClientRect().bottom, foot: document.querySelector('.mb-foot').getBoundingClientRect().top, first: w === document.querySelector('.mb-body').firstElementChild }; })()`);
+    expect(at.first).toBe(true);
+    expect(at.bottom).toBeLessThan(at.foot);
+  });
+
   it('never puts an answer under the finger, wherever the opener stands', { timeout: 60_000 }, async () => {
     await open(given('underReview'));
     const p = await spot('Commit score…');

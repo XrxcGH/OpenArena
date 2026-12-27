@@ -391,7 +391,7 @@ export function startHead(app, o) {
     const t = crew().tablets;
     return [
       top(st),
-      band(st, waitingCards ? `${some(waitingCards, 'CARD')}, ${some(mine.length - waitingCards, 'FOUL')} NOT SENT` : `${mine.length} NOT SENT`, 'NO LINK, LAST KNOWN'),
+      band(st, waitingCards ? `${some(waitingCards, 'CARD')}, ${some(mine.length - waitingCards, 'FOUL')} NOT SENT` : mine.length ? `${mine.length} NOT SENT` : 'ALL SENT', 'NO LINK, LAST KNOWN'),
       ...match.sides.map(half),
       plate({ y: st ? 200 : 148, w: 290, h: st ? 128 : 140, size: st ? 58 : 62, clock, st, per: (c) => (/^(shift|end)/i.test(c.periodId ?? '') ? c.periodLabel : c.robotPhase === 'auto' ? 'AUTO' : c.robotPhase === 'teleop' ? 'TELEOP' : ''), bar: o.season() }),
       h(

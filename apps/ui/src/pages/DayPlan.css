@@ -1052,7 +1052,7 @@
   height: 40px;
   background: var(--bg);
 }
-.day-foot > div {
+.day-foot > div:first-child {
   display: grid;
   gap: 6px;
   margin-right: auto;

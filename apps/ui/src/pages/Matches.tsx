@@ -772,7 +772,19 @@ function FieldConsole({
   })();
   const dialogOpen = Boolean(open.losing || open.committing || sendingBack || replaying || takingOver || looking);
   const noLink = wait?.code === 'noLink' && waiting ? missing.find((id) => stations.some((s) => s.stationId === id && !s.here)) : undefined;
-
+  const waitingLine = held || std?.state === 'aborted' ? null : (
+    <WaitingLine wait={wait} now={now}>
+      {noLink && !elsewhere ? (
+        <button type="button" className="btn" disabled={act.busy} aria-haspopup="dialog" onClick={() => setLosing(noLink)}>
+          Go on without it…
+        </button>
+      ) : wait?.code === 'noLink' || wait?.code === 'tablets' ? (
+        <button type="button" className="btn" onClick={() => go(crew ? 'crew' : 'join')}>
+          Use another tablet
+        </button>
+      ) : null}
+    </WaitingLine>
+  );
 
   return (
     <>
@@ -781,22 +793,10 @@ function FieldConsole({
           <ScoreBand sides={band} clock={plate[0]} word={plate[1]} />
           <div className="mb-body">
             {/* Under the score, where the footer never covers it. */}
-            {std?.state === 'aborted' ? <WaitingLine wait={wait} now={now} /> : null}
+            {std?.state === 'aborted' ? <WaitingLine wait={wait} now={now} /> : waiting ? waitingLine : null}
             {body}
             <ReplyLine reply={act.reply && !act.reply.ok && !dialogOpen ? act.reply : null} onRetry={act.retry} />
-            {held || std?.state === 'aborted' ? null : (
-              <WaitingLine wait={wait} now={now}>
-                {noLink && !elsewhere ? (
-                  <button type="button" className="btn" disabled={act.busy} aria-haspopup="dialog" onClick={() => setLosing(noLink)}>
-                    Go on without it…
-                  </button>
-                ) : wait?.code === 'noLink' || wait?.code === 'tablets' ? (
-                  <button type="button" className="btn" onClick={() => go(crew ? 'crew' : 'join')}>
-                    Use another tablet
-                  </button>
-                ) : null}
-              </WaitingLine>
-            )}
+            {waiting ? null : waitingLine}
           </div>
           <div className="mb-bar">
             <button type="button" className="btn" title="Shows the projector and every screen below." onClick={() => document.getElementById(`onair-${fieldId}`)?.scrollIntoView({ behavior: 'smooth' })}>

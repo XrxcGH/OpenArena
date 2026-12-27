@@ -253,7 +253,7 @@ export function startHand() {
     return [
       h('div', { class: 'art' }),
       top([tabBar([['auto', 'AUTO'], ['teleop', 'TELEOP']])]),
-      plate({ y: 122, w: 250, h: 92, size: 50, clock, st: trouble(), per: (c) => c.periodId === 'teleop' ? 'TELEOP' : c.periodLabel }),
+      plate({ y: 122, w: 250, h: 92, size: 50, clock, st: trouble(), per: (c) => c.periodId === 'teleop' ? 'TELEOP' : (c.periodLabel.split(' after ')[0] ?? '').toUpperCase() }),
       hubStrip(),
       h('section', { class: 'pan cnt' }, repeats(named('Take one off', btn('gh', n > 0 ? add(-1) : null, '\u22121')), `${p} -1`), named('Type the number', btn('val num', () => pad(p, word), h('span', { class: 'fu' }, h('span', {}, word), h('span', { class: 'au' }, `${auto ? 'TELEOP' : 'AUTO'} ${count(bySide(o ?? ''))}`)), icon('ball'), h('b', { class: 'lead1' }, String(n)), type())), repeats(btn('act one', add(1), '+1'), `${p} +1`), h('div', { class: 'col' }, repeats(btn('alt', add(5), '+5'), `${p} +5`), repeats(btn('alt', add(10), '+10'), `${p} +10`))),
       l.climbs ? climbs({ side, teams: teams.map((/** @type {string} */ t, /** @type {number} */ i) => ({ team: t, level: on[i] ?? 0 })), cap: auto ? 1 : 3, full: auto && on.filter(Boolean).length >= 2, pick: (i, v) => set(rp[i] ?? '', auto ? v === 1 : v, 'CLIMB') }) : null,

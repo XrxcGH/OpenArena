@@ -26,7 +26,7 @@ export interface BandSide {
   played?: number;
 }
 
-function BandHalf({ side, last }: { side: BandSide | undefined; last?: boolean }) {
+function BandHalf({ side, last, big }: { side: BandSide | undefined; last?: boolean; big?: boolean }) {
   if (!side) return <div className="mb-half" />;
   const teams = (
     <span className="mb-teams">
@@ -36,7 +36,7 @@ function BandHalf({ side, last }: { side: BandSide | undefined; last?: boolean }
     </span>
   );
   return (
-    <div className="mb-half" data-side={side.id} data-last={last ? '' : undefined} data-scored={side.score !== null ? '' : undefined} data-many={side.teams.length > 3 ? '' : undefined}>
+    <div className="mb-half" data-side={side.id} data-last={last ? '' : undefined} data-scored={side.score !== null ? '' : undefined} data-many={side.teams.length > 3 ? '' : undefined} data-big={big ? '' : undefined}>
       <small>{side.label}</small>
       <div>
         {side.score !== null ? <b>{side.score}</b> : null}
@@ -53,10 +53,12 @@ function BandHalf({ side, last }: { side: BandSide | undefined; last?: boolean }
 }
 
 export function ScoreBand({ sides, clock, word }: { sides: BandSide[]; clock: string; word: string }) {
+  // Three digits leave less room for the teams, on both sides alike.
+  const big = sides.some((s) => (s.score ?? 0) > 99);
   return (
     <div className="mb-band">
-      <BandHalf side={sides[0]} />
-      <BandHalf side={sides[1]} last />
+      <BandHalf side={sides[0]} big={big} />
+      <BandHalf side={sides[1]} big={big} last />
       <div className="mb-plate">
         <div>
           <b>{clock}</b>

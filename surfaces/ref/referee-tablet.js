@@ -224,7 +224,7 @@ export function startReferee(app, o) {
     return n ? h('div', { class: `mv ${placeTone(v.next)}${n.near ? '' : ' far'}` }, icon('send'), `${n.says}: YOU STAND AT`, h('b', {}, n.label)) : null;
   };
   /** @param {any[]} right @param {import('../shared/crew-parts.js').Trouble} [st] */
-  const top = (right, st = offline ? 'link' : '') => bar({ who: v.you?.label ?? 'REFEREE', tone: placeTone(v.you), match: v.match?.short ?? '', right, st });
+  const top = (right, st = offline ? 'link' : '') => bar({ who: v.you?.label ?? 'REFEREE', tone: placeTone(v.you), match: v.match && v.match.state !== 'posted' ? v.match.short : '', right, st });
   const saved = () => {
     const n = unsent(calls.calls).length + (entry.station ? entry.waiting(key()).length : 0);
     if (offline) return note('clock', n ? 'SAVED ON THIS TABLET' : 'NO LINK', 'bad');
@@ -283,7 +283,7 @@ export function startReferee(app, o) {
     const { lastTap } = ui;
     return [
       top([next(), ...(boxes.length ? [tabs([['auto', 'AUTO'], ['teleop', 'TELEOP']], auto ? 'auto' : 'teleop', (id) => { ui.tab = id; page.draw(); })] : [])], st),
-      band(st, `${notSent()} NOT SENT`),
+      band(st, notSent() ? `${notSent()} NOT SENT` : 'ALL SENT'),
       plate({ y: st ? 105 : 122, w: 230, h: 92, size: 50, clock, st, bar: o.season() }),
       strip(h('b', { class: 'num' }, boxes.length ? `${auto ? 'AUTO' : 'TELEOP'} CLIMB` : 'FOULS'), auto && boxes.length && max !== undefined ? h('b', { class: 'num' }, `${n} OF ${max}`, late ? live(() => `, CLOSES IN ${until()}`) : '') : null),
       ...boxes.map((s) => climbRow(s, auto)),

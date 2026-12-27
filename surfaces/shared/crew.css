@@ -489,6 +489,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .c1 .log .cd.al8 button { min-width: 0 }
 .c1 .log .cd.al8 button .i { display: none }
 .c1 .cd :is(.rl, .to, span:nth-child(2)) { white-space: nowrap }
+.c1 .lst .r:not(.cd, .df, .ask, .od) { grid-template-columns: 72px 86px 74px 120px 118px 1fr auto; gap: 10px }
 .c1 .lst .cd { grid-template-columns: 82px 82px auto auto 1fr auto auto; gap: 10px }
 .c1 .lst .cd.al8 { grid-template-columns: 82px auto auto auto 1fr auto auto }
 .c1 .lst .cd button { font-size: 20px; padding: 0 12px; min-width: 0 }
