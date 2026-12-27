@@ -544,6 +544,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     packs,
     program,
     eventKey,
+    simulation: config.simulation === true,
     closing: () => switching(),
     late: (value, matchKey) => stopCount.late(value, matchKey),
     stoppedNone: () => stopCount.stopped('match'),

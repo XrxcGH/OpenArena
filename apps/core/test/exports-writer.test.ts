@@ -151,7 +151,10 @@ describe('playoff exports', () => {
   it('says that an event of the simulator is made up, but not in the team list, which can be imported (12-31)', () => {
     const state = fixture();
     state.event.settings = { name: 'SIMULATION FTC test event', timeZone: 'America/Los_Angeles', tables: [] } as never;
-    const made = (name: (typeof EXPORT_NAMES)[number]) => buildExport({ state, pack: () => pack, profile: () => ftc } as unknown as Engine, name, () => [])!.body;
+    const file = (simulation: boolean, name: (typeof EXPORT_NAMES)[number]) => buildExport({ state, simulation, pack: () => pack, profile: () => ftc } as unknown as Engine, name, () => [])!.body;
+    const made = (name: (typeof EXPORT_NAMES)[number]) => file(true, name);
+    // A real event may have any name.
+    for (const name of EXPORT_NAMES.filter((n) => n.endsWith('.csv'))) expect(file(false, name), name).not.toContain('A made-up event');
     for (const name of EXPORT_NAMES.filter((n) => n.endsWith('.csv') && n !== 'teams.csv')) expect(made(name), name).toMatch(/^\ufeffSIMULATION\. A made-up event\./);
     expect(made('teams.csv')).not.toContain('SIMULATION');
     expect(body('results.csv')).not.toContain('SIMULATION');

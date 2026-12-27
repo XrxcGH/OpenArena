@@ -80,6 +80,11 @@ describe('a simulation', () => {
     if (!path.startsWith('/api/events/')) expect(JSON.stringify((await realDesk.post(path, {})).body)).not.toContain('simulation');
   });
 
+  it('marks its exports, and a real event none of its own', () => {
+    expect(made.engine.simulation).toBe(true);
+    expect(real.engine.simulation).toBe(false);
+  });
+
   it('still answers every stop', async () => {
     const stops = ROUTES.filter((r) => r.loopbackOnly && r.secondDesk.may === 'stop' && r.path.startsWith('/api/robot/')).map((r) => r.path);
     expect(stops).toContain('/api/robot/stop-all');

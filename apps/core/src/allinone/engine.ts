@@ -121,6 +121,8 @@ export interface EngineDeps {
   /** Program and event key from the core's config, used until the event is saved. */
   program: string;
   eventKey: string;
+  /** A made-up event of the simulator (simulation.ts). */
+  simulation?: boolean;
   /** What to say to a correction to this match that changes who won a playoff match: a refusal, or a question to confirm. Null for any other. */
   resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }) => { refuse: string } | { confirm: string } | null;
   /** True once this event is closing for another one: nothing new may go on a field. */
@@ -221,6 +223,11 @@ export class Engine {
   // -------------------------------------------------------------------------
   // Context
   // -------------------------------------------------------------------------
+
+  /** True for a made-up event of the simulator: every export but the team list says so. */
+  get simulation(): boolean {
+    return this.d.simulation === true;
+  }
 
   get state(): OpenArenaState {
     return this.d.state();
