@@ -85,7 +85,7 @@ function sound(): void {
     expect(teams(k), k).toEqual(lineups(k));
   }
   expect(playoffWrites(state())).toEqual([]);
-  expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(state()));
+  expect(stateDigestInput(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()))).toBe(stateDigestInput(state()));
 }
 
 /** The demo event with every qualification played and a bracket of this many alliances. */
@@ -217,7 +217,7 @@ describe('a correction that changes who won a playoff match', () => {
     await core.close();
     core = await start();
     await signIn();
-    expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(state()));
+    expect(stateDigestInput(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()))).toBe(stateDigestInput(state()));
     expect(JSON.parse(stateDigestInput(state())).playoffs).toEqual(JSON.parse(digest).playoffs);
     ok(await correct('sf1m1', gears(6, 2)));
     expect(alliances('sf4m1')).toEqual([1, 3]);

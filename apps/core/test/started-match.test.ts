@@ -53,7 +53,7 @@ const reopen = async (change: (lines: string[]) => string[] = (l) => l) => {
   rmSync(join(root, 'data', 'snapshots'), { recursive: true, force: true });
   core = await boot(port);
 };
-const same = () => expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(core.state()));
+const same = () => expect(stateDigestInput(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()))).toBe(stateDigestInput(core.state()));
 /** A correction that gives match 1 to the other alliance, so match 3 would get other teams. */
 const swapWinner = () => ref.post('/api/correction', { matchKey: 'sf1m1', values: { 's.red.allianceScore': 1 }, reason: 'Typed wrong.', confirm: true });
 

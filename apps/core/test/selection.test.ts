@@ -91,7 +91,7 @@ async function play(d: Desk, matchKey: string, winner: 'red' | 'blue' = 'red'): 
 
 const S = '/api/playoffs/selection/';
 const count = (s: Parameters<typeof rollCallView>[0], st: string) => rollCallView(s).teams.filter((t) => t.st === st).length;
-const rebuilt = (core: RunningCore) => stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()));
+const rebuilt = (core: RunningCore) => stateDigestInput(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()));
 
 describe('FRC alliances of 4', () => {
   let d: Desk;

@@ -244,7 +244,7 @@ describe('FRC playoff ties by the manual', () => {
   });
 
   it('replays the log to the same state', () => {
-    expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(core.state()));
+    expect(stateDigestInput(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()))).toBe(stateDigestInput(core.state()));
   });
 });
 
@@ -374,7 +374,7 @@ describe('teams not taking part in the playoffs', () => {
     expect(core.state().matches.byKey.sf1m1!.match.sides.map((s) => s.teams.length)).toEqual([2, 1]);
     await toReview(core, c, 'sf1m1', { red: { 's.red.teleopGears': 2 }, blue: { 's.blue.teleopGears': 6 }, field: { 'f.planterOwner.0': 'none', 'f.planterGears.0': 0 } });
     expect(await commit(c, 'sf1m1')).toContain('Alliance 4 wins Playoff match 1.');
-    expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(core.state()));
+    expect(stateDigestInput(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()))).toBe(stateDigestInput(core.state()));
   });
 });
 
@@ -421,7 +421,7 @@ describe('a double elimination bracket an earlier version published', () => {
       expect(core.state().matches.order).not.toContain('f2m1');
       expect(bracketView(core.state())!.champion).toBe(1);
       expect((await c.desk.post('/api/playoffs/bracket/publish')).status).toBe(409);
-      expect(stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()))).toBe(stateDigestInput(core.state()));
+      expect(stateDigestInput(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()))).toBe(stateDigestInput(core.state()));
     } finally {
       await core.close();
     }

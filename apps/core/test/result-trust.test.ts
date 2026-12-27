@@ -274,7 +274,8 @@ describe('a trustworthy committed result', () => {
     const team = redTeam('qm3');
     await good(mark(d.ref, 'qm3', team));
     await good(check('qm3'));
-    const events = [...core.log.previous, ...core.log.events];
+    // A live score line can still be on its way to the disk.
+    const events = [...core.log.previous, ...core.log.events, ...core.log.waiting];
     expect(canonicalize(replay(events))).toBe(canonicalize(core.state()));
     await core.close();
     core = await boot('main');
@@ -334,7 +335,7 @@ describe('a recount against the head referee\'s own value', () => {
     expect(v.blockers).toEqual(['The head referee and a scorer differ on Red: Gears scored in AUTO (Head referee: 4, Red scorer: 6). Choose the value on the head referee panel.']);
     expect((await commit('qm1')).status).toBe(409);
     // The question follows from the log alone.
-    expect(canonicalize(replay([...core.log.previous, ...core.log.events]))).toBe(canonicalize(core.state()));
+    expect(canonicalize(replay([...core.log.previous, ...core.log.events, ...core.log.waiting]))).toBe(canonicalize(core.state()));
     // The same value again is an answer too.
     await good(set('qm1', { [GEARS]: 4 }));
     expect(await view('qm1')).toMatchObject({ differences: [], blockers: [], flat: { [GEARS]: 4 } });

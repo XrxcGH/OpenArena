@@ -185,6 +185,6 @@ export class Event {
   }
   /** The log alone gives this state again. */
   sound(): void {
-    expect(stateDigestInput(replay([...this.core.log.previous, ...this.core.log.events], initialState()))).toBe(stateDigestInput(this.state));
+    expect(stateDigestInput(replay([...this.core.log.previous, ...this.core.log.events, ...this.core.log.waiting], initialState()))).toBe(stateDigestInput(this.state));
   }
 }

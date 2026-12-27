@@ -109,7 +109,7 @@ async function play(d: Desk, matchKey: string, winner: 'red' | 'blue' | 'tie' = 
 
 const quals = (s: OpenArenaState, team?: string) => s.matches.order.filter((k) => s.matches.byKey[k]!.match.level === 'qualification' && (!team || s.matches.byKey[k]!.match.sides.some((x) => x.teams.includes(team))));
 const openQuals = (s: OpenArenaState) => quals(s).filter((k) => s.matches.byKey[k]!.state === 'scheduled');
-const rebuilt = (core: RunningCore) => stateDigestInput(replay([...core.log.previous, ...core.log.events], initialState()));
+const rebuilt = (core: RunningCore) => stateDigestInput(replay([...core.log.previous, ...core.log.events, ...core.log.waiting], initialState()));
 
 let d: Desk;
 afterEach(async () => {
