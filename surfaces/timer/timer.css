@@ -11,8 +11,10 @@
 .tper span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tper b { flex: none; font-weight: 800; background: var(--b-vio); color: var(--b-paper); padding: calc(7 * var(--px)) calc(24 * var(--px)); }
 .tclk { position: absolute; left: 0; right: 0; top: calc(262 * var(--px)); height: calc(620 * var(--px)); display: flex; align-items: center; justify-content: center; font-size: var(--t-clock); letter-spacing: -0.04em; white-space: nowrap; }
-/* One fixed shift for every time, so the clock never jumps: it is right for the empty space at the left of a 1, which most of a match shows. */
-.timer:not([data-state='lost']) .tclk { transform: translateX(-0.028em); }
+/* The empty space at the left of a 1 is taken away, so the drawn digits stand in the middle. A station keeps one shift, as drawn. */
+.timer:not([data-state='lost']) .tclk { transform: translateX(-0.011em); }
+.timer:not([data-state='lost']) .tclk[data-one] { transform: translateX(-0.037em); }
+.timer[data-view='station']:not([data-state='lost']) .tclk { transform: translateX(-0.028em); }
 .timer:not([data-side]) .tper b { background: var(--b-paper); color: var(--b-vio); }
 .timer[data-view='station'] .tper { left: calc(340 * var(--px)); font-size: calc(76 * var(--px)); }
 .timer[data-view='station'] .tclk { left: calc(340 * var(--px)); font-size: calc(520 * var(--px)); }
@@ -20,7 +22,9 @@
 /* A station before its match: the team number, seen from across the field. */
 .own .where { position: absolute; top: calc(84 * var(--px)); left: 50%; transform: translateX(-50%); background: var(--b-paper); color: var(--c); font-size: calc(84 * var(--px)); padding: calc(28 * var(--px)) calc(90 * var(--px)); clip-path: polygon(0 0, 100% 0, calc(100% - calc(56 * var(--px))) 100%, calc(56 * var(--px)) 100%); white-space: nowrap; }
 .own .team { position: absolute; left: 0; right: 0; top: calc(318 * var(--px)); text-align: center; font-size: calc(520 * var(--px)); letter-spacing: -0.045em; }
-.own .nick { position: absolute; left: calc(60 * var(--px)); right: calc(60 * var(--px)); bottom: calc(120 * var(--px)); text-align: center; font-size: calc(68 * var(--px)); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.own .nick { position: absolute; left: calc(60 * var(--px)); right: calc(60 * var(--px)); bottom: calc(62 * var(--px)); text-align: center; font-size: calc(68 * var(--px)); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Beside the sound buttons the name stands over the foot. */
+.timer:has(.timer-sound:not(.fs-hidden)) .own .nick { bottom: calc(120 * var(--px)); }
 .own .nick[data-long] { font-size: calc(52 * var(--px)); }
 /* During the match: the side, the position, and the number in a white column. */
 .timer[data-view='station'] .own { isolation: isolate; position: absolute; left: 0; top: calc(84 * var(--px)); bottom: calc(96 * var(--px)); width: calc(340 * var(--px)); background: var(--b-paper); color: var(--c); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(56 * var(--px)) 0; font-size: calc(72 * var(--px)); }
@@ -34,6 +38,7 @@
 .act > span { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.4em; }
 .act .ic[data-icon='aim'] { width: 0.64em; }
 .act[data-off] { background: var(--d); color: var(--b-paper); }
+.act[data-unknown] { background: var(--b-ink); }
 .act .nxt { flex: 0 0 calc(560 * var(--px)); gap: 0.3em; background: var(--b-ink); color: var(--b-gold); }
 .act .nxt[data-only] { flex-basis: calc(340 * var(--px)); }
 .act .nxt b { font-weight: 800; }
@@ -60,6 +65,9 @@ body:has(.timer[data-state='lost']) #reconnect { display: none; }
 
 /* Sound: browsers play only after a tap, so the timer has a button, at the foot beside the period bar. */
 .timer-sounds { flex: none; margin-left: auto; display: flex; gap: calc(12 * var(--px)); }
+.timer-sounds:not(:has(> :not(.fs-hidden))) { display: none; }
+/* Before a match there is no period bar, so the color runs to the edge. */
+.timer .fb:has(#bar.fs-hidden) { background: none; }
 .timer-sound { height: calc(60 * var(--px)); padding: 0 calc(22 * var(--px)); font-family: var(--theme-font-display); font-size: calc(24 * var(--px)); font-weight: 800; letter-spacing: 0.02em; background: var(--b-wait); color: var(--b-paper); border: 0; }
 .timer-sound[aria-pressed='true'] { background: var(--b-paper); color: var(--b-ink); }
 /* Sound was on before a reload and the browser waits for a tap: a wide button under the header, big enough to read and
@@ -71,9 +79,9 @@ body:has(.timer[data-state='lost']) #reconnect { display: none; }
   font-family: var(--theme-font-display); font-size: calc(64 * var(--px)); font-weight: 800; line-height: 1.1;
   background: var(--b-gold); color: var(--b-ink); border: 0;
 }
-body:has(#sound-prompt:not(.fs-hidden)) .tper { top: calc(250 * var(--px)); }
-body:has(#sound-prompt:not(.fs-hidden)) .tclk { top: calc(350 * var(--px)); height: calc(480 * var(--px)); font-size: calc(380 * var(--px)); }
-body:has(#sound-prompt:not(.fs-hidden)) .timer[data-state='lost'] .tclk { top: calc(230 * var(--px)); height: calc(400 * var(--px)); font-size: calc(300 * var(--px)); }
-body:has(#sound-prompt:not(.fs-hidden)) .own .where { top: calc(224 * var(--px)); }
-body:has(#sound-prompt:not(.fs-hidden)) .own .team { top: calc(400 * var(--px)); font-size: calc(440 * var(--px)); }
-body:has(#sound-prompt:not(.fs-hidden)) .timer[data-view='station'] .own { top: calc(224 * var(--px)); }
+/* During a match it is a line in the free space over the period. */
+.timer-prompt[data-thin] { --px: min(100vw / 1920, 100vh / 1080); min-height: calc(48 * var(--px)); font-size: calc(32 * var(--px)); }
+body:has(#sound-prompt:not(.fs-hidden, [data-thin])) .tper { top: calc(250 * var(--px)); }
+body:has(#sound-prompt:not(.fs-hidden, [data-thin])) .tclk { top: calc(350 * var(--px)); height: calc(480 * var(--px)); font-size: calc(380 * var(--px)); }
+body:has(#sound-prompt:not(.fs-hidden, [data-thin])) .own .where { top: calc(224 * var(--px)); }
+body:has(#sound-prompt:not(.fs-hidden, [data-thin])) .own .team { top: calc(400 * var(--px)); font-size: calc(440 * var(--px)); }

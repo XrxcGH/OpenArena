@@ -48,4 +48,16 @@ describe.skipIf(!browser)('the sound buttons of a timer', () => {
     await page.open(shown('running'), HD, '', 'timer');
     expect(await buttons()).toEqual([]);
   });
+
+  it('leave the clock its size and place when a running match asks for a tap', { timeout: 30_000 }, async () => {
+    const box = (sel: string) => page.run<number[]>(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return [r.top, r.bottom, r.height].map(Math.round); })()`);
+    for (const query of ['', '&station=blue2']) {
+      await page.open(shown('running'), HD, query, 'timer');
+      const before = await box('.tclk');
+      await page.run("document.getElementById('sound-prompt').classList.remove('fs-hidden')");
+      expect(await box('.tclk'), query).toEqual(before);
+      // The line ends over the name of the period.
+      expect((await box('#sound-prompt'))[1], query).toBeLessThanOrEqual((await box('.tper'))[0]!);
+    }
+  });
 });

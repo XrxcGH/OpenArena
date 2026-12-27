@@ -31,6 +31,7 @@
 .brd[data-side='blue'], .brd [data-side='blue'] { --c: var(--b-blue); --d: var(--b-blue-deep); --t: var(--b-blue-tint); --gone: var(--b-blue-gone); }
 .brd .n { letter-spacing: -0.02em; }
 .brd .ink { position: relative; display: inline-block; }
+.brd .to { display: inline-block; font-style: normal; white-space: pre; transform: scaleX(1.8); margin: 0 0.1em; }
 .brd .lab { letter-spacing: 0.04em; white-space: nowrap; }
 .brd .sheet { position: absolute; background: var(--b-paper); color: var(--b-ink); box-shadow: var(--b-shade); }
 
@@ -53,6 +54,8 @@
 .brd .tag { display: inline-flex; align-items: center; gap: calc(10 * var(--px)); padding: calc(7 * var(--px)) calc(14 * var(--px)); font-size: calc(28 * var(--px)); letter-spacing: 0.04em; background: var(--b-paper); color: var(--b-ink); white-space: nowrap; }
 .brd .goal { display: flex; align-items: center; gap: 0.4em; padding: 0.32em 0.5em; border-radius: 0.2em; background: var(--d); color: var(--b-paper); letter-spacing: 0; white-space: nowrap; }
 .brd .goal[data-open] { background: var(--b-gold); color: var(--b-ink); }
+/* Nobody said yet whose goal is active: neither look. */
+.brd .goal[data-unknown] { background: none; box-shadow: inset 0 0 0 calc(3 * var(--px)) rgba(248, 247, 253, 0.6); }
 .brd .goal .ic[data-icon='aim'] { width: 0.64em; }
 /* The basket is narrower than its box. */
 .brd .goal .ic[data-icon='goal'] { margin: 0 -0.07em; }
@@ -89,6 +92,7 @@
 .brd .plate::after { inset: calc(var(--h) * 0.028 * var(--px)); background: var(--b-paper); clip-path: polygon(calc(var(--h) * 0.288 * var(--px)) 0, calc(100% - var(--h) * 0.288 * var(--px)) 0, 100% 50%, calc(100% - var(--h) * 0.288 * var(--px)) 100%, calc(var(--h) * 0.288 * var(--px)) 100%, 0 50%); }
 .brd .plate > .pic, .brd .plate > .per { position: absolute; }
 .brd .plate > .n { position: relative; top: calc(var(--dy) * var(--px)); font-size: calc(var(--f) * var(--px)); }
+.brd .plate .n [data-one] { position: relative; left: -0.027em; }
 .brd .plate .pic { --i: calc(var(--h) * 0.15); font-size: calc(var(--i) * var(--px)); bottom: calc(50% + (var(--f) * 0.36 + var(--h) * 0.045 - var(--dy)) * var(--px)); color: var(--b-vio); }
 .brd .plate .per { display: flex; align-items: center; gap: 0.5em; font-size: calc(var(--p) * var(--px)); top: calc(50% + (var(--f) * 0.36 + var(--h) * var(--g) + var(--dy)) * var(--px)); }
 .brd .plate .per span { max-width: calc(var(--w) * 0.76 * var(--px)); overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }

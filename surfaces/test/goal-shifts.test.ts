@@ -5,11 +5,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import frc from '@openarena/schemas/data/packs/frc-2026-rebuilt.json';
-import { AGAIN, boardSides, clockTime, roundOf, withPieces } from '../shared/board-view.js';
+import { AGAIN, boardSides, clockTime, finalsLine, roundOf, withPieces } from '../shared/board-view.js';
 import { bracketBoard } from '../shared/bracket-view.js';
 import { goalAt } from '../shared/goal-shifts.js';
 import type { MatchRecord, PublicState } from '../shared/model.js';
-import { delayPart, finalsLine, matchFrame, nextFrame } from '../display/frame.js';
+import { delayPart, matchFrame, nextFrame } from '../display/frame.js';
 import { goalBar } from '../timer/timer-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -48,23 +48,27 @@ describe('whose goal is active', () => {
 
 describe('the goal at a station timer', () => {
   it('says OFF IN through the whole transition, for the alliance whose goal closes first', () => {
-    expect(bar(24, 'blue')).toEqual({ on: true, word: 'ACTIVE', warn: false, next: 'OFF IN', sec: ':09' });
+    expect(bar(24, 'blue')).toEqual({ on: true, known: true, word: 'ACTIVE', warn: false, next: 'OFF IN', sec: ':09' });
     expect(bar(32.5, 'blue')).toMatchObject({ next: 'OFF IN', sec: ':01' });
-    expect(bar(24, 'red')).toEqual({ on: true, word: 'ACTIVE', warn: false, next: '', sec: '' });
+    expect(bar(24, 'red')).toEqual({ on: true, known: true, word: 'ACTIVE', warn: false, next: '', sec: '' });
   });
 
   it('warns in the last three seconds that it closes or opens', () => {
     expect(bar(54.9, 'red')).toMatchObject({ word: 'ACTIVE', warn: false, sec: '' });
-    expect(bar(55, 'red')).toEqual({ on: true, word: 'CLOSING', warn: true, next: '', sec: ':03' });
-    expect(bar(55, 'blue')).toEqual({ on: false, word: 'OPENS', warn: true, next: '', sec: ':03' });
+    expect(bar(55, 'red')).toEqual({ on: true, known: true, word: 'CLOSING', warn: true, next: '', sec: ':03' });
+    expect(bar(55, 'blue')).toEqual({ on: false, known: true, word: 'OPENS', warn: true, next: '', sec: ':03' });
     expect(bar(58, 'red')).toMatchObject({ on: false, word: 'INACTIVE' });
     expect(bar(58, 'blue')).toMatchObject({ on: true, word: 'ACTIVE' });
     // Active before END GAME and in it: nothing closes.
     expect(bar(131, 'blue')).toMatchObject({ on: true, word: 'ACTIVE', warn: false });
   });
 
-  it('is gone while nobody knows, before the start, after the end, and in a season without turns', () => {
-    expect(goalBar(pack, running(), 'red', T0 + 40_000)).toBeNull();
+  it('says in the shifts that nobody knows yet, and ACTIVE before them', () => {
+    expect(goalBar(pack, running(), 'red', T0 + 40_000)).toMatchObject({ on: false, known: false, word: 'HUB NOT KNOWN YET', sec: '' });
+    expect(goalBar(pack, running(), 'red', T0 + 5_000)).toMatchObject({ on: true, known: true, word: 'ACTIVE' });
+  });
+
+  it('is gone before the start, after the end, and in a season without turns', () => {
     expect(goalBar(pack, { ...running('red'), state: 'scoring' }, 'red', T0 + 40_000)).toBeNull();
     expect(goalBar({ ...pack, goalShifts: undefined }, running('red'), 'red', T0 + 40_000)).toBeNull();
   });

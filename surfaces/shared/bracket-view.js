@@ -6,14 +6,14 @@
  * Pure data; board.js draws it at 1920 by 1080.
  */
 
-import { matchOnField, upcomingMatches } from './model.js';
+import { allianceTeams, matchOnField, upcomingMatches } from './model.js';
 
 /**
  * @typedef {import('./model.js').PublicState} PublicState
  * @typedef {'red' | 'blue'} Bside
  * @typedef {{ x: number[], rounds: string[], at: Record<string, [col: number, y: number]>, links: Array<[string, string, Bside]>, drop: Record<string, string>, upper: [number, number] | null, lower: [number, number] | null }} BracketLayout
  * @typedef {{ alliance: number | null, teams: string[], from: string, won: boolean, lost: boolean }} BoxRow
- * @typedef {{ id: string, name: string, x: number, y: number, note: string, scores: Array<{ name: string, red: number, blue: number, winner: Bside | null }>, next: boolean, champion: boolean, red: BoxRow, blue: BoxRow }} BracketBox
+ * @typedef {{ id: string, name: string, x: number, y: number, note: string, scores: Array<{ name: string, red: number, blue: number, winner: Bside | null }>, next: boolean, champion: boolean, planned: boolean, red: BoxRow, blue: BoxRow }} BracketBox `planned`: it has a match, or is over.
  * @typedef {{ d: string, tone: 'wait' | 'won' | 'gold' }} BracketLine
  * @typedef {{ layout: BracketLayout | null, boxes: BracketBox[], lines: BracketLine[], champion: { alliance: number, teams: string[], side: Bside, x: number } | null, cup: number | null }} BracketBoard
  */
@@ -21,7 +21,7 @@ import { matchOnField, upcomingMatches } from './model.js';
 /** A box is this wide and each of its two rows this high. */
 export const BOX = { w: 298, h: 52 };
 /** The finals box: every final is one box. */
-const F = 'F';
+export const F = 'F';
 
 /** Box places by format: the column, and the middle of the box. @type {Record<string, BracketLayout>} */
 export const BRACKETS = {
@@ -69,10 +69,6 @@ export function bracketBoard(state) {
   const bracket = state.playoffs?.bracket;
   /** @type {any[]} */
   const series = (bracket?.series ?? []).filter((/** @type {any} */ s) => s.status !== 'notNeeded' || !/^OT/.test(s.seriesId));
-  const alliances = /** @type {Array<{ alliance: number, lineup: string[] }>} */ (state.playoffs?.selection?.alliances ?? []);
-  /** Everybody of an alliance, also who sat out: they all won. */
-  const all = (/** @type {number} */ n) => /** @type {{ members?: string[] } | undefined} */ (alliances.find((a) => a.alliance === n))?.members ?? lineup(n);
-  const lineup = (/** @type {number | null} */ n) => alliances.find((a) => a.alliance === n)?.lineup ?? [];
   const finals = series.filter((s) => s.column === 'finals');
   const rest = series.filter((s) => s.column !== 'finals');
   const known = BRACKETS[bracket?.formatId];
@@ -86,7 +82,7 @@ export function bracketBoard(state) {
   /** @param {any} s @param {Bside} side @param {number | null} winner @returns {BoxRow} */
   const row = (s, side, winner) => {
     const n = typeof s?.[side] === 'number' ? s[side] : null;
-    return { alliance: n, teams: lineup(n), from: n === null ? fromWord(s?.[`${side}From`]) : '', won: winner !== null && winner === n, lost: winner !== null && winner !== n };
+    return { alliance: n, teams: allianceTeams(state, n), from: n === null ? fromWord(s?.[`${side}From`]) : '', won: winner !== null && winner === n, lost: winner !== null && winner !== n };
   };
   /** @param {any} s @returns {BracketBox['scores'][number][]} */
   const scoreOf = (s) => (s.scores ? [{ name: s.short ?? s.seriesId, red: s.scores.red, blue: s.scores.blue, winner: s.winner === null || s.winner === undefined ? null : s.winner === s.red ? 'red' : 'blue' }] : []);
@@ -107,6 +103,7 @@ export function bracketBoard(state) {
       scores: scoreOf(s),
       next: s.matchKeys?.includes(nextKey) ?? false,
       champion: false,
+      planned: winner !== null || Boolean(s.matchKeys?.length),
       red: row(s, 'red', winner),
       blue: row(s, 'blue', winner),
     });
@@ -126,6 +123,7 @@ export function bracketBoard(state) {
       scores: !some ? [] : byWins ? [{ name: 'FINALS', red: wins(first.red), blue: wins(first.blue), winner: champion === null ? null : champion === first.red ? 'red' : 'blue' }] : finals.flatMap(scoreOf),
       next: champion === null && finals.some((s) => s.matchKeys?.includes(nextKey)),
       champion: champion !== null,
+      planned: champion !== null || finals.some((s) => s.matchKeys?.length),
       red: row(first, 'red', champion),
       blue: row(first, 'blue', champion),
     });
@@ -150,7 +148,7 @@ export function bracketBoard(state) {
     layout,
     boxes,
     lines,
-    champion: champion !== null && last ? { alliance: champion, teams: all(champion), side: last.red.alliance === champion ? 'red' : 'blue', x: last.x } : null,
+    champion: champion !== null && last ? { alliance: champion, teams: allianceTeams(state, champion), side: last.red.alliance === champion ? 'red' : 'blue', x: last.x } : null,
     cup: champion === null && last && (layout || !rest.length) ? last.x : null,
   };
 }

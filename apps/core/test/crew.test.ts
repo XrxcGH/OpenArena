@@ -266,6 +266,13 @@ describe('an FRC event with a head referee tablet', () => {
     await e.post(second);
     const result = e.state.scoring.results[second]!;
     expect(result.sides.flatMap((s) => s.disqualified)).toEqual([team]);
+    // The screens get the disqualified list too, and the team has 0 ranking points from this match.
+    const shown = (await e.public()).state;
+    expect(shown.results[second].sides.flatMap((s: any) => s.disqualified)).toEqual([team]);
+    const row = shown.rankings.standings.rows.find((r: any) => r.team === team);
+    const of = (key: string) => Object.values(e.state.scoring.results[key]!.sides.find((s) => s.teams.includes(team))!.rankingPoints).reduce((a, b) => a + b, 0);
+    expect(of(second)).toBeGreaterThan(0);
+    expect(row).toMatchObject({ matchesCounted: 2, rankingScore: of(first) / 2 });
     expect(result.playedScores).toBeUndefined();
     expect(e.core.log.events.filter((x) => x.type === 'card.issued').map((x) => (x.data as any).card)).toEqual(['yellow', 'red']);
     expect(e.state.crew!.placed['1']).toEqual({ blueNear: 'ref4', blueFar: 'ref1', redFar: 'ref2', redNear: 'ref3' });
