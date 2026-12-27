@@ -37,9 +37,10 @@ const DISK = `
   const begin = () => {
     if (!next || busy > 0) return;
     ({ only, at } = next);
+    const from = Date.now();
     until = performance.now() + next.hang;
     next = null;
-    process.send({ t: 'hung' });
+    process.send({ t: 'hung', from });
     for (const go of queue.splice(0)) go();
   };
   process.on('message', (m) => { if (m && m.hang) { next = m; begin(); } });
@@ -117,17 +118,18 @@ async function kill(): Promise<void> {
   await gone;
 }
 
-async function hang(ms: number, only: 'log' | null): Promise<void> {
-  const heard = new Promise<void>((done) => {
-    const on = (m: { t?: string }) => {
+/** When the hang began. A busy computer hears of it later. */
+async function hang(ms: number, only: 'log' | null): Promise<number> {
+  const heard = new Promise<number>((done) => {
+    const on = (m: { t?: string; from?: number }) => {
       if (m.t !== 'hung') return;
       child.off('message', on);
-      done();
+      done(performance.now() - (Date.now() - m.from!));
     };
     child.on('message', on);
   });
   child.send({ hang: ms, only, at: random(3) });
-  await heard;
+  return heard;
 }
 
 /** A screen. `aborted` has the time each match was seen to stop. */
@@ -223,8 +225,8 @@ describe('a disk that hangs', () => {
       }
     })();
     await wait(100 + random(300));
-    await hang(round.ms, round.only);
-    const hungAt = performance.now();
+    const hungAt = await hang(round.ms, round.only);
+    const heardAt = performance.now();
     // The slowest answer to a page that only reads.
     let slowest = 0;
     const reader = (async () => {
@@ -280,7 +282,7 @@ describe('a disk that hangs', () => {
     expect(slowest, `the slowest page in ms, ${say}`).toBeLessThan(250);
     expect(stood, `the core stood still, ${say}`).toEqual([]);
     // Nothing was called saved while nothing could be: only what was on its way when the hang began.
-    const early = entries.filter((e) => e.status === 200 && e.at > hungAt + 50 && e.at < hungAt + round.ms - 50);
+    const early = entries.filter((e) => e.status === 200 && e.at > heardAt + 50 && e.at < hungAt + round.ms - 50);
     expect(early, `answers during the hang, ${say}`).toEqual([]);
 
     if (round.kill) await start();
