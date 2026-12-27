@@ -180,7 +180,7 @@ export function TeamImport({ next, nav, children }: { next?: () => void; nav?: R
     <>
       {losing ? <LosePitsDialog says={losing.says} items={losing.items} busy={busy} onYes={() => void submit(true, losing.then)} onClose={() => setLosing(null)} /> : null}
       <p className="hint">
-        Paste a list, or drop a CSV file on this page. The first line names the columns: {Object.values(TEAM_COLUMN_LABELS).join(', ')}. Only Number is required. {program ? program.teamNumberRule : ''}
+        Paste a list, or drop a CSV file on this page. The first line names the columns: {Object.values(TEAM_COLUMN_LABELS).join(', ')}. Only Number is required. {program ? program.teamNumberRule : ''} A team on the list keeps what the file has no column for.
       </p>
       <Problems items={problems.slice(0, 8)} />
       <div className="field-row">

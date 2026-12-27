@@ -41,6 +41,7 @@ import {
   shapeFromProfile,
   takingPartProblem,
   unpostedMatches,
+  wasStarted,
   type MatchRecord,
   type MatchResult,
   type OpenArenaState,
@@ -337,14 +338,14 @@ export class Playoffs {
     for (const k of mine) {
       const record = this.d.state().matches.byKey[k];
       if (!record || (record.state !== 'scheduled' && record.state !== 'replayPending')) continue;
-      const s = slice.bracket.matchSeries[k]!;
-      events.push(this.#reschedule(actor, record, { sides: this.#sides(s.red, s.blue) }));
+      // The line above put the backup in its place there (withNewLineup).
+      events.push(this.#reschedule(actor, record, {}));
     }
     return { ok: true, events, says: PLAYOFF_SAYS.backupDone(backup, replaced, alliance) };
   }
 
-  /** Who of an alliance plays its next matches, in station order. The others sit out and stay on the alliance. */
-  setLineup(actor: Actor, input: { alliance?: unknown; teams?: unknown }): CommandResult {
+  /** Who of an alliance plays its next matches, in station order. The others sit out and stay on the alliance. `saw`: who played when the page asked, so no desk undoes the change of another one unseen. */
+  setLineup(actor: Actor, input: { alliance?: unknown; teams?: unknown; saw?: unknown }): CommandResult {
     const gate = this.#gate(actor);
     if (gate) return gate;
     const slice = this.#slice;
@@ -356,18 +357,20 @@ export class Playoffs {
     if (typeof alliance !== 'number') return refuse('A lineup names the alliance and its teams.', 422);
     const problem = this.desk.lineupProblem(alliance, teams);
     if (problem) return refuse(problem);
+    const plays = this.#sides(alliance, alliance)[0]!.teams.join();
+    if (Array.isArray(input.saw) && input.saw.join() !== plays && teams.join() !== plays) return refuse(PLAYOFF_SAYS.oldPress);
     const mine = Object.entries(slice.bracket.matchSeries).filter(([, s]) => s.red === alliance || s.blue === alliance).map(([k]) => k);
     const record = (k: string) => this.d.state().matches.byKey[k];
     if (mine.some((k) => BUSY.has(record(k)?.state ?? ''))) return refuse(PLAYOFF_SAYS.lineupBusy(alliance));
     const events = [this.#write(actor, 'alliances.lineup.set', { alliance, teams })];
-    // A replay after a field fault keeps its teams (FRC T614, FTC C301).
-    const waiting = mine.map(record).filter((r) => r?.state === 'scheduled' && !r.isReplay);
+    // A replay after a field fault keeps its teams (FRC T614, FTC C301), and so does a match that was stopped and unloaded.
+    const waiting = mine.map(record).filter((r) => r?.state === 'scheduled' && !wasStarted(r));
     for (const r of waiting) {
       const s = slice.bracket.matchSeries[r!.match.matchKey]!;
       events.push(this.#reschedule(actor, r!, { sides: this.#sides(s.red, s.blue) }));
     }
     const members = allianceMembers(selectionView(this.#slice)!.alliances.find((a) => a.alliance === alliance)!);
-    const replay = mine.some((k) => record(k)?.state === 'replayPending') ? ` ${PLAYOFF_SAYS.lineupReplay}` : '';
+    const replay = mine.map(record).some((r) => r && (r.state === 'replayPending' || (r.state === 'scheduled' && wasStarted(r)))) ? ` ${PLAYOFF_SAYS.lineupReplay}` : '';
     return { ok: true, events, says: `${PLAYOFF_SAYS.lineupSet(alliance, teams, members.filter((t) => !teams.includes(t)))}${replay}` };
   }
 

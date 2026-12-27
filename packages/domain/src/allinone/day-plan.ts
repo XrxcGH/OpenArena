@@ -97,8 +97,16 @@ export interface DaySeason {
   fieldIds: string[];
   timeZone: string;
   /** What the event settings, or the selection that runs, say about alliance selection. The plan keeps no other answer. */
-  event?: { alliances: number | null; formatId: string | null; pickSec: number[] | null; breakSec: number };
+  event?: { alliances: number | null; formatId: string | null; pickSec: number[] | null; breakSec: number; /** What the host set for the matches. Null: nothing, so the plan's own answers count. */ matchesPerTeam: number | null; restMin: number | null };
 }
+
+const ruled = (state: Pick<OpenArenaState, 'event'>, key: string): number | null => {
+  const value = state.event.rules?.[key];
+  return typeof value === 'number' ? value : null;
+};
+
+/** The rest a new plan starts with when the event settings have none of their own. */
+export const PLAN_REST_MIN = 10;
 
 export function daySeason(pack: SeasonPack, shape: ScheduleShape, event: { fields: Array<{ fieldId: string }>; timeZone: string }, state?: Pick<OpenArenaState, 'event' | 'playoffs'>): DaySeason {
   const now = state && pack.alliances ? selectionSettings(state, pack) : null;
@@ -122,6 +130,8 @@ export function daySeason(pack: SeasonPack, shape: ScheduleShape, event: { field
             // With no pick clock the plan's own seconds are only a guess of how long a pick takes.
             pickSec: now.clockOn ? now.pickSec : null,
             breakSec: now.breakSec,
+            matchesPerTeam: ruled(state!, 'schedule.matchesPerTeam'),
+            restMin: ruled(state!, 'schedule.restMin'),
           },
         }
       : {}),
@@ -326,9 +336,9 @@ export function firstDayPlan(s: DaySeason, event: { startDate: string; endDate: 
     teams,
     days: dates.map((date) => ({ date, doors: '08:00', first: '09:00', stop: '17:00', closes: null })),
     cycleSec: Math.max(s.matchSec + 60, (s.small ? 360 : 420) * s.fieldIds.length),
-    restMin: 10,
+    restMin: s.event?.restMin ?? PLAN_REST_MIN,
     keepFreeMin: null,
-    mostEach: null,
+    mostEach: s.event?.matchesPerTeam ?? null,
     blocks: [],
     selection: null,
     playoffs: null,
@@ -342,19 +352,45 @@ export function firstDayPlan(s: DaySeason, event: { startDate: string; endDate: 
   return withLunches(withPlayoffs, 60);
 }
 
+/** The blocks of a worked out plan, which say on what day one after a match falls. */
+type Solved = ReadonlyArray<{ id: string; day: number }>;
+
 /** One lunch a day: at noon, or after selection when that day has the playoffs too and is not the only one. */
-export function withLunches(plan: DayPlan, min: number): DayPlan {
+export function withLunches(plan: DayPlan, min: number, solved: Solved = []): DayPlan {
   const blocks = [...plan.blocks];
   plan.days.forEach((_, day) => {
-    if (lunchOf({ ...plan, blocks }, day)) return;
+    if (lunchOf({ ...plan, blocks }, day, solved)) return;
     const after = plan.days.length > 1 && plan.selection?.day === day && plan.playoffs?.day === day;
     blocks.push({ id: newId(blocks, 'lunch'), kind: 'lunch', title: 'Lunch', min, place: after ? { at: 'selection' } : { at: 'time', day, time: '12:00' } });
   });
   return { ...plan, blocks };
 }
 
-export function lunchOf(plan: DayPlan, day: number): DayBlock | undefined {
-  return plan.blocks.find((b) => b.kind === 'lunch' && ((b.place.at === 'time' && b.place.day === day) || (b.place.at === 'selection' && plan.selection?.day === day)));
+export function lunchOf(plan: DayPlan, day: number, solved: Solved = []): DayBlock | undefined {
+  return plan.blocks.find((b) => b.kind === 'lunch' && blockDay(plan, b, solved) === day);
+}
+
+/** The day of a block, or undefined for one after a match when the plan is not worked out. */
+function blockDay(plan: DayPlan, b: DayBlock, solved: Solved): number | undefined {
+  if ('day' in b.place) return b.place.day;
+  return b.place.at === 'selection' ? plan.selection?.day : solved.find((x) => x.id === b.id)?.day;
+}
+
+/** Another day for the playoffs. Selection keeps its distance to them, as far as there are days before. */
+export function movePlayoffs(plan: DayPlan, s: DaySeason, formatId: string, day: number): DayPlan {
+  const apart = plan.playoffs && plan.selection ? plan.playoffs.day - plan.selection.day : 0;
+  return moveSelection(plan, s, formatId, day, Math.max(0, day - apart));
+}
+
+/** Selection and the playoffs on their days. A lunch after selection trades places with the lunch of the day that selection goes to. */
+export function moveSelection(plan: DayPlan, s: DaySeason, formatId: string, playoffDay: number, day: number): DayPlan {
+  const next = setPlayoffs(plan, s, formatId, playoffDay, day);
+  const from = plan.selection?.day;
+  const old = plan.blocks.find((b) => b.kind === 'lunch' && b.place.at === 'selection');
+  if (!old || from === undefined || from === day) return next;
+  const there = playoffDay === day ? plan.blocks.find((b) => b.kind === 'lunch' && b.place.at === 'time' && b.place.day === day) : undefined;
+  const time = there?.place.at === 'time' ? there.place.time : '12:00';
+  return { ...next, blocks: next.blocks.map((b): DayBlock => (b.id === old.id ? { ...b, place: { at: 'time', day: from, time } } : b.id === there?.id ? { ...b, place: { at: 'selection' } } : b)) };
 }
 
 /** Puts the playoffs and alliance selection on their days, or takes both out. Blocks and awards in a break that is gone go to the end. */
@@ -376,29 +412,30 @@ export function setPlayoffs(plan: DayPlan, s: DaySeason, formatId: string | null
 }
 
 /** Another number of days. Everything on a day that is gone moves to the last one. */
-export function setDayCount(plan: DayPlan, count: number): DayPlan {
+export function setDayCount(plan: DayPlan, count: number, solved: Solved = []): DayPlan {
   const days = plan.days.slice(0, count);
   while (days.length < count) days.push({ ...days[days.length - 1]!, date: nextDate(days[days.length - 1]!.date) });
   const last = count - 1;
   const wasLast = plan.days.length - 1;
   const move = (day: number): number => (day === wasLast ? last : Math.min(day, last));
+  const apart = plan.playoffs && plan.selection ? plan.playoffs.day - plan.selection.day : 0;
+  const selectionDay = plan.selection && Math.max(0, move(plan.playoffs?.day ?? plan.selection.day) - apart);
+  const lunchDay = (b: DayBlock): number => (b.place.at === 'selection' ? (selectionDay ?? last) : Math.min(blockDay(plan, b, solved) ?? last, last));
   const next: DayPlan = {
     ...plan,
     days,
-    selection: plan.selection && { ...plan.selection, day: move(plan.selection.day) },
+    selection: plan.selection && { ...plan.selection, day: selectionDay! },
     playoffs: plan.playoffs && { ...plan.playoffs, day: move(plan.playoffs.day) },
     blocks: plan.blocks
       .map((b): DayBlock => ('day' in b.place ? { ...b, place: { ...b.place, day: Math.min(b.place.day, last) } } : b))
       // One lunch a day.
-      .filter((b, i, all) => b.kind !== 'lunch' || all.findIndex((x) => x.kind === 'lunch' && lunchDay(plan, x, last) === lunchDay(plan, b, last)) === i),
+      .filter((b, i, all) => b.kind !== 'lunch' || all.findIndex((x) => x.kind === 'lunch' && lunchDay(x) === lunchDay(b)) === i),
   };
   const kept = new Set(next.blocks.map((b) => b.id));
   const lunch = next.blocks.find((b) => b.kind === 'lunch');
   const blocks = next.blocks.map((b): DayBlock => (b.place.at === 'lunch' && !kept.has(b.place.block) ? { ...b, place: lunch ? { at: 'lunch', block: lunch.id } : { at: 'end' } } : b));
-  return withLunches({ ...next, blocks }, lunch?.min ?? 60);
+  return withLunches({ ...next, blocks }, lunch?.min ?? 60, solved);
 }
-
-const lunchDay = (plan: DayPlan, b: DayBlock, last: number): number => ('day' in b.place ? Math.min(b.place.day, last) : Math.min(plan.selection?.day ?? last, last));
 
 export function funCount(plan: DayPlan, who: FunWho): number {
   return plan.blocks.reduce((sum, b) => sum + (b.fun?.who === who ? b.fun.count : 0), 0);
@@ -482,10 +519,10 @@ const NEW_BLOCKS: Record<Exclude<DayBlockKind, 'fun' | 'lunch'>, { title: string
 };
 
 /** A new block at its usual place. */
-export function addBlock(plan: DayPlan, kind: Exclude<DayBlockKind, 'fun'>, day: number): { plan: DayPlan; id: string } {
+export function addBlock(plan: DayPlan, kind: Exclude<DayBlockKind, 'fun'>, day: number, solved: Solved = []): { plan: DayPlan; id: string } {
   if (kind === 'lunch') {
-    const next = withLunches(plan, 60);
-    return { plan: next, id: lunchOf(next, day)?.id ?? '' };
+    const next = withLunches(plan, 60, solved);
+    return { plan: next, id: lunchOf(next, day, solved)?.id ?? '' };
   }
   const n = NEW_BLOCKS[kind];
   const id = newId(plan.blocks, kind);

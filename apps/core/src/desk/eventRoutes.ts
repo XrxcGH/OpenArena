@@ -1,7 +1,7 @@
 /** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
 
 import { canonicalize, type FieldMode } from '@openarena/event-log';
-import { blankEvent, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
+import { blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
 import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
@@ -37,10 +37,13 @@ function cleanTeam(t: Partial<Team>, programId: string): Team {
   };
 }
 
-/** Imported rows replace teams with the same number and add the rest. */
-function mergeTeams(existing: Team[], incoming: Team[]): Team[] {
+/** Imported rows change only the file's columns of a team that is on the list, and add the rest. */
+function mergeTeams(existing: Team[], incoming: Team[], columns: ReadonlyArray<keyof Team>): Team[] {
   const byNumber = new Map(existing.map((t) => [t.number, t]));
-  for (const t of incoming) byNumber.set(t.number, t);
+  for (const t of incoming) {
+    const was = byNumber.get(t.number);
+    byNumber.set(t.number, was ? { ...was, programId: t.programId, ...Object.fromEntries(columns.map((c) => [c, t[c]])) } : t);
+  }
   return [...byNumber.values()];
 }
 
@@ -104,9 +107,19 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
       const lock = settingLock({ lock: 'selection' }, deps.state());
       if (!lock.open) return refuse(ctx, 409, `ALLIANCES: ${lock.says}`);
     }
+    const locked = () => (current.wizardCompletedAt ? setupLocked(deps.state(), current, next) : null);
+    const why = locked();
+    if (why) return refuse(ctx, 409, why);
+    if (ctx.body.keepTimes !== true && (['startDate', 'endDate', 'timeZone'] as const).some((k) => next[k] !== current[k])) {
+      const outside = datesSay(deps.state(), next);
+      if (outside) return refuse(ctx, 409, outside, { ask: 'keepTimes' });
+    }
     const engineProblems = deps.settingsProblems(next);
     if (engineProblems.length > 0) return refuse(ctx, 400, engineProblems[0]!, { problems: engineProblems });
-    const since = await deps.events.saveEvent(next, () => deps.settingsProblems(next));
+    const since = await deps.events.saveEvent(next, () => {
+      const now = locked();
+      return now ? [now] : deps.settingsProblems(next);
+    });
     if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
     configChanged('event', 'admin');
     setupChanged();
@@ -144,7 +157,7 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
 
   const teamRule = () => {
     const profile = profileFor(deps.events.event?.programId ?? '');
-    return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, programId: profile.programId } : null;
+    return profile ? { pattern: profile.teamNumber.pattern, rule: profile.teamNumber.rule, max: profile.teamNumber.max, programId: profile.programId } : null;
   };
 
   /** Null after refusing a list that frees a locked pit, or any pit with `askPits`, without a yes. Otherwise what to add to the answer about freed pits. */
@@ -196,13 +209,10 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (noEventOpen(ctx) || !needAdmin(ctx)) return;
     const rule = teamRule();
     if (!rule) return refuse(ctx, 409, 'Choose the program first, so OpenArena knows the team number rule.');
-    const r = parseTeamsCsv(str(ctx.body.csv, MAX_BODY), rule.programId, rule.pattern, rule.rule);
+    const r = parseTeamsCsv(str(ctx.body.csv, MAX_BODY), rule.programId, rule.pattern, rule.rule, rule.max, deps.events.teams.map((t) => t.number));
     if (r.problems.length > 0) return refuse(ctx, 400, r.problems[0]!, { problems: r.problems, teams: r.teams });
     if (ctx.body.replace === true && typeof ctx.body.version === 'string' && ctx.body.version !== deps.events.teamsVersion && !deps.events.sameTeams(r.teams)) return refuse(ctx, 409, 'Another desk changed the team list after you opened this. Look at the list, then import again.', { code: 'teamsChanged', version: deps.events.teamsVersion });
-    // A list with only some columns keeps the rest of a team as it was.
-    const were = new Map(deps.events.teams.map((t) => [t.number, t]));
-    const updated = r.teams.map((t) => ({ ...t, ...were.get(t.number), ...Object.fromEntries(r.columns.map((c) => [c, t[c]])), programId: t.programId }));
-    const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, updated);
+    const merged = ctx.body.replace === true ? r.teams : mergeTeams(deps.events.teams, r.teams, r.columns);
     const listProblems = deps.teamListProblems(merged);
     if (listProblems.length > 0) return refuse(ctx, 409, listProblems[0]!, { problems: listProblems });
     if (!pitsAfter(ctx, merged)) return;
@@ -223,6 +233,8 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     // A page sends the version of the list it started from. The same list again, after a lost answer, changes nothing and goes through.
     if (typeof ctx.body.version === 'string' && ctx.body.version !== deps.events.teamsVersion && !deps.events.sameTeams(teams)) return refuse(ctx, 409, says('teams.changed'), { code: 'teamsChanged' });
     const problems = teams.flatMap((t) => teamProblems(t, rule.pattern, rule.rule).map((p) => (p === rule.rule ? `"${t.number}": ${p}` : p)));
+    const listed = deps.events.teams.map((t) => t.number);
+    problems.push(...teams.flatMap((t) => numberTooHigh(t.number, rule.max, listed)));
     const dup = duplicateNumbers(teams);
     if (dup.length > 0) problems.push(`Team ${dup.join(', ')} appear${dup.length > 1 ? '' : 's'} more than once.`);
     problems.push(...deps.teamListProblems(teams));

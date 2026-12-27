@@ -96,6 +96,8 @@ export function eventSettingsProblems(e: Partial<EventSettings>): string[] {
       if (ids.has(f.fieldId)) p.push(`Two fields share the id "${f.fieldId}".`);
       ids.add(f.fieldId);
       if (!f.label.trim()) p.push(`Field ${f.fieldId} needs a label.`);
+      const twin = e.fields.find((x) => x.label.trim().toLowerCase() === f.label.trim().toLowerCase())!;
+      if (f.label.trim() && twin !== f) p.push(`Two fields are called "${twin.label.trim()}". Give each its own name.`);
     }
   }
   return p;

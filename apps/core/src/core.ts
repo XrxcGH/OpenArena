@@ -1021,7 +1021,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     settingsProblems: (stored) => engine.settingsProblems(settingsFromStored(stored)),
     seasonPack: () => engine.seasonPack(),
     watchRules: () => {
-      const after = [apiDeps.day.watchBreaks(), playoffs!.watchPace(), () => feed.pointsChanged()];
+      const after = [apiDeps.day.watchSettings(), playoffs!.watchPace(), () => feed.pointsChanged()];
       return (by) => {
         try {
           for (const run of after) run({ roles: [by] });
@@ -1199,7 +1199,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
         const going = backupNow('manual');
         if (!(await endsWithin(going, PREPARE_UPDATE_MS))) return says('update.noBackup');
         const r = await going;
-        if (r && !r.ok) return says('update.noBackup');
+        if (r ? !r.ok : !home && backups.unread && !backups.target()) return says('update.noBackup');
       } catch {
         return says('update.noBackup');
       }

@@ -1,7 +1,7 @@
 /** The six questions. The result shows from the first answer. */
 
 import { useState, type ReactNode } from 'react';
-import { awardPlaces, eventFormat, formatForTeams, funCount, lunchOf, placeAwards, placeFunAgain, setDayCount, setFunCount, setPlayoffs, type DayPlan, type DaySeason } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, awardPlaces, eventFormat, formatForTeams, funCount, lunchOf, movePlayoffs, moveSelection, placeAwards, placeFunAgain, setDayCount, setFunCount, setPlayoffs, type DayPlan, type DaySeason, type TimedBlock } from '@openarena/domain';
 import { Choices, OnOff, Step, TimeBox } from './parts.js';
 
 export type Change = (what: string, plan: DayPlan) => void;
@@ -23,7 +23,7 @@ const Box = ({ name, children }: { name: string; children: ReactNode }) => (
   </label>
 );
 
-export function Questions({ plan, season: s, listed, empty, badDay, locked, change, onEvent }: { plan: DayPlan; season: DaySeason; listed: number; empty: boolean; badDay: number | null; locked: boolean; change: Change; onEvent: () => void }) {
+export function Questions({ plan, season: s, solved, each, listed, empty, badDay, locked, change, onEvent }: { plan: DayPlan; season: DaySeason; /** Where the blocks fall, and how many matches each team gets. */ solved: readonly TimedBlock[]; each: number; listed: number; empty: boolean; badDay: number | null; locked: boolean; change: Change; onEvent: () => void }) {
   const [more, setMore] = useState(false);
   const days = plan.days.length;
   const official = formatForTeams(plan.teams, s);
@@ -32,11 +32,11 @@ export function Questions({ plan, season: s, listed, empty, badDay, locked, chan
   // The bracket goes by the event settings, or by the number of teams (followSettings).
   const teams = (n: number) => change(`${n} teams`, { ...plan, teams: n });
   const lunch = (i: number, patch: { time?: string; min?: number }) => {
-    const b = lunchOf(plan, i);
+    const b = lunchOf(plan, i, solved);
     if (b) change(`Lunch day ${i + 1}`, { ...plan, blocks: plan.blocks.map((x) => (x === b ? { ...b, ...(patch.min ? { min: patch.min } : {}), ...(patch.time ? { place: { at: 'time' as const, day: i, time: patch.time } } : {}) } : x)) });
   };
   const afterSelection = (i: number, on: boolean) => {
-    const b = lunchOf(plan, i);
+    const b = lunchOf(plan, i, solved);
     if (b) change(`Lunch day ${i + 1}`, { ...plan, blocks: plan.blocks.map((x) => (x === b ? { ...b, place: on ? { at: 'selection' as const } : { at: 'time' as const, day: i, time: '12:00' } } : x)) });
   };
   const off = locked || empty;
@@ -54,7 +54,7 @@ export function Questions({ plan, season: s, listed, empty, badDay, locked, chan
       </Question>
       <Question n={2} name="How many days">
         <div className="day-stack">
-          <Choices label="Days" items={[1, 2, 3].map((n) => [n, String(n)])} value={empty ? null : days} disabled={off} onChange={(n) => change(`${n} ${n === 1 ? 'day' : 'days'}`, setDayCount(plan, n))} />
+          <Choices label="Days" items={[1, 2, 3].map((n) => [n, String(n)])} value={empty ? null : days} disabled={off} onChange={(n) => change(`${n} ${n === 1 ? 'day' : 'days'}`, setDayCount(plan, n, solved))} />
           <button type="button" className="day-soft" aria-expanded={more} disabled={off} onClick={() => setMore(!more)}>
             {more ? 'Less' : 'More'}
           </button>
@@ -88,6 +88,13 @@ export function Questions({ plan, season: s, listed, empty, badDay, locked, chan
             <Box name="Keep free each day">
               <Step label="Minutes kept free" unit="min" value={plan.keepFreeMin ?? 10} min={0} max={90} by={5} disabled={locked} onChange={(n) => change('Free time', { ...plan, keepFreeMin: n })} />
             </Box>
+            <div className="day-box">
+              <small>Most matches for each team</small>
+              <Step label="Most matches for each team" value={plan.mostEach ?? (each || null)} min={1} max={MOST_MATCHES_PER_TEAM} disabled={locked} onChange={(n) => change('Most matches', { ...plan, mostEach: n })} />
+              <button type="button" className={`day-soft${plan.mostEach === null ? ' on' : ''}`} aria-pressed={plan.mostEach === null} disabled={locked} onClick={() => change('Most matches', { ...plan, mostEach: plan.mostEach === null ? Math.max(1, each) : null })}>
+                As many as fit
+              </button>
+            </div>
             <Box name="The crew's own lunch">
               <Step label="The crew's own lunch" unit="min" value={plan.crewLunchMin} min={15} max={90} by={5} onChange={(n) => change("The crew's lunch", { ...plan, crewLunchMin: n })} />
             </Box>
@@ -111,13 +118,14 @@ export function Questions({ plan, season: s, listed, empty, badDay, locked, chan
       ) : null}
       <Question n={3} name="When is lunch">
         {plan.days.map((d, i) => {
-          const b = lunchOf(plan, i);
+          const b = lunchOf(plan, i, solved);
           return (
             <div key={d.date} className="day-lunch">
               <em>Day {i + 1}</em>
               {b ? (
                 <>
                   {b.place.at === 'time' ? <TimeBox label={`Lunch, day ${i + 1}`} value={b.place.time} disabled={off} onChange={(time) => lunch(i, { time })} /> : null}
+                  {b.place.at === 'match' ? <span>After Q{b.place.number}</span> : null}
                   {plan.selection?.day === i ? (
                     <button type="button" className={`day-soft${b.place.at === 'selection' ? ' on' : ''}`} aria-pressed={b.place.at === 'selection'} disabled={off} onClick={() => afterSelection(i, b.place.at !== 'selection')}>
                       After selection
@@ -138,7 +146,7 @@ export function Questions({ plan, season: s, listed, empty, badDay, locked, chan
           items={[...plan.days.map((_, i): [number, string] => [i, days === 1 ? 'Yes' : i === days - 1 ? 'Last day' : `Day ${i + 1}`]).reverse(), [-1, 'None']]}
           value={empty ? null : (plan.playoffs?.day ?? -1)}
           disabled={off || s.formats.length === 0}
-          onChange={(d) => change('Playoffs', setPlayoffs(plan, s, d < 0 ? null : (plan.playoffs?.formatId ?? eventFormat(plan.teams, s)?.id ?? s.formats[0]!.id), d, Math.min(plan.selection?.day ?? d, d)))}
+          onChange={(d) => change('Playoffs', d < 0 ? setPlayoffs(plan, s, null, 0, 0) : movePlayoffs(plan, s, plan.playoffs?.formatId ?? eventFormat(plan.teams, s)?.id ?? s.formats[0]!.id, d))}
         />
         {plan.playoffs && plan.selection && !empty ? (
           <>
@@ -149,9 +157,12 @@ export function Questions({ plan, season: s, listed, empty, badDay, locked, chan
             </Box>
             {plan.playoffs.day > 0 ? (
               <Box name="Selection">
-                <select value={plan.selection.day} disabled={off} onChange={(e) => change('Selection', setPlayoffs(plan, s, plan.playoffs!.formatId, plan.playoffs!.day, Number(e.target.value)))}>
-                  <option value={plan.playoffs.day}>Same day</option>
-                  <option value={plan.playoffs.day - 1}>The day before</option>
+                <select value={plan.selection.day} disabled={off} onChange={(e) => change('Selection', moveSelection(plan, s, plan.playoffs!.formatId, plan.playoffs!.day, Number(e.target.value)))}>
+                  {Array.from({ length: plan.playoffs.day + 1 }, (_, back) => (
+                    <option key={back} value={plan.playoffs!.day - back}>
+                      {back === 0 ? 'Same day' : back === 1 ? 'The day before' : `Day ${plan.playoffs!.day - back + 1}`}
+                    </option>
+                  ))}
                 </select>
               </Box>
             ) : null}

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensureTls } from '../../core/src/desk/tls.js';
 import type { UpdateHold } from '../src/supervisor.js';
-import { GITHUB, RELEASES_API, ROOM_BYTES, SUMS_FILE } from '../src/updatePlan.js';
+import { GITHUB, LOG_ROOM_BYTES, RELEASES_API, ROOM_BYTES, SUMS_FILE } from '../src/updatePlan.js';
 import { CHECK_EVERY_MS, CHECK_RETRY_MS, FIRST_CHECK_MS, INSTALLER_MS, LOAD_RETRY_MS, Updater, endInstaller, isRunning, type UpdaterDeps } from '../src/updater.js';
 
 const V = '0.1.0-beta.12';
@@ -93,6 +93,57 @@ beforeEach(() => {
   site = { online: true, status: 200, releases: [release()], bytes: BYTES, sums: `${sha(BYTES)}  ${NAME}\n`, redirect: STORE };
 });
 afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+
+describe('a disk with too little room', () => {
+  const FULL = expect.stringContaining('too little free space');
+  const loads = () => asked.filter((a) => a.url.endsWith(NAME)).length;
+
+  it('leaves room for the event log, and does not try again by itself during an event', async () => {
+    let free = LOG_ROOM_BYTES + BYTES.length - 1;
+    hold = { ...HOME, event: 'inProgress' };
+    const u = make({ room: async () => free });
+    await u.check();
+    u.tick();
+    await settled(u);
+    expect(u.view()).toMatchObject({ state: 'available', says: FULL });
+    expect(loads()).toBe(0);
+    free = LOG_ROOM_BYTES * 2;
+    now += LOAD_RETRY_MS * 5;
+    u.tick();
+    expect(u.view().state).toBe('available');
+    // The event is over.
+    hold = HOME;
+    u.tick();
+    await settled(u);
+    expect(u.view()).toMatchObject({ state: 'ready', says: null });
+  });
+
+  it('deletes what it loaded when the disk is full, and loads it when a person asks', async () => {
+    let full = true;
+    hold = { ...HOME, event: 'inProgress' };
+    mkdirSync(join(root, 'updates'), { recursive: true });
+    const part = join(root, 'updates', `${sha(BYTES)}.part`);
+    writeFileSync(part, BYTES.subarray(0, 1000));
+    const u = make({
+      fetch: async (input, init) => {
+        if (!full || !String(input).startsWith(STORE)) return github(input, init);
+        throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+      },
+    });
+    await u.check();
+    u.tick();
+    await settled(u);
+    expect(u.view()).toMatchObject({ state: 'available', says: FULL });
+    expect(existsSync(part)).toBe(false);
+    full = false;
+    now += LOAD_RETRY_MS * 5;
+    u.tick();
+    expect(u.view().state).toBe('available');
+    u.want();
+    await settled(u);
+    expect(u.readyVersion).toBe(V);
+  });
+});
 
 describe('finding an update', () => {
   it('asks a little after start and then every 6 hours, and says nothing about this computer', async () => {
@@ -400,6 +451,7 @@ describe('what stops an install before OpenArena closes', () => {
   it('is a drive with too little room, since the installer removes the old version first', async () => {
     const asked: string[] = [];
     const u = await ready({ places: ['X:/app', 'Y:/temp'], room: async (p) => (asked.push(p), p === 'Y:/temp' ? ROOM_BYTES - 1 : ROOM_BYTES) });
+    asked.length = 0;
     const stop = vi.fn(async () => null);
     expect(await u.run(stop, true)).toMatchObject({ ok: false, stopped: false, says: expect.stringContaining('free disk space') });
     expect(asked).toEqual([join(root, 'updates'), 'X:/app', 'Y:/temp']);

@@ -6,12 +6,12 @@
  * committed or posted result. The format's `finals` rule says when the finals end.
  */
 
-import { formatMatchKey, type MatchOutcome } from '@openarena/event-log';
+import { formatMatchKey, type AnyEnvelope, type MatchOutcome } from '@openarena/event-log';
 import type { BracketMatch, PlayoffFormat, PlayoffTiebreaker, SeasonPack, SlotRef } from '@openarena/schemas';
 import { LAST_FINAL, type MatchLevel, type MatchState } from '../match.js';
 import type { MatchResult, SideResult } from '../results.js';
 import { resultFlag } from '../scoring.js';
-import { emptyPlayoffs, type OpenArenaState, type PlayoffsSlice } from '../state.js';
+import { emptyPlayoffs, wasStarted, type OpenArenaState, type PlayoffsSlice } from '../state.js';
 import { selectionView, type AllianceView, type SelectionClock } from './alliance-selection.js';
 import { PLAYOFF_SAYS } from './playoff-says.js';
 import { allianceMembers, selectionScreen, type SelectionScreen } from './selection-run.js';
@@ -383,6 +383,27 @@ export function withCorrectedBracket(before: OpenArenaState, after: OpenArenaSta
 }
 
 /**
+ * The waiting matches of an alliance with its new teams, from the event that sets a lineup or calls in a backup. The log
+ * has a line for each of those matches right after it, but a power cut may come between them. A match that was started
+ * keeps its lineup; only the replaced team leaves it.
+ */
+export function withNewLineup(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
+  const slice = state.playoffs;
+  const d = ev.data as { alliance?: unknown; teams?: unknown; backup?: { alliance?: unknown; replaced?: unknown; backup?: unknown } };
+  if (ev.source !== 'openarena' || !slice?.bracket.published || (!d.backup && !Array.isArray(d.teams))) return state;
+  const alliance = d.backup ? d.backup.alliance : d.alliance;
+  const teamsAfter = (teams: string[]) => (d.backup ? teams.map((t) => (t === String(d.backup!.replaced) ? String(d.backup!.backup) : t)) : (d.teams as unknown[]).map(String));
+  const byKey = { ...state.matches.byKey };
+  for (const [key, s] of Object.entries(slice.bracket.matchSeries)) {
+    const r = byKey[key];
+    const side = s.red === alliance ? 'red' : s.blue === alliance ? 'blue' : null;
+    if (!r || !side || !WAITS.includes(r.state) || (!d.backup && wasStarted(r))) continue;
+    byKey[key] = { ...r, match: { ...r.match, sides: r.match.sides.map((x) => (x.id === side ? { ...x, teams: teamsAfter(x.teams) } : x)) } };
+  }
+  return { ...state, matches: { ...state.matches, byKey } };
+}
+
+/**
  * What stands in the way of a correction that changes who won a playoff
  * match, or null when it keeps the winner. A later match that would get other
  * alliances, or would not be played at all, must not have started
@@ -402,7 +423,7 @@ export function correctionInTheWay(state: OpenArenaState, matchKey: string, resu
     if (before.has(key)) continue;
     const r = state.matches.byKey[key]!;
     // Stopped and taken off the field again still counts as started.
-    if (r.isReplay || r.startedAt !== null || !['scheduled', 'loaded', 'aborted'].includes(r.state)) started.push(key);
+    if (wasStarted(r) || !['scheduled', 'loaded', 'aborted'].includes(r.state)) started.push(key);
     else if (r.state !== 'scheduled') loaded.push(key);
   }
   return { started, loaded };

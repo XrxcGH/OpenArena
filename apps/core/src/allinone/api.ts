@@ -159,7 +159,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
     says: 'Drafts as many equal matches as the days hold. A dry run only says how many fit.',
     handle: async (d, c) => fromCommand(await d.engine.fitSchedule(c.actor, c.body, left(c))),
   },
-  { method: 'POST', path: '/api/schedule/publish', roles: ADMIN, loopbackOnly: false, says: 'Publishes a draft schedule.', handle: (d, c) => fromCommand(d.engine.publishSchedule(c.actor, c.body)) },
+  { method: 'POST', path: '/api/schedule/publish', roles: ADMIN, loopbackOnly: false, says: 'Publishes a draft schedule.', handle: (d, c) => fromCommand(d.day?.oldDraft(c.body.draftId) ?? d.engine.publishSchedule(c.actor, c.body)) },
   {
     method: 'POST',
     path: '/api/schedule/edit',

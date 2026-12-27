@@ -4,7 +4,9 @@
  */
 
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
+import { Clock } from '../allinone/schedule-fit.js';
 import { isPracticeMatch, matchShort } from '../match.js';
+import type { EventSettings } from '../event.js';
 import type { MatchRecord, OpenArenaState } from '../state.js';
 import { clockWords, type SettingDef } from './rules.js';
 
@@ -78,6 +80,20 @@ export function settingLock(def: Pick<SettingDef, 'lock' | 'break'>, state: Open
 }
 
 /**
+ * Why the season or the fields of an event cannot change like this. The published schedule was made for them. A name of
+ * a field may always change.
+ */
+export function setupLocked(state: OpenArenaState, was: Pick<EventSettings, 'seasonPackId' | 'fields'>, next: Pick<EventSettings, 'seasonPackId' | 'fields'>): string | null {
+  const lock = settingLock({ lock: 'schedule' }, state);
+  if (!lock.open && next.seasonPackId !== was.seasonPackId) return `SEASON: ${lock.says}`;
+  const ids = (e: Pick<EventSettings, 'fields'>) => e.fields.map((f) => f.fieldId);
+  const gone = ids(was).filter((id) => !ids(next).includes(id));
+  if (!lock.open && (gone.length > 0 || ids(next).some((id) => !ids(was).includes(id)))) return `FIELDS: ${lock.says}`;
+  const used = Object.values(state.matches.byKey).find((r) => gone.includes(r.match.fieldId) && (!isPracticeMatch(r.match) || state.matches.onField[r.match.fieldId] === r.match.matchKey));
+  return used ? `${short(used)} is on this field, so the field stays.` : null;
+}
+
+/**
  * What to ask before longer matches are saved once the schedule is published: a match and its field reset no longer
  * fit between two starts on one field, so every match would run later. Null when they fit, or get no longer.
  */
@@ -96,4 +112,18 @@ export function tightSays(state: OpenArenaState, was: SeasonPack, now: Pick<Seas
     last.set(field, at);
   }
   return takes(now) > gap ? `A MATCH AND ITS FIELD RESET WOULD TAKE ${clockWords(takes(now))}. THE PUBLISHED MATCHES START ${clockWords(Math.floor(gap))} APART, SO EACH ONE WOULD RUN LATER` : null;
+}
+
+/** What to ask before other event dates are saved once a schedule is published: its matches keep their times. Null when every match is on a day of the event. */
+export function datesSay(state: OpenArenaState, next: { startDate: string; endDate: string; timeZone: string }): string | null {
+  const clock = new Clock(next.timeZone);
+  const dates = Object.values(state.matches.byKey)
+    .filter((r) => r.match.level === 'qualification')
+    .map((r) => Date.parse(r.match.scheduledStart))
+    .filter(Number.isFinite)
+    .map((ms) => clock.write(ms).slice(0, 10));
+  const out = dates.filter((d) => d < next.startDate || d > next.endDate).sort();
+  if (out.length === 0) return null;
+  const last = out[out.length - 1]!;
+  return `${out.length === 1 ? '1 published match is' : `${out.length} published matches are`} on ${out[0]}${last === out[0] ? '' : ` to ${last}`}, outside the new dates. ${out.length === 1 ? 'It keeps its time' : 'They keep their times'}.`;
 }

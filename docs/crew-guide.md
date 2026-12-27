@@ -90,7 +90,7 @@ After a stop, **Matches** shows who stopped the match and when. The head referee
 
 ## Scores and results
 
-- **From the match to the screens:** each scorer presses **Send final to the head referee**. The head referee checks the score and presses **Commit score**. The desk then presses **Post to screens** on **Matches**. Screens show the final score only after that.
+- **From the match to the screens:** each scorer presses **Send final to the head referee**. The head referee checks the score and presses **Commit score**. The desk then presses **Post** on **Matches**, or **Post and load** when the next match is ready. Screens show the final score only after that.
 - **A recount:** the head referee sends the match back with **Send back to scorers**. If a scorer then sends another value than the one the head referee set, the head referee panel lists it under **Differences**. Tap the value that counts. The match cannot be committed before that.
 - **Drop:** the panel lists each value the head referee set. Press **Drop** next to one to let the scorer's value count again. If no scorer sent one, it counts as zero.
 - **Correct a committed score:** press **Correct score** on **Matches**, or open **Results and rankings** and find **Correct a committed score**. Pick the match, change the values, type a reason, and press **Correct the score**. It asks for the admin code. The old result stays in the log, and the rankings follow the new one.

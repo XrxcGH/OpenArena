@@ -10,7 +10,7 @@ import { capital } from '../capital.js';
 import { matchName, type NoShow, type NoShowCount, type Side } from '../match.js';
 import { says } from '../messages.js';
 import type { ScheduleEdit, ScheduleEditKind } from '../schedule.js';
-import type { MatchRecord } from '../state.js';
+import { wasStarted, type MatchRecord } from '../state.js';
 import { compareTeamNumbers } from './teams.js';
 
 export const SCHEDULE_EDIT_KINDS: readonly ScheduleEditKind[] = ['swap', 'noShow', 'clearNoShow', 'withdraw', 'putBack', 'lateTeam'];
@@ -172,7 +172,7 @@ export function scheduleEditTargets(records: readonly MatchRecord[], kind: Sched
   const open = (r: MatchRecord) => r.state !== 'committed' && r.state !== 'posted';
   switch (kind) {
     case 'swap':
-      return records.filter((r) => r.state === 'scheduled');
+      return records.filter(fresh);
     case 'noShow':
       return records.filter(open);
     case 'clearNoShow':
@@ -208,6 +208,8 @@ export function gapNotes(ctx: ScheduleEditContext, team: TeamNumber, matchNumber
 
 /** A match whose teams can still change: not started, or waiting for its replay. */
 const waits = (r: MatchRecord): boolean => r.state === 'scheduled' || r.state === 'replayPending';
+/** A match that nobody has started, so any team may still change. One that was stopped and unloaded is not. */
+const fresh = (r: MatchRecord): boolean => r.state === 'scheduled' && !wasStarted(r);
 /** What a match on the field that has to come off first is, in a word. Null for any other. */
 const onField = (r: MatchRecord): string | null => (r.state === 'loaded' ? 'loaded' : r.state === 'aborted' ? 'stopped' : null);
 
@@ -265,7 +267,7 @@ const change = (r: MatchRecord, after: Side[]): ScheduleEditChange => ({ matchKe
 function planSwap(ctx: ScheduleEditContext, r: MatchRecord, team: string, replacement: string | null, surrogate: boolean): ScheduleEditPlan {
   const name = matchName(r.match);
   if (r.state === 'loaded') return no(409, `${name} is loaded on the field. Unload it first, then change its teams.`);
-  if (r.state !== 'scheduled') return no(409, `${name} has started, so its teams stay. Mark a no-show instead.`);
+  if (!fresh(r)) return no(409, `${name} has started, so its teams stay. Mark a no-show instead.`);
   if (!teamsIn(r.match.sides).includes(team)) return no(422, `Team ${team} is not in ${name}.`);
   if (!replacement) return no(422, 'Choose the team that plays in its place.');
   const off = onListProblem(ctx, replacement);
@@ -394,7 +396,7 @@ function planPutBack(ctx: ScheduleEditContext, team: string): ScheduleEditPlan {
 function planLateTeam(ctx: ScheduleEditContext, team: string): ScheduleEditPlan {
   const off = onListProblem(ctx, team);
   if (off) return off;
-  const counted = ctx.records.filter((r) => r.match.sides.some((s) => s.teams.includes(team) && !(s.surrogates ?? []).includes(team) && !(s.noShows ?? []).some((n) => n.team === team))).length;
+  const counted = ctx.records.filter((r) => r.match.sides.some((s) => s.teams.includes(team) && !(s.surrogates ?? []).includes(team) && !(s.noShows ?? []).some((n) => n.team === team && n.counts === 'notCounted'))).length;
   const need = ctx.matchesPerTeam - counted;
   if (need <= 0) return no(409, `Team ${team} already has ${plural(counted, 'match', 'matches')}.${withdrawnTeams(ctx.edits).includes(team) ? ' Use Put a withdrawn team back instead.' : ''}`);
   const mine = ctx.records.filter((r) => teamsIn(r.match.sides).includes(team)).map((r) => r.match.number);
@@ -403,13 +405,13 @@ function planLateTeam(ctx: ScheduleEditContext, team: string): ScheduleEditPlan 
   // Its own places come first: it was withdrawn from them, or marked as not coming.
   for (const r of ctx.records) {
     const own = r.match.sides.find((s) => (s.noShows ?? []).some((n) => n.team === team && n.counts === 'notCounted'));
-    if (changes.length >= need || r.state !== 'scheduled' || !own || (own.surrogates ?? []).includes(team)) continue;
+    if (changes.length >= need || !fresh(r) || !own || (own.surrogates ?? []).includes(team)) continue;
     changes.push(change(r, setNoShow(r.match.sides, team, null)));
     said.push(`${matchName(r.match)} in its own place`);
   }
   for (const r of ctx.records) {
     if (changes.length >= need) break;
-    if (r.state !== 'scheduled' || teamsIn(r.match.sides).includes(team)) continue;
+    if (!fresh(r) || teamsIn(r.match.sides).includes(team)) continue;
     if (mine.some((n) => Math.abs(n - r.match.number) <= ctx.minGapMatches)) continue;
     const sides = r.match.sides;
     const slot =

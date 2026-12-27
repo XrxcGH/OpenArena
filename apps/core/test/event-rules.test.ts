@@ -143,6 +143,13 @@ describe('the settings of one event', () => {
     await ok(admin, '/api/event/rules', { changes: [{ key: 'schedule.matchesPerTeam', value: 3 }, { key: 'schedule.restMin', value: 5 }] });
     await ok(admin, '/api/schedule/publish', { draftId: gen.result.draftId, acceptFailedChecks: true });
     expect(core.state().matches.order).toHaveLength(6);
+    // The schedule is made for this season and these fields. A name may still change.
+    for (const [settings, says] of [[{ fields: [{ fieldId: '2', label: 'Field 2' }] }, 'FIELDS'], [{ fields: [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }] }, 'FIELDS'], [{ seasonPackId: 'frc-2026-alliance-score' }, 'SEASON']] as const) {
+      const r = await admin.post('/api/event/settings', { settings });
+      expect([r.status, r.body.says]).toEqual([409, `${says}: LOCKED SINCE THE SCHEDULE WAS PUBLISHED`]);
+    }
+    await ok(admin, '/api/event/settings', { settings: { fields: [{ fieldId: '1', label: 'Main field' }] } });
+    await ok(admin, '/api/event/settings', { settings: { fields: [{ fieldId: '1', label: 'Field 1' }] } });
     // The published matches start 5:43 apart. Longer matches do not fit, so the core asks first.
     const long = { 'match.autoSec': 60, 'match.pauseSec': 30 };
     const asked = await change(long);

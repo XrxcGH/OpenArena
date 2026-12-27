@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { blankEvent, initialState, settingRows, type EventRules, type SettingRow } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
+import { newField, typedFields } from '../src/pages/Event.js';
 import { AreaPage, Footer, Hub, breakRows } from '../src/pages/event/EventSettingsPages.js';
 import { typedValue } from '../src/pages/event/NumberPad.js';
 import { canUndo, resetList, undoStep, undoWords, withDraft, type Rules } from '../src/pages/event/rules.js';
@@ -15,6 +16,18 @@ const rowsOf = (rules?: EventRules): SettingRow[] => settingRows(pack, event, ru
 const nothing = () => undefined;
 
 describe('the Event page', () => {
+  it('gives a new field a number and a name that no field has', () => {
+    const fields = blankEvent().fields;
+    expect(newField(fields)).toEqual({ fieldId: '2', label: 'Field 2' });
+    expect(newField([{ fieldId: '2', label: 'field 1' }])).toEqual({ fieldId: '3', label: 'Field 3' });
+  });
+
+  it('keeps only the typed names of the fields once the schedule is published', () => {
+    const [now, typed] = [[{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }], [{ fieldId: '1', label: 'Gym' }, { fieldId: '3', label: 'Field 3' }]];
+    expect(typedFields(now, typed, true)).toBe(typed);
+    expect(typedFields(now, typed, false)).toEqual([{ fieldId: '1', label: 'Gym' }, { fieldId: '2', label: 'Field 2' }]);
+  });
+
   it('names each part with what was changed in it', () => {
     const html = renderToStaticMarkup(<Hub rows={rowsOf({ 'points.teleopFuel': 2, 'goal.energized': 60 })} event={event} system="All-in-one" open={nothing} unsaved={false} footer={null} />);
     for (const t of ['EVENT DETAILS', 'MATCH TIMES', 'SCORING', 'ALLIANCES', 'SCHEDULE', 'PLAYOFFS', 'SCREENS', 'FIELD SYSTEM', '2 CHANGED', '3 of 3 ranking bonuses']) expect(html).toContain(t);

@@ -85,8 +85,8 @@ function formOfDraft(draft: ScheduleDraft | undefined, dates: string[], isOver: 
       };
     }),
     cycleMin: fit.cycleOffered ? null : minutesOf(draft.request.cycleTimeSec),
-    restMin: fit.turnaroundMin === undefined ? null : String(fit.turnaroundMin),
-    most: fit.maxMatchesPerTeam === undefined ? '' : String(fit.maxMatchesPerTeam),
+    restMin: fit.turnaroundMin === undefined || fit.turnaroundOffered ? null : String(fit.turnaroundMin),
+    most: fit.limitOffered ? null : fit.maxMatchesPerTeam === undefined ? '' : String(fit.maxMatchesPerTeam),
     takeTurns: fit.takeTurns === true,
   };
 }
@@ -155,6 +155,8 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
   const { stop, more } = fitSentences(fit);
   const worst = (rule: QualityCheck['rule']) => quality?.find((q) => q.rule === rule)?.worst;
   const balance = worst('sideBalance');
+  // The core's own sentence for each day that gets no match.
+  const empty = fit.says.slice(1 + (fit.surrogates > 0 ? 1 : 0)).slice(0, fit.days.length).filter((_, i) => fit.days[i]!.matches === 0);
   return (
     <>
       <dl className="sf-tiles">
@@ -195,7 +197,7 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
               <tr key={i}>
                 <td>{d.firstStart ? dateOf(d.firstStart, timeZone) : `Day ${i + 1}`}</td>
                 <td className="num">{d.matches}</td>
-                <td>{d.firstStart ? timeOf(d.firstStart, timeZone) : 'Not needed'}</td>
+                <td>{d.firstStart ? timeOf(d.firstStart, timeZone) : d.why === 'time' ? 'Not one fits' : 'None left for this day'}</td>
                 <td>{d.lastStart ? timeOf(d.lastStart, timeZone) : ''}</td>
                 <td>{d.lastEnd ? timeOf(d.lastEnd, timeZone) : ''}</td>
               </tr>
@@ -203,6 +205,7 @@ export function FitFacts({ fit, matchSec, quality, timeZone }: { fit: ScheduleFi
           </tbody>
         </table>
       </div>
+      {empty.length > 0 ? <Callout kind="warn">{empty.join(' ')}</Callout> : null}
       {stop ? <Callout className="aio-reply">{stop}</Callout> : null}
       <ul className="sf-more aio-muted">
         {more.map((line) => (

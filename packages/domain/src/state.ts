@@ -59,6 +59,9 @@ export interface MatchRecord {
   goalFirst?: { side: string; by: 'count' | 'scorer' | 'referee' };
 }
 
+/** A match that ran before, or is a replay: its teams stay, and the results it follows from too. */
+export const wasStarted = (r: Pick<MatchRecord, 'isReplay' | 'startedAt'>): boolean => r.isReplay || r.startedAt !== null;
+
 export interface MatchesSlice {
   /** Every known match by key. */
   byKey: Record<string, MatchRecord>;

@@ -270,7 +270,7 @@ export class Simulation {
     return step.run ? 'later' : 'todo';
   }
 
-  /** Plays the day from the first step to the last. A step that fails twice waits for a person. */
+  /** Plays the day from the first step to the last. A step that fails twice waits for a person, or with `onFail` ends the play. */
   async play() {
     try {
       for (const step of this.steps) {
@@ -286,7 +286,7 @@ export class Simulation {
             break;
           } catch (err) {
             this.fail(`${step.title}: ${err.message}`);
-            if (this.onFail) throw err;
+            if (this.onFail && tries >= 2) throw err;
             if (tries < 2) {
               await this.pace.wait({ seconds: 3, min: 2000, label: 'This step did not work. It is tried again' });
             } else {

@@ -599,6 +599,9 @@ describe('FRC alliances of three, with a backup team', () => {
     const red = core.state().matches.byKey.sf2m1!.match.sides[0]!.teams;
     expect(red).toContain(pool);
     expect(red).not.toContain(replaced);
+    // A power cut may leave only the first of the two lines, and the match has the backup all the same.
+    const cut = replay([...core.log.previous, ...core.log.events].filter((e) => e.id !== events[1]!.id), initialState());
+    expect(cut.matches.byKey.sf2m1!.match.sides).toEqual(core.state().matches.byKey.sf2m1!.match.sides);
     const twice = await c.desk.post('/api/playoffs/backup', { alliance: 2, replaced: red[0], backup: pool });
     expect(twice.body.says).toBe('Alliance 2 has already called in a backup.');
   });

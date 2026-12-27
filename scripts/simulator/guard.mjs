@@ -27,21 +27,27 @@ export function realPorts(env = process.env) {
 }
 
 /** Why the simulator may not start next to what answers on these ports, or null. */
-export async function openEventProblem(ports) {
+export async function openEventProblem(ports, waitMs = 10_000) {
   for (const port of ports) {
+    const read = async (path) => (await fetch(`http://127.0.0.1:${port}${path}`, { signal: AbortSignal.timeout(waitMs) })).json();
     let state;
+    let desk;
     try {
-      const health = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(2000) });
-      if (!health.ok || !('stream' in (await health.json()))) continue;
-    } catch {
+      if (!('stream' in (await read('/api/health')))) continue;
+    } catch (err) {
+      // A busy computer may keep a real event from answering.
+      if (err.name === 'TimeoutError') return `Something on port ${port} does not answer. It may be OpenArena with an event open, busy at the moment. Close it, or try again.`;
       continue; // Nothing there, or another program.
     }
     try {
-      state = await (await fetch(`http://127.0.0.1:${port}/api/public-state`, { signal: AbortSignal.timeout(5000) })).json();
+      state = await read('/api/public-state');
+      desk = await read('/api/desk');
     } catch {
       return `OpenArena runs on port ${port}, and it did not say which event is open. Close it first.`;
     }
     if (state.event && !String(state.event.name).startsWith(MARK)) return `An event is open in OpenArena on this computer (port ${port}): ${state.event.name}. Close it first. The simulator does not run next to a real event.`;
+    // The screens get no event while it is still being set up.
+    if (!state.event && desk.library?.home === false && (desk.library.enabled || desk.event)) return `An event is being set up in OpenArena on this computer (port ${port}). Close it first. The simulator does not run next to a real event.`;
   }
   return null;
 }

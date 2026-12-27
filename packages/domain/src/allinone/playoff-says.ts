@@ -103,7 +103,7 @@ export const PLAYOFF_SAYS = {
   lineupBusy: (alliance: number) => `Alliance ${alliance} is on the field. Change who plays after this match.`,
   lineupBackup: (team: string) => `Team ${team} came in as the backup, so it plays the next match.`,
   lineupSet: (alliance: number, teams: readonly string[], out: readonly string[]) => `Alliance ${alliance} plays with ${teams.join(', ')}.${out.length > 0 ? ` ${out.join(', ')} ${plural(out.length, 'sits', 'sit')} out.` : ''}`,
-  lineupReplay: 'A match that is replayed after a field fault keeps its teams.',
+  lineupReplay: 'A match that was already started keeps its teams.',
   taken: 'All picks are taken back. Roll call and settings are open again.',
   finished: 'Alliances are set. Publish the bracket next.',
   alreadyFinished: 'The alliances are already set. Publish the bracket next.',

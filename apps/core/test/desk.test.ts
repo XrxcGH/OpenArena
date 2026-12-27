@@ -258,6 +258,18 @@ describe('teams', () => {
     expect(dup.json.says).toMatch(/more than once/);
   });
 
+  it('changes only the columns in the file, and never empties the list (12-10, 12-17)', async () => {
+    const { teams } = await desk();
+    const full = { ...teams[0]!, pronunciation: 'GEAR heds', city: 'Shelbyville', pitLocation: 'A1', notes: 'Asks for a quiet pit' };
+    expect((await call('/api/teams/save', { teams: [full, ...teams.slice(1)] })).status).toBe(200);
+    const r = await call('/api/teams/import', { csv: 'Number;Display Name\n99901;Gear Heads, Two' });
+    expect(r.json.teams[0]).toEqual({ ...full, displayName: 'Gear Heads, Two' });
+    expect((await call('/api/teams/import', { csv: 'number,city\n99901,\n' })).json.teams[0]).toMatchObject({ city: '', pitLocation: 'A1' });
+    const none = await call('/api/teams/import', { csv: 'number,displayName\n', replace: true });
+    expect([none.status, none.json.says]).toEqual([400, 'The file names the columns and has no teams, so nothing was imported.']);
+    expect((await call('/api/teams/save', { teams })).status).toBe(200);
+  });
+
   it('never lets a list from an older page drop what another desk saved', async () => {
     const page = await desk();
     const renamed = page.teams.map((t) => (t.number === '99901' ? { ...t, displayName: 'Renamed' } : t));

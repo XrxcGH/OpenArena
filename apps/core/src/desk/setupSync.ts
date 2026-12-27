@@ -1,5 +1,5 @@
 import { canonicalize, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { tierWords, type EventSettings, type OpenArenaState, type StoredEvent, type Team } from '@openarena/domain';
+import { crewForFields, tierWords, type EventSettings, type OpenArenaState, type StoredEvent, type Team } from '@openarena/domain';
 import type { Engine } from '../allinone/engine.js';
 import { loggedTeams, type EventStore } from './eventStore.js';
 
@@ -57,6 +57,11 @@ export function syncSetup({ events, program, eventKey, state, append, saved, eng
       append({ ...base, visibility: 'private', type: 'desk.settings.applied', data: { changes: Object.entries(rules).map(([key, from]) => ({ key, from, to: null })), byRole: 'admin' } as never });
     }
     append({ ...base, visibility: 'private', type: 'desk.event.set', data: { settings, byRole: 'admin' } as never });
+  }
+  // Each field has a crew, so a field that was added gets one like the first field's.
+  const crew = state().crew?.setup;
+  if (crew && crew.fields.length > 0 && crew.fields.map((f) => f.fieldId).sort().join() !== settings.fields.map((f) => f.fieldId).sort().join()) {
+    append({ ...base, visibility: 'private', type: 'desk.crew.set', data: { setup: crewForFields(crew, settings.fields.map((f) => f.fieldId)), byRole: 'admin' } as never });
   }
   logTeams({ events, program, eventKey, state, append }, events.teams);
   engine.catchUpRankedTeams();

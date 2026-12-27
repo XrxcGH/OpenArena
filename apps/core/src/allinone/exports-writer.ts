@@ -46,8 +46,10 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
   const state = engine.state;
   const pack = engine.pack();
   const profile = engine.profile();
+  // A made-up event of the simulator says so in the first line. The team list stays as it is, so it can be imported.
+  const note = name !== 'teams.csv' && state.event.settings?.name.startsWith('SIMULATION') ? 'SIMULATION. A made-up event. Nothing in this file is real.\r\n' : '';
   // The mark at the front tells Excel on Windows that the text is UTF-8, so accented names read right. The team import drops it.
-  const csv = (body: string): ExportFile => ({ name, contentType: 'text/csv; charset=utf-8', body: `\ufeff${body}` });
+  const csv = (body: string): ExportFile => ({ name, contentType: 'text/csv; charset=utf-8', body: `\ufeff${note}${body}` });
   // Practice matches are never the event's record, so no export carries them.
   const order = state.matches.order.filter((k) => !isPracticeMatch(state.matches.byKey[k]!.match));
   const matches = order.map((k) => state.matches.byKey[k]!.match);

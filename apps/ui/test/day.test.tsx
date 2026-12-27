@@ -20,7 +20,7 @@ const result = solveDay(plan, s);
 const html = (el: JSX.Element) => renderToString(el).replace(/<!-- -->/g, '');
 
 describe('the questions', () => {
-  const ask = (listed: number, locked: boolean) => html(<Questions plan={plan} season={s} listed={listed} empty={false} badDay={null} locked={locked} change={() => {}} onEvent={() => {}} />);
+  const ask = (listed: number, locked: boolean) => html(<Questions plan={plan} season={s} solved={result.blocks} each={result.each} listed={listed} empty={false} badDay={null} locked={locked} change={() => {}} onEvent={() => {}} />);
   it('offers the team list when the numbers differ, and names every box', () => {
     expect(ask(30, false)).toContain('Use the 30 in the team list');
     expect(ask(24, false)).not.toContain('Use the');
@@ -32,7 +32,7 @@ describe('the questions', () => {
 });
 
 describe('a late day', () => {
-  const now = result.starts[0]! + 45 * MIN;
+  const now = result.starts[0]! + 75 * MIN;
   const facts: DayFacts = { matches: result.starts.map((given, i) => ({ key: `q${i + 1}`, number: i + 1, fieldId: '1', teams: [], given, started: i === 0 ? now : null, over: false, loaded: false })), live: { now, selection: 'none', played: {}, decided: false } };
   const run = runDay(plan, s, facts) as DayRun;
   const ways = lateWays(plan, s, facts);

@@ -210,6 +210,9 @@ export function DayPlanPage({ state }: PageProps) {
   const pending = moved.some((c) => c.start - c.was >= LATE_FROM_MIN * 60_000) ? moved : [];
   const drafted = Boolean(state.schedule.latestDraftId) && !published;
 
+  // Lines after the first are checks that somebody may accept. A plain no has none.
+  const canAccept = refused !== null && refused.length > 1;
+
   const act = async (what: string, path: string, body: object, done?: (r: Reply) => void) => {
     setBusy(what);
     setRefused(null);
@@ -246,8 +249,8 @@ export function DayPlanPage({ state }: PageProps) {
       <button type="button" className="day-ghost" onClick={() => go('schedule')}>
         See the matches
       </button>
-      <button type="button" className="day-go" disabled={busy !== null} onClick={() => void act('publish', '/api/day/publish', { rev: day.rev })}>
-        Publish the schedule
+      <button type="button" className="day-go" disabled={busy !== null} onClick={() => void act('publish', '/api/day/publish', { rev: day.rev, acceptFailedChecks: canAccept })}>
+        {canAccept ? 'Publish anyway' : 'Publish the schedule'}
       </button>
     </>
   ) : (
@@ -325,7 +328,7 @@ export function DayPlanPage({ state }: PageProps) {
       ) : view === 'today' && run ? (
         <Today plan={plan} season={season} run={run} ways={ways} waiting={late && matchRunning} times={times} now={now} onChoose={setWay} />
       ) : view === 'ask' ? (
-        <Questions plan={plan} season={season} listed={listed} empty={empty} badDay={none ? plan.days.length - 1 : null} locked={published} change={change} onEvent={() => go('event')} />
+        <Questions plan={plan} season={season} solved={shown?.blocks ?? []} each={result?.each ?? 0} listed={listed} empty={empty} badDay={none ? plan.days.length - 1 : null} locked={published} change={change} onEvent={() => go('event')} />
       ) : view === 'awards' && shown ? (
         <Awards plan={plan} season={season} result={shown} times={times} now={run ? now : null} change={change} />
       ) : view === 'print' && shown ? (
@@ -351,7 +354,7 @@ export function DayPlanPage({ state }: PageProps) {
           <small>{status[2]}</small>
         </div>
         {/* Make my day, Make the schedule and Publish follow each other in one place. */}
-        <Settle on={`${Boolean(savedPlan)} ${day?.draftId} ${published} ${way?.id}`}>
+        <Settle on={`${Boolean(savedPlan)} ${day?.draftId} ${published} ${way?.id} ${canAccept}`}>
           {unsent ? (
             <button type="button" className="day-warnbtn" onClick={retry}>
               Save again

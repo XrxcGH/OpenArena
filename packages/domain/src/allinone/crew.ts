@@ -155,6 +155,24 @@ export function startingCrew(programId: string, pack: SeasonPack, fieldIds: read
   };
 }
 
+/** The setup for these fields: a field that stays keeps its crew, and a new one gets the crew of the first field with other ids. */
+export function crewForFields(setup: CrewSetup, fieldIds: readonly string[]): CrewSetup {
+  const like = setup.fields[0]!;
+  const fields = fieldIds.flatMap((id) => setup.fields.find((f) => f.fieldId === id) ?? []);
+  const idsOf = (f: CrewField) => [...f.referees.map((r) => r.refereeId), ...f.places.map((p) => p.placeId), ...f.scorers.map((s) => s.stationId)];
+  const used = new Set(fields.flatMap(idsOf));
+  const copy = (fieldId: string): CrewField => {
+    for (let n = 1; ; n += 1) {
+      const id = (was: string) => `${was.replace(/-\d+$/, '')}${n === 1 ? '' : `-${n}`}`;
+      const made: CrewField = { fieldId, referees: like.referees.map((r) => ({ ...r, refereeId: id(r.refereeId) })), places: like.places.map((p) => ({ ...p, placeId: id(p.placeId) })), scorers: like.scorers.map((s) => ({ ...s, stationId: id(s.stationId) })) };
+      if (idsOf(made).some((x) => used.has(x))) continue;
+      for (const x of idsOf(made)) used.add(x);
+      return made;
+    }
+  };
+  return { ...setup, fields: fieldIds.map((id) => fields.find((f) => f.fieldId === id) ?? copy(id)) };
+}
+
 const CREW_ID = /^[A-Za-z0-9-]{1,16}$/;
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const list = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.map((x) => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {})) : []);

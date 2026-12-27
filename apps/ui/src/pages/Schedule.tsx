@@ -47,7 +47,8 @@ export function SchedulePage({ state }: PageProps) {
   const toIso = (local: string) => eventTimeToIso(local, state.event.settings?.timeZone || undefined);
   const published = state.schedule.publishedLevels.includes('qualification');
   const noTeams = Object.keys(state.teams.byNumber).length === 0;
-  const failed = draft?.quality.filter((q) => !q.passed) ?? [];
+  const differs = draft?.differs ?? [];
+  const toAccept = (draft?.quality.filter((q) => !q.passed).length ?? 0) + differs.length;
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 
   const request = () => {
@@ -145,12 +146,17 @@ export function SchedulePage({ state }: PageProps) {
         <Section title={`Draft ${draft.draftId} (seed ${draft.seed})`}>
           {teamsChanged ? <Callout kind="warn">The team list changed after this draft was made. Make the schedule again, so every team on the list plays.</Callout> : null}
           {draft.fit && draft.request.fit ? <FitFacts fit={draft.fit} matchSec={draft.request.fit.matchSec} quality={draft.quality} timeZone={state.event.settings?.timeZone || undefined} /> : null}
+          {differs.map((line) => (
+            <p key={line} className="aio-check fail">
+              {line}
+            </p>
+          ))}
           {draft.quality.map((q) => (
             <p key={q.rule} className={`aio-check ${q.passed ? 'pass' : 'fail'}`}>
               {q.says}
             </p>
           ))}
-          {failed.length > 0 ? (
+          {toAccept > 0 ? (
             <label className="checkbox">
               <input type="checkbox" checked={accept} onChange={(e) => setAcceptedId(e.target.checked ? draft.draftId : null)} />
               Publish anyway. I read the lines marked Check.
@@ -162,7 +168,7 @@ export function SchedulePage({ state }: PageProps) {
               <button
                 type="button"
                 className="btn primary"
-                disabled={publish.busy || draftComing || !pastOk || (failed.length > 0 && !accept)}
+                disabled={publish.busy || draftComing || !pastOk || (toAccept > 0 && !accept)}
                 onClick={() => void publish.run('/api/schedule/publish', { draftId: draft.draftId, acceptFailedChecks: accept })}
               >
                 {draftComing ? 'Waiting for the new draft' : 'Publish this schedule'}

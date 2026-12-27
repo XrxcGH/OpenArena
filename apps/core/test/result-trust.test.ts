@@ -190,14 +190,13 @@ describe('a trustworthy committed result', () => {
     expect(v.dqMarks).toEqual([redTeam('qm1')]);
     expect(v.foulsChecked).toBeNull();
     // Pressed twice, it goes back once: no second pair of entries in the log.
-    // The live score is written on its own timer, at any moment.
-    const written = async () => (await core.saved(), core.log.events.filter((e) => e.type !== 'score.realtime').length);
-    const before = await written();
+    const seq = core.state().meta.lastSeq;
     for (const reason of ['Recount.', '']) {
       const twice = await d.desk.post('/api/review/return', { matchKey: 'qm1', reason });
       expect([twice.status, twice.body.says]).toEqual([200, 'Qualification 1 is with the scorers.']);
     }
-    expect(await written()).toBe(before);
+    // The live score follows on its own timer and writes a line of its own.
+    expect(core.log.events.filter((ev) => ev.seq > seq && ev.type !== 'score.realtime').map((ev) => ev.type)).toEqual([]);
     expect(core.state().scoring.returns?.qm1).toBe(1);
     for (const st of STATIONS) await good(send('qm1', st));
   });
@@ -275,8 +274,9 @@ describe('a trustworthy committed result', () => {
     const team = redTeam('qm3');
     await good(mark(d.ref, 'qm3', team));
     await good(check('qm3'));
-    // The state is ahead of the log while an entry is on its way to the disk.
-    await vi.waitFor(() => expect(canonicalize(replay([...core.log.previous, ...core.log.events])) === canonicalize(core.state())).toBe(true));
+    // A live score line can still be on its way to the disk.
+    const events = [...core.log.previous, ...core.log.events, ...core.log.waiting];
+    expect(canonicalize(replay(events))).toBe(canonicalize(core.state()));
     await core.close();
     core = await boot('main');
     expect(core.state().scoring.dqMarks!.qm3).toEqual([team]);
@@ -335,7 +335,7 @@ describe('a recount against the head referee\'s own value', () => {
     expect(v.blockers).toEqual(['The head referee and a scorer differ on Red: Gears scored in AUTO (Head referee: 4, Red scorer: 6). Choose the value on the head referee panel.']);
     expect((await commit('qm1')).status).toBe(409);
     // The question follows from the log alone.
-    await vi.waitFor(() => expect(canonicalize(replay([...core.log.previous, ...core.log.events])) === canonicalize(core.state())).toBe(true));
+    expect(canonicalize(replay([...core.log.previous, ...core.log.events, ...core.log.waiting]))).toBe(canonicalize(core.state()));
     // The same value again is an answer too.
     await good(set('qm1', { [GEARS]: 4 }));
     expect(await view('qm1')).toMatchObject({ differences: [], blockers: [], flat: { [GEARS]: 4 } });

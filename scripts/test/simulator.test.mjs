@@ -129,6 +129,24 @@ describe('staying away from real events', () => {
     event = null;
     expect(await openEventProblem([openarena, other])).toBeNull();
   });
+
+  it('refuses while an event is being set up, and next to a port that does not answer', async () => {
+    let library = { enabled: true, home: false };
+    const openarena = await listen(createServer((req, res) => res.end(JSON.stringify(req.url === '/api/health' ? { ok: true, stream: 's' } : req.url === '/api/desk' ? { event: null, library } : { event: null }))));
+    expect(await openEventProblem([openarena])).toMatch(/being set up/);
+    library = { enabled: true, home: true };
+    expect(await openEventProblem([openarena])).toBeNull();
+    const busy = await listen(createServer(() => undefined));
+    expect(await openEventProblem([busy], 200)).toMatch(/does not answer/);
+  });
+
+  it('ends a play with nobody there after a step fails twice', async () => {
+    let tries = 0;
+    const step = { id: 'x', part: 'setup', title: 'A step', run: async () => { tries += 1; throw new Error('no'); } };
+    const sim = new Simulation({ base: 'http://127.0.0.1:9', code: 'x', profile: data('profiles/ftc'), routes: [], teamCount: 8, matchesPerTeam: 4, speed: 0, steps: [step], onFail: true });
+    await expect(sim.play()).rejects.toThrow('no');
+    expect([tries, sim.errors.length]).toEqual([2, 2]);
+  });
 });
 
 describe('the control page and the doors to the core', () => {

@@ -85,6 +85,33 @@ describe('team CSV', () => {
     const reports = toCsv([['number', 'displayName'], ...teams.map((t) => [t.number, t.displayName])]);
     for (const csv of [own, reports]) expect(parseTeamsCsv(csv, 'ftc', FTC.pattern, FTC.rule).teams.map((t) => t.displayName)).toEqual(names);
   });
+  const read = (csv: string, max?: number) => parseTeamsCsv(csv, 'ftc', FTC.pattern, FTC.rule, max);
+  it('reads a quoted name with a comma, a line break, or a space before the quote', () => {
+    expect(read('number,displayName\r\n99901, "Smith, Jones and Co"\r\n99902,"Two\nlines"\r\n99903,5" Wheels').teams.map((t) => t.displayName)).toEqual(['Smith, Jones and Co', 'Two lines', '5" Wheels']);
+  });
+  it('refuses a comma in a name without quotes, and a quote that never closes, by line', () => {
+    const r = read('number,displayName\n"99901","A\nB"\n99902,Smith, Jones and Co');
+    expect(r.problems).toEqual(['Line 4 has more values than columns: "99902", "Smith", "Jones and Co". Put a name with a comma in quotes, such as "Smith, Jones and Co".']);
+    expect(read('number,displayName\n99901,"Smith\n99902,B').problems).toEqual(['Line 2 opens a quote (") that never closes. Close it, then import again.']);
+  });
+  it('reads semicolons, tabs, and column names in any letters', () => {
+    for (const csv of ['number;displayName\n99901;A, B', 'Number\tDisplay Name\n99901\tA, B', 'sep=;\nNUMBER;displayname\n99901;"A, B"']) expect(read(csv)).toMatchObject({ problems: [], teams: [{ number: '99901', displayName: 'A, B' }], columns: ['number', 'displayName'] });
+  });
+  it('skips the empty rows and columns a spreadsheet leaves', () => {
+    const r = read('number,displayName,\n99901,A,\n,,\n , ,\n99902,B,,,\n,,\n');
+    expect(r.problems).toEqual([]);
+    expect(r.teams.map((t) => t.number)).toEqual(['99901', '99902']);
+    expect(read('number,\n99901,A').problems[0]).toBe('Column 2 has values and no name. Name it, or leave it out.');
+  });
+  it('refuses a column named twice, a file with no teams, and one that does not name its columns', () => {
+    expect(read('number,displayName,Displayname\n99901,A,B').problems).toEqual(['The first line names the same column twice: "displayName", "Displayname". Leave one out.']);
+    expect(read('number,displayName\n,\n').problems).toEqual(['The file names the columns and has no teams, so nothing was imported.']);
+    expect(read('99901,Alpha').problems[0]).toMatch(/^The first line must name the columns, for example/);
+  });
+  it('holds a team number to the highest one of the program, except for teams that are on the list already', () => {
+    expect(read('number\n99901', 25599).problems[0]).toContain('above the highest number this program allows (25599)');
+    expect(parseTeamsCsv('number\n99901', 'frc', FTC.pattern, FTC.rule, 25599, ['99901']).problems).toEqual([]);
+  });
   it('reads the names people see on the page as the columns', () => {
     const r = parseTeamsCsv('Number,Team name,Say it as,Pit\n99901,Gears,Geers,A1', 'ftc', FTC.pattern, FTC.rule);
     expect(r.problems).toEqual([]);
@@ -101,7 +128,7 @@ describe('team CSV', () => {
     expect(empty.problems).toEqual([]);
     expect(empty.teams[0]).toMatchObject({ number: '99901', displayName: 'Gears' });
     // A value under such a head would be lost without a word.
-    expect(parseTeamsCsv('Number,Team name,\n99901,Gears,x', 'ftc', FTC.pattern, FTC.rule).problems[0]).toMatch(/more values than named columns/);
+    expect(parseTeamsCsv('Number,Team name,\n99901,Gears,x', 'ftc', FTC.pattern, FTC.rule).problems[0]).toBe('Column 3 has values and no name. Name it, or leave it out.');
   });
   it('refuses unknown columns by name, before reading any row', () => {
     const r = parseTeamsCsv('number,studentName\n99901,x', 'ftc', FTC.pattern, FTC.rule);

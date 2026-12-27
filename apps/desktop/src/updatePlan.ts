@@ -128,6 +128,8 @@ export const installerArgs = (allUsers: boolean): string[] => ['--updated', '/S'
 
 /** Room an update needs on each drive it uses: the packed files, two unpacked copies of about 300 MB, and the old version until it is gone. */
 export const ROOM_BYTES = 1.5e9;
+/** Room a download leaves on its drive, so the event log can always be written. */
+export const LOG_ROOM_BYTES = 1e9;
 
 /** The name the installer uses in the registry: made by electron-builder from the appId in package.json. */
 export const APP_GUID = 'bd360011-d19f-5b30-9ed3-dd280c758cab';

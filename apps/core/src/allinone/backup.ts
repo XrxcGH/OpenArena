@@ -47,6 +47,7 @@ export const BACKUP_FILES = ['event.json', 'teams.json'] as const;
 export const BACKUP_SAYS = {
   sameDrive: 'This backup folder is on the same drive as the event folder. If that drive fails, both copies are lost. Choose a USB drive or another drive.',
   onThisComputer: 'Backups are on this computer only. Choose a USB drive, so a copy survives if the computer breaks.',
+  unread: 'OpenArena could not read which backup folder was chosen, so backups go to a folder on this computer. Choose the backup folder again.',
   insideEvent: 'The backup must be somewhere other than the event folder, such as a USB drive.',
   insideLibrary: 'The backup cannot go in the folder that holds the events. Choose a USB drive or another folder.',
   staged: 'The restore is ready. It runs when you restart OpenArena from here. Nothing changes until then.',
@@ -192,6 +193,8 @@ export class BackupStore {
   /** The chosen folder as this run read or saved it: a heartbeat asks for it, and must not wait for a disk. */
   #target: BackupTarget | null | undefined;
   #stopped = false;
+  /** The file that names the chosen folder is damaged. */
+  unread = false;
   /** Saves of the chosen folder, one after another. */
   readonly #chosen = new Line();
   /** Backup logs this run wrote or checked, by the log they copy, with their size and time then. */
@@ -216,9 +219,13 @@ export class BackupStore {
       const f = this.#file();
       if (existsSync(f)) {
         try {
-          this.#target = JSON.parse(readFileSync(f, 'utf8')) as BackupTarget;
+          const read = JSON.parse(readFileSync(f, 'utf8')) as BackupTarget;
+          if (typeof read.path !== 'string' || typeof read.label !== 'string') throw new Error('It names no folder.');
+          this.#target = read;
+          this.unread = false;
         } catch {
-          return null;
+          // Read again at the next call: another program may have had it open.
+          this.unread = true;
         }
       } else this.#target = null;
     }
@@ -230,7 +237,7 @@ export class BackupStore {
   targetWarnings(eventDir: string): string[] {
     const t = this.target();
     if (!t) return [];
-    return [...(t.isDefault ? [BACKUP_SAYS.onThisComputer] : sameDrive(t.path, eventDir) ? [BACKUP_SAYS.sameDrive] : []), ...(this.#kept ? [BACKUP_SAYS.keptOther(this.#kept.backup.name, this.#kept.used)] : [])];
+    return [...(t.isDefault ? [this.unread ? BACKUP_SAYS.unread : BACKUP_SAYS.onThisComputer] : sameDrive(t.path, eventDir) ? [BACKUP_SAYS.sameDrive] : []), ...(this.#kept ? [BACKUP_SAYS.keptOther(this.#kept.backup.name, this.#kept.used)] : [])];
   }
 
   /** The backup the last write left alone, if any. The one with the most log entries when there are several. */
@@ -253,6 +260,7 @@ export class BackupStore {
     await this.#chosen.add(async () => {
       await atomicWriteLater(this.#file(), jsonText({ path: p, label: l }));
       this.#target = { path: p, label: l };
+      this.unread = false;
     });
     this.#kept = null;
     return [];

@@ -15,7 +15,7 @@ import { everyoneHere } from './roll-call.js';
 
 const CODE = 'day-admin-k7q';
 const TZ = 'America/Los_Angeles';
-const csv = (n: number) => ['number,displayName', ...Array.from({ length: n }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n');
+const csv = (n: number) => ['number,displayName', ...Array.from({ length: n }, (_, i) => `${25501 + i},Fixture Team ${i + 1}`)].join('\n');
 let root: string;
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'openarena-day-'));

@@ -13,13 +13,16 @@
  *    (with two, a match every half cycle) may lose starts at each opening. So
  *    fields take turns unless starting together gives every team more matches.
  * 3. The number of start times gives the matches per team, counting surrogates.
- * 4. When the turnaround is so tight that the same teams would always play
+ * 4. Over several days each day gets its share of the matches, by the start
+ *    times it holds, and at least one when it holds one. Then each day is
+ *    filled from its start.
+ * 5. When the turnaround is so tight that the same teams would always play
  *    together, spare time becomes short waits where everyone is rested.
  */
 
 import { formatAt } from '@openarena/event-log';
 import { isValidTimeZone } from '../wizard.js';
-import type { FitOneMore, FitStop, ScheduleBreakDefinition, ScheduleDay, ScheduleDraft, ScheduleFitDay, ScheduleFitFacts, ScheduleFitInput, ScheduleRequest } from '../schedule.js';
+import type { FitOneMore, FitSplit, FitStop, ScheduleBreakDefinition, ScheduleDay, ScheduleDraft, ScheduleFitDay, ScheduleFitFacts, ScheduleFitInput, ScheduleRequest, ScheduleSettings } from '../schedule.js';
 import { runSteps, scheduleRequestProblems, scheduleSteps, type GenerateOptions, type ScheduleShape, type ScheduleTiming } from './schedule-gen.js';
 
 export const MOST_MATCHES_PER_TEAM = 20;
@@ -55,28 +58,47 @@ interface DayPlan {
 // Times
 // ---------------------------------------------------------------------------
 
+interface Zone {
+  format: Intl.DateTimeFormat;
+  /** Offsets asked before, by quarter of an hour: clocks change on one. A plan asks for the same times hundreds of times. */
+  known: Map<number, number>;
+}
+const zones = new Map<string, Zone>();
+
 /** Minutes a zone is ahead of UTC at an instant. */
-function offsetIn(format: Intl.DateTimeFormat, ms: number): number {
+function offsetIn(zone: Zone, ms: number): number {
+  const quarter = Math.floor(ms / 900_000);
+  const known = zone.known.get(quarter);
+  if (known !== undefined) return known;
+  if (zone.known.size > 5000) zone.known.clear();
+  const offset = readOffset(zone.format, ms);
+  zone.known.set(quarter, offset);
+  return offset;
+}
+
+function readOffset(format: Intl.DateTimeFormat, ms: number): number {
   const p = Object.fromEntries(format.formatToParts(new Date(ms)).map((x) => [x.type, Number(x.value)]));
   const wall = Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!);
   return Math.round((wall - Math.floor(ms / 1000) * 1000) / 60_000);
 }
 
-function zoneFormat(timeZone: string): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+function zoneOf(timeZone: string): Zone {
+  let zone = zones.get(timeZone);
+  if (!zone) zones.set(timeZone, (zone = { format: new Intl.DateTimeFormat('en-US', { timeZone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }), known: new Map() }));
+  return zone;
 }
 
 /** Reads and writes times in the event's zone (this computer's when none is set), across clock changes. */
 export class Clock {
-  readonly #format: Intl.DateTimeFormat;
+  readonly #zone: Zone;
 
   constructor(timeZone: string | undefined) {
-    this.#format = zoneFormat(timeZone && isValidTimeZone(timeZone) ? timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone);
+    this.#zone = zoneOf(timeZone && isValidTimeZone(timeZone) ? timeZone : Intl.DateTimeFormat().resolvedOptions().timeZone);
   }
 
   write(ms: number): string {
     const whole = Math.round(ms);
-    return formatAt(new Date(whole), offsetIn(this.#format, whole));
+    return formatAt(new Date(whole), offsetIn(this.#zone, whole));
   }
 
   /** "9:05 AM", in the event's zone. */
@@ -98,8 +120,8 @@ export class Clock {
     }
     // The offset the day before and the day after: when a clock change falls between, only the right one fits.
     for (const near of [wall - DAY_MS, wall + DAY_MS]) {
-      const ms = wall - offsetIn(this.#format, near) * 60_000;
-      if (ms + offsetIn(this.#format, ms) * 60_000 === wall) return { ms };
+      const ms = wall - offsetIn(this.#zone, near) * 60_000;
+      if (ms + offsetIn(this.#zone, ms) * 60_000 === wall) return { ms };
     }
     return { problem: `${what} does not exist that day, because the clocks change. Pick another time.` };
   }
@@ -121,6 +143,8 @@ function numberProblems(input: ScheduleFitInput): string[] {
   if (rest !== undefined && (!isNumber(rest) || rest < 0 || rest > 600)) problems.push('Shortest team rest in minutes must be a number from 0 to 600.');
   const most = input.maxMatchesPerTeam;
   if (most !== undefined && (!Number.isInteger(most) || most < 1 || most > MOST_MATCHES_PER_TEAM)) problems.push(`The most matches per team must be a whole number from 1 to ${MOST_MATCHES_PER_TEAM}.`);
+  const split = input.split;
+  if (split !== undefined && !(split && Array.isArray(split.perDay) && split.perDay.length === input.days?.length && [...split.perDay, split.pauseEvery].every((n) => Number.isInteger(n) && n >= 0))) problems.push('The split needs a number of matches for each day.');
   if (input.takeTurns !== undefined && typeof input.takeTurns !== 'boolean') problems.push('Taking turns must be true or false.');
   if (new Set(input.fieldIds).size !== input.fieldIds.length) problems.push('A field is listed twice.');
   return problems;
@@ -232,10 +256,11 @@ interface Starts {
   day: number[];
 }
 
-/** Start times as early as they fit, at most `most`. `pauseEvery`: every so many matches, wait until everyone is rested. */
-function startTimes(stretches: Stretch[], pace: Pace, most: number, pauseEvery = 0): Starts {
+/** Start times as early as they fit, at most `most`. `pauseEvery`: every so many matches, wait until everyone is rested. `share`: the most for each day. */
+function startTimes(stretches: Stretch[], pace: Pace, most: number, pauseEvery = 0, share?: readonly number[]): Starts {
   const at: number[] = [];
   const day: number[] = [];
+  const left = share && [...share];
   let i = 0;
   while (at.length < most) {
     const m = at.length;
@@ -243,12 +268,30 @@ function startTimes(stretches: Stretch[], pace: Pace, most: number, pauseEvery =
     if (m >= pace.fields) t = Math.max(t, at[m - pace.fields]! + pace.cycleMs);
     if (m >= pace.inTurn) t = Math.max(t, at[m - pace.inTurn]! + pace.restMs);
     if (pauseEvery > 0 && m > 0 && m % pauseEvery === 0) t = Math.max(t, at[m - 1]! + pace.restMs);
-    while (i < stretches.length && Math.max(t, stretches[i]!.from) > stretches[i]!.to + SLACK_MS) i += 1;
+    while (i < stretches.length && (left?.[stretches[i]!.day] === 0 || Math.max(t, stretches[i]!.from) > stretches[i]!.to + SLACK_MS)) i += 1;
     if (i === stretches.length) break;
     at.push(Math.max(t, stretches[i]!.from));
     day.push(stretches[i]!.day);
+    if (left) left[stretches[i]!.day]! -= 1;
   }
   return { at, day };
+}
+
+/** `matches` split over the days by the start times each one holds: at least one where one fits, as long as there are enough. */
+function shareOut(holds: readonly number[], matches: number): number[] {
+  const all = holds.reduce((sum, n) => sum + n, 0);
+  const want = holds.map((n) => (n * matches) / Math.max(1, all));
+  const out = want.map((w, i) => (holds[i]! > 0 ? Math.max(1, Math.floor(w)) : 0));
+  let over = out.reduce((sum, n) => sum + n, 0) - matches;
+  // The day furthest above its share gives one back, the later one of two alike. Or the day furthest below gets one, the earlier one.
+  const least = matches < holds.filter((n) => n > 0).length ? 0 : 1;
+  for (; over !== 0; over -= Math.sign(over)) {
+    const off = (i: number): number => out[i]! - want[i]!;
+    const may = holds.flatMap((n, i) => ((over > 0 ? out[i]! > least : out[i]! < n) ? [i] : []));
+    const day = may.reduce((best, i) => ((over > 0 ? off(i) >= off(best) - 1e-9 : off(i) < off(best) - 1e-9) ? i : best));
+    out[day]! -= Math.sign(over);
+  }
+  return out;
 }
 
 /** The same days with no stop on the last one, for asking how much more time is needed. */
@@ -348,22 +391,22 @@ function oneMoreWords(more: FitOneMore, stop: FitStop, resetSec: number): string
 }
 
 /** Waits put in from spare time when the turnaround is so tight that the same teams would keep meeting. */
-function mixTeams(stretches: Stretch[], pace: Pace, starts: Starts): { starts: Starts; pauses: number; tight: boolean } {
+function mixTeams(stretches: Stretch[], pace: Pace, starts: Starts, share: readonly number[]): { starts: Starts; every: number; tight: boolean } {
   const matches = starts.at.length;
   const next = nextAllowed(starts.at, pace.restMs);
   const tight = pace.inTurn > 1 && next.some((to, m) => to - m === pace.inTurn && m + pace.inTurn < matches);
-  if (!tight) return { starts, pauses: 0, tight };
+  if (!tight) return { starts, every: 0, tight };
   for (let every = pace.inTurn; every < matches; every += 1) {
-    const paused = startTimes(stretches, pace, matches, every);
-    if (paused.at.length === matches) return { starts: paused, pauses: Math.floor((matches - 1) / every), tight };
+    const paused = startTimes(stretches, pace, matches, every, share);
+    if (paused.at.length === matches) return { starts: paused, every, tight };
   }
-  return { starts, pauses: 0, tight };
+  return { starts, every: 0, tight };
 }
 
-function dayFacts(clock: Clock, plans: DayPlan[], starts: Starts, busyMs: number): ScheduleFitDay[] {
+function dayFacts(clock: Clock, plans: DayPlan[], starts: Starts, busyMs: number, holds: readonly number[]): ScheduleFitDay[] {
   return plans.map((_, day) => {
     const at = starts.at.filter((__, m) => starts.day[m] === day);
-    if (at.length === 0) return { matches: 0, firstStart: null, lastStart: null, lastEnd: null };
+    if (at.length === 0) return { matches: 0, firstStart: null, lastStart: null, lastEnd: null, why: holds[day] === 0 ? 'time' : 'few' };
     const last = at[at.length - 1]!;
     return { matches: at.length, firstStart: clock.write(at[0]!), lastStart: clock.write(last), lastEnd: clock.write(last + busyMs) };
   });
@@ -373,6 +416,7 @@ export interface ScheduleFitPlan {
   request: ScheduleRequest;
   timing: ScheduleTiming;
   facts: ScheduleFitFacts;
+  split: FitSplit;
 }
 
 export type FitPlanResult = { ok: true; plan: ScheduleFitPlan } | { ok: false; problems: string[] };
@@ -383,7 +427,7 @@ const LONGEST_OFFERED_CYCLE_SEC = 30 * 60;
 /**
  * The time between starts to offer when nobody gave one: the season's own, or
  * over several days the longest whole minutes at which every team still gets
- * as many matches. So a low limit does not end the event on the first morning.
+ * as many matches. So a low limit does not end each day in the morning.
  */
 export function offeredCycleSec(input: ScheduleFitInput, shape: ScheduleShape): number {
   const own = planScheduleFit(input, shape);
@@ -393,6 +437,8 @@ export function offeredCycleSec(input: ScheduleFitInput, shape: ScheduleShape): 
   const longest = cycleFor({ ...input, cycleTimeSec: LONGEST_OFFERED_CYCLE_SEC + 1 }, read.plans, inTurn, own.plan.facts.fieldsTogether, own.plan.facts.matches) ?? 0;
   return Math.max(input.cycleTimeSec, Math.floor(longest / 60) * 60);
 }
+
+const NO_SPLIT = 'The matches do not fit in the days as they are split.';
 
 /** Works out the start times and the matches per team. Quick: it deals no teams. */
 export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): FitPlanResult {
@@ -445,7 +491,14 @@ export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): 
     return { ok: false, problems: [`One match for each of ${n} teams takes ${count(needed, 'match', 'matches')}, and only ${most.at.length} fit in the time given. ${oneMoreWords(oneMore!, stoppedBy, input.resetSec)}`] };
   }
 
-  const mixed = mixTeams(stretches, pace, { at: all.at.slice(0, matches), day: all.day.slice(0, matches) });
+  const holds = plans.map((_, day) => all.day.filter((d) => d === day).length);
+  const { upTo } = input;
+  const parts: Array<[number[], number]> = upTo ? [[holds.slice(0, upTo.days), upTo.matches], [holds.slice(upTo.days), matches - upTo.matches]] : [[holds, matches]];
+  if (parts.some(([hold, n]) => n < 0 || n > hold.reduce((sum, h) => sum + h, 0))) return { ok: false, problems: [NO_SPLIT] };
+  const share = input.split?.perDay ?? parts.flatMap(([hold, n]) => shareOut(hold, n));
+  const early = startTimes(stretches, pace, matches, input.split?.pauseEvery, share);
+  if (early.at.length < matches) return { ok: false, problems: [NO_SPLIT] };
+  const mixed = input.split ? { starts: early, every: input.split.pauseEvery, tight: false } : mixTeams(stretches, pace, early, share);
   const at = mixed.starts.at;
   const fieldBusySec = pace.busyMs / 1000;
   const restSec = pace.restMs / 1000;
@@ -457,10 +510,10 @@ export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): 
     startTimes: have,
     spareStarts: have - matches,
     fieldsTogether: together,
-    mixingPauses: mixed.pauses,
+    mixingPauses: mixed.every > 0 ? Math.floor((matches - 1) / mixed.every) : 0,
     fieldBusySec,
     restSec,
-    days: dayFacts(clock, plans, mixed.starts, pace.busyMs),
+    days: dayFacts(clock, plans, mixed.starts, pace.busyMs, holds),
     stoppedBy,
     oneMore,
     says: [],
@@ -473,6 +526,8 @@ export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): 
     ...(input.maxMatchesPerTeam !== undefined ? { maxMatchesPerTeam: input.maxMatchesPerTeam } : {}),
     ...(input.takeTurns !== undefined ? { takeTurns: input.takeTurns } : {}),
     ...(input.cycleOffered ? { cycleOffered: input.cycleOffered } : {}),
+    ...(input.turnaroundOffered ? { turnaroundOffered: input.turnaroundOffered } : {}),
+    ...(input.limitOffered ? { limitOffered: input.limitOffered } : {}),
   };
   const request: ScheduleRequest = {
     ...draft,
@@ -482,7 +537,7 @@ export function planScheduleFit(input: ScheduleFitInput, shape: ScheduleShape): 
     minGapMatches: together ? pace.fields * Math.ceil(pace.restMs / pace.cycleMs - 1e-6) - 1 : Math.max(0, Math.ceil(pace.restMs / pace.spacingMs - 1e-6) - 1),
     fit: { days, matchSec: input.matchSec, fieldBusySec, restSec, ...asked },
   };
-  return { ok: true, plan: { request, timing: { starts: at.map((t) => clock.write(t)), nextOk: nextAllowed(at, pace.restMs), rested: restedMatches(at, pace.restMs) }, facts } };
+  return { ok: true, plan: { request, timing: { starts: at.map((t) => clock.write(t)), nextOk: nextAllowed(at, pace.restMs), rested: restedMatches(at, pace.restMs) }, facts, split: { perDay: share, pauseEvery: mixed.every } } };
 }
 
 function factWords(f: ScheduleFitFacts, clock: Clock, input: ScheduleFitInput, limit: number, tight: boolean, inTurns: number): string[] {
@@ -490,7 +545,7 @@ function factWords(f: ScheduleFitFacts, clock: Clock, input: ScheduleFitInput, l
   if (f.surrogates > 0) out.push(`${count(f.surrogates, 'team plays', 'teams play')} one extra match as a surrogate, because the teams do not divide evenly.`);
   f.days.forEach((d, i) => {
     const name = f.days.length > 1 ? `Day ${i + 1}: ` : '';
-    out.push(d.lastStart && d.lastEnd ? `${name}${count(d.matches, 'match', 'matches')}, the last at ${clock.say(Date.parse(d.lastStart))}, off the field by ${clock.say(Date.parse(d.lastEnd))}.` : `${name}no matches are needed.`);
+    out.push(d.lastStart && d.lastEnd ? `${name}${count(d.matches, 'match', 'matches')}, the last at ${clock.say(Date.parse(d.lastStart))}, off the field by ${clock.say(Date.parse(d.lastEnd))}.` : `${name}no matches, ${d.why === 'time' ? 'because not one fits in its times' : `because there are only ${count(f.matches, 'match', 'matches')} in all`}.`);
   });
   out.push(`A match holds its field for ${minutes(f.fieldBusySec)} (the match and the reset), and is off it before a break or the end of the day.`);
   if (f.fieldsTogether) out.push(`Fields start their matches at the same time. Taking turns would give ${count(inTurns, 'match', 'matches')} per team.`);
@@ -519,3 +574,21 @@ export function generateScheduleFit(input: ScheduleFitInput, shape: ScheduleShap
   const r = planScheduleFit(input, shape);
   return r.ok ? { ok: true, draft: runSteps(scheduleFitSteps(r.plan, shape, options)) } : r;
 }
+
+/** Where a draft goes another way than the event's settings, because somebody typed other numbers for it. */
+export function draftDiffers(draft: Pick<ScheduleDraft, 'request' | 'fit' | 'quality'>, set: Pick<ScheduleSettings, 'matchesPerTeam' | 'restMin'>): string[] {
+  const { matchesPerTeam: each, fit } = draft.request;
+  const out: string[] = [];
+  // Fewer because the time ran out is no choice of anybody.
+  if (each !== set.matchesPerTeam && !(each < set.matchesPerTeam && fit && draft.fit?.stoppedBy !== 'limit')) out.push(differsWords.matches(each, set.matchesPerTeam));
+  const typed = fit?.turnaroundMin;
+  const rest = typed ?? draft.quality.find((q) => q.rule === 'minTurnaround')?.worst;
+  // With no minutes of rest typed, more rest than asked for is no difference.
+  if (rest !== undefined && (typed !== undefined ? rest !== set.restMin : rest < set.restMin)) out.push(differsWords.rest(rest, set.restMin));
+  return out;
+}
+
+export const differsWords = {
+  matches: (each: number, set: number): string => `This schedule has ${count(each, 'match', 'matches')} for each team. The Event page says ${set}.`,
+  rest: (min: number, set: number): string => `This schedule gives teams ${count(min, 'minute', 'minutes')} of rest. The Event page says ${set}.`,
+};
