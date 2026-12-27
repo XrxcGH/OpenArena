@@ -89,6 +89,7 @@ export function buildExport(engine: Engine, name: ExportName, events: () => AnyE
         contentType: 'application/json; charset=utf-8',
         body: `${JSON.stringify(
           {
+            ...(engine.simulation ? { simulation: true } : {}),
             recordLine: RECORD_LINE,
             event: state.event.settings,
             mode: state.mode,

@@ -156,6 +156,8 @@ describe('playoff exports', () => {
     // A real event may have any name.
     for (const name of EXPORT_NAMES.filter((n) => n.endsWith('.csv'))) expect(file(false, name), name).not.toContain('A made-up event');
     for (const name of EXPORT_NAMES.filter((n) => n.endsWith('.csv') && n !== 'teams.csv')) expect(made(name), name).toMatch(/^\ufeffSIMULATION\. A made-up event\./);
+    expect(JSON.parse(made('bundle.json')).simulation).toBe(true);
+    expect(JSON.parse(file(false, 'bundle.json'))).not.toHaveProperty('simulation');
     expect(made('teams.csv')).not.toContain('SIMULATION');
     expect(body('results.csv')).not.toContain('SIMULATION');
   });

@@ -431,6 +431,20 @@ export function showStandby(el, line, credit = false) {
   if (credit) el.append(groundworkCredit());
 }
 
+/** Says that a made-up event of the simulator is not real, over any page (simulation.css). The core says it is one, whatever the event's name. @param {any} state @param {boolean} [venue] A screen for the crowd, not a tablet. */
+export function markSimulation(state, venue = false) {
+  const on = state.simulation === true;
+  document.documentElement.classList.toggle('simulation', on);
+  const mark = document.getElementById('sim-mark');
+  if (on && !mark) {
+    const el = document.createElement('div');
+    el.id = 'sim-mark';
+    el.className = venue ? 'sim-mark venue' : 'sim-mark';
+    el.textContent = 'SIMULATION';
+    document.body.append(el);
+  } else if (!on) mark?.remove();
+}
+
 /**
  * Shows or hides the latched emergency plate: who raised it, the kind word,
  * and the message. It covers the whole screen and never flashes.

@@ -18,7 +18,7 @@ export const SIM_SAYS = {
   running: 'A simulation is already running.',
   eventOpen: 'An event is open or being set up. The simulator does not run next to a real event. Close it first.',
   noAnswer: 'OpenArena could not check whether a real event is open, so the simulation did not start. Try again in a moment.',
-  eventOpens: 'A real event is opening, so the simulation ended.',
+  eventOpens: 'OpenArena is opening an event or starting again, so the simulation ended.',
   coreLost: 'The simulation ended because its core stopped.',
   simLost: 'The simulation ended because the simulator stopped.',
   slow: 'The simulation did not start in time.',

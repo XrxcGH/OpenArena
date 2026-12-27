@@ -5,7 +5,7 @@ The simulator plays a whole made-up event, from the empty folder to the champion
 ```
 npm run simulate                                    FRC in real time
 npm run simulate -- --program ftc --speed 4         FTC, the waiting 4 times as short
-npm run simulate -- --speed skip --exit             no waiting, ends by itself (about 5 minutes)
+npm run simulate -- --speed skip --exit             no waiting, ends by itself (5 to 10 minutes)
 npm run simulate -- --from selection                goes straight to alliance selection
 npm run simulate -- --help                          every choice
 ```
@@ -16,7 +16,7 @@ The command prints two addresses. The control page shows where the event is, wit
 
 ## What marks it, and what it never does
 
-The simulator starts its core with `OPENARENA_SIMULATION=1`. Only that makes a core a simulation, never the name of an event. Such a core puts a yellow band on every page of its desk and a SIMULATION tag on its tablets, and it refuses whatever leads out of its folder: the network, a second desk, backups and restores, other events, updates, and all robot control but the stops (`apps/core/src/simulation.ts`).
+The simulator starts its core with `OPENARENA_SIMULATION=1`. Only that makes a core a simulation, never the name of an event. Such a core puts a yellow band on every page of its desk, a SIMULATION tag on its tablets and a SIMULATION line on its crowd screens, large over an emergency (`surfaces/shared/simulation.css`), and it refuses whatever leads out of its folder: the network, a second desk, backups and restores, other events, updates, and all robot control but the stops (`apps/core/src/simulation.ts`).
 
 ## The match clock
 

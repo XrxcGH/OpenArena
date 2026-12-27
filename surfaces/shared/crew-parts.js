@@ -520,7 +520,7 @@ export function toast(o) {
 export function crewLook() {
   for (const l of document.querySelectorAll?.('link[rel="stylesheet"]') ?? []) {
     const link = /** @type {HTMLLinkElement} */ (l);
-    const own = link.href.includes('/shared/brand/') || link.href.endsWith('/shared/crew.css') || link.href.endsWith('/shared/call-strip.css');
+    const own = link.href.includes('/shared/brand/') || link.href.endsWith('/shared/crew.css') || link.href.endsWith('/shared/call-strip.css') || link.href.endsWith('/shared/simulation.css');
     link.disabled = !own;
     if (own) link.media = 'all';
   }

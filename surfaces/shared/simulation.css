@@ -1,0 +1,17 @@
+/* A made-up event of the simulator: on every page, over everything, the emergency plate too (client.js, markSimulation). It takes no taps. */
+.sim-mark {
+  position: fixed; top: 0; left: 50%; z-index: 110; transform: translateX(-50%); pointer-events: none;
+  padding: 2px 10px 3px; border-radius: 0 0 6px 6px; background: #ffb000; color: #000; font: 700 11px/1.2 var(--font-mono, monospace); letter-spacing: 0.08em; white-space: nowrap;
+}
+/* A crowd screen: a line across the top, above the words of its header. */
+.sim-mark.venue {
+  left: 0; right: 0; transform: none; padding: 0; border-radius: 0; text-align: center;
+  height: calc(23 * var(--px)); font-size: calc(20 * var(--px)); line-height: calc(23 * var(--px)); letter-spacing: 0.3em;
+}
+/* The words of the header stay in the middle of what the line leaves, and so does an emergency on a tablet below the tag. */
+.simulation .brd .hb { padding-top: calc(21 * var(--px)); }
+.simulation #emergency.crew { padding-top: 21px; padding-bottom: 5px; }
+/* An emergency that is not real must not send anybody out: large, and black, since a plate can be yellow. */
+.fs-emergency:not(.fs-hidden) ~ .sim-mark.venue {
+  height: calc(96 * var(--px)); font-size: calc(72 * var(--px)); line-height: calc(96 * var(--px)); background: #000; color: #ffb000;
+}

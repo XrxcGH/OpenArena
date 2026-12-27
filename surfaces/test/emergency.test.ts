@@ -1,4 +1,5 @@
 /** The emergency plate and a stopped match come straight from the live event: a slow state fetch never holds them back. */
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { El } from './el.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
@@ -84,17 +85,32 @@ async function open(shell: (typeof SHELLS)[number]) {
   };
 }
 
-it('marks a tablet of a made-up event, on every page of it (12-31)', async () => {
-  const p = await open('tablet');
+it.each(SHELLS)('marks a %s page of a made-up event, whatever its name, and over the emergency plate (12-31, S-1)', async (shell) => {
+  const p = await open(shell);
   FakeSocket.last.receive(hello(10));
   await p.ask();
-  p.waiting.shift()!(stateWith([], { meta: { stream: STREAM, lastSeq: 10, eventKey: 'demo', program: 'ftc' }, simulation: true } as object));
+  p.waiting.shift()!(stateWith([], { meta: { stream: STREAM, lastSeq: 10, eventKey: 'demo', program: 'ftc' }, event: { name: 'Bay Area Regional' }, alerts: { emergency: EVACUATE, statusCard: null }, simulation: true } as object));
   await vi.advanceTimersByTimeAsync(0);
+  expect(p.shown()).toContain(EVACUATE.message);
   expect((document.body as unknown as El).textContent).toBe('SIMULATION');
+  expect(((document.body as unknown as El).children[0] as El & { className: string }).className).toBe(shell === 'surface' ? 'sim-mark venue' : 'sim-mark');
 });
 
-it('never marks a real event, whatever its name', async () => {
-  const p = await open('tablet');
+it('has the look of the mark on every page, above the plate', () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const z = (css: string, rule: string) => Number(new RegExp(`${rule} \\{[^}]*z-index: (\\d+)`).exec(css)?.[1]);
+  const pages = readdirSync(new URL('..', import.meta.url)).filter((dir) => existsSync(new URL(`../${dir}/index.html`, import.meta.url)));
+  expect(pages.length).toBeGreaterThan(6);
+  for (const dir of pages) {
+    expect(read(`${dir}/index.html`), dir).toContain('/s/shared/simulation.css');
+    // The front page and the test card have no shell, so they ask for it themselves.
+    if (dir === 'front' || dir === 'testcard') expect(read(`${dir}/${dir}.js`), dir).toMatch(/markSimulation\b(?!.*from)/);
+  }
+  expect(z(read('shared/simulation.css'), '\\.sim-mark')).toBeGreaterThan(z(read('shared/surface.css'), '\\.fs-emergency'));
+});
+
+it.each(SHELLS)('never marks a real event on a %s page, whatever its name', async (shell) => {
+  const p = await open(shell);
   FakeSocket.last.receive(hello(10));
   await p.ask();
   p.waiting.shift()!(stateWith([], { meta: { stream: STREAM, lastSeq: 10, eventKey: 'demo', program: 'ftc' }, event: { name: 'SIMULATION day' } } as object));

@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { BrowserWindow, Menu, Notification, app, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess, type IpcMainInvokeEvent } from 'electron';
+import { BrowserWindow, Menu, Notification, app, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess, type IpcMainInvokeEvent, type Session } from 'electron';
 import { PageGuard, pageStoppedWords } from './pageGuard.js';
 import { limitPermissions } from './permissions.js';
 import { freePath, paperFor, saveFolder } from './saves.js';
@@ -299,7 +299,10 @@ function setUpSimulation(): void {
   const own = session.fromPartition(SIM_PARTITION);
   limitPermissions(own);
   // A file saved on a simulated page goes to Downloads, with no window that asks. The simulation's own folder is deleted.
-  own.on('will-download', (_e, item) => item.setSavePath(freePath(app.getPath('downloads'), item.getFilename())));
+  // Its pages have no bridge, so Windows says where the file is.
+  saveInto(own, () => app.getPath('downloads'), (path, ok) => {
+    if (Notification.isSupported()) new Notification(ok ? { title: 'OpenArena: a file of the simulation is saved', body: `${basename(path)} is in Downloads.` } : { title: 'OpenArena: a file of the simulation was not saved', body: `${basename(path)} did not get to Downloads. Try again.` }).show();
+  });
   // The page asks before its dialog opens. Null: a simulation runs, and its control page came to the front.
   ipcMain.handle('openarena:simulation:programs', (e) => {
     if (!fromPage(e)) return [];
@@ -355,21 +358,28 @@ function tellSaved(path: string, ok: boolean): void {
   tellPage('openarena:saved', { ok, path, name: basename(path), folder: dirname(path) });
 }
 
+/** The paths of downloads on their way, so two of one name never share one. */
+const saving = new Set<string>();
+
+/** Every download of these pages goes straight to a free name in the folder. */
+function saveInto(pages: Session, folder: () => string, done: (path: string, ok: boolean) => void): void {
+  pages.on('will-download', (_e, item) => {
+    const path = freePath(folder(), item.getFilename(), (p) => existsSync(p) || saving.has(p));
+    saving.add(path);
+    item.setSavePath(path);
+    item.once('done', (_done, state) => {
+      saving.delete(path);
+      done(path, state === 'completed');
+    });
+  });
+}
+
 /**
  * Files in and out with nothing that turns the main window off. A download goes straight to the exports folder, the
  * Join codes print to a PDF there, and the window to open a file is not tied to the main window.
  */
 function setUpFiles(): void {
-  const saving = new Set<string>();
-  session.defaultSession.on('will-download', (_e, item) => {
-    const path = freePath(exportsDir(), item.getFilename(), (p) => existsSync(p) || saving.has(p));
-    saving.add(path);
-    item.setSavePath(path);
-    item.once('done', (_done, state) => {
-      saving.delete(path);
-      tellSaved(path, state === 'completed');
-    });
-  });
+  saveInto(session.defaultSession, exportsDir, tellSaved);
   ipcMain.handle('openarena:show-saved', (_e, path: unknown) => {
     if (typeof path === 'string' && saved.has(path)) shell.showItemInFolder(path);
     else void shell.openPath(exportsDir());

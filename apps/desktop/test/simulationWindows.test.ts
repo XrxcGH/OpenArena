@@ -30,6 +30,8 @@ const fake = vi.hoisted(() => ({
   app: {} as { emit(event: string, ...args: unknown[]): boolean; removeAllListeners(): void; quits: number },
   stopKey: () => undefined as void,
   update: null as string | null,
+  downloads: null as unknown as Listener,
+  notes: [] as string[],
 }));
 
 vi.mock('../src/updater.js', () => ({
@@ -93,10 +95,15 @@ vi.mock('electron', async () => {
   const app = Object.assign(new EventEmitter(), { quits: 0, isPackaged: false, getPath: () => 'Z:/none', getVersion: () => '0', requestSingleInstanceLock: () => true, whenReady: async () => undefined, quit: () => void (app.quits += 1) });
   fake.app = app as never;
   const own = { on: nothing, setPermissionCheckHandler: nothing, setPermissionRequestHandler: nothing };
+  const simulated = { ...own, on: (_event: string, fn: Listener) => void (fake.downloads = fn) };
   return {
     BrowserWindow,
     Menu: { setApplicationMenu: nothing },
-    Notification: { isSupported: () => false },
+    Notification: class {
+      static isSupported = () => true;
+      constructor(private readonly o: { body: string }) {}
+      show = () => void fake.notes.push(this.o.body);
+    },
     app,
     dialog: {
       showMessageBox: (...args: Array<{ message: string; signal?: AbortSignal }>) =>
@@ -108,7 +115,7 @@ vi.mock('electron', async () => {
     powerMonitor: { on: nothing },
     powerSaveBlocker: { start: nothing },
     screen: { on: nothing, getAllDisplays: () => [display], getPrimaryDisplay: () => display, getDisplayMatching: () => display },
-    session: { defaultSession: own, fromPartition: () => own },
+    session: { defaultSession: own, fromPartition: () => simulated },
     shell: { beep: nothing },
     utilityProcess: {
       fork: (file: string, _args: string[], o: { env: Record<string, string> }) => {
@@ -175,6 +182,7 @@ beforeEach(async () => {
   fake.app.quits = 0;
   fake.windows.length = fake.procs.length = fake.asked.length = 0;
   fake.handlers.clear();
+  fake.notes.length = 0;
   home = true;
   asked = [];
   vi.stubGlobal('fetch', async (url: string) => {
@@ -277,6 +285,20 @@ it('never runs on without its control window', async () => {
   control.emit('closed');
   await turn();
   expect(fake.procs[SIM]!.sent.at(-1)).toEqual({ t: 'remove' });
+});
+
+it('says where a file of a simulated page went, and gives two at once two names', () => {
+  const save = () => {
+    const item = { path: '', done: (_e: unknown, _state: string) => undefined as unknown, getFilename: () => 'results.csv', setSavePath: (p: string) => void (item.path = p), once: (_event: string, fn: Listener) => void (item.done = fn) };
+    fake.downloads({}, item);
+    return item;
+  };
+  const [first, second] = [save(), save()];
+  expect(second.path).not.toBe(first.path);
+  first.done({}, 'completed');
+  second.done({}, 'interrupted');
+  expect(fake.notes).toEqual(['results.csv is in Downloads.', expect.stringContaining('did not get to Downloads')]);
+  expect(save().path).toBe(first.path);
 });
 
 it('ends when a real event opens', async () => {

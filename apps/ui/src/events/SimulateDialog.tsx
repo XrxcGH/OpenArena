@@ -6,7 +6,7 @@ type Program = { programId: string; displayName: string };
 const SPEEDS = [
   { speed: 1, title: 'Real time', why: 'Every match and every wait takes as long as at an event.' },
   { speed: 4, title: 'Waiting 4 times as short', why: 'A match still takes its real time.' },
-  { speed: 0, title: 'No waiting', why: 'The whole day in about 5 minutes. Matches are cut short.' },
+  { speed: 0, title: 'No waiting', why: 'The whole day in 5 to 10 minutes. Matches are cut short.' },
 ];
 
 /** The desktop app's simulator, or undefined in a browser. */
