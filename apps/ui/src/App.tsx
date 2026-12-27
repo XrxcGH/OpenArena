@@ -380,10 +380,11 @@ export function App() {
         <>
           {shut && !shut.mayStop ? null : standbyStopAll}
           {shut ? (
-            <SecondDoor why={shut.why} kept={Boolean(state && desk)} />
+            <SecondDoor why={shut.why} mayStop={shut.mayStop} kept={Boolean(state && desk)} />
           ) : (
             <div className="standby" role="alert">
               <h1>{unreachable.what}</h1>
+              <p>If a robot must stop, stop it by hand now.</p>
               <p>{unreachable.todo}</p>
             </div>
           )}

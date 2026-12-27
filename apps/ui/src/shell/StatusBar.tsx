@@ -38,7 +38,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
   const more = deskFaults(desk);
   faults.push(...more.map((f) => f.text));
   const eventName = desk?.event?.shortName || desk?.event?.name || null;
-  const key = [link.text, eventName, seen?.screens, seen?.tablets, h?.screensConnected, h?.logOk, disk, faults.join('|'), state?.ops?.lastBackup?.ok, desk?.version].join('|');
+  const key = [link.text, eventName, seen?.screens, seen?.tablets, h?.screensConnected, h?.logOk, h?.unsaved, disk, faults.join('|'), state?.ops?.lastBackup?.ok, desk?.version].join('|');
   const level = useFitLevel(ref, MAX_LEVEL, key);
   const short = level >= 3;
   // At the last level the faults fold into one chip that still names each of them.
@@ -67,7 +67,7 @@ export function StatusBar({ status, desk }: { status: CoreStatus; desk: DeskInfo
         {h ? (
           <>
             <span className="statusbar-item">{seen ? `Screens ${seen.screens}, tablets ${seen.tablets}` : `${h.screensConnected} connected`}</span>
-            {waiting || status.kind === 'down' ? (
+            {waiting || status.kind === 'down' || (h.logOk && h.unsaved) ? (
               <span className="statusbar-item">
                 <span className="badge err"><Icon name="alert" size={14} /> Saving is not confirmed</span>
               </span>

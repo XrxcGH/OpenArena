@@ -6,7 +6,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { coreNow } from '../../lib/coreClock.js';
-import { linkBack, linkDown, readSignal, saveSignal } from '../../lib/link.js';
+import { linkBack, linkDown, pollSignal, readSignal, saveSignal } from '../../lib/link.js';
 import { withLossAsk } from '../../lib/lossAsk.js';
 import { withSignIn } from '../../lib/signInAsk.js';
 
@@ -43,9 +43,9 @@ export async function post(path: string, body: unknown = {}): Promise<Reply> {
 }
 
 /** One read, for a poll: a later one makes up for it. */
-export async function getOnce(path: string): Promise<Reply> {
+export async function getOnce(path: string, signal = pollSignal()): Promise<Reply> {
   try {
-    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: readSignal() });
+    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', signal });
     return await read(res);
   } catch {
     return NO_ANSWER();
@@ -56,7 +56,7 @@ export async function getOnce(path: string): Promise<Reply> {
 export async function get(path: string): Promise<Reply> {
   for (;;) {
     await linkBack();
-    const r = await getOnce(path);
+    const r = await getOnce(path, readSignal());
     if (r.status !== 0 || !linkDown.get()) return r;
   }
 }

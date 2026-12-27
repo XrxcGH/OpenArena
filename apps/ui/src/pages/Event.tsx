@@ -6,6 +6,7 @@ import { fieldSystemLabel } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Callout, Card } from '../shell/pageKit.js';
+import { Settle } from '../shell/Settle.js';
 import { Icon } from '../shell/icons.js';
 import { EventFields, LinkedNotice } from '../wizard/Wizard.js';
 import { AreaPage, Footer, Hub, ResetDialog, type PageId } from './event/EventSettingsPages.js';
@@ -140,9 +141,12 @@ function EventDetails({ event }: { event: StoredEvent }) {
       ))}
       <div className="actions end">
         {unsaved ? <span className="hint">Not saved yet</span> : null}
-        <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
-          Save
-        </button>
+        {/* What another desk changed is told first: Save then means yours. */}
+        <Settle on={problems.join()}>
+          <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
+            Save
+          </button>
+        </Settle>
       </div>
     </>
   );

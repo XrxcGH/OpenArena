@@ -49,8 +49,14 @@ describe.skipIf(!browser)('two people say yes at the desk', () => {
     }
   };
   /** Presses the button with these words, in `inside`. */
-  const press = (words: string, inside = 'body') =>
-    soon(`(() => { const all = [...document.querySelectorAll(${JSON.stringify(`${inside} button, ${inside} summary, ${inside} label`)})].filter((x) => !x.disabled); const t = (x) => x.innerText.replace(/\\s+/g, ' ').trim(); const el = all.find((x) => t(x) === ${JSON.stringify(words)}) ?? all.find((x) => t(x).includes(${JSON.stringify(words)})); if (!el) throw new Error('No button in ' + all.map(t).join(' | ')); el.click(); })()`);
+  const press = async (words: string, inside = 'body') => {
+    await soon(pressing(words, inside, ''));
+    // A question takes no press right after it comes up.
+    await wait(650);
+    await soon(pressing(words, inside, 'el.click();'));
+  };
+  const pressing = (words: string, inside: string, then: string) =>
+    `(() => { const all = [...document.querySelectorAll(${JSON.stringify(`${inside} button, ${inside} summary, ${inside} label`)})].filter((x) => !x.disabled); const t = (x) => x.innerText.replace(/\\s+/g, ' ').trim(); const el = all.find((x) => t(x) === ${JSON.stringify(words)}) ?? all.find((x) => t(x).includes(${JSON.stringify(words)})); if (!el) throw new Error('No button in ' + all.map(t).join(' | ')); ${then} })()`;
   const type = (label: string, value: string) =>
     soon(`(() => { const el = [...document.querySelectorAll('.modal label')].find((x) => x.textContent.trim() === ${JSON.stringify(label)}).querySelector('input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(value)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const box = (who: string) => `.two-box[aria-label="${who}"]`;
@@ -117,9 +123,14 @@ describe.skipIf(!browser)('two people say yes at the desk', () => {
     expect(free.length).toBeGreaterThan(1);
     expect(free).not.toContain(false);
     await type('Admin code', CODE);
-    await press('Yes', box('Event lead'));
+    // The second half of a double tap comes the moment the yes is on the page: it never takes the yes back.
+    await wait(650);
+    await b.run(`new Promise((done) => { const find = (x) => [...document.querySelectorAll('.modal button')].find((e) => e.innerText.trim() === x && !e.disabled); find('Yes').click(); const look = () => (find('Take the yes back') ? done(find('Take the yes back').click()) : setTimeout(look, 5)); look(); })`);
     // No PIN yet: it is set from here.
     await says('with the admin code');
+    // The page asks once a second.
+    await wait(1500);
+    expect(await text()).not.toContain('The desk said no');
     await press('Set the PIN', '.modal');
     await type('New PIN', PIN);
     await type('New PIN again', PIN);

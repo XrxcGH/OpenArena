@@ -98,6 +98,8 @@ function questions(): string[] {
 
 /** Presses that come up after something else and need no wait, because a second tap does nothing that matters. */
 const FINE: Record<string, string> = {
+  'App.tsx: Emergency': 'Opens a dialog, which waits. Emergency itself never waits',
+  "pages/allinone/Recount.tsx: {open ? 'One yes is missing' : 'Count again'}": 'Opens a dialog, which waits',
   "pages/Crew.tsx: Start with the full crew": 'Its place goes to a page with no question',
   "pages/Crew.tsx: {view.pinSet ? 'Change the PIN' : 'Set the PIN'}": 'Opens a dialog, which waits',
   "pages/DayPlan.tsx: Go to the questions": 'Opens a tab',

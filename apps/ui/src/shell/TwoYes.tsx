@@ -10,6 +10,7 @@ import { PinDialog } from '../pages/Crew.js';
 import { useAction, usePoll } from '../pages/allinone/client.js';
 import { ReplyLine } from '../pages/allinone/parts.js';
 import { Icon } from './icons.js';
+import { Settle } from './Settle.js';
 import './twoYes.css';
 
 /** What waits for the two, asked once a second. Null until the core answered. */
@@ -100,9 +101,11 @@ export function TwoYes({ kind, ask, missing = null, timeZone, onDecided }: { kin
       {no ? <p className="two-no">{`${no.who === 'headReferee' ? 'The head referee' : 'The desk'} said no at ${timeOf(no.at, timeZone)}. Nothing was changed.`}</p> : null}
       <ReplyLine reply={act.reply && !act.reply.ok ? act.reply : null} />
       {any ? (
-        <button type="button" className="btn ghost" disabled={act.busy} onClick={() => void act.run('/api/agree/no', { kind, id: q!.id })}>
-          Take the yes back
-        </button>
+        <Settle on={`${q!.id} ${Object.keys(yes).join()}`}>
+          <button type="button" className="btn ghost" disabled={act.busy} onClick={() => void act.run('/api/agree/no', { kind, id: q!.id })}>
+            Take the yes back
+          </button>
+        </Settle>
       ) : null}
       {setting ? <PinDialog set={false} onClose={() => setSetting(false)} /> : null}
     </div>

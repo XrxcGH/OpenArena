@@ -5,6 +5,7 @@ import type { Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PIT_REASONS, blankEvent, emptyPits, emptyTeam, initialState, pitsFreedBy, pitsView, placeInPit, planPitLayout, type DeskInfo, type PitPlan } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
+import { SETTLE_MS } from '../src/shell/Settle.js';
 
 /** Just enough of a DOM node for react-dom and Modal. */
 class El {
@@ -283,7 +284,8 @@ describe('two desks on one schedule and one selection', () => {
     const act = { busy: false, reply: null, run: async (...a: unknown[]) => (runs.push(a), { ok: true, status: 200 }) } as never;
     const page = () => <ui.SelectionStage state={s} pack={{ alliances: {}, playoffFormats: [] } as never} act={act} />;
     await draw(desk(), page);
-    await new Promise((r) => setTimeout(r, 450));
+    const settled = () => new Promise((r) => setTimeout(r, SETTLE_MS + 50));
+    await settled();
     await click(tile('UNDO'));
     expect(dialogs()).toEqual(['Take back what another desk did?']);
     expect(runs).toEqual([]);
@@ -294,7 +296,7 @@ describe('two desks on one schedule and one selection', () => {
     const { selection } = s.playoffs;
     s.playoffs.selection = { ...selection, run: { ...selection.run!, steps: [...selection.run!.steps, { kind: 'join', team: '99904', alliance: 2, eventId: 'theirs too' }], rev: 3 } } as never;
     await draw(desk(), page);
-    await new Promise((r) => setTimeout(r, 450));
+    await settled();
     await click(button('TAKE IT BACK'));
     expect(runs[1]).toEqual(['/api/playoffs/selection/undo', { rev: 2 }]);
   });

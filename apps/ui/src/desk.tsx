@@ -6,11 +6,11 @@
 
 import { createContext, useContext } from 'react';
 import type { DeskInfo } from '@openarena/domain';
-import { deskShut, linkDown, readSignal, saveSignal } from './lib/link.js';
+import { deskShut, linkDown, pollSignal, saveSignal } from './lib/link.js';
 import { withSignIn } from './lib/signInAsk.js';
 
 export async function fetchDesk(): Promise<DeskInfo> {
-  const res = await fetch('/api/desk', { cache: 'no-store', credentials: 'same-origin', signal: readSignal() });
+  const res = await fetch('/api/desk', { cache: 'no-store', credentials: 'same-origin', signal: pollSignal() });
   if (!res.ok) throw new Error(`desk ${res.status}`);
   return (await res.json()) as DeskInfo;
 }
