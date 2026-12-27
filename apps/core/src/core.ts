@@ -987,7 +987,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const desk = createDeskApi({
     version: config.version,
     dataDir: config.dataDir,
-    program: () => program,
+    program: () => engine.program(),
     eventKey: () => eventKey,
     machine,
     access,

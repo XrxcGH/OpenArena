@@ -62,12 +62,12 @@ export function cardMark(color) {
 }
 
 /**
- * A team number with its card. In FTC the number itself stands on yellow (game manual section 10), in FRC a card stands beside it.
+ * A team number with its card. The number itself stands on yellow or a card stands beside it, as the program profile says.
  * @param {string} number
  * @param {'yellow' | 'red' | null} card
  */
 export function teamNumber(number, card) {
-  const ground = card === 'yellow' && document.documentElement.dataset.program === 'ftc';
+  const ground = card === 'yellow' && document.documentElement.dataset.cardOn === 'number';
   return h('span', { class: 'tn', 'data-yellow': ground, 'aria-label': ground ? `${number}, yellow card` : undefined }, number, card && !ground ? cardMark(card) : null);
 }
 

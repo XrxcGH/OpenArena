@@ -53,6 +53,7 @@ export function validateProfile(value: unknown): SchemaProblem[] {
   }
   arr(add, p, 'fieldSystems', '');
   num(add, p, 'queueLeadMatches', '', 0);
+  if (p.cardOn !== undefined && p.cardOn !== 'number') add('cardOn', 'cardOn must be number when present.');
   if (!isObject(p.robotControl) || typeof p.robotControl.allowed !== 'boolean' || !Array.isArray(p.robotControl.links)) {
     add('robotControl', 'robotControl needs allowed (true or false) and a links list.');
   } else if (p.robotControl.notOffered !== undefined) {

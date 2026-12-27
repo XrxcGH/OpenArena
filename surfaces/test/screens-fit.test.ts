@@ -56,7 +56,7 @@ function world(each: number, pack: any) {
       },
       ...patch,
     }),
-    season: { pack, profile: { programId: readPack(pack.packId).programId, displayName: 'Demo', sides: [{ id: 'red', label: 'Red' }, { id: 'blue', label: 'Blue' }] } },
+    season: { pack, profile: { ...publicSeason(readPack(pack.packId).programId).profile!, displayName: 'Demo' } },
     events,
   });
   /** The live score with its game pieces: three digits, the most a match has. */

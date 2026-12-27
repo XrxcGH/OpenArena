@@ -17,7 +17,7 @@ import { showReconnecting } from './model.js';
  * @typedef {import('./model.js').SideLabel} SideLabel
  * @typedef {{
  *   pack: { packId: string, gameName: string, fictional: boolean, periods: import('./clock.js').Period[], clockAxis: import('./clock.js').ClockAxis, stations: string[], scoringFields?: Array<Record<string, unknown>> } | null,
- *   profile: { programId: string, displayName: string, sides: SideLabel[] } | null,
+ *   profile: { programId: string, displayName: string, sides: SideLabel[], cardOn?: 'number' | null } | null,
  * }} Season
  * @typedef {{
  *   state: PublicState,
@@ -107,8 +107,8 @@ export function startSurface(options) {
     // The safety plate first, before anything below can throw.
     if (options.emergency) showEmergency(options.emergency, c.state.alerts.emergency);
     applyEventTheme(eventThemeOf(c.state.display, c.params), toEventTheme(c.state.display?.theme));
-    // FTC and FRC mark a carried yellow card in their own way (board.js, teamNumber). The program in `meta` is the last event's, not always this one's.
-    document.documentElement.dataset.program = c.season.profile?.programId ?? '';
+    // How this program marks a carried yellow card (board.js, teamNumber).
+    document.documentElement.dataset.cardOn = c.season.profile?.cardOn ?? '';
     options.render(c);
   };
 

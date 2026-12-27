@@ -60,6 +60,8 @@ export interface ProgramProfile {
   fieldSystems: FieldSystemOption[];
   /** How many matches ahead the queue display calls teams. */
   queueLeadMatches: number;
+  /** "number" when a yellow card colors the team number itself (FTC game manual section 10). Without it, a card stands beside the number. */
+  cardOn?: 'number';
   robotControl: {
     /** False means the robot-control setting is absent for this program. */
     allowed: boolean;
