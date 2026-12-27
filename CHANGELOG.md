@@ -65,6 +65,7 @@ Released 2026-12-27. A large release: a day plan, tablets for the referee crew, 
 - **New look** for the audience display, the pit screen, and the field timer, with big scores and side colors. A posted result shows where the points came from and how close each side came to each ranking point.
 - **Over video**: add `?over=video` to the address of the audience display for a strip at the bottom of a camera picture.
 - **Lost link**: an audience display or field timer that loses its link during a match shows dashes and SCREEN OFFLINE, not a clock that could be wrong.
+- **A screen or tablet that could not load all its files**, such as while the network changed, now loads again by itself. Before, it could stay on Connecting to OpenArena.
 - **Late day**: the screens say ABOUT with the expected time, and the pit screen also shows the time that was given.
 
 **Second desk**
