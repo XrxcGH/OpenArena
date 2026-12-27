@@ -275,6 +275,17 @@ describe.skipIf(!browser)('the desk window', () => {
     expect(Object.entries(most).filter(([, n]) => n > 5)).toEqual([]);
   });
 
+  it('keeps the robot page and what is typed in it while the link is lost', { timeout: 60_000 }, async () => {
+    const panel = { setting: { value: 'test' }, badge: null, unverified: 'Experimental and unverified.', benchTestsPending: [], transport: 'sim', stations: [], says: [], bench: null, hub: null };
+    await open(given('loaded', { '/api/robot': panel }), 'Robot control', "document.querySelector('.robot-view-switch')");
+    await page.run("window.part = document.querySelector('.robot-view-switch'); null");
+    await page.run('window.given.hang = true');
+    await until("document.querySelector('.standby')?.checkVisibility()");
+    await page.run('window.given.hang = false');
+    await until("!document.querySelector('.standby') && document.querySelector('.robot-view-switch')?.checkVisibility()");
+    expect(await page.run("document.querySelector('.robot-view-switch') === window.part")).toBe(true);
+  });
+
   it('asks for the desk again when one question never got an answer', { timeout: 60_000 }, async () => {
     await open(given('loaded'));
     await page.run(`window.given.deaf = '/api/desk'`);

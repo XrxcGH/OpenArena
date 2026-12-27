@@ -7,6 +7,7 @@ import { EmergencyDialog, EmergencyStrip, bannerReach } from '../src/shell/alert
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
 import { ReportsPage, RestoreSummary, backupNotes, restoreRows, stagedSays } from '../src/pages/Reports.js';
+import { AboutPage } from '../src/pages/About.js';
 import { SourcesPage } from '../src/pages/Sources.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
 import { certificateNote, restartWaits } from '../src/shell/status.js';
@@ -36,6 +37,17 @@ describe('Sources and health', () => {
     expect(slow).toContain('</svg> Slow');
     expect(slow).toContain('Longest wait in the last 10 minutes');
     expect(sources(stubDesk({ maxLoopLagMs: 50 }))).not.toContain('</svg> Slow');
+  });
+
+  it('names the OpenArena computer on a second desk, which is another one', () => {
+    const here = { secondDesk: { on: true, here: null } } as Partial<DeskInfo>;
+    const away = { secondDesk: { on: true, here: 'Scorer table' } } as Partial<DeskInfo>;
+    const lan = { loopbackUrl: 'http://127.0.0.1:8720/' } as DeskInfo['lan'];
+    const about = (over: Partial<DeskInfo>) => render(<AboutPage state={initialState()} />, stubDesk({}, { lan, event: null, ...over }));
+    expect(sources(stubDesk({}, here))).toContain('how this computer is doing');
+    expect(sources(stubDesk({}, away))).not.toMatch(/this computer/i);
+    expect(about(here)).toContain('Address on this computer');
+    expect(about(away)).toContain('Address on the OpenArena computer');
   });
 
   it('shows its times by the event clock, as the top bar does', () => {

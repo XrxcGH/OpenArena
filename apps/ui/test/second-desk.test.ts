@@ -257,6 +257,21 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
     await until(button('Undo'));
   });
 
+  it('publishes a schedule in spite of its checks only while it is the one that was checked', { timeout: 60_000 }, async () => {
+    await good(first, '/api/day/schedule');
+    await open();
+    await press('Day plan');
+    await until(button('Publish the schedule'));
+    await page.run(`(() => { const real = window.fetch; window.fetch = (u, o) => (String(u) === '/api/day/publish' ? Promise.resolve(new Response(JSON.stringify({ ok: false, says: 'Some checks did not pass.', problems: ['Team 25501 plays twice in a row.'] }), { status: 409 })) : real(u, o)); })()`);
+    await press('Publish the schedule');
+    await until(button('Publish it anyway'));
+    const { draftId } = core.state().schedule.day!;
+    await good(first, '/api/day/schedule');
+    expect(core.state().schedule.day!.draftId).not.toBe(draftId);
+    await until(`!${button('Publish it anyway')}`);
+    expect(await page.run('document.body.innerText')).not.toContain('Team 25501 plays twice in a row.');
+  });
+
   it('sends the pit areas just as the core has them', async () => {
     const labels = { style: 'letters', startRow: 'A', startNumber: 1, skipClosed: false };
     const cells = [{ row: 2, column: 3, use: 'blocked', label: '' }, { row: 1, column: 2, use: 'reserved', label: 'Machine shop' }];

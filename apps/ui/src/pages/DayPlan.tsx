@@ -164,9 +164,15 @@ export function DayPlanPage({ state }: PageProps) {
   const [fixes, setFixes] = useState<ReturnType<typeof dayFixes> | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [refused, setRefused] = useState<string[] | null>(null);
-  /** The checks a publish failed on. The person may publish anyway. */
-  const [checks, setChecks] = useState(false);
+  /** The draft whose publish failed on its checks. The person may publish that one anyway. */
+  const [checks, setChecks] = useState<string | null>(null);
   useEffect(() => setFixes(null), [plan]);
+  // Another desk made a new draft or changed the plan: what was said about the old one is over.
+  useEffect(() => {
+    if (!checks || checks === day?.draftId) return;
+    setChecks(null);
+    setRefused(null);
+  }, [checks, day?.draftId]);
 
   if (!season || !plan || !event) {
     return (
@@ -191,7 +197,7 @@ export function DayPlanPage({ state }: PageProps) {
     setWay(null);
     setFixes(null);
     setRefused(null);
-    setChecks(false);
+    setChecks(null);
   };
 
   const lost = result && !published && result.each > 0 ? Math.max(0, goal - result.each) : 0;
@@ -207,11 +213,11 @@ export function DayPlanPage({ state }: PageProps) {
   const act = async (what: string, path: string, body: object, done?: (r: Reply) => void) => {
     setBusy(what);
     setRefused(null);
-    setChecks(false);
+    setChecks(null);
     const r = await post(path, body);
     setBusy(null);
     if (!r.ok) {
-      setChecks(what === 'publish' && (r.problems ?? []).length > 0);
+      setChecks(what === 'publish' && (r.problems ?? []).length > 0 ? (day?.draftId ?? null) : null);
       return setRefused([r.says ?? 'That did not work.', ...(r.problems ?? [])]);
     }
     if (r.day) took(r.day as SavedDay);
@@ -303,7 +309,7 @@ export function DayPlanPage({ state }: PageProps) {
         </ul>
       ) : null}
       {refused ? <Problems items={refused.slice(0, 8)} /> : null}
-      {refused && checks && day?.draftId ? (
+      {refused && checks && checks === day?.draftId ? (
         <Settle on="checks">
           <div className="actions">
             <button type="button" className="btn warn" disabled={busy !== null} onClick={() => void act('publish', '/api/day/publish', { rev: day.rev, acceptFailedChecks: true })}>

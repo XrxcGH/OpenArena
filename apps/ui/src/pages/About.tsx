@@ -4,6 +4,7 @@ import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { Endorsement, OpenArenaMark } from '../shell/brand.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { useSecondDesk } from '../shell/MainOnly.js';
 import { Card, CopyPath } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 
@@ -13,6 +14,7 @@ export const FIRST_DISCLAIMER =
 
 export function AboutPage(_props: PageProps) {
   const { desk } = useDesk();
+  const second = useSecondDesk();
   const platform = navigator.userAgent.includes('Windows') ? 'Windows' : navigator.userAgent.includes('Mac') ? 'macOS' : navigator.userAgent.includes('Linux') ? 'Linux' : 'Unknown';
   return (
     <>
@@ -35,7 +37,7 @@ export function AboutPage(_props: PageProps) {
           <dd className="mono">{window.openarena?.desktop ? `${platform}, desktop app` : `${platform}, browser`}</dd>
           <dt>Log format</dt>
           <dd className="mono">{SCHEMA_VERSION} (draft)</dd>
-          <dt>Address on this computer</dt>
+          <dt>{second ? 'Address on the OpenArena computer' : 'Address on this computer'}</dt>
           <dd className="mono">{desk.lan.loopbackUrl}</dd>
           <dt>Field system</dt>
           <dd className="mono">{desk.event?.fieldSystemMode === 'linked' ? modeBadge('linked', fieldSystemLabel(desk, desk.event.fieldSystemSource)) : 'None (all-in-one)'}</dd>

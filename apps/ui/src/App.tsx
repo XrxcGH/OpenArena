@@ -263,14 +263,14 @@ export function App() {
     <div className="connbar" aria-label="Event bar">
       <div className="connbar-fit" />
       <div className="connbar-group connbar-stop-slot" data-slot="stop-all">
-        <button type="button" className="btn stop connbar-stop-all" onClick={() => pressStopAll()}>
-          <Icon name="stop" size={18} /> Stop All
-        </button>
         {shut ? (
           <button type="button" className="btn connbar-emergency" aria-haspopup="dialog" onClick={() => setEmergencyOpen('raise')}>
             Emergency
           </button>
         ) : null}
+        <button type="button" className="btn stop connbar-stop-all" onClick={() => pressStopAll()}>
+          <Icon name="stop" size={18} /> Stop All
+        </button>
       </div>
     </div>
   );

@@ -121,7 +121,7 @@ OpenArena backs up after every committed score and every 5 minutes. Until you pi
 
 1. Plug in the USB drive and note its letter, such as `E:`.
 2. Open **Reports and backup**. Sign in with the admin code if asked.
-3. In **Backup folder**, type a folder on the drive, such as `E:\OpenArena`. In **Label**, type `USB drive`.
+3. In **Backup folder**, type a folder on the drive, such as `E:\OpenArena`. In **Name for this folder**, type `USB drive`.
 4. Press **Set backup folder**. A first backup is written right away, into a folder named `openarena-backup-` followed by the event key.
 5. Check the page now and then for **Last good backup**. Before you unplug the drive, press **Back up now** and wait for **Backup written**.
 

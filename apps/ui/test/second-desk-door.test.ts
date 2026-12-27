@@ -130,6 +130,8 @@ describe.skipIf(!browser)('the door of the second desk', () => {
   });
 
   it('keeps what was typed when it is signed out, and Stop All and Emergency still go through', { timeout: 90_000 }, async () => {
+    const stop = () => page.run(`(() => { const r = document.querySelector('.connbar-stop-all').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; })()`);
+    const stood = await stop();
     await press('Event');
     await press('EVENT DETAILS');
     await type('[aria-label="Admin code"]', CODE);
@@ -140,6 +142,8 @@ describe.skipIf(!browser)('the door of the second desk', () => {
     await shown('What you typed is still here.');
     await shown('Stop All and Emergency still go through.');
     expect(await page.run('document.body.innerText')).not.toContain('by hand');
+    // Emergency must not come up where Stop All stood.
+    expect(await stop()).toEqual(stood);
     await shot('door-7-ended');
     await press('Stop All');
     for (const from = performance.now(); count('desk.robot.stopAll') === 0 && performance.now() - from < 5000; ) await new Promise((r) => setTimeout(r, 50));

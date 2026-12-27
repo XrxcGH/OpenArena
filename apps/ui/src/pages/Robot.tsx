@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { isPracticeMatch, type Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
+import { linkDown } from '../lib/link.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState, Segmented } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -64,13 +65,14 @@ export function RobotPage({ state }: PageProps) {
     // One question at a time, like usePoll: a silent core leaves room for Stop All.
     let asking = false;
     const tick = async () => {
-      if (asking) return;
+      if (asking || linkDown.get()) return;
       asking = true;
       try {
         const p = await fetchRobot(AbortSignal.timeout(10_000));
         if (!cancelled) setPanel(p);
       } catch {
-        if (!cancelled) setPanel(null);
+        // The page keeps the last answer while the link is lost, like usePoll.
+        if (!cancelled && !linkDown.get()) setPanel(null);
       }
       asking = false;
     };

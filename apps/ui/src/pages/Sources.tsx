@@ -4,6 +4,7 @@ import { ago, gb } from '../lib/labels.js';
 import { stampOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { certificateNote, diskLow, logDamageNotes, setupRepairNotes } from '../shell/status.js';
+import { useSecondDesk } from '../shell/MainOnly.js';
 import { Icon } from '../shell/icons.js';
 import { Card, CopyPath, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -43,6 +44,7 @@ const STATE_WORD: Record<SourceState, string> = {
 /** Sources and health: where each kind of data comes from, and how the core itself is doing. */
 export function SourcesPage(_props: PageProps) {
   const { desk } = useDesk();
+  const second = useSecondDesk();
   const h = desk.health;
   const tz = desk.event?.timeZone;
   const low = diskLow(desk);
@@ -52,7 +54,7 @@ export function SourcesPage(_props: PageProps) {
   const lastBackupFailed = backup?.lastBackup && !backup.lastBackup.ok ? backup.lastBackup : null;
   return (
     <>
-      <PageHeader title="Sources and health" sub="Where each kind of data comes from, and how this computer is doing." />
+      <PageHeader title="Sources and health" sub={`Where each kind of data comes from, and how ${second ? 'the OpenArena computer' : 'this computer'} is doing.`} />
       <Card title="Sources">
         <TableBox>
           <table className="table">
@@ -88,7 +90,7 @@ export function SourcesPage(_props: PageProps) {
       </Card>
       <div className="cards">
         <section className="card">
-          <div className="card-head">This computer</div>
+          <div className="card-head">{second ? 'The OpenArena computer' : 'This computer'}</div>
           <div className="card-body">
             <dl className="kv">
               <dt>Running since</dt>
