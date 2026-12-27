@@ -9,7 +9,7 @@
 import { h } from './dom.js';
 import { icon } from './crew-icons.js';
 import { clockView } from './clock.js';
-import { TWICE_MS, isTyping, openTaps as openShut, repeats, shut, tapOk, touchGuard } from './guard.js';
+import { TWICE_MS, isTyping, openTaps as openShut, pressedAgo, repeats, shut, tapOk, touchGuard } from './guard.js';
 
 /** @typedef {import('./crew-icons.js').CrewIcon} CrewIcon */
 /** @typedef {Node | string | null | undefined | false} Kid */
@@ -17,7 +17,7 @@ import { TWICE_MS, isTyping, openTaps as openShut, repeats, shut, tapOk, touchGu
 /** @typedef {'' | 'link' | 'stop'} Trouble no link, or a stopped match */
 
 export const DRAWN = { width: 1180, height: 820 };
-/** A new page ignores taps this long: the finger was on its way to the page before. */
+/** A page that follows a tap ignores taps this long: the finger was on its way to the page before. */
 export const PAGE_MS = 1000;
 let lastPress = { id: '', at: 0 };
 /** Whether this press is a new one, and not the second half of a double tap. @param {string} id @param {number} [now] */
@@ -81,6 +81,15 @@ export function mountStage(app, view) {
   let drawn = '';
   let name = '';
   let box = '';
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let ready;
+  /** A new page takes no taps for a moment, and looks so. @param {number} ms */
+  const notYet = (ms) => {
+    shut(ms);
+    el.classList.add('soon');
+    clearTimeout(ready);
+    ready = setTimeout(() => el.classList.remove('soon'), ms);
+  };
   const draw = () => {
     const v = view();
     const key = JSON.stringify([v.name, v.box, v.cls, v.key]);
@@ -89,12 +98,15 @@ export function mountStage(app, view) {
       const asks = (v.box ?? '') !== box;
       if (!asks && guard.busy()) return paint();
       const kept = scrolls(el);
+      const could = el.querySelectorAll('button:not(:disabled)').length > 0;
       ticks = [];
       el.replaceChildren(h('main', { class: `tab c1 ${v.cls}` }, ...v.body()));
       restore(el, kept);
       drawn = key;
       if (v.name !== name) {
-        if (name) shut(PAGE_MS);
+        // Nobody was on the way to a page with nothing to tap.
+        if (name && pressedAgo() < PAGE_MS) notYet(PAGE_MS);
+        else if (name && could) notYet(TWICE_MS);
       } else if ((v.box ?? '') !== box) shut(TWICE_MS);
       name = v.name;
       box = v.box ?? '';

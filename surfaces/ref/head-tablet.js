@@ -10,7 +10,8 @@ import { get, post } from '../shared/act.js';
 import { TWICE_MS, ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, shut, some, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
 import { tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
 import { sawValues } from './review-words.js';
-import { callId, unsent, withCalls, withCards } from './calls.js';
+import { load, save } from '../score/entry.js';
+import { answerOf, callId, unsent, withCalls, withCards } from './calls.js';
 
 const LOST_MS = 20_000;
 
@@ -129,6 +130,9 @@ export function startHead(app, o) {
   const side = (/** @type {string} */ id) => m().sides.find((/** @type {any} */ s) => s.id === id);
   const liveFouls = () => fouls().filter((f) => !f.removed);
   const pubOf = () => tabletState()?.matches?.byKey?.[key()];
+  /** The feed says that the match runs before the next answer does. */
+  const begun = () => m().state !== 'loaded' || pubOf()?.state === 'running';
+  const startedAt = () => (m().state === 'loaded' && begun() ? pubOf().startedAt : m().startedAt);
   const run = () => (m() ? { startedAt: m().startedAt, state: m().state, stoppedAt: m().stopped?.at ?? null } : null);
   const clock = () => {
     const r = run();
@@ -175,9 +179,15 @@ export function startHead(app, o) {
       const was = key();
       calls.settle(from);
       rv = r;
+      if (key() !== was && taps.length) {
+        dropTaps(taps.length);
+        ui.line = { bad: true, text: 'The last foul counts did not reach the desk.' };
+      }
+      hadTotal();
       if (key() !== was) Object.assign(ui, { pick: { red: null, blue: null }, box: ui.box?.kind === 'places' ? ui.box : null, seen: '', stopping: false });
       if (!m() || m().state !== 'running') ui.stopping = false;
       void calls.flush();
+      void sendTotals();
       if (!crew() || headPage(crew()) !== 'match') {
         const c = await get('/api/crew');
         if (c.ok) crewPage = c;
@@ -196,8 +206,8 @@ export function startHead(app, o) {
     if (ui.box?.kind === 'agree' && ui.box.id !== q?.id) ui.box = null;
     if (q && !ui.box) ui.box = { kind: 'agree', id: q.id, q };
   };
-  /** Posts, says what went wrong, and asks again. @param {string} what @param {string} path @param {any} body @param {() => void} [done] */
-  const act = async (what, path, body, done) => {
+  /** Posts, says what went wrong, and asks again. @param {string} what @param {string} path @param {any} body @param {() => void} [done] @param {(r: import('./calls.js').Reply) => boolean} [failed] true: nothing to say */
+  const act = async (what, path, body, done, failed) => {
     if (busy) return false;
     busy = what;
     redraw();
@@ -206,7 +216,7 @@ export function startHead(app, o) {
     if (r.ok) {
       ui.line = null;
       done?.();
-    } else ui.line = { bad: true, text: r.problems?.length ? r.problems.join(' ') : (r.says ?? 'That did not work.') };
+    } else if (!failed?.(r)) ui.line = { bad: true, text: r.problems?.length ? r.problems.join(' ') : (r.says ?? 'That did not work.') };
     await poll();
     return r.ok;
   };
@@ -228,15 +238,15 @@ export function startHead(app, o) {
   /** What the clock says for a call made now. */
   const atNow = () => {
     const c = clock();
-    const on = m().state === 'running';
+    const on = m().state === 'running' || (m().state === 'loaded' && begun());
     return { sent: on ? Math.round(c.elapsed * 10) / 10 : null, text: on ? c.text : null, auto: on && inAuto(o.season(), c) };
   };
   /** @param {string} sideId @param {'minor' | 'major'} kind @param {string | null} team @param {string | null} rule */
   const addFoul = (sideId, kind, team, rule) => {
     const t = atNow();
     const f = { side: sideId, kind, team };
-    if (only()) calls.add('/api/foul/count', { tap: callId('t'), matchKey: key(), startedAt: m().startedAt, side: sideId, kind, by: 1 }, words({ ...f, team: '' }));
-    else calls.add('/api/foul/add', { foulId: callId('f'), matchKey: key(), startedAt: m().startedAt, ...f, rule, matchClock: t.sent }, words(f), { points: m().points[kind], to: other(sideId), rule: ruleOf(rule), place: 'HEAD', clock: t.text, auto: t.auto });
+    if (only()) calls.add('/api/foul/count', { tap: callId('t'), matchKey: key(), startedAt: startedAt(), side: sideId, kind, by: 1 }, words({ ...f, team: '' }));
+    else calls.add('/api/foul/add', { foulId: callId('f'), matchKey: key(), startedAt: startedAt(), ...f, rule, matchClock: t.sent }, words(f), { points: m().points[kind], to: other(sideId), rule: ruleOf(rule), place: 'HEAD', clock: t.text, auto: t.auto });
     ui.pick[sideId] = null;
   };
   /** @param {any} f @param {boolean} removed */
@@ -303,7 +313,7 @@ export function startHead(app, o) {
     const now = cards().find((c) => c.side === s.id && c.team === team && c.card !== 'warning');
     return now ? (now.card === 'red' ? (now.wait && offline ? 'wait' : 'red') : 'yellow') : s.yellow.includes(team) ? 'yellow' : undefined;
   };
-  const savedNote = () => (unsent(calls.calls).length ? note('clock', offline ? 'SAVED ON THIS TABLET' : 'SENDING', 'bad') : offline ? note('nolink', 'NO LINK', 'bad') : null);
+  const savedNote = () => (unsent(calls.calls).length || (offline && taps.length) ? note('clock', offline ? 'SAVED ON THIS TABLET' : 'SENDING', 'bad') : offline ? note('nolink', 'NO LINK', 'bad') : null);
   const redCards = () => {
     const n = cards().filter((c) => c.card === 'red').length;
     return n ? h('span', { class: 'card1' }, cardMark('red'), some(n, 'RED CARD', 'RED CARDS')) : null;
@@ -336,7 +346,7 @@ export function startHead(app, o) {
     const st = offline ? 'link' : stopped ? 'stop' : '';
     const half = (/** @type {any} */ s) => {
       const name = sideName(match, s);
-      const flag = (/** @type {'minor' | 'major'} */ kind) => btn(kind === 'major' ? 'maj' : '', () => { if (!newPress(`${s.id} ${kind}`)) return; addFoul(s.id, kind, ui.pick[s.id] ?? null, null); redraw(); }, icon('flag'), kind.toUpperCase());
+      const flag = (/** @type {'minor' | 'major'} */ kind) => btn(kind === 'major' ? 'maj' : '', begun() ? () => { if (!newPress(`${s.id} ${kind}`)) return; addFoul(s.id, kind, ui.pick[s.id] ?? null, null); redraw(); } : null, icon(begun() ? 'flag' : 'lock'), kind.toUpperCase());
       return h(
         'section',
         { class: `hh ${tone(s.id)}` },
@@ -538,26 +548,66 @@ export function startHead(app, o) {
   const withCount = () => crew()?.count?.total ?? {};
   /** The taps on the totals that the core does not have yet. A tap never waits for the one before it. @type {Array<{ run: string, side: string, kind: 'minor' | 'major', by: number }>} */
   let taps = [];
+  /** The last total that went out, until its answer is here: the core may have it. `n`: how many of the taps are in it. @type {{ run: string, side: string, kind: 'minor' | 'major', value: number, n: number } | null} */
+  let tried = null;
   const runNow = () => `${key()}|${m()?.startedAt ?? ''}`;
+  // The taps stay on the tablet, so a reload loses none.
+  const kept = load('totals', { taps, tried });
+  if (kept.taps?.length && kept.taps.every((/** @type {any} */ t) => t.run === runNow())) ({ taps, tried } = kept);
+  const keepTaps = () => save('totals', { taps, tried });
+  /** Takes out the first taps, of one number or of all. @param {number} n @param {{ side: string, kind: string }} [of] */
+  const dropTaps = (n, of) => {
+    let left = n;
+    taps = taps.filter((t) => !((!of || (t.side === of.side && t.kind === of.kind)) && left-- > 0));
+    tried = null;
+    keepTaps();
+  };
+  /** A total whose answer was lost: the core has it when it shows it. */
+  const hadTotal = () => {
+    if (tried && tried.run === runNow() && withCount()[tried.side]?.[tried.kind] === tried.value) dropTaps(tried.n, tried);
+  };
   const onWay = (/** @type {string} */ s, /** @type {string} */ kind) => taps.filter((t) => t.run === runNow() && t.side === s && t.kind === kind).reduce((n, t) => n + t.by, 0);
   let counting = false;
   /** @param {string} s @param {'minor' | 'major'} kind @param {number} by */
   const addTotal = async (s, kind, by) => {
     taps.push({ run: runNow(), side: s, kind, by });
+    keepTaps();
     redraw();
-    if (counting) return;
+    if (!offline) await sendTotals();
+  };
+  /** Sends the taps that wait. With no link they stay, and go when the next answer comes. */
+  const sendTotals = async () => {
+    if (counting || !taps.length) return;
     counting = true;
-    while (taps[0]) {
+    let wait = false;
+    while (taps[0] && !wait) {
       const { side, kind: k } = taps[0];
-      const sent = taps.filter((t) => t.side === side && t.kind === k);
-      const rest = () => { taps = taps.filter((t) => !sent.includes(t)); };
+      const n = taps.filter((t) => t.side === side && t.kind === k).length;
+      const rest = () => dropTaps(n, { side, kind: k });
       const sum = onWay(side, k);
       const saw = withCount()[side]?.[k] ?? 0;
       const value = Math.max(0, saw + sum);
       if (sum === 0) rest();
       else if (busy) await new Promise((done) => setTimeout(done, 50));
       // One the core refuses takes the taps after it along: they were made on a number that is wrong.
-      else if (!(await act('total', '/api/foul/total', { matchKey: key(), startedAt: m().startedAt, side, kind: k, value, saw }, () => { Object.assign(withCount()[side] ?? {}, { [k]: value }); rest(); had = asked + 1; }))) taps = [];
+      else {
+        let moved = '';
+        tried = { run: runNow(), side, kind: k, value, n };
+        keepTaps();
+        await act('total', '/api/foul/total', { matchKey: key(), startedAt: m().startedAt, side, kind: k, value, saw }, () => { Object.assign(withCount()[side] ?? {}, { [k]: value }); if (tried) rest(); had = asked + 1; }, (r) => {
+          had = asked + 1;
+          wait = answerOf(r) === 'wait';
+          // Also when the same total came twice, as a browser may send it. The next answer shows which it was.
+          if (r.code === 'changed') moved = r.says ?? '';
+          else if (!wait) dropTaps(taps.length);
+          return wait || r.code === 'changed';
+        });
+        if (offline) wait = true;
+        else if (moved && tried) {
+          dropTaps(taps.length);
+          ui.line = { bad: true, text: moved };
+        }
+      }
     }
     counting = false;
     redraw();
