@@ -14,10 +14,10 @@ import { Simulation, eventKeyOf } from './sim.mjs';
 const SHORT_HOLD_S = 2;
 
 /** Makes the folder of a new simulation, with a code of its own for this test event only. It is in the folder's note, not on the pages. */
-export function newEvent(wanted) {
+export function newEvent(wanted, lines = []) {
   const folder = makeFolder(wanted);
   const code = `sim-${randomBytes(6).toString('hex')}`;
-  writeNote(folder, [`Admin code of this test event: ${code}`]);
+  writeNote(folder, [`Admin code of this test event: ${code}`, ...lines]);
   return { folder, code };
 }
 
@@ -28,6 +28,8 @@ export const coreEnv = ({ folder, program, port, surfacesDir, uiDir }) => ({
   OPENARENA_EVENT_KEY: eventKeyOf(program),
   OPENARENA_PROGRAM: program,
   OPENARENA_PORT: String(port),
+  // The core marks every page, and refuses all that leads out of this folder (apps/core/src/simulation.ts).
+  OPENARENA_SIMULATION: '1',
   OPENARENA_LAN: '0',
   OPENARENA_SURFACES_DIR: surfacesDir,
   OPENARENA_UI_DIR: uiDir,

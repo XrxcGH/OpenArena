@@ -88,9 +88,18 @@ it('marks a tablet of a made-up event, on every page of it (12-31)', async () =>
   const p = await open('tablet');
   FakeSocket.last.receive(hello(10));
   await p.ask();
-  p.waiting.shift()!(stateWith([], { meta: { stream: STREAM, lastSeq: 10, eventKey: 'demo', program: 'ftc' }, event: { name: 'SIMULATION FTC test event' } } as object));
+  p.waiting.shift()!(stateWith([], { meta: { stream: STREAM, lastSeq: 10, eventKey: 'demo', program: 'ftc' }, simulation: true } as object));
   await vi.advanceTimersByTimeAsync(0);
   expect((document.body as unknown as El).textContent).toBe('SIMULATION');
+});
+
+it('never marks a real event, whatever its name', async () => {
+  const p = await open('tablet');
+  FakeSocket.last.receive(hello(10));
+  await p.ask();
+  p.waiting.shift()!(stateWith([], { meta: { stream: STREAM, lastSeq: 10, eventKey: 'demo', program: 'ftc' }, event: { name: 'SIMULATION day' } } as object));
+  await vi.advanceTimersByTimeAsync(0);
+  expect((document.body as unknown as El).textContent).not.toContain('SIMULATION');
 });
 
 describe.each(SHELLS)('the emergency plate on a %s page', (shell) => {

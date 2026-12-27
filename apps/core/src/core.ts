@@ -26,6 +26,7 @@ import { TwoYes } from './two-yes.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
+import { noRobotSocket } from './simulation.js';
 import { StopCount } from './stop-count.js';
 import { UnsavedFile } from './unsaved.js';
 import { updateHold, updateRefusal, type OtherEvent, type UpdateHold } from './update-hold.js';
@@ -262,6 +263,7 @@ export async function startCore(config: CoreConfig, options: StartOptions = {}):
 async function startHeld(config: CoreConfig, options: StartOptions, hold: FolderHold, undo: Array<() => unknown>): Promise<RunningCore> {
   const folder = new EventFolder(config.dataDir);
   const settingsDir = config.settingsDir ?? join(dirname(config.dataDir), 'machine');
+  const lanOn = config.lan !== false && !config.simulation;
   let machine: MachineStore;
   let restoreOutcome: ReturnType<typeof applyStagedRestore> = null;
   try {
@@ -600,7 +602,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     ...(options.verifyAdminCode
       ? { verifyAdminCode: options.verifyAdminCode }
       : { verifyAdminCode: (code, device) => access.check(device, code), adminCodeSet: () => access.hasCode(), adminCodeIsDefault: () => access.usesDefaultCode(), adminCodeTooEasy: () => access.codeTooEasy() }),
-    experimentalOn: () => machine.settings.experimental.ftcRobotControlUnverified,
+    experimentalOn: () => !config.simulation && machine.settings.experimental.ftcRobotControlUnverified,
+    ...(config.simulation ? { openUdp: noRobotSocket } : {}),
     ...(options.robotManualLoop ? { manualLoop: true } : {}),
     machineDir: machine.dir,
     openArenaVersion: () => robotBuildVersion(config.version),
@@ -1022,7 +1025,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     restarts: config.restarts ?? null,
     portExplicit: config.portExplicit === true || config.port !== DEFAULT_PORT,
     bootPort: () => bootMachinePort,
-    lanEnabled: config.lan !== false,
+    lanEnabled: lanOn,
+    simulation: config.simulation === true,
     ...(options.lanHooks?.interfaces ? { interfaces: options.lanHooks.interfaces } : {}),
     logOk: () => logError === null && log.waitedMs < SLOW_SAVE_MS,
     unsaved,
@@ -1118,6 +1122,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     secondDesk,
     actorOf,
     version: config.version,
+    simulation: config.simulation === true,
     surfacesDir: config.surfacesDir,
     uiDir: config.uiDir,
     bus,
@@ -1186,7 +1191,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   servingPort = port;
   if (config.savePort && config.portExplicit && machine.settings.port !== port) await machine.update({ port });
   bootMachinePort = machine.settings.port;
-  if (config.lan !== false) {
+  if (lanOn) {
     lanState = await startLan({
       machineDir: machine.dir,
       port,

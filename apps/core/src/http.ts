@@ -18,6 +18,7 @@ import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
+import { simulationRefusal } from './simulation.js';
 import { cardPoints } from './score-cards.js';
 import { contentType, readStatic, resolveInside } from './static.js';
 import type { PublicSeason } from './season.js';
@@ -124,6 +125,8 @@ export interface ServerDeps {
   clients?: Set<object>;
   /** Each live feed socket's surface, for the ready check. */
   screens?: Map<object, ScreenSeen>;
+  /** A made-up event of the simulator (simulation.ts): every page says so, and nothing leaves its folder. */
+  simulation?: boolean;
   /** Experimental robot control (see robot.ts). Absent: the robot routes say it is not part of this build. */
   robot?: RobotApi;
   /** The desk on a second computer. Absent: none gets in. */
@@ -509,12 +512,13 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   server.on('checkExpectation', listener);
   server.maxHeadersCount = MAX_HEADERS;
 
+  const mark = deps.simulation ? { simulation: true } : {};
   /** Public state as sent. Every screen asks after each event, so it is worked out once per event and shared. */
   function publicStateBody(): Buffer {
     const state = deps.getState();
     const pack = deps.getPack?.() ?? null;
     if (publicBody?.state !== state || publicBody.lastSeq !== state.meta.lastSeq || publicBody.pack !== pack) {
-      publicBody = { state, lastSeq: state.meta.lastSeq, pack, body: Buffer.from(JSON.stringify(publicState(state, deps.getLive?.() ?? {}, pack))) };
+      publicBody = { state, lastSeq: state.meta.lastSeq, pack, body: Buffer.from(JSON.stringify({ ...publicState(state, deps.getLive?.() ?? {}, pack), ...mark })) };
     }
     return publicBody.body;
   }
@@ -569,6 +573,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       path.startsWith('/api/') ? sendJson(res, status, { ok: false, says: why, ...(mayStop === undefined ? {} : { mayStop }) }) : sendText(res, status, why);
     const no = refusal();
     if (no) return turnBack(no);
+    const closed = deps.simulation ? simulationRefusal(rule, path) : null;
+    if (closed) return sendJson(res, 409, { ok: false, says: closed });
     if (deps.api?.handles(method, path)) {
       deps.api.handle(req, res, url).catch(() => {
         if (!res.headersSent) sendText(res, 500, 'OpenArena hit an error answering this request. Try again.');
@@ -593,7 +599,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     }
     if (path === '/api/public-state') {
       // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.
-      if (url.searchParams.get('unposted') === '1' && seesUnposted(req)) return sendJson(res, 200, publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, true));
+      if (url.searchParams.get('unposted') === '1' && seesUnposted(req)) return sendJson(res, 200, { ...publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, true), ...mark });
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return void res.end(publicStateBody());
     }

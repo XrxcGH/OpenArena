@@ -106,6 +106,7 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
       deskAccess: { trusted: ctx.deskTrusted, window: ctx.deskWindow, trustBrowsers: ms.trustBrowsersOnThisComputer, windowRequired: deps.deskTrust.windowRequired },
       screens: deps.screens(),
       secondDesk: { on: deps.secondDesk.isOpen(), here: second?.name ?? null },
+      ...(deps.simulation ? { simulation: true as const } : {}),
     };
   };
 }

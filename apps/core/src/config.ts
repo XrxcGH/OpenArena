@@ -37,15 +37,18 @@ export interface CoreConfig {
   eventsDir?: string;
   /** True when this run opens dataDir only and cannot switch events (OPENARENA_DATA_DIR, tests, the demo). */
   pinned?: boolean;
+  /** A made-up event of the simulator (simulation.ts): it stays in its own folder and on this computer. */
+  simulation?: boolean;
 }
 
 export function configFromEnv(env: NodeJS.ProcessEnv = process.env): CoreConfig {
+  const simulation = env.OPENARENA_SIMULATION === '1';
   const port = env.OPENARENA_PORT ? Number.parseInt(env.OPENARENA_PORT, 10) : DEFAULT_PORT;
   return {
     dataDir: resolve(env.OPENARENA_DATA_DIR ?? 'openarena-data'),
     surfacesDir: env.OPENARENA_SURFACES_DIR ? resolve(env.OPENARENA_SURFACES_DIR) : null,
     uiDir: env.OPENARENA_UI_DIR ? resolve(env.OPENARENA_UI_DIR) : null,
-    host: env.OPENARENA_HOST ?? '127.0.0.1',
+    host: (simulation ? null : env.OPENARENA_HOST) ?? '127.0.0.1',
     port: Number.isFinite(port) ? port : DEFAULT_PORT,
     eventKey: env.OPENARENA_EVENT_KEY ?? 'unconfigured',
     program: env.OPENARENA_PROGRAM ?? 'ftc',
@@ -57,6 +60,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): CoreConfig 
     savePort: env.OPENARENA_PORT_SAVE === '1',
     ...(env.OPENARENA_RESTARTS ? { restarts: Number.parseInt(env.OPENARENA_RESTARTS, 10) || 0 } : {}),
     ...(env.OPENARENA_EVENTS_DIR ? { eventsDir: resolve(env.OPENARENA_EVENTS_DIR) } : {}),
-    pinned: Boolean(env.OPENARENA_DATA_DIR) || !env.OPENARENA_EVENTS_DIR,
+    pinned: simulation || Boolean(env.OPENARENA_DATA_DIR) || !env.OPENARENA_EVENTS_DIR,
+    ...(simulation ? { simulation } : {}),
   };
 }

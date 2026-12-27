@@ -247,6 +247,8 @@ export interface DeskInfo {
   screens?: ScreenSeen[];
   /** Absent from an older core. A second desk gets no folder paths: they are empty. */
   secondDesk?: SecondDeskInfo;
+  /** The core runs a made-up event of the simulator. It was started as one, so no real event ever has this. */
+  simulation?: true;
 }
 
 /** Which surface a live feed socket belongs to, from its ?surface= query. */

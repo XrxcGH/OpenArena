@@ -170,9 +170,9 @@ export function yesNoControl(onPick, label) {
   };
 }
 
-/** Says that a made-up event of the simulator is not real, over any page. Its name starts with this word. @param {any} state */
+/** Says that a made-up event of the simulator is not real, over any page. The core says it is one, whatever the event's name. @param {any} state */
 function markSimulation(state) {
-  const on = typeof state.event?.name === 'string' && state.event.name.startsWith('SIMULATION');
+  const on = state.simulation === true;
   const mark = document.getElementById('tb-simulation');
   if (on && !mark) document.body.append(h('div', { id: 'tb-simulation', class: 'tb-simulation' }, 'SIMULATION'));
   else if (!on) mark?.remove();

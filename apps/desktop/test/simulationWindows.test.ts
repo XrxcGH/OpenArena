@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 type Listener = (...args: unknown[]) => unknown;
 interface Proc {
   file: string;
+  env: Record<string, string>;
   sent: Array<{ t: string }>;
   killed: boolean;
   emit(event: string, ...args: unknown[]): boolean;
@@ -110,9 +111,10 @@ vi.mock('electron', async () => {
     session: { defaultSession: own, fromPartition: () => own },
     shell: { beep: nothing },
     utilityProcess: {
-      fork: (file: string) => {
+      fork: (file: string, _args: string[], o: { env: Record<string, string> }) => {
         const p = Object.assign(new EventEmitter(), {
           file,
+          env: o.env,
           sent: [] as Array<{ t: string }>,
           killed: false,
           kill: () => {
@@ -179,6 +181,7 @@ beforeEach(async () => {
     asked.push(url);
     return new Response(JSON.stringify({ ok: true, library: { home } }));
   });
+  vi.stubEnv('OPENARENA_SIMULATION', '1');
   await import('../src/main.js');
   await turn();
   real().emit('message', { t: 'ready', port: 4600, url: '', dataDir: 'Z:/none' });
@@ -187,8 +190,13 @@ beforeEach(async () => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   process.removeAllListeners('uncaughtException');
+});
+
+it('never starts the real core as a simulation, whatever the environment says', () => {
+  expect(real().env.OPENARENA_SIMULATION).toBe('');
 });
 
 it('starts only for the operator page, and only with no real event open', async () => {

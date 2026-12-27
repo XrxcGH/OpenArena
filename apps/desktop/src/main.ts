@@ -97,6 +97,8 @@ function launchCore(): CoreProcess {
     stdio: 'inherit',
     env: {
       ...process.env,
+      // The real core is never marked as a made-up event.
+      OPENARENA_SIMULATION: '',
       // One folder per event under Documents/OpenArena/events; the core's event library picks which one opens.
       // OPENARENA_DATA_DIR still pins one folder, and only when it is set in the environment (in ...process.env above).
       OPENARENA_EVENTS_DIR: process.env.OPENARENA_EVENTS_DIR ?? join(app.getPath('documents'), 'OpenArena', 'events'),
