@@ -200,7 +200,7 @@ export function leftBehind(drafts) {
   const left = new Set(Object.keys(drafts).filter((k) => drafts[k]?.unsent));
   return {
     /**
-     * @param {Lists & { drafts: Record<string, import('./drafts.js').Draft>, matches: Array<{ matchKey: string, state: string, myEntry?: { flat?: Record<string, unknown> } | null }>, attemptOf: (key: string) => string, stationId: string }} o
+     * @param {Lists & { drafts: Record<string, import('./drafts.js').Draft>, matches: Array<{ matchKey: string, state: string, myEntry?: { flat?: Record<string, unknown> } | null }>, attemptOf: (key: string) => string, stationId: string, own?: (key: string, stationId: string, values: Record<string, unknown>) => Record<string, unknown> }} o `own`: what a station sends of the values
      * @returns {Array<{ matchKey: string, stationId: string }>} what to queue now
      */
     take(o) {
@@ -211,10 +211,11 @@ export function leftBehind(drafts) {
         left.delete(matchKey);
         if (!d?.unsent || d.attempt !== o.attemptOf(matchKey)) return [];
         const stationId = d.station ?? o.stationId;
-        const same = (/** @type {Queued} */ q) => q.matchKey === matchKey && q.stationId === stationId && sameValues(q.values, d.values);
+        const own = o.own?.(matchKey, stationId, d.values) ?? d.values;
+        const same = (/** @type {Queued} */ q) => q.matchKey === matchKey && q.stationId === stationId && sameValues(q.values, own);
         // It waits already, the desk refused it and a person has to look, or the desk has it.
         if (o.queue.some(same) || o.held.some((x) => x.code !== 'earlierRun' && same(x.item))) return [];
-        return myEntry && stationId === o.stationId && sameValues(d.values, myEntry.flat ?? {}) ? [] : [{ matchKey, stationId }];
+        return myEntry && stationId === o.stationId && sameValues(own, myEntry.flat ?? {}) ? [] : [{ matchKey, stationId }];
       });
     },
   };

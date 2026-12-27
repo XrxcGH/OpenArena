@@ -5,7 +5,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findBrowser, startDisplay, type Display } from './browser.js';
-import { desk, PLAIN_SCENES, SCENES, type Desk, type Setup } from './tablets.js';
+import { desk, FRC, PLAIN_SCENES, SCENES, type Desk, type Setup } from './tablets.js';
 
 const browser = findBrowser();
 const BIG = { width: 1180, height: 820 };
@@ -214,6 +214,104 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     expect(await b.run<number>('scrollY')).not.toBe(top);
     expect(await b.run(all)).toBe(was);
   }, 60_000);
+
+  it('count nothing for a finger that stops a rolling page', async () => {
+    await open('21-list-live', PHONE);
+    // A long list of counters, so one is under the finger wherever the page rolls.
+    await b.run(`(() => { window.n = 0; const w = document.createElement('div'); w.style = 'position:relative;z-index:99'; for (let i = 0; i < 200; i += 1) { const x = document.createElement('button'); x.dataset.repeat = 'z' + i; x.style = 'display:block;width:100%;height:80px'; x.addEventListener('click', () => { window.n += 1; }); w.append(x); } document.body.append(w); scrollTo(0, w.getBoundingClientRect().top + 6000); })()`);
+    await wait(300);
+    let stopped = 0;
+    for (let i = 0; i < 40 && stopped < 5; i += 1) {
+      const up = i % 2 ? -1 : 1;
+      await b.touch('touchStart', [{ x: 200, y: 390 + up * 150, id: 1 }]);
+      for (let k = 1; k <= 5; k += 1) {
+        await b.touch('touchMove', [{ x: 200, y: 390 + up * (150 - k * 40), id: 1 }]);
+        await wait(8);
+      }
+      await b.touch('touchEnd', []);
+      await wait(30);
+      const [was, y] = await b.run<[number, number]>('[window.n, scrollY]');
+      await b.touch('touchStart', [{ x: 200, y: 390, id: 1 }]);
+      const rolled = (await b.run<number>('scrollY')) !== y;
+      await wait(40);
+      await b.touch('touchEnd', []);
+      await wait(250);
+      if (rolled) {
+        stopped += 1;
+        expect(await b.run('window.n')).toBe(was);
+      }
+      await wait(400);
+    }
+    expect(stopped).toBeGreaterThan(0);
+    // The page stands still again.
+    const was = await b.run<number>('window.n');
+    await wait(700);
+    await finger({ x: 200, y: 390 });
+    await wait(100);
+    expect(await b.run('window.n')).toBe(was + 1);
+    // A line that comes in moves the page a little. That is no roll: both fingers count.
+    await wait(700);
+    await b.run('scrollBy(0, 4)');
+    await both({ x: 200, y: 390 }, { x: 208, y: 394 });
+    await wait(100);
+    expect(await b.run('window.n')).toBe(was + 3);
+  }, 60_000);
+
+  it('count every tap while AUTO becomes TELEOP', async () => {
+    const all = () => b.run<number>(`[...document.querySelectorAll('.cnt .lead1, .cnt .au')].reduce((n, x) => n + Number(/\\d+/.exec(x.textContent)[0]), 0)`);
+    const word = () => b.run<string>(`document.querySelector('.cnt .fu span').textContent`);
+    const teleop = FRC.periods.find((p: any) => p.robotPhase === 'teleop').startSec;
+    const at = { at: teleop - 4, flat: {} };
+    await open('01d-scorer-frc-auto', BIG, at);
+    let one = await spot('+1');
+    expect(await word()).toBe('AUTO FUEL');
+    let taps = 0;
+    for (const from = Date.now(); Date.now() - from < 4500; taps += 1) {
+      await finger(one, 40);
+      await wait(20);
+    }
+    expect(await word()).toBe('TELEOP FUEL');
+    expect(await all()).toBe(taps);
+
+    // A finger that is down over the change counts where it came down.
+    const d = await open('01d-scorer-frc-auto', BIG, at);
+    one = await spot('+1');
+    await finger(one);
+    await b.touch('touchStart', [{ ...one, id: 1 }]);
+    for (let left = 100; left > 0 && (await word()) !== 'TELEOP FUEL'; left -= 1) await wait(50);
+    await b.touch('touchEnd', []);
+    await wait(1300);
+    expect(entries(d).at(-1)!.body.values).toEqual({ 's.red.autoFuel': 2 });
+  }, 60_000);
+
+  it('show each foul of the head referee once, also when the answers come late or out of order', async () => {
+    const d = await open('07f-head-count-only');
+    const api = d.api!;
+    d.api = (path, body) => {
+      if (path === '/api/foul/total') {
+        if (d.view.count.total[body.side][body.kind] !== body.saw) return { status: 409, body: { ok: false, says: 'The number changed.' } };
+        d.view.count.total[body.side][body.kind] = body.value;
+      }
+      return api(path, body);
+    };
+    // `late`: an answer that is held back this long, by the path it is for.
+    await b.run(`(() => { window.late = {}; window.held = 0; const real = window.fetch; window.fetch = async (url, o) => { const r = await real(url, o); const path = String(url).split('?')[0]; const ms = window.late[path] ?? 0; if (ms) { window.held += 1; await new Promise((done) => setTimeout(done, ms)); } return r; }; window.seen = []; const look = () => { const n = document.querySelector('.k4 b').textContent; if (window.seen.at(-1) !== n) window.seen.push(n); requestAnimationFrame(look); }; look(); })()`);
+    const red = await spot('One more', 0);
+    // The page asked before the tap, and hears the answer after it.
+    await b.run(`(window.late = { '/api/review': 1200 }, true)`);
+    for (let left = 60; left > 0 && (await b.run<number>('window.held')) === 0; left -= 1) await wait(50);
+    await b.run('(window.late = {}, true)');
+    await finger(red);
+    await wait(1500);
+    await finger(red);
+    await wait(500);
+    // The core has the tap, and its answer takes long.
+    await b.run(`(window.late = { '/api/foul/total': 2500 }, true)`);
+    await finger(red);
+    await wait(3500);
+    expect(await b.run('window.seen')).toEqual(['2', '3', '4', '5']);
+    expect(d.view.count.total.red.minor).toBe(5);
+  }, 30_000);
 
   it('count once with a finger, the mouse, a pen, the keyboard, and a screen reader', async () => {
     await open('01-scorer-frc');

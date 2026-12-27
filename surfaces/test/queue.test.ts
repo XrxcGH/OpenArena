@@ -235,6 +235,14 @@ describe('taps left behind by the page before', () => {
     // A tap after the refused entry is a new one.
     expect(left({ values: { a: 6 } }, { held: [{ item, code: 'staleEntry' }] }).first).toHaveLength(1);
   });
+  it('never go out as a working entry over the final of a tablet that changed its station in the match', () => {
+    // The draft holds what the other station counted too; the final holds what this one sends.
+    const own = (_key: string, _id: string, values: Record<string, unknown>) => Object.fromEntries(Object.entries(values).filter(([p]) => p === 'a'));
+    const both = { values: { a: 5, b: 1 } };
+    expect(left(both, { own, queue: [{ ...item, final: true }] }).first).toEqual([]);
+    expect(left(both, { own, matches: [{ matchKey: 'demo:qm1', state: 'scoring', myEntry: { flat: { a: 5 } } }] }).first).toEqual([]);
+    expect(left({ values: { a: 6, b: 1 } }, { own, queue: [item] }).first).toHaveLength(1);
+  });
   it('wait until the match is open and its start is known', () => {
     const { l, o, first } = left({}, { matches: [] });
     expect(first).toEqual([]);

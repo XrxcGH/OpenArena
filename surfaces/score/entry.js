@@ -162,7 +162,7 @@ export function startEntry(o) {
     if (!context) return;
     tidy();
     if (!station || !o.pub()) return;
-    const more = left.take({ drafts, queue, held, matches: matches(), attemptOf: attempt, stationId: station });
+    const more = left.take({ drafts, queue, held, matches: matches(), attemptOf: attempt, stationId: station, own: ownOf });
     for (const x of more) if (x.matchKey !== pending) push(x.matchKey, false, x.stationId);
     if (more.length > 0) void flush();
   };

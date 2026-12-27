@@ -158,12 +158,18 @@ export function startHead(app, o) {
     const state = k && st.matches.byKey[k]?.state;
     return k && ['loaded', 'running', 'scoring', 'underReview', 'aborted'].includes(state) ? k : null;
   };
+  let asked = 0;
+  /** The newest question that has its answer. An answer to an earlier one says how it was before. */
+  let had = 0;
   const poll = async () => {
     const from = Date.now();
+    const n = (asked += 1);
     const now = onField();
     if (now && now !== shown) shown = now;
     const r = await get(`/api/review${shown ? `?match=${encodeURIComponent(shown)}` : ''}`);
     if (r.status === 401 || (r.status === 403 && !r.code)) return o.lost();
+    if (n < had) return;
+    had = n;
     offline = r.status === 0 || r.status >= 500;
     if (r.ok) {
       const was = key();
@@ -551,7 +557,7 @@ export function startHead(app, o) {
       if (sum === 0) rest();
       else if (busy) await new Promise((done) => setTimeout(done, 50));
       // One the core refuses takes the taps after it along: they were made on a number that is wrong.
-      else if (!(await act('total', '/api/foul/total', { matchKey: key(), startedAt: m().startedAt, side, kind: k, value, saw }, () => { Object.assign(withCount()[side] ?? {}, { [k]: value }); rest(); }))) taps = [];
+      else if (!(await act('total', '/api/foul/total', { matchKey: key(), startedAt: m().startedAt, side, kind: k, value, saw }, () => { Object.assign(withCount()[side] ?? {}, { [k]: value }); rest(); had = asked + 1; }))) taps = [];
     }
     counting = false;
     redraw();
@@ -779,7 +785,8 @@ export function startHead(app, o) {
   const page = mountStage(app, view);
   let asking = false;
   const beat = async () => {
-    if (asking) return;
+    // Each total that goes out asks again by itself. An answer in between would show the same taps twice.
+    if (asking || counting) return;
     asking = true;
     try {
       await poll();
