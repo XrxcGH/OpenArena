@@ -42,7 +42,7 @@ function mergeTeams(existing: Team[], incoming: Team[], columns: ReadonlyArray<k
   const byNumber = new Map(existing.map((t) => [t.number, t]));
   for (const t of incoming) {
     const was = byNumber.get(t.number);
-    byNumber.set(t.number, was ? { ...was, ...Object.fromEntries(columns.map((c) => [c, t[c]])) } : t);
+    byNumber.set(t.number, was ? { ...was, programId: t.programId, ...Object.fromEntries(columns.map((c) => [c, t[c]])) } : t);
   }
   return [...byNumber.values()];
 }

@@ -27,7 +27,33 @@ it('adds, renames and removes a field until the schedule is published, and its c
   const two = (await make()).result.draftId;
   ok(await admin.post('/api/event/settings', { settings: { fields: [field('1')] } }));
   const gone = await admin.post('/api/schedule/publish', { draftId: two, acceptFailedChecks: true });
-  expect([gone.status, gone.body.says]).toEqual([409, 'Field 2 is no longer part of the event. Make the schedule again.']);
+  expect([gone.status, gone.body.says]).toEqual([409, 'The settings changed after this schedule was made: the fields of the event. Make the schedule again.']);
+  // Nor one that leaves out a field that came later: nobody could take that field away again.
+  const one = (await make()).result.draftId;
+  ok(await admin.post('/api/event/settings', { settings: { fields: [field('1'), field('2')] } }));
+  expect((await admin.post('/api/schedule/publish', { draftId: one, acceptFailedChecks: true })).body.says).toMatch(/the fields of the event/);
+  // A stopped practice match is still on its field.
+  ok(await admin.post('/api/session/sign-in', { role: 'desk', code: CODE }));
+  const { matchKey } = ok(await admin.post('/api/practice/open', { fieldId: '2' })).result;
+  ok(await admin.post('/api/match/start', { matchKey }));
+  ok(await admin.post('/api/match/abort', { matchKey }));
+  expect((await admin.post('/api/event/settings', { settings: { fields: [field('1')] } })).body.says).toBe('PRACTICE 1 is on this field, so the field stays.');
+  ok(await admin.post('/api/practice/discard', { matchKey }));
+  ok(await admin.post('/api/event/settings', { settings: { fields: [field('1')] } }));
+  expect((await admin.post('/api/event/settings', { settings: { fields: [field('1'), field('2', ' field 1')] } })).body.says).toBe('Two fields are called "Field 1". Give each its own name.');
   expect((await save({ fields: [] })).body.says).toBe('An event needs at least one field.');
+  await e.core.close();
+});
+
+it('takes the program of the event for a team that was imported before the program changed', async () => {
+  const e = new Event('program');
+  await e.open('ftc', 'shop-program');
+  const admin = e.on('admin');
+  const program = (programId: string, seasonPackId: string) => admin.post('/api/event/settings', { settings: { programId, seasonPackId } });
+  ok(await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE }));
+  ok(await program('ftc', 'demo-fictional-ftc'));
+  ok(await admin.post('/api/teams/import', { csv: 'number,city\n25501,Riverton' }));
+  ok(await program('frc', 'frc-2026-rebuilt'));
+  expect(ok(await admin.post('/api/teams/import', { csv: 'number,displayName\n25501,Cogs' })).teams).toMatchObject([{ programId: 'frc', city: 'Riverton', displayName: 'Cogs' }]);
   await e.core.close();
 });

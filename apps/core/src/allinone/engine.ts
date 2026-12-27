@@ -406,7 +406,7 @@ export class Engine {
   /** The event settings that a schedule follows, as they are now. */
   #scheduleSettings(): ScheduleSettings {
     const pack = this.pack()!;
-    return { matchesPerTeam: pack.schedule.matchesPerTeamDefault, restMin: pack.schedule.minTurnaroundMin, matchSec: matchLengthSec(pack) };
+    return { matchesPerTeam: pack.schedule.matchesPerTeamDefault, restMin: pack.schedule.minTurnaroundMin, matchSec: matchLengthSec(pack), fields: this.settings()!.fields.map((f) => f.fieldId).sort() };
   }
 
   /**
@@ -547,6 +547,7 @@ export class Engine {
         was.matchesPerTeam === now.matchesPerTeam ? '' : `matches for each team from ${was.matchesPerTeam} to ${now.matchesPerTeam}`,
         was.restMin === now.restMin ? '' : `rest from ${was.restMin} to ${now.restMin} minutes`,
         was.matchSec === now.matchSec ? '' : `match length from ${clockWords(was.matchSec)} to ${clockWords(now.matchSec)}`,
+        !was.fields || was.fields.join() === now.fields!.join() ? '' : 'the fields of the event',
       ].filter(Boolean);
       if (changed.length > 0) return refuse(`The settings changed after this schedule was made: ${changed.join(', ')}. Make the schedule again.`);
     }

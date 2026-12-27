@@ -164,6 +164,8 @@ export interface ScheduleSettings {
   matchesPerTeam: number;
   restMin: number;
   matchSec: number;
+  /** The ids of the event's fields. Missing on a draft of an earlier version. */
+  fields?: string[];
 }
 
 export interface ScheduleDraft {

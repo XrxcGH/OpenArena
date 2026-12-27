@@ -96,12 +96,16 @@ const keptFor = (event: StoredEvent): Partial<StoredEvent> => (kept?.eventKey ==
 /** These fields of an event. A field it does not have is null, so the core can still compare it. */
 const only = (event: Partial<StoredEvent>, keys: string[]): Partial<StoredEvent> => Object.fromEntries(keys.map((k) => [k, event[k as keyof StoredEvent] ?? null]));
 
-/** The next field: the lowest number that no field has. */
+/** The next field: the lowest number that no field has as its id or in its name. */
 export function newField(fields: StoredEvent['fields']): StoredEvent['fields'][number] {
   let n = 1;
-  while (fields.some((f) => f.fieldId === String(n))) n += 1;
+  while (fields.some((f) => f.fieldId === String(n) || f.label.trim().toLowerCase() === `field ${n}`)) n += 1;
   return { fieldId: String(n), label: `Field ${n}` };
 }
+
+/** The fields as typed. Once the schedule is published only the names still count, also when a field was typed before that. */
+export const typedFields = (now: StoredEvent['fields'], typed: StoredEvent['fields'], open: boolean): StoredEvent['fields'] =>
+  open ? typed : now.map((f) => ({ ...f, label: typed.find((x) => x.fieldId === f.fieldId)?.label ?? f.label }));
 
 function EventDetails({ event, state }: PageProps & { event: StoredEvent }) {
   const { refresh, toast } = useDesk();
@@ -114,13 +118,14 @@ function EventDetails({ event, state }: PageProps & { event: StoredEvent }) {
     setFrom((f) => ({ ...only(event, Object.keys(patch)), ...f }));
   };
   const unsaved = Object.keys(typed).length > 0;
-  const draft = { ...event, ...typed };
   const lock = settingLock({ lock: 'schedule' }, state);
+  const sent = typed.fields ? { ...typed, fields: typedFields(event.fields, typed.fields, lock.open) } : typed;
+  const draft = { ...event, ...sent };
   const [problems, setProblems] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    const r = await post('/api/event/settings', { settings: typed, from: only(from, Object.keys(typed)) });
+    const r = await post('/api/event/settings', { settings: sent, from: only(from, Object.keys(typed)) });
     setBusy(false);
     // The person has read what it is now, so the next save counts from there.
     if (!r.ok && r.code === 'settingsChanged') setFrom(only(r.body!.event as StoredEvent, Object.keys(typed)));

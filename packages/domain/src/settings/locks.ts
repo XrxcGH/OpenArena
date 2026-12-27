@@ -88,7 +88,7 @@ export function setupLocked(state: OpenArenaState, was: Pick<EventSettings, 'sea
   const ids = (e: Pick<EventSettings, 'fields'>) => e.fields.map((f) => f.fieldId);
   const gone = ids(was).filter((id) => !ids(next).includes(id));
   if (!lock.open && (gone.length > 0 || ids(next).some((id) => !ids(was).includes(id)))) return `FIELDS: ${lock.says}`;
-  const used = Object.values(state.matches.byKey).find((r) => gone.includes(r.match.fieldId) && (!isPracticeMatch(r.match) || onField(r)));
+  const used = Object.values(state.matches.byKey).find((r) => gone.includes(r.match.fieldId) && (!isPracticeMatch(r.match) || state.matches.onField[r.match.fieldId] === r.match.matchKey));
   return used ? `${short(used)} is on this field, so the field stays.` : null;
 }
 
