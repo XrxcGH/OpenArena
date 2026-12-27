@@ -94,7 +94,7 @@ export function RobotPage({ state }: PageProps) {
 
   const act = async (action: string, body: Record<string, unknown> = {}) => {
     setSent(null);
-    const r = await robotAction(action, body);
+    const r = await robotAction(action, { ...body, stops: panel?.stops });
     setRefused(r.refused);
     setSent(r.notSaved);
     try {
@@ -156,7 +156,7 @@ export function RobotPage({ state }: PageProps) {
           {view === 'bench' ? (
             panel.bench ? (
               <>
-                <BenchView bench={panel.bench} gate={panel.gate} fieldLead={fieldLead} />
+                <BenchView stops={panel.stops} bench={panel.bench} gate={panel.gate} fieldLead={fieldLead} />
                 {fieldLead ? null : <FieldLeadSignIn />}
               </>
             ) : (

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MAIN_ONLY_SAYS, message, robotsMayRun, type DeskInfo, type OpenArenaState } from '@openarena/domain';
-import { SILENT_MS, ShutError, fetchState, type CoreStatus } from './api.js';
+import { SILENT_MS, STATE_NOW_EVENT, ShutError, fetchState, type CoreStatus } from './api.js';
 import { DeskContext, fetchDesk, type DeskContextValue } from './desk.js';
 import { EventFlow, type EventRequest } from './events/EventDialogs.js';
 import { EventsHome } from './events/EventsHome.js';
@@ -107,7 +107,10 @@ export function App() {
     let answered = coreNow();
     let silentTimer: ReturnType<typeof setTimeout> | undefined;
     // One at a time: reads that hang on a dead link must not take every connection the browser has.
+    let reading = false;
+    let again = false;
     const tick = async () => {
+      reading = true;
       const began = performance.now();
       silentTimer = setTimeout(() => setStatus((s) => (s.kind === 'up' ? { ...s, waitingSince: answered } : s)), SILENT_MS);
       try {
@@ -135,11 +138,23 @@ export function App() {
         });
       }
       setNow(new Date(coreNow()));
-      timer = setTimeout(tick, Math.max(0, POLL_MS - (performance.now() - began)));
+      reading = false;
+      timer = setTimeout(tick, again ? 0 : Math.max(0, POLL_MS - (performance.now() - began)));
+      again = false;
     };
+    // The answer on its way may be from before what was asked about.
+    const now = () => {
+      if (reading) again = true;
+      else {
+        clearTimeout(timer);
+        void tick();
+      }
+    };
+    window.addEventListener(STATE_NOW_EVENT, now);
     void tick();
     return () => {
       cancelled = true;
+      window.removeEventListener(STATE_NOW_EVENT, now);
       clearTimeout(timer);
       clearTimeout(silentTimer);
     };

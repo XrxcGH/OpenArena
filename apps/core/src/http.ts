@@ -99,6 +99,8 @@ export interface ServerDeps {
   uiDir: string | null;
   bus: EventBus;
   getState: () => OpenArenaState;
+  /** What a page sends back with a start, so one from before a stop is refused (stop-count.ts). */
+  getStops?: () => string;
   /** The last live score per open match (side totals only). Absent: screens get no live score in public state. */
   getLive?: () => Record<string, LiveSides>;
   getStream: () => string;
@@ -580,7 +582,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       const { pits: _pits, crew: _crew, ...state } = deps.getState();
       // The desk page counts its clocks by the core's own time.
       res.setHeader('Date', now().toUTCString());
-      return sendJson(res, 200, state);
+      return sendJson(res, 200, { ...state, ...(deps.getStops ? { stops: deps.getStops() } : {}) });
     }
     if (path === '/api/public-state') {
       // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.

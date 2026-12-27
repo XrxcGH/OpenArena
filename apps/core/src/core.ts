@@ -26,6 +26,7 @@ import { TwoYes } from './two-yes.js';
 import { reduce, replay } from './state/reduce.js';
 import { RobotService, actorLabel, matchTimingFromPack, robotBuildVersion } from './robot.js';
 import { Snapshotter } from './snapshots.js';
+import { StopCount } from './stop-count.js';
 import { UnsavedFile } from './unsaved.js';
 import { updateHold, updateRefusal, type OtherEvent, type UpdateHold } from './update-hold.js';
 import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
@@ -386,7 +387,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     request.saves.push(saved);
   };
 
+  const stopCount = new StopCount(log.all());
   const append = (input: EnvelopeInput): AnyEnvelope => {
+    stopCount.see(input as unknown as AnyEnvelope);
     let ev: AnyEnvelope;
     if (live) {
       ev = log.queue(input);
@@ -416,6 +419,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
    * meanwhile, so a restart does not lose it.
    */
   const appendSafety = (input: EnvelopeInput): AnyEnvelope => {
+    stopCount.see(input as unknown as AnyEnvelope);
     const ev = log.hold(input);
     state = reduce(state, ev);
     if (live) {
@@ -534,6 +538,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     program,
     eventKey,
     closing: () => switching(),
+    late: (value, matchKey) => stopCount.late(value, matchKey),
+    stoppedNone: () => stopCount.stopped('match'),
     resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null,
     beforeCommit: (k) => liveScores?.flush(k),
     // Beside the sign-ins, not in the log: which tablet holds each scorer station, for this event only.
@@ -578,6 +584,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     },
     append: (input) => (robotLogged = input.type === 'desk.robot.stopAll' || input.type === 'match.aborted' ? appendSafety(input) : append(input)),
     saved: () => log.settled(),
+    stops: stopCount,
     getState: readable,
     // Stop All writes match.aborted through the engine (matchflow). The cause keeps an event switch apart from a Stop All in the log.
     abortRunning: (byRole, via, cause, only) => engine.stopAllAborts(byRole, via, cause, only),
@@ -1108,6 +1115,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     uiDir: config.uiDir,
     bus,
     getState: () => (live ? inView : state),
+    getStops: () => stopCount.value(),
     getLive: () => feed.snapshot(),
     getStream: () => log.stream,
     startedAt,

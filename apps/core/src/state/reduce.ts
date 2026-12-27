@@ -28,8 +28,8 @@ import { callsSlice } from './slices/calls.js';
 import { holdSlice } from './slices/hold.js';
 import { crewSlice } from './slices/crew.js';
 
-/** `crew` is folded apart from these: it needs the matches, and an event without one has no such key. */
-type Key = Exclude<keyof OpenArenaState, 'crew'>;
+/** `crew` is folded apart from these: it needs the matches, and an event without one has no such key. `stops` comes from no log. */
+type Key = Exclude<keyof OpenArenaState, 'crew' | 'stops'>;
 type Slices = { [K in Key]: (slice: OpenArenaState[K], ev: AnyEnvelope, format: PlayoffFormat | null) => OpenArenaState[K] };
 
 export const SLICES: Slices = {

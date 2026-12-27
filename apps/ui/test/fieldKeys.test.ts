@@ -1,3 +1,6 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { initialState, type MatchRecord, type MatchState, type OpenArenaState } from '@openarena/domain';
 import { KEY_ROWS, ROBOT_ON_ABORT, ROBOT_ON_START, actionForKey, blocked, isTypingTarget, keyField, parseKeySettings, planAction, type KeyLike } from '../src/lib/fieldKeys.js';
@@ -86,6 +89,15 @@ describe('planAction', () => {
   it('says to keep, discard, or run again a committed practice match', () => {
     const s = withMatches([rec('pm3', 3, 'committed', 'practice'), rec('qm1', 1, 'scheduled')], { '1': 'pm3' });
     expect(planAction('loadNext', s, null)).toEqual({ refuse: 'Practice 3 is still on Field 1. Keep it, discard it, or run it again first.' });
+  });
+
+  it('sends back the stops the page showed with every start, so one from before a Stop All is refused', () => {
+    const s = { ...withMatches([rec('qm3', 3, 'loaded')], { '1': 'qm3' }), stops: 'run.4' };
+    expect(planAction('start', s, null)).toMatchObject({ body: { matchKey: 'qm3', stops: 'run.4' } });
+    const src = fileURLToPath(new URL('../src/', import.meta.url));
+    const starts = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f)).flatMap((f) => readFileSync(join(src, f), 'utf8').match(/'\/api\/match\/start', .*/g) ?? []).filter((line) => line.includes('matchKey'));
+    expect(starts).toHaveLength(4);
+    for (const line of starts) expect(line).toContain('stops: state.stops');
   });
 
   it('starts only a loaded match, and never with override', () => {

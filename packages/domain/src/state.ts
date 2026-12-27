@@ -344,6 +344,8 @@ export interface OpenArenaState {
   hold?: HoldState | null;
   /** Calls from tablets: the ones the desk still has to answer, and the last answered ones. Private. Absent until the first. */
   calls?: EmergencyCall[];
+  /** Only in the answer of /api/state, never in the core's own state or a log: what a page sends back with a start (apps/core/src/stop-count.ts). */
+  stops?: string;
 }
 
 export function initialState(): OpenArenaState {

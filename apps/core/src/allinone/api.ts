@@ -171,7 +171,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
 
   { method: 'POST', path: '/api/match/load', roles: DESK, loopbackOnly: false, says: 'Loads a match on its field.', handle: (d, c) => fromCommand(d.engine.loadMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: async (d, c) => (d.engine.state.matches.byKey[String(c.body.matchKey)]?.state === 'aborted' ? await headGate(d, c, { deskToo: true }) : null) ?? fromCommand(offField(d, c, 'is unloaded', () => d.engine.unloadMatch(c.actor, c.body))) },
-  { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock.', handle: startMatch },
+  { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock. With `stops` from /api/state, a start from before a stop is refused.', handle: startMatch },
   { method: 'POST', path: '/api/match/end', roles: DESK, loopbackOnly: false, says: 'Ends a running match early.', handle: (d, c) => fromCommand(d.engine.endMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/abort', roles: OFFICIAL, loopbackOnly: false, says: 'Stops a match, or every running one.', handle: (d, c) => fromCommand(d.engine.abortMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/goal-first', roles: ['official', 'desk', 'scorer'], signIn: 'official', loopbackOnly: false, says: 'Says whose goal is active first, in a season whose goals take turns (head referee, or a scorer before that).', handle: (d, c) => fromCommand(d.engine.setGoalFirst(c.actor, c.body)) },

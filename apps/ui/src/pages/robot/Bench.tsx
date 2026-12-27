@@ -14,11 +14,11 @@ type Act = (action: string, body?: Record<string, unknown>) => Promise<string | 
  * result form, and the report. Stop test and the stop presses never ask to
  * confirm or sign in.
  */
-export function BenchView({ bench, gate, fieldLead }: { bench: BenchPanel; gate: BenchGatePanel | null | undefined; fieldLead: boolean }) {
+export function BenchView({ bench, gate, fieldLead, stops }: { stops?: string; bench: BenchPanel; gate: BenchGatePanel | null | undefined; fieldLead: boolean }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [pick, setPick] = useState<{ test: string; variant: string } | null>(null);
   const act: Act = async (action, body = {}) => {
-    const r = await benchAction(action, body);
+    const r = await benchAction(action, { ...body, stops });
     setProblem(r.says);
     if (r.report) saveFile(r.report);
     return r.says;

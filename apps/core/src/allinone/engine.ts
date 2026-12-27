@@ -120,6 +120,10 @@ export interface EngineDeps {
   resultGuard?: (matchKey: string, next: { result?: { winner: string | null; tie: boolean }; outcome?: MatchOutcome; dq: Record<string, string[]> }) => { refuse: string } | { confirm: string } | null;
   /** True once this event is closing for another one: nothing new may go on a field. */
   closing?: () => boolean;
+  /** Why a start with this value came after a stop, or null (stop-count.ts). */
+  late?: (value: unknown, matchKey: string) => string | null;
+  /** Every running match was stopped, and there was none: a start on its way is still from before the stop. */
+  stoppedNone?: () => void;
   /** Called once a commit is certain, before its first write: the live score catches up with the last entry. */
   beforeCommit?: (matchKey: string) => void;
   /** Remembers which device holds each scorer station across a restart. Absent: in memory only. */
@@ -769,7 +773,7 @@ export class Engine {
     return { missing, blockers };
   }
 
-  startMatch(actor: Actor, input: { matchKey?: unknown; override?: unknown }): CommandResult<{ startMs: number }> {
+  startMatch(actor: Actor, input: { matchKey?: unknown; override?: unknown; stops?: unknown }): CommandResult<{ startMs: number }> {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
     const gate = this.#fieldGate();
     if (gate) return gate;
@@ -779,6 +783,8 @@ export class Engine {
     if (why) return refuse(why);
     if (waitsForEarlier(this.state, record.match.matchKey)) return refuse(PLAYOFF_SAYS.startsTooEarly(matchName(record.match)));
     if (this.state.alerts.emergency) return refuse(says('emergency.blocksStart'));
+    const late = this.d.late?.(input.stops, record.match.matchKey);
+    if (late) return refuse(late);
     const missing = this.startCheck(record.match.matchKey).missing;
     const labels = missing.map((m) => m.label).join(', ');
     const name = matchName(record.match);
@@ -920,6 +926,7 @@ export class Engine {
       }
     }
     if (failed) throw failed;
+    if (running.length === 0) this.d.stoppedNone?.();
     return { ok: true, events, says: running.length === 0 ? 'No match is running.' : `Stopped: ${running.map((r) => matchName(r.match)).join(', ')}.` };
   }
 

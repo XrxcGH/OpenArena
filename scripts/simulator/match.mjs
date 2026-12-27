@@ -186,7 +186,7 @@ export async function playMatch(sim, matchKey, { nth = null, startAt = null, pra
     if (record.state === 'loaded') {
       await sim.checkIn();
       m.places = await sim.places();
-      await sim.desk.must('/api/match/start', { matchKey });
+      await sim.desk.must('/api/match/start', { matchKey, stops: (await sim.state()).stops });
       sim.say('Desk', `${m.name} started.`);
     }
     // Started by a person: the places are read here.

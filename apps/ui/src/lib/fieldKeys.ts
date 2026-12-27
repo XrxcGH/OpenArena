@@ -125,7 +125,7 @@ export function planAction(action: KeyAction, state: OpenArenaState, preferredFi
   if (action === 'start') {
     if (!record || record.state !== 'loaded') return { refuse: `No match is loaded on ${field.label}. Press N to load the next match.` };
     // Never with override: a scheduled match still needs every station.
-    return { post: '/api/match/start', body: { matchKey: record.match.matchKey }, done: `${longName(record.match)} started on ${field.label}.` };
+    return { post: '/api/match/start', body: { matchKey: record.match.matchKey, stops: state.stops }, done: `${longName(record.match)} started on ${field.label}.` };
   }
   if (!record || record.state !== 'running') return { refuse: `No match is running on ${field.label}.` };
   return { confirmAbort: record.match.matchKey, name: matchName(record), fieldLabel: field.label };
