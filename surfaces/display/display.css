@@ -226,6 +226,8 @@
 .nextup .s { flex: 1; font-size: calc(42 * var(--px)); }
 .nextup .s:has(.tts[data-count='4']) { font-size: calc(37 * var(--px)); }
 .nextup .s:has(.tts .cd) { font-size: calc(38 * var(--px)); }
+/* The number is smaller here, so its card stands further out. */
+.brd .nextup .an .cd { right: calc(-21 * var(--px)); }
 
 /* Standby: the event, and one line. */
 .idle { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: calc(70 * var(--px)); text-align: center; color: var(--b-paper); }

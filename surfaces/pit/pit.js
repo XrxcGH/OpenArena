@@ -101,8 +101,8 @@ function renderStrip(el, strip) {
   }
   const order = leftToRight(strip.sides);
   if (!same(el, [strip.kind, strip.small, strip.code, order])) {
-    // The label of a card reaches over a wide score. Then both scores step down, so they stay level.
-    const low = order.some((s) => s.given && (s.score ?? 0) > (s.teams.length > 2 ? 99 : 999));
+    // The label of a card reaches over a score of three digits. Then both scores step down, so they stay level.
+    const low = order.some((s) => s.given && (s.score ?? 0) > 99);
     el.replaceChildren(
       h('div', { class: 'm', 'data-long': strip.code.length > 3, 'data-word': strip.code.length > 5 }, h('small', {}, strip.small), ink(strip.code)),
       ...order.map((side, i) => {
