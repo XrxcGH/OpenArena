@@ -6,6 +6,7 @@ import { post, useDesk } from '../desk.js';
 import { timeOf } from '../lib/time.js';
 import { MainOnly } from '../shell/MainOnly.js';
 import { Problems } from '../shell/Modal.js';
+import { Settle } from '../shell/Settle.js';
 import { Callout, Card, Switch, TableBox, UrlText } from '../shell/pageKit.js';
 import { QrCode } from './Displays.js';
 
@@ -47,7 +48,9 @@ function SecondDeskBody() {
         {on || blocked ? null : (
           <input className="input" style={{ alignSelf: 'flex-start' }} type="password" autoComplete="current-password" aria-label="Admin code to turn on the second desk" placeholder="Admin code" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
         )}
-        <Switch checked={on} label="Second desk" disabled={busy || (!on && !adminCode)} onChange={(v) => void send('/api/settings/second-desk', { on: v, adminCode })} />
+        <Settle on={on}>
+          <Switch checked={on} label="Second desk" disabled={busy || (!on && !adminCode)} onChange={(v) => void send('/api/settings/second-desk', { on: v, adminCode })} />
+        </Settle>
       </div>
       {!on ? null : (
         <>
@@ -70,32 +73,34 @@ function SecondDeskBody() {
               No second desk is signed in.
             </p>
           ) : (
-            <TableBox>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Desk</th>
-                    <th>Address</th>
-                    <th>Since</th>
-                    <th className="actions" aria-label="Actions" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {desks.map((s) => (
-                    <tr key={s.ref}>
-                      <td>{s.desk}</td>
-                      <td className="mono">{s.address}</td>
-                      <td>{timeOf(s.startedAt, desk.event?.timeZone)}</td>
-                      <td className="actions">
-                        <button type="button" className="btn small" disabled={busy} aria-label={`Sign out ${s.desk}`} onClick={() => void send('/api/settings/second-desk/end', { ref: s.ref })}>
-                          Sign out
-                        </button>
-                      </td>
+            <Settle on={desks.map((s) => s.ref).join()}>
+              <TableBox>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Desk</th>
+                      <th>Address</th>
+                      <th>Since</th>
+                      <th className="actions" aria-label="Actions" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableBox>
+                  </thead>
+                  <tbody>
+                    {desks.map((s) => (
+                      <tr key={s.ref}>
+                        <td>{s.desk}</td>
+                        <td className="mono">{s.address}</td>
+                        <td>{timeOf(s.startedAt, desk.event?.timeZone)}</td>
+                        <td className="actions">
+                          <button type="button" className="btn small" disabled={busy} aria-label={`Sign out ${s.desk}`} onClick={() => void send('/api/settings/second-desk/end', { ref: s.ref })}>
+                            Sign out
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableBox>
+            </Settle>
           )}
         </>
       )}

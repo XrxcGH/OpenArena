@@ -40,6 +40,8 @@ const shown = (text: string) => until(`document.body.innerText.includes(${JSON.s
 const button = (text: string) => `[...document.querySelectorAll('button')].find((b) => b.checkVisibility() && !b.closest('[role=menubar]') && !b.disabled && [b.textContent.trim()].some((t) => t.startsWith(${JSON.stringify(text)}) || t.endsWith(${JSON.stringify(text)})))`;
 const press = async (text: string) => {
   await until(button(text));
+  // A question takes no press right after it comes up.
+  await page.run(`new Promise((r) => setTimeout(r, 650))`);
   await page.run(`${button(text)}.click()`);
 };
 const type = async (selector: string, value: string) => {
@@ -92,6 +94,7 @@ describe.skipIf(!browser)('the door of the second desk', () => {
     await until(`document.querySelector('[aria-label="Admin code to turn on the second desk"]')`);
     await shot('door-1-main-off', 'Second desk');
     await type('[aria-label="Admin code to turn on the second desk"]', CODE);
+    await page.run(`new Promise((r) => setTimeout(r, 650))`);
     await page.run(`[...document.querySelectorAll('.switch')].find((s) => s.innerText.includes('Second desk')).querySelector('input').click()`);
     await until(`document.querySelector('[aria-label="QR code for ${app}"]')`);
     await shown('No second desk is signed in.');
@@ -100,7 +103,8 @@ describe.skipIf(!browser)('the door of the second desk', () => {
 
   it('the second computer signs in, and is listed by its name', { timeout: 60_000 }, async () => {
     await page.visit(app, SIZE, "document.querySelector('#second-code')", new Map());
-    expect(await page.run('document.body.innerText')).not.toContain('Stop All');
+    expect(await page.run(`[...document.querySelectorAll('button')].filter((b) => b.textContent.includes('Stop All')).length`)).toBe(0);
+    await shown('This page cannot stop a robot now. If one must stop, stop it by hand.');
     await shot('door-3-sign-in');
     await type('#second-name', 'Scorer table laptop');
     await type('#second-code', 'not-the-code');
@@ -134,6 +138,8 @@ describe.skipIf(!browser)('the door of the second desk', () => {
     const { sessions } = (await main.get('/api/desk')).body;
     await good('/api/settings/second-desk/end', { ref: sessions.find((s: { desk?: string }) => s.desk).ref });
     await shown('What you typed is still here.');
+    await shown('Stop All and Emergency still go through.');
+    expect(await page.run('document.body.innerText')).not.toContain('by hand');
     await shot('door-7-ended');
     await press('Stop All');
     for (const from = performance.now(); count('desk.robot.stopAll') === 0 && performance.now() - from < 5000; ) await new Promise((r) => setTimeout(r, 50));

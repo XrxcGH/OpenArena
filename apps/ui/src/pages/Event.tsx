@@ -6,6 +6,7 @@ import { fieldSystemLabel } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Callout, Card } from '../shell/pageKit.js';
+import { Settle } from '../shell/Settle.js';
 import { Icon } from '../shell/icons.js';
 import { EventFields, LinkedNotice } from '../wizard/Wizard.js';
 import { AreaPage, Footer, Hub, ResetDialog, type PageId } from './event/EventSettingsPages.js';
@@ -155,9 +156,12 @@ function EventDetails({ event, state }: PageProps & { event: StoredEvent }) {
           <div className="row">
             <input id={`ev-field-${i}`} className="input" maxLength={40} value={f.label} onChange={(e) => type({ fields: draft.fields.map((x) => (x.fieldId === f.fieldId ? { ...x, label: e.target.value } : x)) })} />
             {lock.open && draft.fields.length > 1 ? (
-              <button type="button" className="btn" aria-label={`Remove ${f.label || `field ${i + 1}`}`} title="Remove" onClick={() => type({ fields: draft.fields.filter((x) => x.fieldId !== f.fieldId) })}>
-                <Icon name="x" />
-              </button>
+              /* The next field comes up where this one stood. */
+              <Settle on={draft.fields.length}>
+                <button type="button" className="btn" aria-label={`Remove ${f.label || `field ${i + 1}`}`} title="Remove" onClick={() => type({ fields: draft.fields.filter((x) => x.fieldId !== f.fieldId) })}>
+                  <Icon name="x" />
+                </button>
+              </Settle>
             ) : null}
           </div>
         </div>
@@ -175,9 +179,12 @@ function EventDetails({ event, state }: PageProps & { event: StoredEvent }) {
       </div>
       <div className="actions end">
         {unsaved ? <span className="hint">Not saved yet</span> : null}
-        <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
-          {asked ? 'Save anyway' : 'Save'}
-        </button>
+        {/* What another desk changed is told first: Save then means yours. */}
+        <Settle on={problems.join()}>
+          <button type="button" className="btn primary" onClick={() => void save()} disabled={busy}>
+            {asked ? 'Save anyway' : 'Save'}
+          </button>
+        </Settle>
       </div>
     </>
   );

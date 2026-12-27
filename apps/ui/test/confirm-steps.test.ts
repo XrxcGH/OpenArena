@@ -98,6 +98,8 @@ function questions(): string[] {
 
 /** Presses that come up after something else and need no wait, because a second tap does nothing that matters. */
 const FINE: Record<string, string> = {
+  'App.tsx: Emergency': 'Opens a dialog, which waits. Emergency itself never waits',
+  "pages/allinone/Recount.tsx: {open ? 'One yes is missing' : 'Count again'}": 'Opens a dialog, which waits',
   "pages/Crew.tsx: Start with the full crew": 'Its place goes to a page with no question',
   "pages/Crew.tsx: {view.pinSet ? 'Change the PIN' : 'Set the PIN'}": 'Opens a dialog, which waits',
   "pages/DayPlan.tsx: Go to the questions": 'Opens a tab',
@@ -126,6 +128,7 @@ const FINE: Record<string, string> = {
   'pages/Crew.tsx: Edit names': 'Opens boxes to type in',
   "pages/DayPlan.tsx: See {many(pending.length, 'new time')}": 'Drawn in the footer, which waits',
   "pages/DayPlan.tsx: <DayIcon name=\"calendar\" /> {busy === 'schedule' ? 'Making i": 'Drawn in the footer, which waits',
+  "pages/DayPlan.tsx: {canAccept ? 'Publish anyway' : 'Publish the schedule'}": 'Drawn in the footer, which waits',
   'pages/DayPlan.tsx: <Fixes>': 'Changes a plan nobody sees yet, with Undo',
   'pages/DayPlan.tsx: {name}': 'Opens a tab',
   'pages/Event.tsx: <Icon name="back" size={24} />': 'Goes back a page',
@@ -140,6 +143,7 @@ const FINE: Record<string, string> = {
   "pages/day/Blocks.tsx: <KindIcon kind={icon} /> <b>{name}</b> <small>{has ? 'It is ": 'Changes a plan nobody sees yet, with Undo',
   "pages/day/Blocks.tsx: <span className=\"day-name\"> <b>{all ? 'Fewer blocks' : `${ea": 'Shows more of a list',
   'pages/day/Blocks.tsx: <Where>': 'Changes a plan nobody sees yet, with Undo',
+  'pages/day/Questions.tsx: As many as fit': 'Changes a plan nobody sees yet, with Undo',
   "pages/day/Questions.tsx: {more ? 'Less' : 'More'}": 'Shows more of a form',
   "pages/event/FixMistake.tsx: {value === GOAL_OFF ? 'KEEP THE BONUS' : 'REMOVE THE BONUS'}": 'Nothing is saved before the reason and the admin code',
   "pages/event/FixMistake.tsx: {agreed ? <Icon name=\"check\" /> : null} {agreed ? `SAID YES ": 'Nothing is saved before the reason and the admin code',

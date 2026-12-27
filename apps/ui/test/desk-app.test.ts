@@ -48,6 +48,8 @@ function given(at: MatchRecord['state'], replies: Record<string, unknown> = {}) 
     state, desk,
     replies: {
       '/api/pack': { ok: true, pack: readPack('ftc-2026-27-biobuzz'), stations: [] },
+      '/api/agree': { ok: true, questions: [], no: {}, tablet: 'none', pinSet: true },
+      '/api/recount': { ok: true, waits: null, choices: [], alliances: null, behind: false },
       '/api/review': { ok: true, matchKey: 'qm1', view, stations, restoredAwaitingConfirm: false, nextUnplayed: 'qm2' },
       '/api/match/console': { ok: true, matchKey: 'qm1', state: at, deskDecides: false, stations, start: { missing: [], blockers: [] }, stopped: null },
       ...replies,

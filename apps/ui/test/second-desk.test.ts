@@ -42,10 +42,14 @@ const until = async (what: string, ms = 8000) => {
 const button = (text: string) => `[...document.querySelectorAll('button')].find((b) => b.checkVisibility() && !b.closest('[role=menubar]') && b.textContent.trim().startsWith(${JSON.stringify(text)}))`;
 const press = async (text: string) => {
   await until(button(text));
+  // A question takes no press right after it comes up.
+  await page.run('new Promise((r) => setTimeout(r, 650))');
   await page.run(`${button(text)}.click()`);
 };
 const type = (selector: string, value: string) =>
   page.run(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ${JSON.stringify(value)}); e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+/** What a refused save says, on the page. */
+const PROBLEM = "document.querySelector('.page .cd-callout.err[role=alert]')";
 const value = (selector: string) => page.run<string>(`document.querySelector(${JSON.stringify(selector)})?.value`);
 const shot = async (name: string) => {
   if (!process.env.LAYOUT_SHOTS) return;
@@ -135,13 +139,15 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
     await good(first, '/api/event/settings', { settings: { hostName: 'First host' } });
     // The page has read the change by now, and still tells of it.
     await new Promise((r) => setTimeout(r, 4000));
-    await press('Save');
-    await until("document.querySelector('.problems')");
-    expect(await page.run("document.querySelector('.problems').textContent")).toContain('host name, now "First host"');
+    // The second half of a double tap comes the moment the page has the answer: it never saves over what nobody read.
+    await until(button('Save'));
+    await page.run(`new Promise((done) => { ${button('Save')}.click(); const look = () => (${PROBLEM} && !${button('Save')}.disabled ? done(${button('Save')}.click()) : setTimeout(look, 5)); look(); })`);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(await page.run(`${PROBLEM}.textContent`)).toContain('host name, now "First host"');
     expect(core.state().event.settings!.hostName).toBe('First host');
     await shot('second-desk-changed');
     await press('Save');
-    await until("!document.querySelector('.problems')");
+    await until(`!${PROBLEM}`);
     expect(core.state().event.settings!.hostName).toBe('Second host');
   });
 
@@ -280,8 +286,8 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
       for (const id of ['#ev-start', '#ev-end']) await type(id, day);
       await type('#ev-tz', TZ);
       await press('Save and continue');
-      await until("document.querySelector('.problems')");
-      expect(await page.run("document.querySelector('.problems').textContent")).toContain('event name, now "First name"');
+      await until(PROBLEM);
+      expect(await page.run(`${PROBLEM}.textContent`)).toContain('event name, now "First name"');
       await shot('second-desk-setup');
       expect(JSON.parse(readFileSync(join(root, 'data-new', 'event.json'), 'utf8')).name).toBe('First name');
     } finally {

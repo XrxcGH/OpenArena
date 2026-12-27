@@ -5,6 +5,7 @@ import type { OpenArenaState, RankMove, RecountChoice } from '@openarena/domain'
 import { stampOf } from '../../lib/time.js';
 import { Modal } from '../../shell/Modal.js';
 import { Callout } from '../../shell/pageKit.js';
+import { Settle } from '../../shell/Settle.js';
 import { TwoYes, useAgree } from '../../shell/TwoYes.js';
 import { useAction, usePoll } from './client.js';
 import { Labeled, ReplyLine, Section } from './parts.js';
@@ -74,9 +75,11 @@ export function Recount({ state }: { state: OpenArenaState }) {
       {view.behind ? (
         <Callout kind="warn" role="alert">
           <p>The ranking points are counted again, but the new ranking is not saved yet.</p>
-          <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/recount/finish')}>
-            Save the ranking
-          </button>
+          <Settle on="ranking">
+            <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/recount/finish')}>
+              Save the ranking
+            </button>
+          </Settle>
         </Callout>
       ) : null}
       {last && !last.told ? (
@@ -84,14 +87,16 @@ export function Recount({ state }: { state: OpenArenaState }) {
           <p>
             <b>Tell the teams.</b> {toldWords(last.says, last.moves)}
           </p>
-          <div className="aio-actions">
-            <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run('/api/recount/told', { screens: true })}>
-              Show it on the screens
-            </button>
-            <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/recount/told', { screens: false })}>
-              The teams know
-            </button>
-          </div>
+          <Settle on={`${last.eventId} ${view.behind}`}>
+            <div className="aio-actions">
+              <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run('/api/recount/told', { screens: true })}>
+                Show it on the screens
+              </button>
+              <button type="button" className="btn" disabled={act.busy} onClick={() => void act.run('/api/recount/told', { screens: false })}>
+                The teams know
+              </button>
+            </div>
+          </Settle>
         </Callout>
       ) : null}
       {view.waits ? <Callout>{view.waits}</Callout> : null}

@@ -13,7 +13,7 @@ import { Problems } from './Modal.js';
 
 const NAME_KEY = 'openarena.secondDeskName';
 
-export function SecondDoor({ why, kept }: { why: 'signIn' | 'off'; kept: boolean }) {
+export function SecondDoor({ why, mayStop, kept }: { why: 'signIn' | 'off'; mayStop: boolean; kept: boolean }) {
   const [name, setName] = useState(() => readLS(NAME_KEY) ?? '');
   const [code, setCode] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
@@ -34,6 +34,7 @@ export function SecondDoor({ why, kept }: { why: 'signIn' | 'off'; kept: boolean
     <div className="standby" role="status">
       <h1>{why === 'off' ? text.what : 'Second desk'}</h1>
       <p>{why === 'off' ? text.todo : `${text.what} ${text.todo}`}</p>
+      <p>{mayStop ? 'Stop All and Emergency still go through.' : 'This page cannot stop a robot now. If one must stop, stop it by hand.'}</p>
       {kept ? <p>What you typed is still here.</p> : null}
       {why === 'off' ? null : (
         <form

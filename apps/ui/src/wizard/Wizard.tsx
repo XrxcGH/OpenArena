@@ -28,6 +28,7 @@ import { ChangeCodeDialog } from '../pages/Roles.js';
 import { Callout } from '../shell/pageKit.js';
 import { TeamImport } from '../pages/Teams.js';
 import { Icon } from '../shell/icons.js';
+import { Settle } from '../shell/Settle.js';
 
 /** Shown wherever linked mode is chosen or in use: this beta has no field adapter. */
 export function LinkedNotice() {
@@ -103,6 +104,8 @@ export function Wizard() {
   const program = desk.programs.find((p) => p.programId === draft.programId) ?? null;
   const packs = desk.packs.filter((p) => p.programId === draft.programId);
 
+  // What another desk changed is told first: Save and continue then means yours.
+  const asks = `${step} ${problems.join()}`;
   let content;
   switch (step) {
     case 'adminCode':
@@ -131,7 +134,7 @@ export function Wizard() {
             <input type="checkbox" checked={draft.official} onChange={(e) => set({ official: e.target.checked, ...(e.target.checked && draft.fieldSystemMode === 'allInOne' ? { fieldSystemMode: null } : {}) })} />
             <span>This is an official event (FIRST official status). Its own field system scores the matches, and OpenArena only shows them.</span>
           </label>
-          <Nav busy={busy} onBack={back} onNext={async () => {
+          <Nav busy={busy} asks={asks} onBack={back} onNext={async () => {
             if (!hostChosen) return setProblems(['Choose whose event this is.']);
             if (await save(['hostKind', 'hostName', 'official'])) next();
           }} />
@@ -201,7 +204,7 @@ export function Wizard() {
             </div>
           ) : null}
           <p className="hint">The mode can change later between matches with Switch mode on the Event page, with the admin code and a reason.</p>
-          <Nav busy={busy} onBack={back} onNext={async () => {
+          <Nav busy={busy} asks={asks} onBack={back} onNext={async () => {
             if (packs.length > 0 && !draft.seasonPackId) return setProblems(['Choose the season pack.']);
             if (await save(['programId', 'seasonPackId', 'fieldSystemMode', 'fieldSystemSource'])) next();
           }} />
@@ -214,6 +217,7 @@ export function Wizard() {
           <EventFields draft={draft} set={set} keyLocked={false} />
           <Nav
             busy={busy}
+            asks={asks}
             onBack={back}
             onNext={async () => {
               const p = eventSettingsProblems(draft);
@@ -295,16 +299,18 @@ export function Wizard() {
   );
 }
 
-function Nav({ busy, onBack, onNext }: { busy: boolean; onBack: () => void; onNext: () => void | Promise<unknown> }) {
+function Nav({ busy, asks, onBack, onNext }: { busy: boolean; asks: string; onBack: () => void; onNext: () => void | Promise<unknown> }) {
   return (
     <div className="actions" style={{ marginTop: 16 }}>
-      <button type="button" className="btn" onClick={onBack} disabled={busy}>
-        Back
-      </button>
-      <span className="spacer" />
-      <button type="button" className="btn primary" onClick={() => void onNext()} disabled={busy}>
-        Save and continue
-      </button>
+      <Settle on={asks}>
+        <button type="button" className="btn" onClick={onBack} disabled={busy}>
+          Back
+        </button>
+        <span className="spacer" />
+        <button type="button" className="btn primary" onClick={() => void onNext()} disabled={busy}>
+          Save and continue
+        </button>
+      </Settle>
     </div>
   );
 }
