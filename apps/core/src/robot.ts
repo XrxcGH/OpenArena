@@ -111,6 +111,8 @@ export interface RobotServiceDeps {
   append: (input: EnvelopeInput) => unknown;
   /** Resolves once all that was logged so far is on the disk; rejects when the disk refused it. Absent: append writes at once. */
   saved?: () => Promise<void>;
+  /** Every stop of this run (stop-count.ts). Absent: only the stops this service saw. */
+  stops?: { value(): string; late(value: unknown): string | null };
   getState: () => OpenArenaState;
   /** True when this program's profile lists the FTC Driver Station link. */
   programAllowsFtcDs: () => boolean;
@@ -159,6 +161,8 @@ export type HubPanelView = HubStatusView & {
 };
 
 export interface RobotPanelView {
+  /** What a page sends back with every action that may start a robot (stop-count.ts). */
+  stops?: string;
   setting: OpenArenaState['robot']['setting'];
   badge: string | null;
   unverified: string;
@@ -392,6 +396,7 @@ export class RobotService {
     // A test counts as passed here only when every one of its variants passed on the hub under test.
     const pendingGate = BENCH_GATE_TESTS.filter((t) => (bench?.tests ?? []).some((r) => r.test === t && r.status !== 'pass'));
     return {
+      ...(this.deps.stops ? { stops: this.deps.stops.value() } : {}),
       setting,
       badge: robotControlBadge(setting.value),
       unverified: UNVERIFIED_LABEL,
@@ -531,6 +536,9 @@ export class RobotService {
       c.teamStop();
       return this.ok();
     }
+    // Pressed before a stop that got here first. Turning robot control off is a stop itself.
+    const late = PRACTICE_ACTIONS.has(action) || action === 'bench-start' || (action === 'setting' && body.value !== 'off') ? this.deps.stops?.late(body.stops) : null;
+    if (late) return this.no(late);
     if (action === 'setting') return this.setSetting(body, actor);
     if (action.startsWith('bench-')) {
       // bench-abort and the stop presses are never gated; BenchService checks the field lead for the rest.

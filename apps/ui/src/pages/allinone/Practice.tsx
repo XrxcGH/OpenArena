@@ -287,7 +287,7 @@ export function PracticeActions({ state, record, blockers }: { state: OpenArenaS
       <div className="aio-actions">
         {record.state === 'loaded' ? (
           <>
-            <button type="button" className="btn primary" disabled={act.busy || emergency} aria-describedby={emergency ? whyId : undefined} onClick={() => void act.run('/api/match/start', { matchKey: key })}>
+            <button type="button" className="btn primary" disabled={act.busy || emergency} aria-describedby={emergency ? whyId : undefined} onClick={() => void act.run('/api/match/start', { matchKey: key, stops: state.stops })}>
               Start match
             </button>
             {discardButton}

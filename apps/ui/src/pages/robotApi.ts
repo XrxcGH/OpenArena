@@ -192,6 +192,8 @@ export async function benchAction(action: string, body: Record<string, unknown> 
 }
 
 export interface RobotPanel {
+  /** Goes back with every action that may start a robot, so one from before a stop is refused. */
+  stops?: string;
   setting: { value: 'off' | 'test' | 'on'; transport: 'sim' | 'udp' | null; acknowledgedUnverified: boolean; changedAt: string | null; purpose?: 'bench' | 'practice' };
   badge: string | null;
   unverified: string;

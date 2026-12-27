@@ -723,7 +723,7 @@ function FieldConsole({
           <Go plain busy={act.busy} onClick={() => void run('/api/match/unload', { matchKey: key })}>
             <Icon name="undo" size={20} /> {`Unload ${short}`}
           </Go>
-          <Go locked={why.length > 0 || Boolean(held)} why={why[0] ?? 'The event is held.'} busy={act.busy} onClick={() => void run('/api/match/start', { matchKey: key })}>{`Start ${short}`}</Go>
+          <Go locked={why.length > 0 || Boolean(held)} why={why[0] ?? 'The event is held.'} busy={act.busy} onClick={() => void run('/api/match/start', { matchKey: key, stops: state.stops })}>{`Start ${short}`}</Go>
         </BoardFoot>
       );
     if (crew && std && (waiting || std.state === 'committed')) {
@@ -992,7 +992,7 @@ function FieldConsole({
               className="btn"
               needsOfficial={needsOfficial}
               busy={act.busy || emergency}
-              onRun={() => run('/api/match/start', { matchKey: key, override: true })}
+              onRun={() => run('/api/match/start', { matchKey: key, override: true, stops: state.stops })}
             />
           </div>
         ) : null}

@@ -125,7 +125,7 @@ function RobotControlTest({ state }: PageProps) {
     setBusy(true);
     // Mode D is bench tests on one hub, or practice matches with a hub that passed the bench (the core checks the gate).
     const link = transport === 'sim' ? { transport: 'sim' } : { transport: 'udp', purpose: transport };
-    const { refused: says } = await robotAction('setting', { value: 'test', ...link, team: team.trim() || null, adminCode: code, reason, acknowledgeUnverified: ack, fieldLeadConfirmed: fieldLead });
+    const { refused: says } = await robotAction('setting', { value: 'test', ...link, team: team.trim() || null, adminCode: code, reason, acknowledgeUnverified: ack, fieldLeadConfirmed: fieldLead, stops: state.stops });
     setBusy(false);
     setCode('');
     if (says) return setProblems([says]);
