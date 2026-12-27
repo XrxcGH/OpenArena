@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskDayTimes, DeskMatchGoalFirst, DeskPracticeClosed, MatchAborted, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
+import type { AnyEnvelope, DeskDayTimes, DeskEventSet, DeskMatchGoalFirst, DeskPracticeClosed, MatchAborted, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
 import type { PlayoffFormat } from '@openarena/schemas';
 import { nextMatchState, placeBracketMatch, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@openarena/domain';
 
@@ -58,9 +58,13 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       return schedule(slice, ev.data as unknown as MatchScheduled, ev.source === 'openarena' && typeof (ev.data as { seriesId?: unknown }).seriesId === 'string', format);
     case 'schedule.published':
       return (ev.data as unknown as SchedulePublished).matches.reduce((s, m) => schedule(s, m), slice);
+    case 'desk.event.set':
     case 'desk.day.times': {
+      const { starts, changes } = ev.data as unknown as Partial<DeskEventSet & DeskDayTimes>;
+      const times = starts ?? changes;
+      if (!times) return slice;
       const byKey = { ...slice.byKey };
-      for (const { matchKey, scheduledStart } of (ev.data as unknown as DeskDayTimes).changes) {
+      for (const { matchKey, scheduledStart } of times) {
         const r = byKey[matchKey];
         // Played matches are only in it after another time zone, which every match on paper follows.
         if (r) byKey[matchKey] = { ...r, match: { ...r.match, scheduledStart } };

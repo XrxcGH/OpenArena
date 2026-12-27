@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addBlock, blockSec, dayFixes, daySeason, firstDayPlan, followSettings, initialState, funCount, funSec, lunchOf, missingMinutes, movePlayoffs, moveSelection, movedWords, placeAwards, placeFunAgain, placesFor, planScheduleFit, playoffTimes, playoffsLongerSec, readDayPlan, removeBlock, selectionSec, setDayCount, setFunCount, setPlayoffs, solveDay, type DayAward, type DayBlock, type DayPlan, type DaySeason, type FunWho } from '../src/index.js';
+import { addBlock, answersNow, blockSec, dayFixes, daySeason, firstDayPlan, followSettings, initialState, funCount, funSec, lunchOf, missingMinutes, movePlayoffs, moveSelection, movedWords, placeAwards, placeFunAgain, placesFor, planScheduleFit, planSettings, playoffTimes, playoffsLongerSec, readDayPlan, removeBlock, selectionSec, setDayCount, setFunCount, setPlayoffs, solveDay, type DayAward, type DayBlock, type DayPlan, type DaySeason, type FunWho } from '../src/index.js';
 import { loadPack } from './data.js';
 
 const TZ = 'America/Los_Angeles';
@@ -69,7 +69,7 @@ describe('the event settings in the day plan', () => {
     expect(dates(on('2026-11-13', '2026-11-15'))).toEqual(['2026-11-14', '2026-11-15']);
     expect(dates(on('2026-12-05', '2026-12-06', true))).toEqual(['2026-11-14', '2026-11-15']);
     const short = on('2026-11-14', '2026-11-14');
-    expect(solveDay(followSettings(two, short), short).problems.map((p) => p.says)).toContain('Day 2 is 2026-11-15, outside the event dates. Change them on the Event page');
+    expect(solveDay(followSettings(two, short), short).problems.map((p) => p.says)).toContain('Day 2 is 2026-11-15, outside the event dates. Change them on the Event page, or choose fewer days in Questions');
   });
 
   it('changes nothing in a plan that agrees', () => {
@@ -89,6 +89,27 @@ describe('the event settings in the day plan', () => {
     expect(solveDay(got, s).each).toBeGreaterThan(0);
     // The number of teams decides again once the count is official.
     expect(followSettings(got, season(() => {}))).toMatchObject({ playoffs: { formatId: 'double-8' }, selection: { pickSec: [45, 90] } });
+  });
+
+  it('takes a setting that changed after the first answers, and keeps the other answers', () => {
+    const at = (each: number | null, rest: number | null, endDate: string) =>
+      season((s) => {
+        s.event.settings = { startDate: '2026-11-14', endDate } as never;
+        s.event.rules = { ...(each === null ? {} : { 'schedule.matchesPerTeam': each }), ...(rest === null ? {} : { 'schedule.restMin': rest }) };
+      });
+    const was = at(null, 12, '2026-11-14');
+    const typed = { ...firstDayPlan(was, { startDate: '2026-11-14', endDate: '2026-11-14', teams: 24 }), restMin: 15, mostEach: 9, cycleSec: 500 };
+    const now = (s: DaySeason) => answersNow(typed, planSettings(was), planSettings(s));
+    expect(now(at(null, 12, '2026-11-14'))).toBe(typed);
+    expect(now(at(7, 12, '2026-11-14'))).toEqual({ ...typed, mostEach: 7 });
+    expect(now(at(null, 20, '2026-11-14'))).toEqual({ ...typed, restMin: 20 });
+    const two = now(at(null, 12, '2026-11-15'));
+    expect([two.days.map((d) => d.date), two.playoffs!.day, two.mostEach, two.cycleSec]).toEqual([['2026-11-14', '2026-11-15'], 1, 9, 500]);
+    // A playoff break, for the bracket of the plan.
+    const { formatId, breaks } = typed.playoffs!;
+    const id = Object.keys(planSettings(was).breaks[formatId]!)[0]!;
+    const longer = { ...was, formats: was.formats.map((f) => (f.id === formatId ? { ...f, matches: f.matches.map((m) => (m.id === id ? { ...m, breakBeforeMin: 33 } : m)) } : f)) };
+    expect(now(longer).playoffs!.breaks).toEqual({ ...breaks, [id]: 33 });
   });
 
   it('goes by the selection that runs, and keeps an event without playoffs that way', () => {
@@ -315,6 +336,21 @@ describe('every day of the event has qualification matches', () => {
     const apart = moveSelection(plan, FRC, id, 1, 0);
     expect([setDayCount(apart, 3).selection!.day, setDayCount(apart, 3).playoffs!.day]).toEqual([1, 2]);
     for (const p of [there, apart, setDayCount(apart, 3)]) p.days.forEach((_, day) => expect(p.blocks.filter((b) => b.kind === 'lunch' && lunchOf({ ...p, blocks: [b] }, day))).toHaveLength(1));
+  });
+
+  it('keeps selection the day before when the playoffs go to day 1 and back, or a day goes away and comes back', () => {
+    const plan = firstDayPlan(FRC, { startDate: '2026-11-14', endDate: '2026-11-15', teams: 48 });
+    const id = plan.playoffs!.formatId;
+    const apart = moveSelection(plan, FRC, id, 1, 0);
+    const there = movePlayoffs(apart, FRC, id, 0);
+    expect(there.selection!.day).toBe(0);
+    expect(movePlayoffs(there, FRC, id, 1)).toEqual(apart);
+    expect(setDayCount(setDayCount(apart, 1), 2)).toMatchObject({ selection: { day: 0 }, playoffs: { day: 1 } });
+    // Saving and reading it in between forgets nothing.
+    expect(readDayPlan(there, FRC)).toEqual({ ok: true, plan: there });
+    // A new answer counts from then on.
+    const same = moveSelection(there, FRC, id, 1, 1);
+    expect(movePlayoffs(movePlayoffs(same, FRC, id, 0), FRC, id, 1).selection).toEqual(plan.selection);
   });
 
   it('knows the day of a lunch after a match, so that day gets no second one', () => {

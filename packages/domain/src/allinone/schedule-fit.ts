@@ -575,10 +575,14 @@ export function generateScheduleFit(input: ScheduleFitInput, shape: ScheduleShap
   return r.ok ? { ok: true, draft: runSteps(scheduleFitSteps(r.plan, shape, options)) } : r;
 }
 
+/** The days a qualification draft was made for and leaves empty. Qualification is played on every day, so somebody must say yes to that. */
+export const emptyDays = ({ request, fit }: Pick<ScheduleDraft, 'request' | 'fit'>): string[] =>
+  request.level !== 'qualification' ? [] : (fit?.days ?? []).flatMap((d, i) => (d.matches > 0 ? [] : [`This schedule has no qualification match on ${request.fit?.days[i]?.firstMatchAt.slice(0, 10) ?? `day ${i + 1}`}.`]));
+
 /** Where a draft goes another way than the event's settings, because somebody typed other numbers for it. */
 export function draftDiffers(draft: Pick<ScheduleDraft, 'request' | 'fit' | 'quality'>, set: Pick<ScheduleSettings, 'matchesPerTeam' | 'restMin'>): string[] {
   const { matchesPerTeam: each, fit } = draft.request;
-  const out: string[] = [];
+  const out = emptyDays(draft);
   // Fewer because the time ran out is no choice of anybody.
   if (each !== set.matchesPerTeam && !(each < set.matchesPerTeam && fit && draft.fit?.stoppedBy !== 'limit')) out.push(differsWords.matches(each, set.matchesPerTeam));
   const typed = fit?.turnaroundMin;

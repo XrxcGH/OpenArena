@@ -11,7 +11,7 @@
  */
 
 import type { FitSplit, ScheduleDay, ScheduleFitInput } from '../schedule.js';
-import { blockSec, breakContentSec, dayFormat, funCount, funInLunchSec, lunchesOnTheirDays, officialBreaks, playoffName, playoffTimes, playoffsLongerSec, plannedPlayoffs, selectionSec, setFunCount, cutFun, type DayBlock, type DayPlace, type DayPlan, type DaySeason, type FunWho, type PlayoffLive, type PlayoffTime } from './day-plan.js';
+import { blockSec, breakContentSec, dayFormat, funCount, funInLunchSec, lunchesOnTheirDays, officialBreaks, playoffName, playoffTimes, planSettings, playoffsLongerSec, plannedPlayoffs, selectionSec, setFunCount, cutFun, type DayBlock, type DayPlace, type DayPlan, type DaySeason, type FunWho, type PlayoffLive, type PlayoffTime } from './day-plan.js';
 import { Clock, MOST_MATCHES_PER_TEAM, planScheduleFit } from './schedule-fit.js';
 
 const MIN = 60_000;
@@ -493,7 +493,7 @@ function problemsOf(c: DayContext, r: Omit<DayResult, 'problems'>): DayProblem[]
   if (r.each === 0) say('red', 'Not one match each fits');
   const [start, end] = s.event?.dates ?? [];
   plan.days.forEach((d, day) => {
-    if (start && end && (d.date < start || d.date > end)) say('amber', `Day ${day + 1} is ${d.date}, outside the event dates. Change them on the Event page`);
+    if (start && end && (d.date < start || d.date > end)) say('amber', `Day ${day + 1} is ${d.date}, outside the event dates. Change them on the Event page${plan.days.length > planSettings(s).days! ? ', or choose fewer days in Questions' : ''}`);
   });
   const openings = openingBlocks(c);
   c.plan.days.forEach((_, day) => {
@@ -545,6 +545,9 @@ function problemsOf(c: DayContext, r: Omit<DayResult, 'problems'>): DayProblem[]
   return out;
 }
 
+/** What is said about a lunch that could not stay after its match. */
+export const lunchMoved = (m: ReturnType<typeof lunchesOnTheirDays>['moved'][number]): DayProblem => ({ level: 'amber', moved: true, says: `${m.title} on day ${m.day + 1} is ${m.place.at === 'time' ? `at ${sayTime(m.place.time)}` : 'after selection'} now: match ${m.number} is not on that day` });
+
 /** The plan worked out, with every lunch on its own day. Quick enough to run on every change: it deals no teams. */
 export function solveDay(plan: DayPlan, s: DaySeason, extraMin: readonly number[] = []): DayResult {
   let now = plan;
@@ -555,7 +558,7 @@ export function solveDay(plan: DayPlan, s: DaySeason, extraMin: readonly number[
     now = on.plan;
     // Each round takes a lunch away from its match for good, so this ends.
     if (on.moved.length === 0) return { ...r, problems: [...says, ...r.problems], ...(now === plan ? {} : { settled: now }) };
-    for (const m of on.moved) says.push({ level: 'amber', moved: true, says: `${m.title} on day ${m.day + 1} is ${m.place.at === 'time' ? `at ${sayTime(m.place.time)}` : 'after selection'} now: match ${m.number} is not on that day` });
+    says.push(...on.moved.map(lunchMoved));
   }
 }
 

@@ -56,10 +56,10 @@ export function syncSetup({ events, program, eventKey, state, append, saved, eng
     if (before && before.seasonPackId !== settings.seasonPackId && rules && Object.keys(rules).length > 0) {
       append({ ...base, visibility: 'private', type: 'desk.settings.applied', data: { changes: Object.entries(rules).map(([key, from]) => ({ key, from, to: null })), byRole: 'admin' } as never });
     }
-    append({ ...base, visibility: 'private', type: 'desk.event.set', data: { settings, byRole: 'admin' } as never });
     // The matches keep their times on the clock, so the plan number on the sheets stays too. A field system sets its own times.
-    const changes = before && before.timeZone !== settings.timeZone && state().mode.fieldMode !== 'linked' ? startsInZone(state(), before.timeZone, settings.timeZone) : [];
-    if (changes.length > 0) append({ ...base, visibility: 'public', type: 'desk.day.times', data: { rev: state().schedule.day?.rev ?? 0, changes } });
+    // In the same line as the zone: a stop in between would leave the matches on the old one.
+    const starts = before && before.timeZone !== settings.timeZone && state().mode.fieldMode !== 'linked' ? startsInZone(state(), before.timeZone, settings.timeZone) : [];
+    append({ ...base, visibility: 'private', type: 'desk.event.set', data: { settings, ...(starts.length > 0 ? { starts } : {}), byRole: 'admin' } as never });
   }
   // Each field has a crew, so a field that was added gets one like the first field's.
   const crew = state().crew?.setup;

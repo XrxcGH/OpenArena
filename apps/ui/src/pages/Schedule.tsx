@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MATCH_STATE_LABELS, MATCH_STATE_TONE, isPracticeMatch, matchShort, sidesPlayed, type OpenArenaState, type ScheduledMatch } from '@openarena/domain';
+import { MATCH_STATE_LABELS, MATCH_STATE_TONE, emptyDays, isPracticeMatch, matchShort, sidesPlayed, type OpenArenaState, type ScheduledMatch } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { eventTimeToIso, timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
@@ -47,7 +47,8 @@ export function SchedulePage({ state }: PageProps) {
   const toIso = (local: string) => eventTimeToIso(local, state.event.settings?.timeZone || undefined);
   const published = state.schedule.publishedLevels.includes('qualification');
   const noTeams = Object.keys(state.teams.byNumber).length === 0;
-  const differs = draft?.differs ?? [];
+  // A draft of an older version did not note its empty days.
+  const differs = draft ? [...new Set([...(draft.differs ?? []), ...emptyDays(draft)])] : [];
   const toAccept = (draft?.quality.filter((q) => !q.passed).length ?? 0) + differs.length;
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value });
 

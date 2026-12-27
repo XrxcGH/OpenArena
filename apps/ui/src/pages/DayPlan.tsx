@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LATE_FROM_MIN, dayFacts, dayFixes, daySeason, emptyPlayoffs, firstDayPlan, followSettings, lateWays, movedWords, newTimes, runDay, solveDay, type DayFix, type DayPlan, type DayResult, type DayRun, type DaySeason, type DayWay, type OpenArenaState, type SavedDay } from '@openarena/domain';
+import { LATE_FROM_MIN, answersNow, dayFacts, dayFixes, daySeason, emptyPlayoffs, firstDayPlan, followSettings, lateWays, movedWords, newTimes, planSettings, runDay, solveDay, type DayFix, type DayPlan, type DayResult, type DayRun, type DaySeason, type DayWay, type OpenArenaState, type PlanSettings, type SavedDay } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { useKept } from '../lib/kept.js';
@@ -128,25 +128,27 @@ export function DayPlanPage({ state }: PageProps) {
   const { day, plan: savedPlan, unsent, change: save, retry, took, mine } = useSavedPlan(state.schedule.day, tell, event?.eventKey ?? '');
   const listed = state.teams.order.length;
 
-  // Before MAKE MY DAY the answers are kept in this window.
-  const [first, setFirst] = useKept<DayPlan | null>(event ? `day|${event.eventKey}` : null, () => null);
+  // Before MAKE MY DAY the answers are kept in this window, with the event settings they were given at. A setting that changes later counts.
+  const [kept, setFirst] = useKept<{ plan: DayPlan; set: PlanSettings } | null>(event ? `dayFirst|${event.eventKey}` : null, () => null);
+  const set = useMemo(() => planSettings(season), [season]);
+  const first = useMemo(() => kept && (season ? answersNow(kept.plan, kept.set, set) : kept.plan), [kept, season, set]);
   const start = useMemo(() => (season && event ? firstDayPlan(season, { startDate: event.startDate, endDate: event.endDate, teams: listed }) : null), [season, event?.startDate, event?.endDate, listed]);
   const answers = savedPlan ?? first ?? start;
   const followed = useMemo(() => (answers && season ? followSettings(answers, season) : null), [answers, season]);
   const empty = !savedPlan && !first && listed === 0;
-  const change = useCallback((what: string, next: DayPlan) => (savedPlan ? save(what, next) : setFirst(next)), [savedPlan !== null, save]);
+  const change = useCallback((what: string, next: DayPlan) => (savedPlan ? save(what, next) : setFirst({ plan: next, set })), [savedPlan !== null, save, set]);
 
   // To the minute: the day is worked out again only when that can change it.
   const now = Math.floor(useNow(1000) / 60_000) * 60_000;
   const result = useMemo<DayResult | null>(() => (followed && season && !empty ? solveDay(followed, season) : null), [followed, season, empty]);
-  // A lunch that could not stay after its match shows where it went. The published plan stays as it is.
-  const plan = (!published && result?.settled) || followed;
   const facts = useSame(useMemo(() => dayFacts(state, now), [state.matches, state.playoffs, now]));
   const run = useMemo<DayRun | null>(() => {
-    if (!published || !plan || !season) return null;
-    const r = runDay(plan, season, facts);
+    if (!published || !followed || !season) return null;
+    const r = runDay(followed, season, facts);
     return 'problem' in r ? null : r;
-  }, [published, plan, season, facts]);
+  }, [published, followed, season, facts]);
+  // A lunch that could not stay after its match shows where it went.
+  const plan = (published ? run : result)?.settled ?? followed;
   const isToday = run !== null && season !== null && plan!.days.some((d) => d.date === eventNow(season.timeZone, new Date(now)).date);
   const ways = useMemo<DayWay[]>(() => {
     // Working them out takes up to a second, and Stop must never wait for it.
@@ -205,7 +207,7 @@ export function DayPlanPage({ state }: PageProps) {
   const lost = result && !published && result.each > 0 ? Math.max(0, goal - result.each) : 0;
   const none = result !== null && result.each === 0;
   const red = result?.problems.filter((p) => p.level === 'red') ?? [];
-  const amber = !run && result && !none ? result.problems.filter((p) => p.level === 'amber') : [];
+  const amber = run ? run.problems : result && !none ? result.problems.filter((p) => p.level === 'amber') : [];
   const late = run !== null && isToday && (run.lateMin >= LATE_FROM_MIN || ways.length > 1);
   // A minute or two comes and goes. New times are offered once a match moves by as much as counts as late.
   const moved = run ? newTimes(facts, run) : [];
