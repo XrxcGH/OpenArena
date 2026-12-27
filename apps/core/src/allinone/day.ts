@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, PLAN_REST_MIN, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, newTimes, playoffBreaks, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, PLAN_REST_MIN, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, playoffBreaks, readDayPlan, runDay, says, shapeFromProfile, solveDay, type DayFacts, type DayPlan, type DaySeason, type OpenArenaState } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 
 export interface DayDeps {
@@ -108,6 +108,12 @@ export class Day {
       if (!('problem' in run)) {
         const begun = new Set(run.blocks.filter((b) => b.start <= facts.live.now).map((b) => b.id));
         for (const b of before.blocks) if (begun.has(b.id) && !same(b, after.blocks.find((x) => x.id === b.id))) return `${b.title} has started. It can no longer change.`;
+        // The matches stay, so a lunch after one of another day would leave its own day without.
+        for (const b of after.blocks) {
+          if (b.kind !== 'lunch' || b.place.at !== 'match' || same(b.place, before.blocks.find((x) => x.id === b.id)?.place)) continue;
+          const day = b.place.day ?? run.blocks.find((x) => x.id === b.id)?.day;
+          if (day !== undefined && matchDay(before, season, facts, b.place.number) !== day) return `${b.title} stays on day ${day + 1}, and match ${b.place.number} is not on that day. Choose another match or a time.`;
+        }
       }
     }
     const status = this.d.state().playoffs?.selection.status ?? 'none';

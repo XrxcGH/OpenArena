@@ -136,7 +136,8 @@ describe.skipIf(!browser)('two people say yes at the desk', () => {
     await type('New PIN again', PIN);
     await b.run(`(() => { const el = [...document.querySelectorAll('.crew-pins input')].at(-1); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ${JSON.stringify(CODE)}); el.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await press('Save the PIN');
-    await expect.poll(() => b.run(`Boolean(document.querySelector('${box('Head referee')} input') && !document.querySelector('.crew-pins'))`)).toBe(true);
+    // The page asks once a second, so its next answer can take longer than that.
+    await expect.poll(() => b.run(`Boolean(document.querySelector('${box('Head referee')} input') && !document.querySelector('.crew-pins'))`), { timeout: 3000 }).toBe(true);
     await type('Head referee PIN', '11111');
     await press('Yes', box('Head referee'));
     await says('That is not the head referee PIN');

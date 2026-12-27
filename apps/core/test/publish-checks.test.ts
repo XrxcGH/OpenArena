@@ -147,6 +147,18 @@ describe('what stops a schedule on its way out', () => {
     expect(core.state().schedule.publishedLevels).toEqual([]);
   }, 120_000);
 
+  it('lets a schedule of the last evening run on past midnight', async () => {
+    const make = async (startAt: string) => {
+      const { result } = await ok('/api/schedule/generate', { matchesPerTeam: 3, minGapMatches: 0, startAt, iterations: 200 });
+      const { matches } = core.state().schedule.drafts[result.draftId]!;
+      return [matches[matches.length - 1]!.scheduledStart.slice(0, 11), (await publish(result.draftId, false)).body.says];
+    };
+    // Only the other checks stop it, which somebody may accept.
+    expect(await make('2027-03-14T23:00:00.000-07:00')).toEqual(['2027-03-15T', expect.stringContaining('then publish anyway')]);
+    expect(await make('2027-03-15T00:30:00.000-07:00')).toEqual(['2027-03-15T', expect.stringContaining('This schedule has matches on 2027-03-15')]);
+    expect(core.state().schedule.publishedLevels).toEqual([]);
+  }, 60_000);
+
   it('asks before the event dates leave published matches behind', async () => {
     const draft = await fit({ days: [DAYS[0]] });
     expect((await publish(draft.draftId, true)).status).toBe(200);
@@ -160,6 +172,20 @@ describe('what stops a schedule on its way out', () => {
     expect((await admin.post('/api/event/settings', { settings: { hostName: 'Fixture host' } })).status).toBe(200);
     expect((await move({ keepTimes: true })).status).toBe(200);
     expect((await move({ startDate: '2027-03-13', endDate: '2027-03-14', keepTimes: true })).status).toBe(200);
+  }, 60_000);
+
+  it('keeps a lunch on its own day once the matches stay', async () => {
+    const { plan } = day();
+    const after = (id: string, number: number, more: object = {}) =>
+      admin.post('/api/day/save', { plan: { ...plan, blocks: plan.blocks.map((b) => (b.id === id ? { ...b, place: { at: 'match', number, ...more } } : b)) }, rev: day().rev, change: 'Lunch' });
+    const [one, two] = [0, 1].map((d) => plan.blocks.find((b) => b.kind === 'lunch' && (b.place.at === 'time' ? b.place.day === d : d === 1))!.id);
+    // Every match is on day 1.
+    for (const r of [await after(two!, 3), await after(two!, 3, { day: 1 })]) {
+      expect([r.status, r.body.says]).toEqual([409, 'Lunch stays on day 2, and match 3 is not on that day. Choose another match or a time.']);
+    }
+    expect((await after(one!, 999)).body.says).toBe('Lunch stays on day 1, and match 999 is not on that day. Choose another match or a time.');
+    expect((await after(one!, 3)).status).toBe(200);
+    await save(plan);
   }, 60_000);
 
   it('asks before another time zone, and then every match keeps its time on the clock', async () => {

@@ -114,6 +114,19 @@ export function tightSays(state: OpenArenaState, was: SeasonPack, now: Pick<Seas
   return takes(now) > gap ? `A MATCH AND ITS FIELD RESET WOULD TAKE ${clockWords(takes(now))}. THE PUBLISHED MATCHES START ${clockWords(Math.floor(gap))} APART, SO EACH ONE WOULD RUN LATER` : null;
 }
 
+/** Later than this in the morning is a new day, however late the evening was. */
+const NIGHT_ENDS = '05:00';
+
+/** The dates that matches belong to, from their starts in order. Play that runs on past midnight belongs to the day before. */
+export function matchDates(starts: readonly number[], clock: Clock): string[] {
+  const out: string[] = [];
+  starts.forEach((ms, i) => {
+    const at = clock.write(ms);
+    out.push(i > 0 && ms - starts[i - 1]! < 3_600_000 && at.slice(11, 16) < NIGHT_ENDS ? out[i - 1]! : at.slice(0, 10));
+  });
+  return out;
+}
+
 type When = Pick<EventSettings, 'startDate' | 'endDate' | 'timeZone'>;
 
 /**
@@ -142,7 +155,7 @@ export function datesSay(state: OpenArenaState, was: When, next: When): string |
     );
   }
   const clock = linked ? after : before;
-  const out = matches.map((r) => clock.write(Date.parse(r.match.scheduledStart)).slice(0, 10)).filter((d) => d < next.startDate || d > next.endDate);
+  const out = matchDates(matches.map((r) => Date.parse(r.match.scheduledStart)), clock).filter((d) => d < next.startDate || d > next.endDate);
   if (out.length > 0) {
     const last = out[out.length - 1]!;
     says.push(`${out.length === 1 ? '1 published match is' : `${out.length} published matches are`} on ${out[0]}${last === out[0] ? '' : ` to ${last}`}, outside the new dates. ${out.length === 1 ? 'It keeps its time' : 'They keep their times'}.`);

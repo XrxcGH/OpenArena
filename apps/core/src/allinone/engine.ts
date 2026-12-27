@@ -11,6 +11,7 @@ import { formatAt, formatMatchKey, type AnyEnvelope, type EventType, type Stoppe
 import {
   Clock,
   clockWords,
+  matchDates,
   STATE_WORDS,
   buildCommit,
   checkScheduleQuality,
@@ -569,9 +570,9 @@ export class Engine {
     }
     const { startDate, endDate, timeZone } = this.settings()!;
     const clock = new Clock(timeZone);
-    // A last match after midnight belongs to the day before, so a fitted draft goes by the start of its days.
-    const starts = draft.request.fit?.days.filter((_, i) => draft.fit?.days[i]?.matches !== 0).map((d) => d.firstMatchAt) ?? draft.matches.map((m) => m.scheduledStart);
-    const outside = [...new Set(starts.map((at) => clock.write(Date.parse(at)).slice(0, 10)))].filter((d) => d < startDate || d > endDate).sort();
+    // A last match after midnight belongs to the day before. A fitted draft knows its days.
+    const dates = draft.request.fit?.days.filter((_, i) => draft.fit?.days[i]?.matches !== 0).map((d) => clock.write(Date.parse(d.firstMatchAt)).slice(0, 10)) ?? matchDates(draft.matches.map((m) => Date.parse(m.scheduledStart)), clock);
+    const outside = [...new Set(dates)].filter((d) => d < startDate || d > endDate).sort();
     if (outside.length > 0) return refuse(`This schedule has matches on ${outside.join(', ')}, and the event is ${startDate === endDate ? `on ${startDate}` : `from ${startDate} to ${endDate}`}. Check the dates on the Event page, then make the schedule again.`);
     const away = [...new Set(draft.matches.map((m) => m.fieldId))].filter((id) => !this.settings()!.fields.some((f) => f.fieldId === id));
     if (away.length > 0) return refuse(`Field ${away.join(', ')} is no longer part of the event. Make the schedule again.`);
