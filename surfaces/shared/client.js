@@ -469,8 +469,8 @@ export function showEmergency(el, emergency) {
   el.replaceChildren(kind, message);
 }
 
-/** Says that a script this page asked for did not arrive, so the page is loaded again (load-again.js). */
-export const scriptLost = () => void window.dispatchEvent(new Event('openarena:lost'));
+/** Says that a script this page asked for did not arrive, or failed while it was first read, so the page is loaded again (load-again.js). @param {unknown} why */
+export const scriptLost = (why) => void window.dispatchEvent(new CustomEvent('openarena:lost', { detail: why }));
 
 /** Waits before a crashed screen reloads: 3 s, then 10 s, 30 s, and 60 s for back-to-back crashes. */
 export const RESTART_STEPS_MS = [3000, 10000, 30000, 60000];
