@@ -73,7 +73,8 @@
 .cd-callout-body > :where(p, ul, ol) {
   margin: 0;
 }
-.cd-callout-body > * + * {
+.cd-callout-body > * + *,
+.cd-callout-body > * + .settle > * {
   margin-top: var(--space-2, 8px);
 }
 
@@ -115,7 +116,8 @@
   color: var(--text-2);
 }
 .pg-path-tail {
-  flex: 0 1 auto;
+  /* The end tells one folder from another: it is never the part that gives way. */
+  flex: 0 0 auto;
   min-width: 3ch;
   max-width: 100%;
   overflow: hidden;

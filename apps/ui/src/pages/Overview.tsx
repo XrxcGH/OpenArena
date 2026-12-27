@@ -51,6 +51,7 @@ export function OverviewPage({ state }: PageProps) {
       <PageHeader title="Overview" sub="The event at a glance." />
       <div className="cards">
         <ReadinessCard state={state} />
+        <div className="cards-stack">
         <section className="card">
           <div className="card-head">Now</div>
           <div className="card-body">
@@ -66,7 +67,7 @@ export function OverviewPage({ state }: PageProps) {
                   'Not set up yet'
                 )}
               </dd>
-              <dt>Field system mode</dt>
+              <dt>Field system</dt>
               <dd>
                 <span className="badge info">{modeBadge(state.mode.fieldMode, fieldSystemLabel(desk, state.mode.fieldSystem))}</span>
               </dd>
@@ -74,7 +75,7 @@ export function OverviewPage({ state }: PageProps) {
               <dd>
                 {onField.length === 0
                   ? 'No match is loaded yet.'
-                  : onField.map(([field, key]) => `${fieldLabel(field)}: ${matchShort(state.matches.byKey[key!]!.match)} ${MATCH_STATE_LABELS[state.matches.byKey[key!]!.state]}`).join(', ')}
+                  : onField.map(([field, key]) => `${fieldLabel(field)}: ${matchShort(state.matches.byKey[key!]!.match)}, ${MATCH_STATE_LABELS[state.matches.byKey[key!]!.state].toLowerCase()}`).join('. ')}
               </dd>
               <dt>Next match</dt>
               <dd>
@@ -85,9 +86,9 @@ export function OverviewPage({ state }: PageProps) {
                     : 'Every scheduled match is played.'}
               </dd>
               <dt>Teams</dt>
-              <dd className="mono">{desk.teams.length}</dd>
+              <dd>{desk.teams.length}</dd>
               <dt>Qualification results</dt>
-              <dd className="mono">{`${played} of ${qual.length} played`}</dd>
+              <dd>{`${played} of ${qual.length} played`}</dd>
             </dl>
           </div>
         </section>
@@ -122,6 +123,7 @@ export function OverviewPage({ state }: PageProps) {
             </div>
           </div>
         </section>
+        </div>
       </div>
     </>
   );

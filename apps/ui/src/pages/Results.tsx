@@ -24,9 +24,11 @@ import {
 } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { DeskContext } from '../desk.js';
+import { correctionOpened, useCorrectionAsk } from '../lib/correct.js';
 import { SCORE_ORDER_NOTE, rankedByScoreOrder } from '../lib/program.js';
 import { stampOf, timeOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
+import { Settle } from '../shell/Settle.js';
 import { Callout, EmptyState, TableBox } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { get, useAction, type Reply } from './allinone/client.js';
@@ -41,6 +43,9 @@ interface PathInfo {
   min: number | null;
   max: number | null;
   choices: string[] | null;
+  /** Absent from an older core. */
+  side?: string | null;
+  team?: string | null;
 }
 
 const nameOf = (s: Pick<OpenArenaState, 'matches'>, k: string): string => {
@@ -81,7 +86,7 @@ export function ResultsPage({ state }: PageProps) {
 
   return (
     <>
-      <PageHeader title="Results and rankings" sub="Committed results, live comparisons, rankings, and audited corrections." />
+      <PageHeader title="Results and rankings" sub="Results, rankings, and score corrections." />
       {allInOne ? <Callout>{`${RECORD_LINE}.`}</Callout> : null}
 
       {pending.length > 0 ? (
@@ -228,15 +233,15 @@ export function RankingsTable({ state, pack }: { state: OpenArenaState; pack: Pi
   return (
     <>
       <div className="table-box">
-        <table className="table aio">
+        <table className="table aio rank-table">
           <thead>
             <tr>
-              <th>Rank</th>
-              <th>Team</th>
-              <th>Played</th>
-              <th>W-L-T</th>
+              <th className="num">Rank</th>
+              <th className="team">Team</th>
+              <th className="num">Played</th>
+              <th className="num">W-L-T</th>
               {cols.map((c) => (
-                <th key={c.id}>{c.label}</th>
+                <th key={c.id} className="num">{c.label}</th>
               ))}
             </tr>
           </thead>
@@ -271,6 +276,8 @@ function ReviewRequests({ state, rows }: { state: OpenArenaState; rows: DisputeR
   return (
     <Section title={open > 0 ? `Requests for review (${open} open)` : 'Requests for review'}>
       <p className="aio-muted">A team asked the head referee to look at a score. Record the outcome here, or with the form above.</p>
+      {/* Open requests come first, so the next one comes up where the last one stood. */}
+      <Settle on={rows.map((d) => `${d.matchKey} ${d.team} ${d.state}`).join()}>
       <div className="table-box">
         <table className="table aio">
           <thead>
@@ -310,6 +317,7 @@ function ReviewRequests({ state, rows }: { state: OpenArenaState; rows: DisputeR
           </tbody>
         </table>
       </div>
+      </Settle>
       <ReplyLine reply={act.reply} done="Recorded." onRetry={act.retry} />
     </Section>
   );
@@ -362,15 +370,100 @@ export function ConfirmCorrection({ question, busy, onYes, onNo }: { question: s
     <div ref={box}>
       <Callout kind="warn" role="alert">
         <p>{question}</p>
-        <div className="aio-row">
-          <button type="button" className="btn" disabled={busy} onClick={onNo}>
-            Keep the old result
-          </button>
-          <button type="button" className="btn danger" disabled={busy} onClick={onYes}>
-            Yes, correct it anyway
-          </button>
-        </div>
+        <Settle on={question}>
+          <div className="aio-row">
+            <button type="button" className="btn" disabled={busy} onClick={onNo}>
+              Keep the old result
+            </button>
+            <button type="button" className="btn danger" disabled={busy} onClick={onYes}>
+              Yes, correct it anyway
+            </button>
+          </div>
+        </Settle>
       </Callout>
+    </div>
+  );
+}
+
+/** The values of a match: one row for each value, with a column for each side, so Red and Blue read across. */
+export function CorrectionValues({ sides, paths, valueOf, onEdit }: { sides: string[]; paths: Record<string, PathInfo>; valueOf: (path: string) => string | undefined; onEdit: (path: string, value: string) => void }) {
+  const rows = new Map<string, { label: string; cells: Record<string, string>; whole?: string }>();
+  const place = new Map<string, number>();
+  for (const [p, info] of Object.entries(paths)) {
+    const side = info.side;
+    if (!side || !sides.includes(side)) {
+      rows.set(p, { label: info.label, cells: {}, whole: p });
+      continue;
+    }
+    const [scope, , station, field] = p.split('.');
+    let key = p.replace(`.${side}.`, '.');
+    let robot = '';
+    if (scope === 'r') {
+      // The first robot of Red beside the first robot of Blue, whatever the pack calls their stations.
+      const at = `${side}.${field}`;
+      const n = place.get(at) ?? 0;
+      place.set(at, n + 1);
+      key = `r.${n}.${field}`;
+      robot = `, robot ${n + 1}`;
+    }
+    const row = rows.get(key) ?? { label: `${info.label.slice(info.label.indexOf(': ') + 2)}${robot}`, cells: {} };
+    row.cells[side] = p;
+    rows.set(key, row);
+  }
+  const input = (p: string) => {
+    const info = paths[p]!;
+    return info.kind === 'boolean' ? (
+      <select className="select" aria-label={info.label} value={valueOf(p) ?? 'false'} onChange={(e) => onEdit(p, e.target.value)}>
+        <option value="false">No</option>
+        <option value="true">Yes</option>
+      </select>
+    ) : info.kind === 'choice' ? (
+      <select className="select" aria-label={info.label} value={valueOf(p) ?? ''} onChange={(e) => onEdit(p, e.target.value)}>
+        <option value="">None</option>
+        {(info.choices ?? []).map((c) => (
+          <option key={c} value={c}>
+            {c}
+          </option>
+        ))}
+      </select>
+    ) : (
+      <input className="input mono" aria-label={info.label} inputMode="numeric" value={valueOf(p) ?? '0'} onChange={(e) => onEdit(p, e.target.value)} />
+    );
+  };
+  return (
+    <div className="table-box">
+      <table className="table aio fix-table">
+        <thead>
+          <tr>
+            <th>Value</th>
+            {sides.map((id) => (
+              <th key={id} className="fix-side" data-side={id}>
+                {sideLabel(id)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {[...rows].map(([key, row]) => (
+            <tr key={key}>
+              <td>{row.label}</td>
+              {row.whole ? (
+                <td className="fix-whole" colSpan={Math.max(1, sides.length)}>{input(row.whole)}</td>
+              ) : (
+                sides.map((id) => {
+                  const p = row.cells[id];
+                  return (
+                    <td key={id}>
+                      {p ? input(p) : null}
+                      {p && paths[p]!.team ? <span className="aio-muted num">{paths[p]!.team}</span> : null}
+                    </td>
+                  );
+                })
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -385,6 +478,16 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
   const [disputeTeam, setDisputeTeam] = useState('');
   const act = useAction();
   const dispute = useAction();
+  // Correct score on Matches: this match, with the form in view and the keyboard on it.
+  const asked = useCorrectionAsk();
+  const picker = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    if (!asked || !keys.includes(asked)) return;
+    setMatchKey(asked);
+    correctionOpened();
+    picker.current?.focus({ preventScroll: true });
+    picker.current?.closest('section, .card')?.scrollIntoView({ block: 'start' });
+  }, [asked, keys]);
   const result = state.scoring.results[matchKey];
   const current = useMemo(() => (result ? flattenBreakdown(result.breakdown) : {}), [result]);
 
@@ -392,10 +495,16 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
     setEdits({});
     setMarks({});
     setNeedsConfirm(null);
+    // The team numbers stand beside the values, so those of another match never show.
+    setPaths({});
+    let gone = false;
     void get(`/api/review?match=${encodeURIComponent(matchKey)}`).then((r) => {
       const view = r.view as { paths?: Record<string, PathInfo> } | null;
-      setPaths(view?.paths ?? {});
+      if (!gone) setPaths(view?.paths ?? {});
     });
+    return () => {
+      gone = true;
+    };
   }, [matchKey]);
 
   const changed = Object.fromEntries(
@@ -442,7 +551,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
       <p className="aio-muted">A correction keeps the old result in the log with the reason, and the rankings and the playoff bracket follow the corrected result.</p>
       <div className="aio-row">
         <Labeled label="Match">
-          <select className="select" value={matchKey} onChange={(e) => setMatchKey(e.target.value)}>
+          <select ref={picker} className="select" value={matchKey} onChange={(e) => setMatchKey(e.target.value)}>
             {keys.map((k) => (
               <option key={k} value={k}>
                 {nameOf(state, k)}
@@ -451,39 +560,10 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
           </select>
         </Labeled>
       </div>
+      <CorrectionValues sides={(result?.sides ?? []).map((x) => x.id)} paths={paths} valueOf={(p) => edits[p] ?? (current[p] === undefined || current[p] === null ? undefined : String(current[p]))} onEdit={edit} />
       <div className="table-box">
         <table className="table aio">
         <tbody>
-          {Object.entries(paths).map(([p, info]) => (
-            <tr key={p}>
-              <td>{info.label}</td>
-              <td>
-                {info.kind === 'boolean' ? (
-                  <select className="select" value={edits[p] ?? String(current[p] ?? false)} onChange={(e) => edit(p, e.target.value)}>
-                    <option value="false">No</option>
-                    <option value="true">Yes</option>
-                  </select>
-                ) : info.kind === 'choice' ? (
-                  <select className="select" value={edits[p] ?? String(current[p] ?? '')} onChange={(e) => edit(p, e.target.value)}>
-                    <option value="">None</option>
-                    {(info.choices ?? []).map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    className="input mono"
-                    inputMode="numeric"
-                    size={5}
-                    value={edits[p] ?? String(current[p] ?? 0)}
-                    onChange={(e) => edit(p, e.target.value)}
-                  />
-                )}
-              </td>
-            </tr>
-          ))}
           {(result?.sides ?? []).flatMap((s) =>
             s.teams.map((t) => {
               const on = dq.teams.includes(t);
@@ -495,7 +575,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
                   </td>
                   <td>
                     <div className="aio-row">
-                      <span>{out ? 'No-show. This match does not count for it.' : `${on ? '✕ Disqualified' : 'Not disqualified'}${dq.changed.includes(t) ? ', not saved yet' : ''}`}</span>
+                      <span>{out ? 'No-show. This match does not count for it.' : `${on ? 'Disqualified' : 'Not disqualified'}${dq.changed.includes(t) ? ', not saved yet' : ''}`}</span>
                       {out ? null : (
                         <button type="button" className="btn" aria-label={on ? `Take back the disqualification of ${t}` : `Disqualify ${t}`} disabled={act.busy} onClick={() => mark(t, !on)}>
                           {on ? 'Take back' : 'Disqualify'}

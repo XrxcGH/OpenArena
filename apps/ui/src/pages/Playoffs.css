@@ -7,6 +7,12 @@
   font-weight: 600;
   margin: 0 0 var(--space-3);
 }
+.aio-row > .po-format {
+  margin: 0;
+  min-height: var(--control-h);
+  display: flex;
+  align-items: center;
+}
 .po-check {
   display: inline-flex;
   align-items: center;
@@ -87,20 +93,30 @@
 }
 .po-side {
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
+  grid-template-columns: auto 1fr 4ch 2.6em;
   gap: var(--space-2);
   align-items: baseline;
   padding-left: var(--space-2);
   border-left: 3px solid var(--border);
 }
+/* Before there is a score the names get its room. */
+.po-sides:not(:has(.po-score:not(:empty))) :is(.po-score, .po-won) {
+  display: none;
+}
+.po-sides:not(:has(.po-score:not(:empty))) .po-side {
+  grid-template-columns: auto 1fr;
+}
 .po-side.red {
-  border-left-color: var(--red-ink);
+  border-left-color: var(--alliance-red);
 }
 .po-side.blue {
-  border-left-color: var(--blue-ink);
+  border-left-color: var(--alliance-blue);
 }
 .po-side.won {
   font-weight: 700;
+}
+.po-score {
+  text-align: right;
 }
 .po-from {
   grid-column: 1 / 3;

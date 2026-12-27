@@ -57,6 +57,8 @@ export interface Display {
   tap(x: number, y: number): Promise<void>;
   /** Runs an expression in the page. */
   run<T>(expression: string): Promise<T>;
+  /** Real presses of the mouse at a place, one after the other as fast as a hand can. */
+  mouse(x: number, y: number, presses: number): Promise<void>;
   screenshot(): Promise<Buffer>;
   close(): Promise<void>;
 }
@@ -201,10 +203,19 @@ export async function startDisplay(browser: string): Promise<Display> {
       const at = await run(`(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
-      },
+    },
     async tap(x, y) {
       // Both at once: a finger does not wait for a busy page before it lifts.
       await Promise.all(['mousePressed', 'mouseReleased'].map((type) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })));
+    },
+    async mouse(x, y, presses) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      for (let n = 1; n <= presses; n += 1) {
+        const at = { x, y, button: 'left', clickCount: n };
+        await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at });
+        await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at });
+        if (n < presses) await new Promise((done) => setTimeout(done, 90));
+      }
     },
     async screenshot() {
       return Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64');

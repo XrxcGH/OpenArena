@@ -152,7 +152,8 @@ const field = (id: string) => find(id, (e) => e.attrs.get('id') === id);
 const codeField = () => find('Admin code', (e) => e.attrs.get('aria-label') === 'Admin code');
 const click = (e: El) => {
   e.focus();
-  return act(async () => props(e).onClick!({}));
+  // A press a while after the page came up, so nothing takes it for the second half of a double tap.
+  return act(async () => props(e).onClick!({ timeStamp: performance.now() + 1000 }));
 };
 const type = (e: El, value: string) => {
   e.focus();
@@ -188,7 +189,7 @@ describe('the sign-in over another dialog', () => {
         await click(button('Switch mode'));
         await type(field('sw-reason'), 'League asked');
         await type(field('sw-code'), 'Kestrel-Harbor-42');
-        await click(button('Switch mode'));
+        await click(button('Yes, switch'));
       },
       'Switch to all-in-one mode',
       '/api/event/mode',
@@ -448,11 +449,11 @@ describe('changes that take a pit away', () => {
     doc.createElement = (n) => Object.assign(link(n), { click() {} });
     try {
       await draw(desk({ teams: [...teams, emptyTeam('99903', 'ftc')] }), () => <ui.TeamsPage state={state} />);
-      await click(button('Export CSV'));
+      await click(button('Export teams (CSV)'));
       pits = emptyPits();
-      await click(button('Export CSV'));
+      await click(button('Export teams (CSV)'));
       core = () => Response.json({ ok: false, says: 'Sign in first.' }, { status: 401 });
-      await click(button('Export CSV'));
+      await click(button('Export teams (CSV)'));
     } finally {
       doc.createElement = link;
       vi.restoreAllMocks();
@@ -742,7 +743,7 @@ describe('a part that fails', () => {
     expect(body.textContent).toContain('raise Emergency');
     await act(async () => answer());
     expect(asked).toEqual(['/api/robot/stop-all']);
-    expect(body.textContent).toContain('No match was running. OpenArena does not control the robots.');
+    expect(body.textContent).toContain('No match is running now. OpenArena does not control the robots.');
     quiet.mockRestore();
   });
 });

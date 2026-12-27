@@ -33,7 +33,7 @@ describe('robot control wording', () => {
     const page = files[0]!.text;
     expect(page).not.toMatch(/confirm\(/);
     // Operator buttons are sentence case: the label matches the event bar's Stop All (guide C4, 3.5).
-    expect(page).toContain('<span aria-hidden="true">✕</span> Stop All');
+    expect(page).toContain('<Icon name="stop" size={18} /> Stop All');
     expect(page).not.toContain('STOP ALL');
   });
 
@@ -74,7 +74,7 @@ describe('the robot tile link line', () => {
 
   it('draws the tile from that line, never from packet age alone', () => {
     expect(files[0]!.text).toContain("link.ok ? 'link-ok' : 'link-bad'");
-    expect(files[0]!.text).not.toMatch(/linkFreshness === 'fresh' \? '✓/);
+    expect(files[0]!.text).not.toMatch(/linkFreshness === 'fresh' \? /);
   });
 });
 

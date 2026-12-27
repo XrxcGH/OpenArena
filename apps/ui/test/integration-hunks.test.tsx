@@ -57,6 +57,6 @@ describe('Roles lockout rows', () => {
     const r = src('pages', 'Roles.tsx');
     expect(r).toContain("network: 'New devices on the network (slowed, not locked)'");
     expect(r).toContain("'this-computer': 'This computer'");
-    expect(r).toContain('Signed-in devices and this computer are never locked out by others.');
+    expect(r).toContain('Signed-in devices and this computer keep working.');
   });
 });

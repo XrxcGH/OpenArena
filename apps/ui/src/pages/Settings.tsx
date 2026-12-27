@@ -19,12 +19,12 @@ export function SettingsPage({ state }: PageProps) {
       <PageHeader title="Settings" sub="Settings for this computer. Event settings are on the Event page." />
       <AppearanceCard />
       <UpdateCard state={state} />
-      <Card title="Core">
+      <Card title="Restart">
         <div className="card-row">
-          <p>Restart the OpenArena core between matches after a setup change. Screens keep their last picture while it restarts.</p>
+          <p>Restart OpenArena between matches after a setup change. Screens keep their last picture while it restarts.</p>
           <MainOnly>
             <button type="button" className="btn" aria-disabled={matchRunning || undefined} title={matchRunning ? 'Restart after this match ends.' : undefined} onClick={() => void restartCore()}>
-              Restart the core now
+              Restart OpenArena now
             </button>
           </MainOnly>
         </div>
@@ -69,15 +69,18 @@ function RobotSwitch() {
     if (!r.ok) return setProblems([r.says]);
     setProblems([]);
     setAck(false);
-    toast(next ? 'The experimental switch is on. Robot control still has its own gates on the event.' : 'The experimental switch is off, and robot control is off with it.');
+    toast(next ? 'The experimental switch is on. It also needs to be turned on for this event.' : 'The experimental switch is off, and robot control is off with it.');
     await refresh();
   };
   return (
     <>
       <p className="hint">Turning it on needs the acknowledgment and the admin code. Turning it off needs neither.</p>
       <Callout kind="warn">{UNVERIFIED_LABEL}</Callout>
-      <p>Bench tests not yet passed: {FTC_BENCH_TESTS.join(', ')}.</p>
-      <p>Even when the switch is on, FTC robot control works only at a Groundwork in-house event in all-in-one mode, with its own gates on the event.</p>
+      <details className="aio-more" style={{ marginBottom: 'var(--space-3)' }}>
+        <summary>{FTC_BENCH_TESTS.length} bench tests have not passed yet.</summary>
+        <p>{FTC_BENCH_TESTS.join(', ')}</p>
+      </details>
+      <p>Even when the switch is on, FTC robot control works only at a Groundwork in-house event in all‑in‑one mode. It also needs to be turned on for this event.</p>
       {!on && desk.adminCode.isDefault ? <Callout kind="info">{says('robot.defaultCode')}</Callout> : null}
       <Problems items={problems} />
       {on ? (
@@ -89,7 +92,10 @@ function RobotSwitch() {
           <label className="checkbox">
             <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />I read this: robot control is experimental and unverified.
           </label>
-          <input className="input" style={{ alignSelf: 'flex-start' }} type="password" autoComplete="current-password" aria-label="Admin code" placeholder="Admin code" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
+          <div className="field-row" style={{ alignSelf: 'flex-start', margin: 0 }}>
+            <label htmlFor="robot-switch-code">Admin code</label>
+            <input id="robot-switch-code" className="input" type="password" autoComplete="current-password" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
+          </div>
           <Switch checked={false} label="Robot control on this computer" disabled={busy || !ack || !adminCode} onChange={(v) => void (v ? set(true) : undefined)} />
         </div>
       )}

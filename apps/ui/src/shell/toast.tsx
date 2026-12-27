@@ -11,6 +11,7 @@ import { useEffect, useRef, type FocusEvent as ReactFocusEvent, type KeyboardEve
 import { restoreFocus } from '../lib/focus.js';
 import { createStore, useStore } from '../lib/store.js';
 import { cssZoomFactor } from '../lib/uiScale.js';
+import { Icon } from './icons.js';
 
 export type ToastKind = 'info' | 'ok' | 'warn' | 'err';
 
@@ -93,7 +94,7 @@ export function dismissToast(id: number): void {
   setTimeout(() => toastStore.set((list) => list.filter((t) => t.id !== id)), 200);
 }
 
-const TOAST_ICON: Record<ToastKind, string> = { info: 'i', ok: '✓', warn: '!', err: '✕' };
+const TOAST_ICON: Record<ToastKind, string> = { info: 'info', ok: 'check', warn: 'alert', err: 'x' };
 const TOAST_WORD: Record<ToastKind, string> = { info: 'Note', ok: 'Done', warn: 'Warning', err: 'Error' };
 
 export function ToastHost() {
@@ -176,7 +177,7 @@ export function ToastHost() {
               }}
             >
               <span className="toast-icon" aria-hidden="true">
-                {TOAST_ICON[t.kind]}
+                <Icon name={TOAST_ICON[t.kind]} size={14} />
               </span>
               <div className="toast-body">
                 <span className="sr-only">{TOAST_WORD[t.kind]}: </span>
@@ -188,7 +189,7 @@ export function ToastHost() {
                 </button>
               ) : null}
               <button type="button" className="toast-close" onClick={(e) => close(t.id, e.currentTarget.closest('.toast'))} title="Close (Esc)" aria-label="Close this message">
-                <span aria-hidden="true">×</span>
+                <Icon name="x" size={14} />
               </button>
             </div>
           ))}

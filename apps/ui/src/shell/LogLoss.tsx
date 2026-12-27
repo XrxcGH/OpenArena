@@ -109,8 +109,8 @@ export function LogLossAsk() {
 }
 
 /** The line under the ready check. The list itself blocks nothing, but the core asks before a start while results are lost. */
-export function readyHint(desk: DeskInfo): string {
-  return (desk.health?.logDamage ?? []).some(lossAsks) ? 'The next match start asks about the event log first. This list never blocks Stop All or Emergency.' : 'This list never blocks a start, Stop All, or Emergency.';
+export function readyHint(desk: DeskInfo, stop = 'Stop All'): string {
+  return (desk.health?.logDamage ?? []).some(lossAsks) ? `The next match start asks about the event log first. This list never blocks ${stop} or Emergency.` : `This list never blocks a start, ${stop}, or Emergency.`;
 }
 
 /** The ready check's sentence about the event log, or null when there is nothing to say. The notice above it on Overview has the whole text. */

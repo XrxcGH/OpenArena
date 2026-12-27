@@ -102,9 +102,13 @@ export function useRules(): Rules {
   /** What each value was when it was changed here. The core refuses a change of a value that another desk changed since. */
   const from = useRef<Draft>({});
 
+  const asking = useRef(false);
   const read = useCallback(async () => {
-    if (linkDown.get()) return;
+    // One question at a time, like usePoll.
+    if (asking.current || linkDown.get()) return;
+    asking.current = true;
     const r = await getOnce('/api/event/rules');
+    asking.current = false;
     // An answer from before a save would put the old values back for a moment.
     if (now.current.busy || linkDown.get()) return;
     if (r.ok) {

@@ -170,13 +170,13 @@ export const API_ROUTES: readonly ApiRoute[] = [
   },
 
   { method: 'POST', path: '/api/match/load', roles: DESK, loopbackOnly: false, says: 'Loads a match on its field.', handle: (d, c) => fromCommand(d.engine.loadMatch(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: async (d, c) => (d.engine.state.matches.byKey[String(c.body.matchKey)]?.state === 'aborted' ? await headGate(d, c, { deskToo: true }) : null) ?? fromCommand(unload(d, c)) },
+  { method: 'POST', path: '/api/match/unload', roles: OFFICIAL, loopbackOnly: false, says: 'Unloads a match.', handle: async (d, c) => (d.engine.state.matches.byKey[String(c.body.matchKey)]?.state === 'aborted' ? await headGate(d, c, { deskToo: true }) : null) ?? fromCommand(offField(d, c, 'is unloaded', () => d.engine.unloadMatch(c.actor, c.body))) },
   { method: 'POST', path: '/api/match/start', roles: DESK, loopbackOnly: false, says: 'Starts the match clock.', handle: startMatch },
   { method: 'POST', path: '/api/match/end', roles: DESK, loopbackOnly: false, says: 'Ends a running match early.', handle: (d, c) => fromCommand(d.engine.endMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/abort', roles: OFFICIAL, loopbackOnly: false, says: 'Stops a match, or every running one.', handle: (d, c) => fromCommand(d.engine.abortMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/goal-first', roles: ['official', 'desk', 'scorer'], signIn: 'official', loopbackOnly: false, says: 'Says whose goal is active first, in a season whose goals take turns (head referee, or a scorer before that).', handle: (d, c) => fromCommand(d.engine.setGoalFirst(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/drivers-told', roles: OFFICIAL, loopbackOnly: false, says: 'Records that the drivers of a stopped match were told.', handle: (d, c) => fromCommand(d.engine.driversTold(c.actor, c.body)) },
-  { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: async (d, c) => (await headGate(d, c, { deskToo: true })) ?? fromCommand(retimed(d, c, d.engine.replayMatch(c.actor, c.body))) },
+  { method: 'POST', path: '/api/match/replay', roles: OFFICIAL, loopbackOnly: false, says: 'Sets a match for a replay (Official).', handle: async (d, c) => (await headGate(d, c, { deskToo: true })) ?? fromCommand(offField(d, c, 'is set for a replay', () => d.engine.replayMatch(c.actor, c.body))) },
   { method: 'POST', path: '/api/match/resume', roles: OFFICIAL, loopbackOnly: false, says: 'Scores a stopped match from what was played (Official).', handle: async (d, c) => (await headGate(d, c, { deskToo: true })) ?? fromCommand(d.engine.resumeMatch(c.actor, c.body)) },
   { method: 'POST', path: '/api/match/post', roles: DESK, loopbackOnly: false, says: 'Posts a committed result to the screens.', handle: (d, c) => fromCommand(retimed(d, c, d.engine.postMatch(c.actor, c.body))) },
   {
@@ -360,16 +360,17 @@ function retimed(d: ApiDeps, c: Ctx, r: CommandResult): CommandResult {
   return r;
 }
 
-/** Unloads a match. A correction made while it was on the field may have left it without a place in the bracket, so the bracket follows again. */
-function unload(d: ApiDeps, c: Ctx): CommandResult {
-  const r = d.engine.unloadMatch(c.actor, c.body);
-  if (!r.ok || !d.playoffs) return r;
+/** Unloads a match or sets it for a replay. A correction made while it was on the field may have left it without a place in the bracket, so the bracket follows again. */
+function offField(d: ApiDeps, c: Ctx, done: string, run: () => CommandResult): CommandResult {
+  const r = run();
+  if (!r.ok) return r;
+  if (!d.playoffs) return retimed(d, c, r);
   const key = c.body.matchKey as string;
   const name = matchName(d.engine.state.matches.byKey[key]!.match);
   try {
     const p = d.playoffs.afterResult(c.actor);
     r.events.push(...p.events);
-    if (p.says) r.says = [d.engine.state.matches.byKey[key] ? r.says : `${name} is unloaded.`, p.says].filter(Boolean).join(' ');
+    if (p.says) r.says = [d.engine.state.matches.byKey[key] ? r.says : `${name} ${done}.`, p.says].filter(Boolean).join(' ');
   } catch {
     // The match is off the field. Alliances and playoffs says what the bracket still needs.
   }

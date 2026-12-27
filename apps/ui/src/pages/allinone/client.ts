@@ -88,10 +88,14 @@ export function usePoll(path: string | null, everyMs = 1000): Reply | null {
       return undefined;
     }
     let cancelled = false;
+    // One question at a time: a browser keeps few open, and a hanging core must leave room for Stop All.
+    let asking = false;
     const tick = async () => {
-      if (linkDown.get()) return;
+      if (asking || linkDown.get()) return;
+      asking = true;
       const askedAt = performance.now();
       const r = { ...(await getOnce(path)), askedAt };
+      asking = false;
       // The page keeps the last answer while the link is lost.
       if (!cancelled && !(r.status === 0 && linkDown.get())) setReply(r);
     };

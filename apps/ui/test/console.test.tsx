@@ -201,7 +201,7 @@ describe('the desk commit sheet', () => {
 
   it('shows the score, the marks, the no-shows, and the lost stations', () => {
     const w = commitWords('Qualification 14', view, sides, name, sideLabel);
-    expect(w).toEqual({ title: 'Commit Qualification 14?', scores: 'Red 24, Blue 8. Red leads by 16.', lines: ['No team disqualified.'], ask: null, yes: 'Commit result' });
+    expect(w).toEqual({ title: 'Commit Qualification 14?', scores: 'Red 24, Blue 8. Red leads by 16.', lines: ['No team disqualified.'], ask: null, yes: 'Yes, commit it' });
     const more = commitWords('Qualification 14', { ...view, dqMarks: ['99901'], noShows: [{ team: '99903', counts: 'zero' }, { team: '99904', counts: 'notCounted' }], lost: { red: 'x', field: 'y' }, sentFinal: [] }, sides, name, sideLabel);
     expect(more.lines).toEqual([
       'Disqualified: 99901. That team gets 0 points and 0 ranking points for this match.',
@@ -227,8 +227,8 @@ describe('the desk commit sheet', () => {
     expect(html).toContain('Commit anyway');
     expect(html).not.toContain('disabled=""');
     expect(foulsLine(null)).toBe('The head referee has not checked the fouls yet.');
-    expect(foulsLine({ at: '2027-02-06T17:01:00.000Z' }, 'America/New_York')).toMatch(/at 12:01:00\sPM\./);
-    expect(foulsLine({ at: '2027-02-06T17:01:00.000Z' }, 'Asia/Tokyo')).toMatch(/at 2:01:00\sAM\./);
+    expect(foulsLine({ at: '2027-02-06T17:01:00.000Z' }, 'America/New_York')).toMatch(/at 12:01\sPM\./);
+    expect(foulsLine({ at: '2027-02-06T17:01:00.000Z' }, 'Asia/Tokyo')).toMatch(/at 2:01\sAM\./);
     expect(foulsLine(view.foulsChecked)).toMatch(/^Fouls checked at .+\.$/);
   });
 

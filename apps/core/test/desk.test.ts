@@ -249,6 +249,11 @@ describe('teams', () => {
     expect(r.status).toBe(200);
     expect(r.json.teams.map((t: { number: string }) => t.number)).toEqual(['99901', '99902', '99903', '99904']);
     expect(r.json.teams[1].displayName).toBe('Sprocket, Inc.');
+    // A list with fewer columns changes only those.
+    const say = await call('/api/teams/import', { csv: 'Number,Say it as\n99902,Sprock it' });
+    expect(say.json.teams[1]).toMatchObject({ displayName: 'Sprocket, Inc.', shortName: 'Sprocket', city: 'Springfield', pronunciation: 'Sprock it' });
+    const clear = await call('/api/teams/import', { csv: 'Number,City\n99902,' });
+    expect(clear.json.teams[1]).toMatchObject({ displayName: 'Sprocket, Inc.', city: '' });
     const dup = await call('/api/teams/save', { teams: [{ number: '99901' }, { number: '99901' }] });
     expect(dup.json.says).toMatch(/more than once/);
   });
@@ -668,7 +673,7 @@ describe('desk trust, codes file, and staged restores', () => {
       const admin = /fs_session=[^;]+/.exec(set.setCookie ?? '')![0];
       const b = (await call('/api/backup')).json;
       expect(b.target).toMatchObject({ label: 'This computer', isDefault: true, sameDrive: true });
-      expect(b.warnings[0]).toMatch(/folder on this computer/);
+      expect(b.warnings[0]).toMatch(/on this computer only/);
       expect((await call('/api/backup/location', { path: join(root, 'events', 'default', 'usb') }, { cookie: admin })).status).toBe(422);
       expect((await call('/api/backup/now', {})).status).toBe(200);
       const from = join(root, 'backups', 'openarena-backup-unconfigured');

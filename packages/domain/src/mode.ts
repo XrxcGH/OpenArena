@@ -5,8 +5,8 @@ import { says } from './messages.js';
 import type { OpenArenaState } from './state.js';
 
 export const MODE_CHOICES: Array<{ mode: FieldMode; answer: string }> = [
-  { mode: 'linked', answer: 'Yes: it scores the matches. This beta cannot read it yet' },
-  { mode: 'allInOne', answer: 'No: OpenArena runs and scores the matches' },
+  { mode: 'linked', answer: 'Yes: it scores the matches. This beta cannot read it yet.' },
+  { mode: 'allInOne', answer: 'No: OpenArena runs and scores the matches.' },
 ];
 
 /** The match that blocks a mode switch, if any: loaded, running, in scoring or review, or committed and not posted. */
@@ -46,7 +46,7 @@ export function modeSwitchEffects(target: FieldMode, fieldSystemLabel: string | 
     `${name} becomes the scorer of record. OpenArena never changes it.`,
     says('mode.noAdapter'),
     'Scorer tablets and the head referee panel stop taking scores.',
-    'Entries not yet committed move to the held list, marked "Not committed: the event switched to linked mode", and never air.',
+    'Entries not yet committed move to the held list, marked "Not committed: the event switched to linked mode", and never show on screens.',
     'Committed results stay in the log unchanged.',
     `Operator screens show "Linked: ${name} runs the field".`,
   ];

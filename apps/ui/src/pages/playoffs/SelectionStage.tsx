@@ -3,7 +3,8 @@ import { clockNow, runView, selectionSettings, type OpenArenaState, type RunTeam
 import type { SeasonPack } from '@openarena/schemas';
 import { useKept } from '../../lib/kept.js';
 import { useNow, type useAction } from '../allinone/client.js';
-import { AllianceRows, Ask, Ico, Side, TeamPicker, list, mmss, useSettled } from './stage.js';
+import { AllianceRows, Ask, Ico, Side, TeamPicker, list, mmss } from './stage.js';
+import { Settle, useSettling } from '../../shell/Settle.js';
 
 type Pack = Pick<SeasonPack, 'alliances' | 'playoffFormats'>;
 type Dialog = { kind: 'skip' | 'give' | 'restart' | 'noTeam' | 'captainGone' | 'invitedGone' | 'undoOther' } | { kind: 'isHere'; team: RunTeam };
@@ -30,10 +31,10 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
   const s = selectionSettings(state, pack);
   const v = runView(seeds, run);
   const c = clockNow(run.clock, now);
-  const settled = useSettled(`${run.rev} ${c.mode}`);
+  const settling = useSettling(`${run.rev} ${c.mode}`);
   const final = selection.status === 'final';
   const send = (path: string, body: Record<string, unknown> = {}) => {
-    if (act.busy || !settled()) return;
+    if (act.busy || settling()) return;
     setDialog(null);
     void act.run(`${S}${path}`, { ...body, rev: dialog?.rev ?? run.rev }).then((r) => {
       const id = (r.result as { stepId?: string } | undefined)?.stepId;
@@ -43,7 +44,7 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
   const clock = (action: string, more: object = {}) => send('clock', { action, ...more });
   const step = (action: string, more: object = {}) => send('step', { action, ...more });
   const ask = (d: Dialog) => {
-    if (!act.busy && settled()) setDialog({ ...d, rev: run.rev });
+    if (!act.busy && !settling()) setDialog({ ...d, rev: run.rev });
   };
   const nameOf = (team: string) => state.teams.byNumber[team]?.displayName ?? '';
   const own = v.now > 0 ? v.alliances[v.now - 1]! : [];
@@ -321,7 +322,7 @@ export function SelectionStage({ state, pack, act, onUndoFinal }: { state: OpenA
         ) : null}
         <span className="end">
           {final ? (
-            onUndoFinal
+            <Settle on="final">{onUndoFinal}</Settle>
           ) : (
             <>
               {last && !run.invite ? (
@@ -350,13 +351,13 @@ function StageDialog({ d, v, run, seeds, own, give, onNo, step, onRestart, onUnd
   if (d.kind === 'restart')
     return <Ask title="Start selection again?" lines={[['x', 'Every pick is taken back.'], ['check', 'Roll call and settings open again.']]} yes="TAKE BACK ALL PICKS" danger onNo={onNo} onYes={onRestart} />;
   if (d.kind === 'skip')
-    return <Ask title={`Skip alliance ${v.now}?`} lines={[['send', `Alliance ${v.now} is asked again later.`], ['warn', "No time ran out. This is your event's own rule."]]} yes={`SKIP ALLIANCE ${v.now}`} onNo={onNo} onYes={() => step('skip')} />;
+    return <Ask title={`Skip alliance ${v.now}?`} lines={[['send', `Alliance ${v.now} is asked again later.`], ['warn', "No time ran out. This is your event's own rule."]]} yes="YES, SKIP IT" onNo={onNo} onYes={() => step('skip')} />;
   if (d.kind === 'give' && v.best)
     return (
       <Ask
         title={`Give ${v.best.team} to alliance ${v.now}?`}
         lines={[['check', `Rank ${v.best.rank}, the highest team left.`], ...(own ? ([['warn', "The game manual has no such rule. This is your event's own rule."]] as Array<['warn', string]>) : v.lastOne ? ([['send', `This ends round ${v.round}.`]] as Array<['send', string]>) : [])]}
-        yes={give}
+        yes={`YES, GIVE ${v.best.team}`}
         onNo={onNo}
         onYes={() => step('give')}
       />

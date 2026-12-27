@@ -27,6 +27,7 @@ import { NetworkPicker } from '../pages/Displays.js';
 import { ChangeCodeDialog } from '../pages/Roles.js';
 import { Callout } from '../shell/pageKit.js';
 import { TeamImport } from '../pages/Teams.js';
+import { Icon } from '../shell/icons.js';
 
 /** Shown wherever linked mode is chosen or in use: this beta has no field adapter. */
 export function LinkedNotice() {
@@ -123,12 +124,12 @@ export function Wizard() {
             ))}
           </div>
           <div className="field-row" style={{ marginTop: 16 }}>
-            <label htmlFor="host-name">Host name (an organization or team, shown on the About card)</label>
+            <label htmlFor="host-name">Host name (an organization or team)</label>
             <input id="host-name" className="input" maxLength={80} value={draft.hostName} onChange={(e) => set({ hostName: e.target.value })} />
           </div>
           <label className="checkbox">
             <input type="checkbox" checked={draft.official} onChange={(e) => set({ official: e.target.checked, ...(e.target.checked && draft.fieldSystemMode === 'allInOne' ? { fieldSystemMode: null } : {}) })} />
-            <span>This is an official event (FIRST official status). Official events run linked only.</span>
+            <span>This is an official event (FIRST official status). Its own field system scores the matches, and OpenArena only shows them.</span>
           </label>
           <Nav busy={busy} onBack={back} onNext={async () => {
             if (!hostChosen) return setProblems(['Choose whose event this is.']);
@@ -166,8 +167,8 @@ export function Wizard() {
               {packs.length === 0 ? <span className="hint">No season pack is installed for this program yet.</span> : null}
             </div>
           ) : null}
-          <fieldset className="field-row" style={{ border: 0, padding: 0, margin: '8px 0 16px' }}>
-            <legend style={{ marginBottom: 8, fontWeight: 600 }}>
+          <fieldset className="field-row question">
+            <legend>
               Is a field system, such as {program?.fieldSystems[0]?.label ?? 'the official scoring system'}, running the matches?
             </legend>
             <div className="choice-list">
@@ -268,7 +269,7 @@ export function Wizard() {
 
   return (
     <>
-      <div className="page-header">
+      <div className="page-header wizard-head">
         <h1>{adminSet && desk.library?.enabled && !desk.library.firstEvent ? 'Set up a new event' : `Set up ${PRODUCT_NAME}`}</h1>
         <div className="page-sub">{says('setup.wizardNeeded')}</div>
         {desk.library?.enabled ? <BackToEvents /> : null}
@@ -277,7 +278,7 @@ export function Wizard() {
         <ol className="wizard-steps" aria-label="Setup steps">
           {WIZARD_STEPS.map((s, i) => (
             <li key={s} className={s === step ? 'current' : i < index ? 'done' : ''} aria-current={s === step ? 'step' : undefined}>
-              <span className="num">{i + 1}</span>
+              <span className="num">{i < index ? <Icon name="check" size={14} /> : i + 1}</span>
               {WIZARD_STEP_LABELS[s]}
             </li>
           ))}
@@ -418,7 +419,7 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
           onChange={(e) => set({ name: e.target.value, ...(!keyLocked && !keyTouched ? { eventKey: suggestEventKey(e.target.value) } : {}) })}
         />
       </div>
-      <div className="field-row">
+      <div className="field-row wide">
         <label htmlFor="ev-key">Event key</label>
         <input id="ev-key" className="input mono" maxLength={40} value={draft.eventKey} disabled={keyLocked} onChange={(e) => {
           setKeyTouched(true);
@@ -427,9 +428,10 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
         <span className="hint">{keyLocked ? 'Fixed: the event log is named for it.' : 'Lowercase letters, digits, and dashes. It names the event log and cannot change later.'}</span>
       </div>
       <div className="field-row">
-        <label htmlFor="ev-short">Short name (score bars, at most 12)</label>
+        <label htmlFor="ev-short">Short name (12 characters or fewer)</label>
         <input id="ev-short" className="input" maxLength={12} value={draft.shortName} onChange={(e) => set({ shortName: e.target.value })} />
       </div>
+      <div className="field-pair">
       <div className="field-row">
         <label htmlFor="ev-start">First day</label>
         <input id="ev-start" className="input" type="date" value={draft.startDate} onChange={(e) => set({ startDate: e.target.value, ...(!draft.endDate ? { endDate: e.target.value } : {}) })} />
@@ -437,6 +439,7 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
       <div className="field-row">
         <label htmlFor="ev-end">Last day</label>
         <input id="ev-end" className="input" type="date" value={draft.endDate} onChange={(e) => set({ endDate: e.target.value })} />
+      </div>
       </div>
       <div className="field-row wide">
         <label htmlFor="ev-tz">Time zone</label>
@@ -453,7 +456,7 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
         ) : null}
       </div>
       <div className="field-row wide">
-        <label htmlFor="ev-venue">Venue (optional, kept off the air by default)</label>
+        <label htmlFor="ev-venue">Venue (optional, not shown on screens)</label>
         <input id="ev-venue" className="input" maxLength={80} value={draft.venueName ?? ''} onChange={(e) => set({ venueName: e.target.value || null })} />
       </div>
     </div>

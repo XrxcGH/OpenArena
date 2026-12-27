@@ -12,7 +12,7 @@ describe('join codes', () => {
   it('give one station timer per pack station, one scorer per side, plus the screens and the head referee', () => {
     const t = joinTargets('https://10.0.0.2:8720/', STATIONS, null);
     expect(t.filter((x) => x.group === 'stations').map((x) => x.url)).toEqual(STATIONS.map((s) => `https://10.0.0.2:8720/s/timer/?station=${s}`));
-    expect(t.filter((x) => x.group === 'tablets').map((x) => x.title)).toEqual(['Scorer, Red', 'Scorer, Blue', 'Head referee']);
+    expect(t.filter((x) => x.group === 'tablets').map((x) => x.title)).toEqual(['Red scorer', 'Blue scorer', 'Head referee']);
     expect(t.find((x) => x.id === 'score-red')?.url).toBe('https://10.0.0.2:8720/s/score/?station=red');
     expect(t.find((x) => x.id === 'display')?.url).toBe('https://10.0.0.2:8720/s/display/');
     expect(t.find((x) => x.id === 'ref')?.url).toBe('https://10.0.0.2:8720/s/ref/');
@@ -37,9 +37,9 @@ describe('join codes', () => {
   it('name the scorer stations the core uses, never driver stations', () => {
     const t = joinTargets('https://10.0.0.2:8720/', STATIONS, null, ['red', 'blue', 'field']);
     expect(t.filter((x) => x.id.startsWith('score-')).map((x) => [x.title, x.url])).toEqual([
-      ['Scorer, Red', 'https://10.0.0.2:8720/s/score/?station=red'],
-      ['Scorer, Blue', 'https://10.0.0.2:8720/s/score/?station=blue'],
-      ['Scorer, Field', 'https://10.0.0.2:8720/s/score/?station=field'],
+      ['Red scorer', 'https://10.0.0.2:8720/s/score/?station=red'],
+      ['Blue scorer', 'https://10.0.0.2:8720/s/score/?station=blue'],
+      ['Field scorer', 'https://10.0.0.2:8720/s/score/?station=field'],
     ]);
     expect(stationSides(['red1', 'red2', 'red3', 'blue1', 'blue2', 'blue3'])).toEqual(['red', 'blue']);
   });

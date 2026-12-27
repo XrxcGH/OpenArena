@@ -674,7 +674,7 @@
 .ps-rt button:focus-visible {
   outline-offset: -3px;
 }
-.ps-rt > button:first-child {
+.ps-rt button:not(.lv) {
   flex: 1;
   display: grid;
   grid-template-columns: 1.6em auto;
@@ -706,8 +706,8 @@
   border-left: 1px solid var(--border);
   color: var(--text-2);
 }
-.ps-rt.sure .lv {
-  width: 78px;
+.ps-rt.sure button:first-child {
+  flex: 1;
   background: var(--stop-btn);
   color: var(--on-stop);
 }
@@ -747,7 +747,7 @@
   gap: 8px;
 }
 .ps-foot .late {
-  color: var(--gold);
+  color: var(--warn);
 }
 .ps-foot .end {
   margin-left: auto;

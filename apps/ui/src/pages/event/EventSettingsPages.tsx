@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import type { RuleValue, SettingArea, SettingRow, StoredEvent } from '@openarena/domain';
 import { Icon } from '../../shell/icons.js';
 import { Modal } from '../../shell/Modal.js';
+import { Settle } from '../../shell/Settle.js';
 import { FixMistake } from './FixMistake.js';
 import { NumberPad } from './NumberPad.js';
 import { resetList, type Draft, type Rules } from './rules.js';
@@ -93,12 +94,14 @@ export function Footer({ rules, shown, onReset, resetWords, lockWords }: { rules
           <b>NOT SAVED</b>
           <small>{rules.notSaved}</small>
         </div>
-        <button type="button" onClick={rules.putBack}>
-          PUT IT BACK
-        </button>
-        <button type="button" onClick={rules.anyway ?? rules.tryAgain}>
-          {rules.anyway ? 'SAVE ANYWAY' : 'TRY AGAIN'}
-        </button>
+        <Settle on={rules.notSaved}>
+          <button type="button" onClick={rules.putBack}>
+            PUT IT BACK
+          </button>
+          <button type="button" onClick={rules.anyway ?? rules.tryAgain}>
+            {rules.anyway ? 'SAVE ANYWAY' : 'TRY AGAIN'}
+          </button>
+        </Settle>
       </footer>
     );
   }

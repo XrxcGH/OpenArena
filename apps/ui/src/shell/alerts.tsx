@@ -11,6 +11,26 @@ import { notify } from './toast.js';
 const PUBLIC_SCREENS: ReadonlyArray<ScreenSeen['kind']> = ['display', 'pit', 'timer'];
 const TABLETS: ReadonlyArray<ScreenSeen['kind']> = ['score', 'ref'];
 
+/** The screens the public sees and the crew's tablets, counted apart. Null before the core said. */
+export function screenCounts(screens: ReadonlyArray<Pick<ScreenSeen, 'kind'>> | undefined): { screens: number; tablets: number } | null {
+  if (!screens) return null;
+  const count = (kinds: ReadonlyArray<ScreenSeen['kind']>) => screens.filter((s) => kinds.includes(s.kind)).length;
+  return { screens: count(PUBLIC_SCREENS), tablets: count(TABLETS) };
+}
+
+/** While the core does not answer, for example because the disk hangs: what the page shows is old, and a press may wait. */
+export function NotAnswering({ since, timeZone }: { since: number; timeZone?: string }) {
+  return (
+    <div className="desk-emergency" role="alert">
+      <span className="kind">OpenArena is not answering</span>
+      <span className="desk-emergency-text">
+        <span>If a robot must stop, stop it by hand now.</span>
+        <span className="more">{`This page shows how things were at ${timeOf(new Date(since), timeZone)}. Nothing you press is confirmed.`}</span>
+      </span>
+    </div>
+  );
+}
+
 /** Where an emergency banner shows. The front page and the test card do not show it, and a crew tablet warns no crowd. */
 export function bannerReach(screens: ReadonlyArray<Pick<ScreenSeen, 'kind'>> | undefined): { says: string; seen: boolean } {
   if (!screens) return { says: 'Sent to the connected screens.', seen: true };
@@ -37,8 +57,10 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
       {e ? (
         <div className="desk-emergency" role="alert">
           <span className="kind">{EMERGENCY_LABELS[e.kind]}</span>
-          <span>{e.message}</span>
-          <span style={{ opacity: 0.8 }}>{bannerReach(desk.screens).says} Up since {timeOf(e.raisedAt, tz)}</span>
+          <span className="desk-emergency-text">
+            <span>{e.message}</span>
+            <span className="more">{bannerReach(desk.screens).says} Up since {timeOf(e.raisedAt, tz)}.</span>
+          </span>
           <button type="button" className="btn" onClick={onClear}>
             Clear banner
           </button>
@@ -101,7 +123,7 @@ export function EmergencyDialog({ mode, state, onClose }: { mode: 'raise' | 'cle
               Keep it up
             </button>
             <button type="button" className="btn primary" onClick={() => void submit()} disabled={busy}>
-              Clear banner
+              Yes, clear it
             </button>
           </>
         }

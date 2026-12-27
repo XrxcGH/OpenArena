@@ -36,6 +36,18 @@ export const TEAM_CSV_COLUMNS: readonly (keyof Team)[] = [
   'notes',
 ];
 
+/** The columns by the names people read, on the Teams page and at the top of a list they paste. */
+export const TEAM_COLUMN_LABELS: Record<Exclude<keyof Team, 'programId'>, string> = {
+  number: 'Number',
+  displayName: 'Team name',
+  shortName: 'Short name',
+  pronunciation: 'Say it as',
+  city: 'City',
+  region: 'Region',
+  pitLocation: 'Pit',
+  notes: 'Notes',
+};
+
 export function emptyTeam(number: TeamNumber, programId: string): Team {
   return { number, programId, displayName: '', shortName: '', pronunciation: '', city: '', region: '', pitLocation: '', notes: '' };
 }

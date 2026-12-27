@@ -66,7 +66,7 @@
 .connbar-match {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   flex: none;
 }
 /* The match state: the same badge as the Matches table (MATCH_STATE_LABELS and MATCH_STATE_TONE). */
@@ -84,7 +84,7 @@
   font-size: var(--t-small);
   font-weight: 500;
 }
-/* The header of every crew screen: a dark bar in both modes, DESK, the match, then Hold event, Stop, and Emergency. */
+/* The header of every crew screen: a dark bar in both modes, DESK, the match, then Hold event, Emergency, and Stop at the far right. */
 .connbar {
   --bar-ink: var(--paper);
   height: 56px;
@@ -124,6 +124,10 @@
      clickable while any dialog is open. */
   position: relative;
   z-index: 101;
+}
+/* Around a question that is not a dialog (shell/Settle.tsx): no box of its own. */
+.settle {
+  display: contents;
 }
 /* The three keep their width whatever they say, so none of them ever moves under a finger. */
 .connbar-stop-slot .btn {
@@ -170,6 +174,18 @@
   }
   .connbar-stop-slot {
     gap: 8px;
+  }
+}
+/* An upright screen has room for the match or the mode, and the match matters more. */
+@media (max-width: 820px) {
+  .connbar-group:has(.connbar-match) .mode-badge {
+    display: none;
+  }
+  .connbar .chip {
+    font-size: var(--t-h3);
+  }
+  .connbar-desk {
+    padding: 0 12px;
   }
 }
 .hold-why {
@@ -230,9 +246,19 @@
   font-weight: 700;
 }
 .desk-emergency .kind {
+  flex: none;
   font-family: var(--font-mono);
   letter-spacing: var(--track-label);
   text-transform: uppercase;
+}
+.desk-emergency-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.desk-emergency-text .more {
+  font-weight: 500;
 }
 .desk-emergency .btn {
   margin-left: auto;
@@ -323,6 +349,20 @@ html[data-link-lost] .modal-backdrop:not(.link-door *) {
   gap: var(--space-6);
   align-items: start;
 }
+.wizard-head {
+  max-width: 1024px;
+}
+.field-row.question {
+  border: 0;
+  padding: 0;
+  margin: var(--space-2) 0 var(--space-4);
+}
+.field-row.question legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: var(--t-body);
+  font-weight: 500;
+}
 .wizard-steps {
   list-style: none;
   margin: 0;
@@ -351,6 +391,12 @@ html[data-link-lost] .modal-backdrop:not(.link-door *) {
 }
 .wizard-steps li.done {
   color: var(--text);
+}
+.wizard-steps .num svg {
+  display: block;
+}
+.wizard-steps li.done .num {
+  color: var(--go);
 }
 .wizard-steps .num {
   font-family: var(--font-mono);
@@ -387,7 +433,7 @@ html[data-link-lost] .modal-backdrop:not(.link-door *) {
   cursor: not-allowed;
 }
 .choice input {
-  margin-top: 3px;
+  margin-top: 1.5px;
 }
 .choice .why {
   display: block;
@@ -415,12 +461,22 @@ html[data-link-lost] .modal-backdrop:not(.link-door *) {
   container: field-grid / inline-size;
 }
 /* A field with a long label takes two tracks, so the label stays on one line and its input stays level with its neighbor. */
-.field-row.wide {
+.field-row.wide,
+.field-grid > .aio-field.wide,
+.field-pair {
   grid-column: span 2;
+}
+/* Two short fields that belong together stay on one row. */
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 var(--space-4);
 }
 /* One track (UI scale 1.5 at the smallest window): span 2 would add a column, so the field takes the one row. */
 @container field-grid (max-width: 455px) {
-  .field-row.wide {
+  .field-row.wide,
+  .field-grid > .aio-field.wide,
+  .field-pair {
     grid-column: 1 / -1;
   }
 }
@@ -487,6 +543,12 @@ html[data-link-lost] .modal-backdrop:not(.link-door *) {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
   gap: var(--space-4);
   align-items: stretch;
+}
+.cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
 }
 .card-body {
   padding: var(--space-4) var(--panel-pad) var(--panel-pad);
@@ -654,4 +716,52 @@ html[data-link-lost] .modal-backdrop:not(.link-door *) {
 .connbar .badge.warn {
   background: var(--gold);
   color: var(--graphite);
+}
+/* ---------------------------------------------------------------- team list */
+/* Each column has a width of its own, so a long name reads whole. The number and Remove stay in view. */
+.team-table .input {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.team-table .col-number {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 12ch;
+}
+.team-table td:is(.col-number, .actions) {
+  background: var(--panel);
+}
+.team-table th:is(.col-number, .actions) {
+  z-index: 2;
+}
+.team-table .col-displayName {
+  min-width: 300px;
+}
+.team-table .col-shortName {
+  min-width: 18ch;
+}
+.team-table .col-pronunciation {
+  min-width: 20ch;
+}
+.team-table .col-city {
+  min-width: 18ch;
+}
+.team-table .col-pitLocation {
+  min-width: 11ch;
+}
+.team-table .col-notes {
+  min-width: 24ch;
+}
+.team-table .actions {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+}
+/* A role with nobody signed in has no button, and is as tall as the others. */
+.roles-table td {
+  height: 49px;
+}
+.switch + .cd-callout {
+  margin-top: var(--space-3);
 }

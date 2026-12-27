@@ -3,7 +3,7 @@ import { LINK_MS, endAfter } from './lib/link.js';
 
 export type CoreStatus =
   | { kind: 'connecting' }
-  | { kind: 'up'; state: OpenArenaState; coreNow?: number }
+  | { kind: 'up'; state: OpenArenaState; coreNow?: number; /** No answer for a while: the core's time of the last one. */ waitingSince?: number }
   /** `state` is the last one, so the page and what is typed in it are still there when the link is back. */
   | { kind: 'down'; since: number; state?: OpenArenaState; shut?: Shut };
 
@@ -18,6 +18,9 @@ export class ShutError extends Error {
     super(shut.why);
   }
 }
+
+/** A core that is silent for this long is not answering. The page keeps its last state, marked as old. */
+export const SILENT_MS = 2000;
 
 /** Reads full state from the core, with the core's own time at the answer (to the second). This page may run on a computer with another clock. */
 export async function fetchState(): Promise<{ state: OpenArenaState; coreNow: number }> {
