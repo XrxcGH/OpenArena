@@ -11,7 +11,7 @@
  */
 
 import { callStrip } from '../shared/call-desk.js';
-import { followSeason } from '../shared/client.js';
+import { followSeason, scriptLost } from '../shared/client.js';
 import { h } from '../shared/dom.js';
 import { matchOnField, matchShort, matchTitle } from '../shared/model.js';
 import { LINKED_STANDBY, SAYS, STRIP_WORDS } from '../shared/says.js';
@@ -140,8 +140,8 @@ function openLive(pack) {
   if (live) return;
   live = true;
   save('pack', pack);
-  if (DRAWN.includes(pack) && params.get('look') !== 'list') void import('./hand.js').then((m) => m.startHand());
-  else void import('./scorer.js');
+  if (DRAWN.includes(pack) && params.get('look') !== 'list') void import('./hand.js').then((m) => m.startHand(), scriptLost);
+  else import('./scorer.js').catch(scriptLost);
 }
 
 /** @param {any} state */

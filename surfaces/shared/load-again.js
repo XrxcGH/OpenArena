@@ -19,6 +19,12 @@
       again();
     }, WAIT_MS);
   };
+  // A tablet asks for its pages later, and says so when they did not arrive (client.js).
+  window.addEventListener('openarena:lost', () => {
+    if (waits) return;
+    waits = true;
+    again();
+  });
   window.addEventListener(
     'error',
     (e) => {
