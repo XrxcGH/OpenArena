@@ -10,6 +10,7 @@
 :root {
   color-scheme: dark;
   --px: min(calc(100vw / 1920), calc(100vh / 1080));
+  --band: calc(64 * var(--px)); /* the lost band */
 
   /* Venue tier */
   --d-score: calc(240 * var(--px));
@@ -131,7 +132,7 @@ body {
 /* Shown while the socket is down; the last picture stays up behind it. */
 .fs-reconnect {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
-  padding: calc(12 * var(--px)) var(--d-margin);
+  min-height: var(--band); padding: 0 var(--d-margin); display: flex; align-items: center;
   background: var(--plate-warn); color: var(--plate-warn-ink);
   font-family: var(--theme-font-display); font-weight: 800; font-size: var(--d-label);
   letter-spacing: 0.04em; text-transform: uppercase;

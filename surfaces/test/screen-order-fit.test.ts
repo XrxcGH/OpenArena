@@ -98,22 +98,95 @@ describe.skipIf(!browser)('the pages of the screen order', () => {
     });
   }
 
-  it('keeps long words under the clock as far from the slanted ends as SHIFT 1', { timeout: 60_000 }, async () => {
+  for (const [program, each, id] of [['frc', 3, 'frc-2026-rebuilt'], ['ftc', 2, 'ftc-2026-27-biobuzz']] as const) {
+    it(`makes room for the band of a lost link, and says a time where no score shows, ${program}`, { timeout: 120_000 }, async () => {
+      const pack = readPack(id);
+      const season = publicSeason(pack.programId, id, [pack]);
+      const now = Date.now();
+      const coming = (n: number, state: string): MatchRecord => ({ match: { matchKey: `q${n}`, level: 'qualification', number: n, fieldId: '1', scheduledStart: new Date(now + (n - 24) * 7 * MIN).toISOString(), sides: ['red', 'blue'].map((side, s) => ({ id: side, teams: Array.from({ length: each }, (_, i) => team(((n % 5) * 2 + s) * each + i)) })) }, state, isReplay: false, period: null, startedAt: null });
+      const loaded = [coming(25, 'loaded'), coming(26, 'scheduled'), coming(27, 'scheduled')];
+      const shown: Array<[string, string, PublicState, RegExp]> = [
+        ['opening', 'display', stateWith([]), /OpenArena by/],
+        ['loaded', 'display', stateWith(loaded), /Q26[^]*Q27/],
+        ['delay', 'display', pages(each)['delay card with a field']!().state, /TECHNICAL DELAY[^]*NEXT/],
+        ['break', 'display', pages(each)['break clock']!().state, /NEXT[^]*Q25/],
+        ['selection', 'display', pages(each)['selection, delay']!().state, /TECHNICAL DELAY/],
+        ['timer', 'timer', stateWith(loaded), /READY/],
+      ];
+      const found: string[] = [];
+      for (const [name, on, state, has] of shown) {
+        await page.open({ state, season }, SIZES[0]!, '', on);
+        await page.drop();
+        for (const size of SIZES) {
+          await page.resize(size);
+          await page.run('new Promise((done) => setTimeout(done, 300))');
+          const text = await page.run<string>('document.body.innerText');
+          expect(text, name).toMatch(has);
+          expect(text, name).toMatch(/LAST UPDATED \d+:\d\d/);
+          // Nothing with words reaches under the band.
+          found.push(...(await page.run<string[]>(`(() => { const top = document.getElementById('reconnect').getBoundingClientRect().top; return [...document.querySelectorAll('.brd *, .as *')].filter((e) => e.checkVisibility({ checkOpacity: true }) && !e.children.length && e.textContent.trim() && e.getBoundingClientRect().bottom > top + 1).map((e) => e.textContent); })()`)).map((t) => `${name}, ${size.width}: ${t} is under the band`));
+          if (name !== 'selection' || size === SIZES[0]) found.push(...(await textProblems(page)).map((p) => `${name}, ${size.width}: ${p}`));
+        }
+      }
+      expect(found).toEqual([]);
+    });
+  }
+
+  it('keeps three numbers of five digits on one line in a delay, as large as on the pit page without one', { timeout: 60_000 }, async () => {
+    const pack = readPack('frc-2026-rebuilt');
+    const season = publicSeason(pack.programId, 'frc-2026-rebuilt', [pack]);
+    const now = Date.now();
+    const rows = Array.from({ length: 12 }, (_, i) => ({ rank: i + 1, team: team(i), matchesCounted: 6, wins: 4, losses: 1, ties: 1, rankingScore: 3.2 }));
+    const at = (from: number, alerts: object) => stateWith(Array.from({ length: 5 }, (_, n) => ({ match: { matchKey: `q${104 + n}`, level: 'qualification', number: 104 + n, fieldId: '1', scheduledStart: new Date(from + n * 7 * MIN).toISOString(), sides: ['red', 'blue'].map((id, s) => ({ id, teams: [0, 1, 2].map((i) => String(28888 + n * 6 + s * 3 + i)) })) }, state: 'scheduled', isReplay: false, period: null, startedAt: null })), { rankings: { standings: { asOfMatch: null, official: true, rows } }, ...alerts } as never);
+    const look = () => page.run<{ sizes: string[]; lines: number[]; gap: number }>(`(() => {
+      const all = [...document.querySelectorAll('.sch .sd .tts')].map((e) => [...e.children].map((c) => c.getBoundingClientRect()));
+      return { sizes: [...new Set([...document.querySelectorAll('.sch .sd .tts')].map((e) => getComputedStyle(e).fontSize))], lines: all.map((r) => new Set(r.map((b) => Math.round(b.top))).size), gap: Math.min(...all.flatMap((r) => [r[1].left - r[0].right, r[2].left - r[1].right])) / innerWidth * 1920 };
+    })()`);
+    const plain = [];
+    await page.open({ state: at(now + 10 * MIN, {}), season }, SIZES[0]!, '', 'pit');
+    for (const size of SIZES) {
+      await page.resize(size);
+      plain.push((await look()).sizes);
+    }
+    await page.open({ state: at(now - 40 * MIN, { alerts: { emergency: null, statusCard: { kind: 'technicalDelay', message: '', returnAt: new Date(now + 42 * MIN).toISOString() } } }), season }, SIZES[0]!, '', 'pit');
+    for (const [i, size] of SIZES.entries()) {
+      await page.resize(size);
+      expect(await page.run('document.body.innerText')).toMatch(/ABOUT[^]*GIVEN/);
+      const { sizes, lines, gap } = await look();
+      expect(sizes).toEqual(plain[i]);
+      expect(lines).toEqual(Array(10).fill(1));
+      // Closer than this they read as one long number.
+      expect(gap).toBeGreaterThan(13);
+      expect(await textProblems(page)).toEqual([]);
+    }
+  });
+
+  it('keeps long words under the clock as far from the slanted ends as SHIFT 1, with the seconds larger than the words', { timeout: 60_000 }, async () => {
     const pack = readPack('ftc-2026-27-biobuzz');
     await page.open({ state: stateWith([]), season: publicSeason(pack.programId, 'ftc-2026-27-biobuzz', [pack]) }, SIZES[0]!);
     // The space between the words and the white of the plate, at the foot of the letters, for each size of plate and each word.
-    const sides = await page.run<number[][]>(`import('/s/shared/board.js').then(({ renderPlate }) => [{ w: 490, h: 300, p: 36 }, { w: 580, h: 370, p: 40 }].map((o) => [['SHIFT 1', ':12'], ['FLOWERS IN', '1:12'], ['TELEOP IN', ':05']].map(([per, sec]) => {
+    const plates = await page.run<Array<Array<[number, number, number]>>>(`import('/s/shared/board.js').then(({ renderPlate }) => [{ w: 490, h: 300, p: 36 }, { w: 580, h: 370, p: 40 }].map((o) => [['SHIFT 1', ':12'], ['FLOWERS IN', '1:12'], ['FLOWERS IN', ':12'], ['TELEOP IN', ':05']].map(([per, sec]) => {
       const el = document.createElement('div');
       document.getElementById('big').append(el);
       renderPlate(el, { clock: '1:22', icon: 'tele', per, sec, dark: false, dead: false }, o);
       const words = [...el.querySelector('.per').children].map((c) => c.getBoundingClientRect());
+      const sizes = [...el.querySelector('.per').children].map((c) => parseFloat(getComputedStyle(c).fontSize));
       const box = el.getBoundingClientRect();
       el.remove();
       const edge = 0.028 * box.height;
       const half = box.height / 2 - edge;
       const low = Math.max(...words.map((r) => r.bottom)) - box.top - box.height / 2;
-      return words[0].left - box.left - edge - (low / half) * 0.288 * box.height;
+      return [words[0].left - box.left - edge - (low / half) * 0.288 * box.height, ...sizes];
     })))`);
-    for (const [shift, ...long] of sides) for (const side of long) expect(side).toBeGreaterThan(shift! - 2);
+    for (const [[side, words, seconds], ...long] of plates as Array<[[number, number, number], ...Array<[number, number, number]>]>) {
+      expect(seconds).toBe(words);
+      for (const [s, w, sec] of long) {
+        expect(s).toBeGreaterThan(side - 2);
+        expect(w).toBeGreaterThanOrEqual(words * 0.66);
+        expect(sec).toBeGreaterThan(w * 1.15);
+      }
+      // Under a minute the seconds are nearly as large as beside SHIFT 1.
+      for (const [, , sec] of long.slice(1)) expect(sec).toBeGreaterThan(seconds * 0.9);
+    }
   });
 });

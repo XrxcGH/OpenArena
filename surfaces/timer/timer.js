@@ -178,4 +178,5 @@ const link = startSurface({
   emergency: byId('emergency'),
   standby: byId('standby'),
   reconnectStrip: byId('reconnect'),
+  lastUpdated: () => true,
 });

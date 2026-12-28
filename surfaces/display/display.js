@@ -467,5 +467,5 @@ startSurface({
   emergency: byId('emergency'),
   standby: byId('standby'),
   reconnectStrip: byId('reconnect'),
-  lastUpdated: ({ state, params, now, posted }) => !['match', 'result', 'loaded'].includes(screenOrder(state, now(), { fieldId: params.get('field'), posted, holdMs: holdMs(params) }).kind),
+  lastUpdated: ({ state, params, now, posted }) => !['match', 'result'].includes(screenOrder(state, now(), { fieldId: params.get('field'), posted, holdMs: holdMs(params) }).kind),
 });
