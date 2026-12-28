@@ -4,7 +4,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## 0.1.0-beta.13
 
-Released 2026-12-27. Watch a whole made-up event on every screen before your real one, and small fixes at the desk and on the tablets.
+Released 2026-12-28. Watch a whole made-up event on every screen before your real one, and small fixes at the desk and on the tablets.
 
 **Before you update**
 
@@ -18,7 +18,7 @@ Released 2026-12-27. Watch a whole made-up event on every screen before your rea
 - **Robot control with no answer**: a press on the robot page gives up after about 10 seconds and says that it is not known whether it worked. A stop says so after 4 seconds, and stays on its way. A press that got stuck and arrives more than 5 seconds late starts no robot.
 - **An emergency message of your own** shows in full on referee and scorer tablets. A long one was cut off at the edge. On a phone, every emergency message now shows in full too.
 - **All fouls on an upright tablet**: CLOSE no longer lies over MINOR, MAJOR and CARD, so a late second tap enters no foul.
-- **A tablet whose page fails while it loads** tries again after 3, 10, 30 and then every 60 seconds, and no longer every 3 seconds for ever. A page that only did not arrive still comes back quickly.
+- **A tablet whose page fails while it loads** tries again after 3, 10, 30 and then every 60 seconds, and no longer every 3 seconds for ever. A page that only did not arrive still comes back quickly. A page whose files get no answer at all, such as while the Wi-Fi moves, no longer stays on "Connecting to OpenArena": it loads again after 20 seconds with nothing new.
 - **A keyboard on a referee or scorer tablet** stays on the foul, card, team, climb, tab and choice buttons when the page is drawn again, as it already did on counters. It never moves to a button that does something else.
 
 ## 0.1.0-beta.12
