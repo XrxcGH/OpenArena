@@ -19,6 +19,16 @@ describe('robotAction', () => {
   });
 });
 
+it('says when a press was made that can start a robot, and leaves a stop as it is', async () => {
+  const sent: any[] = [];
+  vi.stubGlobal('fetch', async (_path: string, { body }: { body: string }) => (sent.push(JSON.parse(body)), { json: async () => ({ ok: true }) }));
+  await robotAction('go');
+  await benchAction('bench-mark', { mark: 'go' });
+  await robotAction('team-stop');
+  await benchAction('bench-mark', { mark: 'stop' });
+  expect(sent.map((b) => Math.abs(Date.now() - b.pressedAt) < 2000)).toEqual([true, true, false, false]);
+});
+
 describe('an action with no answer', () => {
   let signals: AbortSignal[];
   beforeEach(() => {

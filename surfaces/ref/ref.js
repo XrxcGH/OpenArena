@@ -11,7 +11,7 @@
  * URL settings: `field=<id>`, `preview=1`.
  */
 
-import { followSeason, scriptLost } from '../shared/client.js';
+import { followSeason, opens } from '../shared/client.js';
 import { h } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { matchOnField, matchShort, matchStatusLine, sideLabel, stationLabel } from '../shared/model.js';
@@ -137,7 +137,7 @@ function openLive(crew) {
   if (withCrew !== null && withCrew !== crew && !withCrew) location.reload();
   if (withCrew !== null) return;
   withCrew = crew;
-  (crew ? import('./crew.js') : import('./referee.js')).catch(scriptLost);
+  opens(crew ? import('./crew.js') : import('./referee.js'));
 }
 
 /** @param {any} state */

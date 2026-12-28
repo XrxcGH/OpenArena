@@ -68,10 +68,42 @@ const browser = findBrowser();describe.skipIf(!browser)('a page whose script did
     await expect.poll(() => asked, { timeout: 15_000 }).toBeGreaterThan(4);
     await expect.poll(words).toContain('Connecting to OpenArena');
     there = true;
-    await expect.poll(async () => (await words()) || 'Connecting', { timeout: 15_000 }).not.toContain('Connecting to OpenArena');
+    await expect.poll(async () => (await words()) || 'Connecting to OpenArena', { timeout: 15_000 }).not.toContain('Connecting to OpenArena');
     await new Promise((done) => setTimeout(done, 500));
     expect(await words()).not.toMatch(/^$|Connecting to OpenArena/);
   }, 60_000);
+
+  it.each<[string, Page, any]>([
+    ['/s/shared/model.js', 'timer', {}],
+    ['/s/ref/crew.js', 'ref', { cards: {} }],
+    ['/s/score/hand.js', 'score', season('frc-2026-rebuilt')],
+  ])('loads again when the request for %s gets no answer', async (file, at, patch) => {
+    let asked = 0;
+    const from = Date.now();
+    const shown = { state: stateWith([], patch), season: { pack: null, profile: null }, holds: (path: string) => path === file && (asked += 1) === 1 };
+    await page.open(shown, { width: 1280, height: 720 }, '', at).catch(() => undefined);
+    const words = () => page.run<string>("document.body?.innerText ?? ''").catch(() => '');
+    // Half a page, just loaded again, has not said it yet: the second request comes first.
+    await expect.poll(() => asked, { timeout: 50_000, interval: 250 }).toBe(2);
+    await expect.poll(async () => (await words()) || 'Connecting to OpenArena', { timeout: 15_000 }).not.toContain('Connecting to OpenArena');
+    // A slow network had its time.
+    expect(Date.now() - from).toBeGreaterThan(20_000);
+    // It is open, so nothing loads it again.
+    await page.run('window.stays = true');
+    await new Promise((done) => setTimeout(done, 5000));
+    expect(await page.run('window.stays')).toBe(true);
+  }, 80_000);
+
+  it('gives a script that always takes longer than the wait its time', async () => {
+    let asked = 0;
+    const shown = { state: stateWith([], { cards: {} } as any), season: { pack: null, profile: null }, holds: (path: string) => path === '/s/ref/crew.js' && (asked += 1) > 0 && 28_000 };
+    await page.open(shown, { width: 1280, height: 720 }, '', 'ref').catch(() => undefined);
+    const words = () => page.run<string>("document.body?.innerText ?? ''").catch(() => '');
+    // Loaded again once, and then the wait is twice as long.
+    await expect.poll(() => asked, { timeout: 50_000, interval: 250 }).toBe(2);
+    await expect.poll(async () => (await words()) || 'Connecting to OpenArena', { timeout: 45_000 }).not.toContain('Connecting to OpenArena');
+    expect(asked).toBe(2);
+  }, 110_000);
 
   it('waits longer when the script arrives and fails, and is right once it works', async () => {
     let broken = true;
@@ -83,5 +115,5 @@ const browser = findBrowser();describe.skipIf(!browser)('a page whose script did
     await expect.poll(() => asked.length, { timeout: 30_000 }).toBeGreaterThan(2);
     expect(asked[2]! - asked[1]!).toBeGreaterThan(9000);
     const words = () => page.run<string>("document.body?.innerText ?? ''").catch(() => '');
-    await expect.poll(async () => (await words()) || 'Connecting', { timeout: 15_000 }).not.toContain('Connecting to OpenArena');
+    await expect.poll(async () => (await words()) || 'Connecting to OpenArena', { timeout: 15_000 }).not.toContain('Connecting to OpenArena');
   }, 90_000);});

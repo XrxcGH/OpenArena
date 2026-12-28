@@ -131,7 +131,13 @@ describe('experimental FTC robot control in the core', () => {
     expect(station().link).toBe('paired');
     expect((await post('new-match', { matchKey: 'P1' })).status).toBe(200);
     await post('on-field', {});
-    await post('init-auto', { name: 'Auto Near' });
+    // A press that was stuck on its way starts nothing, and one from now does. A stop always works.
+    const old = Date.now() - 6000;
+    for (const [action, body] of [['init-auto', { name: 'Auto Near' }], ['go', {}], ['setting', { value: 'test' }], ['bench-start', {}], ['bench-mark', { mark: 'go' }]] as const) expect((await post(action, { ...body, pressedAt: old })).json.says, action).toMatch(/too late, so it did nothing/);
+    expect((await post('bench-mark', { mark: 'stop', pressedAt: old })).json.says).not.toMatch(/too late/);
+    run(100);
+    expect(station().opMode?.name).toBe('$Stop$Robot$');
+    expect((await post('init-auto', { name: 'Auto Near', pressedAt: Date.now() })).status).toBe(200);
     run(500);
     expect(station().opMode).toEqual({ name: 'Auto Near', state: 'init' });
     await post('go', {});

@@ -349,4 +349,46 @@ describe('one small event', () => {
     expect(s.crew.setup.headReferee).toBe('tablet');
     expect(readdirSync(join(dir, 'event', 'exports')).length).toBeGreaterThan(0);
   }, 120_000);
+
+  it.each(['ftc', 'frc'])('%s: goes on after the first answer to each kind of press is lost, and does nothing twice', async (program) => {
+    const dir = folder();
+    const profile = data(`profiles/${program}`);
+    const core = await startCore(
+      { dataDir: join(dir, 'event'), settingsDir: join(dir, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: eventKeyOf(program), program, version: 'test' },
+      {},
+    );
+    cleanup.push(() => core.close());
+    const real = globalThis.fetch;
+    cleanup.push(() => (globalThis.fetch = real));
+    const lost = [];
+    globalThis.fetch = async (url, options) => {
+      const res = await real(url, options);
+      const { pathname } = new URL(url);
+      if (options?.method !== 'POST' || !res.ok || lost.includes(pathname)) return res;
+      if ((await res.clone().json()).ok === false) return res;
+      lost.push(pathname);
+      throw new TypeError('lost');
+    };
+    const sim = new Simulation({ base: `http://127.0.0.1:${core.port}`, code: 'sim-test-k7q4', profile, routes: ROUTES.map((r) => r.path.replace(/\/\*$/, '')), seed: 'test', teamCount: program === 'frc' ? 24 : 8, matchesPerTeam: program === 'frc' ? 2 : 4, speed: 0 });
+    sim.pace.jump('awards');
+    const stuck = new Promise((_, fail) => {
+      const look = setInterval(() => {
+        const other = sim.errors.find((e) => !/: lost$/.test(e.text));
+        if (other) fail(new Error(`${other.text} (after a lost ${lost.at(-1)})`));
+        // Next step, each time it asks for one.
+        else if (sim.pace.paused) (sim.pace.jump('awards'), sim.pace.next());
+      }, 20);
+      cleanup.push(() => clearInterval(look));
+    });
+    await Promise.race([sim.play(), stuck]);
+    const s = core.state();
+    expect(bracketView(s).champion).toBe(sim.champion.alliance);
+    expect(s.alerts.emergency).toBeNull();
+    expect(sim.incidents.sort()).toEqual(INCIDENTS.map((x) => x.id).sort());
+    expect(sim.counts).toMatchObject({ stops: 1, replays: 1 });
+    expect(core.log.events.filter((e) => e.type === 'card.issued').map((e) => e.data.card)).toEqual(['yellow', 'red']);
+    expect(core.log.events.filter((e) => e.type === 'desk.practice.opened')).toHaveLength(1);
+    expect(core.log.events.filter((e) => e.type === 'alliances.final' && e.data.backup)).toHaveLength(program === 'frc' ? 1 : 0);
+    expect(lost.length).toBeGreaterThan(40);
+  }, 400_000);
 });

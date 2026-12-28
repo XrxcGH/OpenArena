@@ -534,7 +534,13 @@ export function showEmergency(el, emergency) {
 }
 
 /** Says that a script this page asked for did not arrive, or failed while it was first read, so the page is loaded again (load-again.js). @param {unknown} why */
-export const scriptLost = (why) => void window.dispatchEvent(new CustomEvent('openarena:lost', { detail: why }));
+const scriptLost = (why) => void window.dispatchEvent(new CustomEvent('openarena:lost', { detail: why }));
+
+/** Opens a page whose script is asked for now: load-again.js loads the page again when it fails, or when no answer comes. @param {Promise<unknown>} script */
+export function opens(script) {
+  window.dispatchEvent(new Event('openarena:asks'));
+  script.then(() => window.dispatchEvent(new Event('openarena:here')), scriptLost);
+}
 
 /** Waits before a crashed screen reloads: 3 s, then 10 s, 30 s, and 60 s for back-to-back crashes. */
 export const RESTART_STEPS_MS = [3000, 10000, 30000, 60000];

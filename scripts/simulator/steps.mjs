@@ -4,6 +4,8 @@
 // title: what the control page shows.
 // needs: a route the core must have, as text or as a pattern. A step whose
 //        route is not in this core is shown as NOT BUILT YET and skipped.
+//        It may run again after any press whose answer was lost, so it looks at
+//        the state of the event first and goes on from there.
 // run:   async (sim) => {}. Use only the crew's devices (sim.desk, sim.ref,
 //        sim.admin, sim.tablets) and sim.pace.wait. A row with a route but no
 //        run is shown as TO DO once a core has the route.
@@ -41,13 +43,15 @@ async function openSelection(sim) {
 /** A person of every team says HERE. The ones that are slow are paged on the screens. The last ranked team has left, when the alliances are full without it. */
 async function rollCall(sim) {
   const missing = async () => rollCallView(await sim.state()).missing;
-  const teams = await missing();
-  const slow = teams.slice(-3);
-  const { count, size } = selectionSettings(await sim.state(), sim.pack);
-  const alliances = count ?? sim.pack.alliances.allianceCountByTeams.find(([min, max]) => teams.length >= min && teams.length <= max)?.[2] ?? 0;
-  const gone = teams.length > alliances * size ? teams.at(-1) : null;
+  if (!sim.kept.rollCall) {
+    const teams = await missing();
+    const { count, size } = selectionSettings(await sim.state(), sim.pack);
+    const alliances = count ?? sim.pack.alliances.allianceCountByTeams.find(([min, max]) => teams.length >= min && teams.length <= max)?.[2] ?? 0;
+    sim.kept.rollCall = { slow: teams.slice(-3), gone: teams.length > alliances * size ? teams.at(-1) : null };
+  }
+  const { slow, gone } = sim.kept.rollCall;
   const here = (team) => sim.desk.must('/api/playoffs/roll-call', { team, state: 'here' });
-  for (const team of teams.filter((t) => !slow.includes(t))) {
+  for (const team of (await missing()).filter((t) => !slow.includes(t))) {
     await sim.pace.wait({ seconds: 3, min: 40, label: `Roll call: ${team}` });
     await here(team);
   }
@@ -61,7 +65,6 @@ async function rollCall(sim) {
 
 /** Each alliance invites a team and it answers, with the pick clock and the breaks of the event settings. */
 async function pickAlliances(sim) {
-  let declined = false;
   let sorry = [];
   for (;;) {
     const { playoffs: slice } = await sim.state();
@@ -73,10 +76,10 @@ async function pickAlliances(sim) {
     const { mode } = run.clock;
     if (run.invite) {
       // One team says no, once.
-      const no = !declined && run.invite.alliance === 2;
+      const no = !sim.kept.declined && run.invite.alliance === 2;
       await sim.pace.wait({ seconds: 8, min: 250, label: `Team ${run.invite.team} answers alliance ${run.invite.alliance}` });
+      sim.kept.declined ||= no;
       sim.say('Desk', (await must('step', { action: no ? 'saysNo' : 'joins' })).says);
-      declined ||= no;
       sorry = [];
       continue;
     }
@@ -106,9 +109,18 @@ async function pickAlliances(sim) {
 }
 
 async function playoffs(sim) {
-  let backupTried = false;
-  let last = null;
   for (;;) {
+    // One that was not finished when this step failed.
+    if (sim.playing) {
+      const { matchKey } = sim.playing;
+      await playMatch(sim, matchKey);
+      sim.kept.last = matchKey;
+    }
+    const { last } = sim.kept;
+    if (last && !sim.kept.backupTried && sim.pack.alliances.backups) {
+      sim.kept.backupTried = true;
+      await callBackup(sim, last);
+    }
     const state = await sim.state();
     const view = bracketView(state);
     if (view.done) return;
@@ -124,11 +136,7 @@ async function playoffs(sim) {
     // The card goes off a little before the match, so the teams come to the field.
     if (breakMin > 5) await sim.card('break', '', { until: startAt - 3 * 60_000, min: 1200, label: `Break before ${matchName(next.match)}` });
     await playMatch(sim, next.match.matchKey, { startAt });
-    last = next.match.matchKey;
-    if (!backupTried && sim.pack.alliances.backups) {
-      backupTried = true;
-      await callBackup(sim, last);
-    }
+    sim.kept.last = next.match.matchKey;
   }
 }
 
@@ -165,8 +173,13 @@ export const STEPS = [
     needs: '/api/practice/open',
     run: async (sim) => {
       const { sides, teamsPerSide } = sim.shape;
-      const r = await sim.desk.must('/api/practice/open', { sides: sides.map((s, i) => ({ id: s.id, teams: sim.teams.slice(i * teamsPerSide, (i + 1) * teamsPerSide) })) });
-      await playMatch(sim, r.result?.matchKey ?? r.matchKey, { practice: true });
+      const { onField } = (await sim.state()).matches;
+      let matchKey = sim.playing?.matchKey ?? Object.values(onField).find(Boolean);
+      if (!matchKey) {
+        const r = await sim.desk.must('/api/practice/open', { sides: sides.map((s, i) => ({ id: s.id, teams: sim.teams.slice(i * teamsPerSide, (i + 1) * teamsPerSide) })) });
+        matchKey = r.result?.matchKey ?? r.matchKey;
+      }
+      await playMatch(sim, matchKey, { practice: true });
     },
   },
 
@@ -190,10 +203,11 @@ export const STEPS = [
     needs: '/api/playoffs/bracket/publish',
     run: async (sim) => {
       await sim.pace.wait({ seconds: 20, min: 1000, label: 'The desk checks the alliances' });
-      await sim.desk.must('/api/playoffs/selection/finish');
+      const { selection, bracket } = (await sim.state()).playoffs;
+      if (selection.status !== 'final') await sim.desk.must('/api/playoffs/selection/finish');
       // The core plans the playoffs from the real time, so the event's clock goes back to it.
       sim.pace.setClock(Date.now());
-      sim.say('Desk', (await sim.desk.must('/api/playoffs/bracket/publish')).says);
+      if (!bracket.published) sim.say('Desk', (await sim.desk.must('/api/playoffs/bracket/publish')).says);
     },
   },
 

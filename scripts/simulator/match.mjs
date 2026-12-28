@@ -1,6 +1,7 @@
 // One match, as the crew runs it: load, start, live scoring, fouls, review,
 // thumbs, submit, post. It looks at the match before each action, so a STOP or an
-// action by a person on a real screen is met as the crew would meet it.
+// action by a person on a real screen is met as the crew would meet it. A step that
+// is tried again finds its match in `sim.playing`, and goes on where it was.
 
 import { matchName } from '@openarena/domain';
 import { planMatch, stationValues } from './scores.mjs';
@@ -23,9 +24,10 @@ function incidentsOf(sim, nth, moment) {
 }
 async function incident(sim, nth, moment, m) {
   for (const x of incidentsOf(sim, nth, moment)) {
-    sim.incidents.push(x.id);
     sim.say(x.who, x.title);
+    if (x.once) sim.incidents.push(x.id);
     await x.run(sim, m);
+    if (!x.once) sim.incidents.push(x.id);
   }
 }
 
@@ -41,13 +43,12 @@ async function run(sim, m) {
   const { pace, pack, stations } = sim;
   const { plan, matchKey, nth } = m;
   const sent = {};
-  let at = 0;
-  let last = Date.now();
-  let hurried = false;
-  let foul = 0;
+  m.at ??= 0;
+  m.last ??= Date.now();
+  m.foul ??= 0;
   let over = 0;
   const send = async (st, final = false) => {
-    const values = stationValues(pack, st, m.sides, plan, at);
+    const values = stationValues(pack, st, m.sides, plan, m.at);
     const text = JSON.stringify(values);
     if (!final && (sent[st.stationId]?.text === text || Date.now() - (sent[st.stationId]?.at ?? 0) < (pace.fast ? SEND_FAST_MS : SEND_MS))) return;
     sent[st.stationId] = { text, at: Date.now() };
@@ -59,27 +60,27 @@ async function run(sim, m) {
       await sleep(pace.fast ? 150 : LOOK_MS);
       const now = Date.now();
       const quick = pace.fast ? plan.length / (pace.jumpTo ? JUMP_S : SHORT_S) : 1;
-      if (quick > 1) hurried = true;
-      at += ((now - last) / 1000) * quick;
-      last = now;
+      if (quick > 1) m.hurried = true;
+      m.at += ((now - m.last) / 1000) * quick;
+      m.last = now;
       if (pace.takeNext()) {
-        hurried = true;
-        at = plan.length;
+        m.hurried = true;
+        m.at = plan.length;
       }
-      sim.live = { title: m.name, second: Math.min(plan.length, Math.round(at)), length: plan.length, hurried };
+      sim.live = { title: m.name, second: Math.min(plan.length, Math.round(m.at)), length: plan.length, hurried: Boolean(m.hurried) };
       const state = await stateOf(sim, matchKey);
       if (state !== 'running') return state;
-      for (; foul < plan.fouls.length && plan.fouls[foul].at <= at; foul += 1) {
-        const r = await callFoul(sim, m, plan.fouls[foul], foul);
+      for (; m.foul < plan.fouls.length && plan.fouls[m.foul].at <= m.at; m.foul += 1) {
+        const r = await callFoul(sim, m, plan.fouls[m.foul], m.foul);
         if (!r.ok && (await stateOf(sim, matchKey)) === 'running') sim.fail(`A foul in ${m.name} was refused: ${r.says}`);
       }
-      if (at > plan.length * 0.45) await incident(sim, nth, 'during', m);
+      if (m.at > plan.length * 0.45) await incident(sim, nth, 'during', m);
       await Promise.all(stations.map((st) => send(st)));
-      if (at < plan.length) continue;
+      if (m.at < plan.length) continue;
       over ||= now;
       if (now - over > OVER_MS) throw new Error(`${m.name} should be over, and the core still runs it.`);
       // A match at its real length ends on the core's own clock. A shorter one is ended by the desk.
-      if (hurried) await sim.desk.post('/api/match/end', { matchKey });
+      if (m.hurried) await sim.desk.post('/api/match/end', { matchKey });
       else await sleep(LOOK_MS);
     }
   } finally {
@@ -122,20 +123,22 @@ const LONGEST_REVIEW_MS = 20_000;
 async function review(sim, m) {
   const { pace } = sim;
   const { matchKey, nth, startedAt } = m;
-  await pace.wait({ seconds: 12, min: 300, label: `${m.name}: the scorers finish` });
-  await finals(sim, m);
-  await incident(sim, nth, 'review', m);
-  await pace.wait({ seconds: 10, min: 200, label: `${m.name}: every referee gives a thumb` });
-  const votes = Object.entries(m.places);
-  for (const [i, [placeId, tablet]] of votes.entries()) {
-    const { fouls } = await tablet.get('/api/referee/context');
-    const vote = m.talk && i === 0 ? 'talk' : 'ready';
-    await tablet.must('/api/referee/vote', { matchKey, startedAt, vote, calls: fouls.filter((f) => !f.removed).length });
-    if (vote !== 'talk') continue;
-    await pace.wait({ seconds: 30, min: 500, label: `${m.name}: the head referee talks with a referee` });
-    await sim.ref.must('/api/referee/vote', { matchKey, startedAt, vote: 'talked', placeId });
-  }
   const head = async () => (await sim.ref.get(`/api/review?match=${encodeURIComponent(matchKey)}`)).crew;
+  if ((await head()).submit.state !== 'submitted') {
+    await pace.wait({ seconds: 12, min: 300, label: `${m.name}: the scorers finish` });
+    await finals(sim, m);
+    await incident(sim, nth, 'review', m);
+    await pace.wait({ seconds: 10, min: 200, label: `${m.name}: every referee gives a thumb` });
+    const votes = Object.entries(m.places);
+    for (const [i, [placeId, tablet]] of votes.entries()) {
+      const { fouls } = await tablet.get('/api/referee/context');
+      const vote = m.talk && i === 0 ? 'talk' : 'ready';
+      await tablet.must('/api/referee/vote', { matchKey, startedAt, vote, calls: fouls.filter((f) => !f.removed).length });
+      if (vote !== 'talk') continue;
+      await pace.wait({ seconds: 30, min: 500, label: `${m.name}: the head referee talks with a referee` });
+      await sim.ref.must('/api/referee/vote', { matchKey, startedAt, vote: 'talked', placeId });
+    }
+  }
   /** Sends the score to the desk, once nothing is open. The core takes none in the first seconds after a match. */
   const submit = async () => {
     for (const from = Date.now(); ; ) {
@@ -168,17 +171,30 @@ async function review(sim, m) {
  */
 export async function playMatch(sim, matchKey, { nth = null, startAt = null, practice = false } = {}) {
   const { pace } = sim;
-  for (let attempt = 1; ; attempt += 1) {
+  let before = sim.playing?.matchKey === matchKey ? sim.playing : null;
+  for (let attempt = before?.attempt ?? 1; ; attempt += 1) {
     let record = (await sim.state()).matches.byKey[matchKey];
-    if (!record || record.state === 'posted') return;
-    const m = { matchKey, nth, attempt, name: matchName(record.match), sides: record.match.sides };
-    if (attempt === 1) await incident(sim, nth, 'before', m);
-    if (!practice && (record.state === 'scheduled' || record.state === 'replayPending')) {
-      await sim.desk.must('/api/match/load', { matchKey });
-      sim.say('Desk', `${m.name} is loaded${record.state === 'replayPending' ? ' for its replay' : ''}.`);
+    if (record?.state === 'posted' && !before) return;
+    // A discarded practice match.
+    if (!record) return void (sim.playing = null);
+    // The replay was decided, and only the answer was lost.
+    if (before?.startedAt && record.state === 'replayPending') {
+      before = null;
+      sim.counts.replays += 1;
+      continue;
     }
-    await pace.wait({ ...(startAt !== null && attempt === 1 ? { until: Math.max(startAt, pace.now() + 30_000) } : { seconds: 60 }), min: 900, label: `${m.name}: teams set up on the field` });
-    await waitForEmergency(sim);
+    const m = before ?? { matchKey, nth, attempt, name: matchName(record.match), sides: record.match.sides };
+    before = null;
+    sim.playing = m;
+    if (['scheduled', 'replayPending', 'loaded'].includes(record.state)) {
+      if (attempt === 1) await incident(sim, nth, 'before', m);
+      if (!practice && record.state !== 'loaded') {
+        await sim.desk.must('/api/match/load', { matchKey });
+        sim.say('Desk', `${m.name} is loaded${record.state === 'replayPending' ? ' for its replay' : ''}.`);
+      }
+      await pace.wait({ ...(startAt !== null && attempt === 1 ? { until: Math.max(startAt, pace.now() + 30_000) } : { seconds: 60 }), min: 900, label: `${m.name}: teams set up on the field` });
+      await waitForEmergency(sim);
+    }
     // The sides again: a no-show or a swap may have changed them.
     record = (await sim.state()).matches.byKey[matchKey];
     m.sides = record.match.sides;
@@ -195,10 +211,16 @@ export async function playMatch(sim, matchKey, { nth = null, startAt = null, pra
     let state = await stateOf(sim, matchKey);
     if (state === 'running') state = await run(sim, m);
     if (state === 'aborted') {
-      sim.say('Desk', `${m.name} was stopped.`);
-      sim.counts.stops += 1;
+      if (!m.stopped) {
+        m.stopped = true;
+        sim.say('Desk', `${m.name} was stopped.`);
+        sim.counts.stops += 1;
+      }
       await pace.wait({ seconds: 45, min: 1500, label: `${m.name} is stopped. The head referee decides` });
-      if (practice) return void (await sim.desk.must('/api/practice/discard', { matchKey }));
+      if (practice) {
+        await sim.desk.must('/api/practice/discard', { matchKey });
+        return void (sim.playing = null);
+      }
       // A person may have decided on a screen already.
       if ((await stateOf(sim, matchKey)) === 'aborted') {
         await sim.desk.must('/api/match/drivers-told', { matchKey });
@@ -210,16 +232,19 @@ export async function playMatch(sim, matchKey, { nth = null, startAt = null, pra
       continue;
     }
     if (state === 'scoring' || state === 'underReview') await (practice ? practiceReview : review)(sim, m);
-    if (practice) {
+    if (practice && (await stateOf(sim, matchKey)) !== 'posted') {
       await pace.wait({ seconds: 15, min: 600, label: `${m.name}: the score is on the screens` });
       await sim.desk.must('/api/practice/keep', { matchKey });
     }
-    sim.counts.matches += 1;
-    const result = (await sim.state()).scoring.results[matchKey];
-    sim.say('Desk', `${m.name}: ${(result?.sides ?? []).map((s) => `${sim.sideLabel(s.id)} ${s.score}`).join(', ')}.`);
+    if (!m.counted) {
+      m.counted = true;
+      sim.counts.matches += 1;
+      const result = (await sim.state()).scoring.results[matchKey];
+      sim.say('Desk', `${m.name}: ${(result?.sides ?? []).map((s) => `${sim.sideLabel(s.id)} ${s.score}`).join(', ')}.`);
+    }
     await incident(sim, nth, 'after', m);
     await pace.wait({ seconds: 40, min: 1400, label: `${m.name}: the result is on the screens` });
+    sim.playing = null;
     return;
   }
 }
-

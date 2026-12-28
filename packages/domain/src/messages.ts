@@ -296,6 +296,7 @@ export const MESSAGES = {
   'late.hold': m('late.hold', 'The event was held after this start.', 'Start again if the field is clear.'),
   'late.robot': m('late.robot', 'A robot was stopped after this was pressed.', 'Press it again if the field is clear.'),
   'late.restarted': m('late.restarted', 'OpenArena restarted after this start.', 'Start again if the field is clear.'),
+  'late.old': m('late.old', 'This press reached OpenArena too late, so it did nothing.', 'Look at the robot and the field, then press again.'),
   'late.noValue': m('late.noValue', 'Stop All or an emergency came after this match was loaded.', 'If the field is clear, unload the match, load it again, and start it.'),
   'match.neverStarted': m('match.neverStarted', 'This match was stopped before it started, so there is nothing to score.', 'Set it for a replay, or unload it to put it back in the schedule.'),
   'match.neverStartedPractice': m('match.neverStartedPractice', 'This practice match was stopped before it started, so there is nothing to score.', 'Run it again, or discard it.'),
