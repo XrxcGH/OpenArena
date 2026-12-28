@@ -26,10 +26,10 @@ describe.skipIf(!browser)('the CROWD page on a real core', () => {
       await press('THANK-YOU SLIDES');
       await says(tv, 'THANK YOU');
       await says(desk, 'ON 1 OF 1');
-      await look('now-item');
-      await press('BACK TO NORMAL');
       // The result of a press goes with the page it was made on.
       await says(desk, 'DONE');
+      await look('now-item');
+      await press('BACK TO NORMAL', '.autostrip');
       await until(tv, "!document.body.innerText.includes('THANK YOU')");
       await press('SCREENS');
       await until(desk, "document.querySelector('.evs-foot b').innerText === ''");

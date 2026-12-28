@@ -38,7 +38,6 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
   const running = screen.fieldId === null && now.running.length > 1 ? now.running : [];
   const waited = screen.match && matches.find((m) => m.matchKey === screen.match!.matchKey)?.since;
   const side = screenList(now.seen).filter((s) => s.kind === 'pit');
-  const chosen = Boolean(item || now.live.match || now.live.running);
   const src = `/s/display/?${screen.fieldId === null ? '' : `field=${encodeURIComponent(screen.fieldId)}&`}preview=1`;
   // The picture turns with the real screen, never by itself.
   const frame = useRef<HTMLIFrameElement>(null);
@@ -136,9 +135,6 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
           </button>
           <button type="button" aria-pressed={strip.ceremony !== null} disabled={on.busy || now.linked || (strip.ceremony === null && (now.running.length > 0 || screen.kind === 'selection'))} onClick={() => (strip.ceremony !== null ? void on.change({ ceremony: false }) : due ? setAsking(true) : ceremony())}>
             {strip.ceremony === null ? 'START CEREMONY' : 'END CEREMONY'}
-          </button>
-          <button type="button" disabled={!chosen && !strip.autopilot} onClick={() => void on.press('/api/crowd/normal')}>
-            BACK TO NORMAL
           </button>
         </div>
         {now.break ? <BreakButtons on={on} /> : null}

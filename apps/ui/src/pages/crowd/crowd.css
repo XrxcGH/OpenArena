@@ -186,7 +186,7 @@
 /* The real page at its full size, made small. */
 .cr-tv {
   position: relative;
-  width: min(100%, calc(38vh * 16 / 9));
+  width: min(100%, calc(27vh * 16 / 9));
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 1px solid var(--border-strong);
@@ -194,8 +194,9 @@
   background: var(--bg);
 }
 /* With more buttons on the page the picture is smaller, so they stay above the foot. */
-.cr-main:has(:where(.cr-picks, .cr-ask, .cr-break, .cr-acts button:nth-child(3))) .cr-tv {
-  width: min(100%, calc(27vh * 16 / 9));
+/* PIN, HOLD and the ceremony are always there: a fifth place is a loaded or a running match. */
+.cr-main:has(:where(.cr-picks, .cr-ask, .cr-break, .cr-acts > button:nth-child(5), .cr-acts .settle button)) .cr-tv {
+  width: min(100%, calc(20vh * 16 / 9));
 }
 /* The question takes its room from the picture, so no button moves under a finger. */
 .cr-main:has(.cr-ask ~ .cr-break) .cr-tv {

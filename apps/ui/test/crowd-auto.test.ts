@@ -1,6 +1,6 @@
 /** The strip of the autopilot on a real core: what the desk presses, and what the audience display and a lobby screen do. Set LAYOUT_SHOTS to a folder to keep pictures. */
 import { describe, expect, it } from 'vitest';
-import { PROGRAMS, TV, browser, crowdStand, ok } from './crowd-stand.js';
+import { PROGRAMS, TV, browser, crowdStand, ok, wait } from './crowd-stand.js';
 
 describe.skipIf(!browser)('the strip of the autopilot', () => {
   const stand = crowdStand();
@@ -30,6 +30,7 @@ describe.skipIf(!browser)('the strip of the autopilot', () => {
           await stand.keep(desk, `desk-auto-${program[0]}-${name}-${size.width}`);
         }
         await desk.resize(SIZES[0]!);
+        await wait(400);
       };
 
       // Off at a new event: the strip is only on this page, and says so.
@@ -62,8 +63,10 @@ describe.skipIf(!browser)('the strip of the autopilot', () => {
 
       // ON NOW opens SCREENS NOW. The first match is due soon, so a ceremony asks once.
       await press('ON NOW', '.autostrip');
+      await says(desk, 'SHOW NOW');
       await press('HOLD SCREENS');
       await until(desk, "document.querySelector('.autostrip').innerText.includes('HELD 0 MIN')");
+      await wait(700);
       await look('auto-held');
       await press('RELEASE', '.autostrip');
       const id = (await view()).seen.find((s) => s.kind === 'pit')!.id;
@@ -71,6 +74,8 @@ describe.skipIf(!browser)('the strip of the autopilot', () => {
       await press('START CEREMONY');
       await says(desk, 'WAITS UNTIL YOU END IT');
       await stand.keep(desk, `desk-auto-${program[0]}-ceremony-asks`);
+      // A window that just came up drops a press.
+      await wait(700);
       await press('START CEREMONY', '.modal');
       for (const screen of [tv, pit]) await until(screen, "document.querySelector('#first').checkVisibility() && document.querySelector('#first').innerText.includes('Fern Hollow Scrimmage')");
       await until(desk, "document.querySelector('.autostrip').innerText.includes('CEREMONY 0 MIN')");
