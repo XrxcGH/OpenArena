@@ -262,12 +262,17 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     const all = () => b.run<number>(`[...document.querySelectorAll('.cnt .lead1, .cnt .au')].reduce((n, x) => n + Number(/\\d+/.exec(x.textContent)[0]), 0)`);
     const word = () => b.run<string>(`document.querySelector('.cnt .fu span').textContent`);
     const teleop = FRC.periods.find((p: any) => p.robotPhase === 'teleop').startSec;
-    const at = { at: teleop - 4, flat: {} };
+    // A slow computer takes seconds to open the page.
+    const at = { at: teleop - 10, flat: {} };
     await open('01d-scorer-frc-auto', BIG, at);
     let one = await spot('+1');
     expect(await word()).toBe('AUTO FUEL');
     let taps = 0;
-    for (const from = Date.now(); Date.now() - from < 4500; taps += 1) {
+    for (let until = Date.now() + 15_000, over = false; Date.now() < until; taps += 1) {
+      if (!over && (await word()) === 'TELEOP FUEL') {
+        over = true;
+        until = Date.now() + 1000;
+      }
       await finger(one, 40);
       await wait(20);
     }
@@ -279,7 +284,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     one = await spot('+1');
     await finger(one);
     await b.touch('touchStart', [{ ...one, id: 1 }]);
-    for (let left = 100; left > 0 && (await word()) !== 'TELEOP FUEL'; left -= 1) await wait(50);
+    for (let left = 300; left > 0 && (await word()) !== 'TELEOP FUEL'; left -= 1) await wait(50);
     await b.touch('touchEnd', []);
     await wait(1300);
     expect(entries(d).at(-1)!.body.values).toEqual({ 's.red.autoFuel': 2 });
