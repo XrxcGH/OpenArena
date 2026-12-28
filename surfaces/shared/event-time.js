@@ -26,8 +26,14 @@ export const eventFormat = (locale, options) => new Intl.DateTimeFormat(locale, 
 /** A time of day in the screen's own style. @param {number} ms @param {boolean} [seconds] */
 export const timeText = (ms, seconds = false) => eventFormat([], { hour: 'numeric', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) }).format(ms);
 
+/** Asked for every match to come, and a new formatter costs far more than a date. @type {{ zone: string | undefined, format: Intl.DateTimeFormat } | null} */
+let days = null;
+
 /** The date by the event's clock, as "Mon, Dec 28". @param {number} ms */
-const dayText = (ms) => eventFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).format(ms);
+function dayText(ms) {
+  if (!days || days.zone !== zone) days = { zone, format: eventFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) };
+  return days.format.format(ms);
+}
 
 /** The date of a time on a later day, or an empty text. @param {number | null} ms @param {number} nowMs */
 export function laterDay(ms, nowMs) {

@@ -2,12 +2,13 @@
  * Times of day on the screens: by the event's clock on a screen set to any
  * time zone, and with the day of a match that is not today.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { nextFrame } from '../display/frame.js';
 import { lateTag, pitNext } from '../pit/pit-view.js';
 import { clockTime, dayTime } from '../shared/board-view.js';
 import { shortClock, wallClock } from '../shared/dom.js';
 import { eventFormat, laterDay, setEventZone, timeText } from '../shared/event-time.js';
+import { publicTimes } from '../shared/next-rows.js';
 import { timerView } from '../timer/timer-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -46,6 +47,20 @@ describe('the event clock', () => {
     setEventZone('Asia/Tokyo');
     expect(laterDay(T0 + 14 * HOUR, T0 - 3 * HOUR)).toBe('Mon, Dec 21');
     expect(eventFormat('en-US', { hour: 'numeric' }).format(T0)).toBe('2 AM');
+  });
+});
+
+describe('the times of a whole day', () => {
+  it('make a formatter once, not for every match: the desk and every screen ask each second', () => {
+    setEventZone('America/Denver');
+    const state = stateWith(Array.from({ length: 80 }, (_, i) => record(i + 1, 'scheduled', ['99901'], ['99902'])));
+    const made = vi.spyOn(Intl, 'DateTimeFormat');
+    try {
+      expect(publicTimes(state, T0)).toHaveLength(80);
+      expect(made.mock.calls.length).toBeLessThan(3);
+    } finally {
+      made.mockRestore();
+    }
   });
 });
 
