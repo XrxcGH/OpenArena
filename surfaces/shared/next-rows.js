@@ -58,6 +58,8 @@ export function publicTimes(state, nowMs, fieldId) {
   const time = state.screens?.crowd?.auto?.time;
   return list.map(({ at, ...u }) => {
     if (time && u.record.match.matchKey === time.key) return { ...u, about: time.at !== null, shown: time.at, late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    // With no time for the next one there is none for those behind it, and none of them comes before it.
+    if (time && at !== null && !laterDay(at, nowMs)) return { ...u, about: time.at !== null, shown: time.at === null ? null : Math.max(roundUp(at), time.at), late: u.given === null ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
     const about = at !== null && (u.given === null || (late && behind({ at, given: u.given }) > 0));
     return { ...u, about, shown: about ? roundUp(/** @type {number} */ (at)) : at === null ? null : u.given, late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
   });

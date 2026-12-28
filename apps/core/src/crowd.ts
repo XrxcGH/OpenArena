@@ -370,12 +370,12 @@ export class Crowd {
       then,
       paused,
       held,
-      hold: hold !== null,
+      hold: Boolean(hold),
       ceremony,
       normalUntil,
       waits: wait ? { matchKey: wait.record.match.matchKey, name: matchShort(wait.record.match), sec: wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000)) } : null,
       next: next?.atMs == null ? null : { name: matchShort(next.record.match), at: next.atMs },
-      late: late && hold === null && ceremony === null && !this.d.state().alerts.statusCard ? { name: name(late.key), min: late.min } : null,
+      late: late && !hold && ceremony === null && !this.d.state().alerts.statusCard ? { name: name(late.key), min: late.min } : null,
     };
   }
 
@@ -396,7 +396,7 @@ export class Crowd {
       seq: meta.lastSeq,
       emergency: alerts.emergency !== null,
       linked: this.#linked(),
-      hold: this.d.state().hold !== null,
+      hold: Boolean(this.d.state().hold),
       live,
       settings: this.settings(),
       fields: fields.map((f) => ({ fieldId: f.fieldId, label: f.label })),

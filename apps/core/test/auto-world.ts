@@ -30,7 +30,7 @@ export function autoWorld(start: number, more: { fields?: number; teams?: number
   let seq = 1;
   const events: any[] = [];
   const state: any = {
-    meta: { get lastSeq() { return seq; } }, mode: { fieldMode: 'allInOne' }, hold: null, alerts: { emergency: null, statusCard: null },
+    meta: { get lastSeq() { return seq; } }, mode: { fieldMode: 'allInOne' }, alerts: { emergency: null, statusCard: null },
     teams: { order: ['99901'], byNumber: {} }, rankings: { standings: null }, scoring: { results: {}, disputes: [] }, playoffs: null,
     event: { settings: { name: 'Autopilot scrimmage', timeZone: 'America/Los_Angeles', fields } }, matches: { byKey: {}, order: [], onField: {} },
   };

@@ -40,7 +40,7 @@ describe('the autopilot and a ceremony', () => {
     expect(seen([], {}, { alerts: card })).toBe('card');
     // Nobody waits for a match in a break, in the evening and in the morning: there the delay is a strip.
     expect(show(world([], { break: lunch, ...screens }, { alerts: card }))).toMatchObject({ kind: 'item', card: card.statusCard });
-    expect(show(world([], crowdOf({ auto: auto({ part: 'dayEnd', base: 'first' }) }), { alerts: card }))).toMatchObject({ kind: 'turns', auto: { base: 'first' } });
+    expect(show(world([], crowdOf({ auto: auto({ part: 'dayEnd', base: 'first' }) }), { alerts: card }))).toMatchObject({ kind: 'turns', auto: { base: 'first' }, card: card.statusCard });
   });
 
   it('lets go of its item by itself: at its end, at a start, and when the feature goes off', () => {

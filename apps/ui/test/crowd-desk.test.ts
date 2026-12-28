@@ -53,9 +53,9 @@ describe.skipIf(!browser)('the CROWD page on a real core', () => {
       await until(desk, `document.querySelector('[aria-label="SCROLLING RANKINGS"][role=switch]').ariaChecked === 'true'`);
       expect((await view()).settings.on!.rankings).toBe(true);
       await press('TURN OFF ALL FEATURES');
-      await says(desk, 'TURN 4 BACK ON');
+      await says(desk, 'TURN 5 BACK ON');
       await look('all-off');
-      await press('TURN 4 BACK ON');
+      await press('TURN 5 BACK ON');
       await says(desk, 'TURN OFF ALL FEATURES');
       for (const [name, part] of [['UP NEXT', 'up-next'], ["EVERY TEAM'S NEXT MATCH", 'teams-next'], ['BREAK COUNTDOWN', 'break']] as const) {
         await press(`SETTINGS OF ${name}`);

@@ -185,7 +185,7 @@ export function screenOrder(state, nowMs, opts = {}) {
     kind,
     record,
     strips: kind === 'match' || kind === 'result' ? times.filter((t) => t.strip && t.r !== record).map((t) => t.r) : [],
-    card: kind === 'card' || kind === 'turns' || (kind === 'break' && card && BREAK_CARDS.has(card.kind)) ? null : card,
+    card: kind === 'card' || (kind === 'break' && card && BREAK_CARDS.has(card.kind)) ? null : card,
     break: kind === 'break' ? pause : null,
     item: kind === 'item' ? (item ?? own) : null,
     auto: kind === 'turns' ? auto : null,

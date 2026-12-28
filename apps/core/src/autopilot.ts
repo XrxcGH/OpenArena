@@ -166,7 +166,7 @@ export class Autopilot {
     this.#facts = facts;
     this.#spacing = ((cycleSeconds as (s: object, f: null) => number | null)(shown, null) ?? SPACING_MS / 1000) * 1000;
 
-    const marked = marks.paused !== null || marks.held !== null || marks.ceremony !== null || this.d.state().hold !== null;
+    const marked = marks.paused !== null || marks.held !== null || marks.ceremony !== null || Boolean(this.d.state().hold);
     const n = this.#normal;
     if (n && (marked || now >= n.until || facts.results > n.results || partOf(facts) !== n.part)) this.#normal = null;
 

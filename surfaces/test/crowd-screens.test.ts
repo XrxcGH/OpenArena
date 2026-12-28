@@ -74,6 +74,9 @@ describe('the autopilot on a screen', () => {
     expect(first(null)).toMatchObject({ about: false });
     expect(first({ key, at: T0 + 5 * MIN })).toMatchObject({ shown: T0 + 5 * MIN, about: true });
     expect(first({ key, at: null })).toMatchObject({ shown: null, about: false });
+    const second = (at: number | null) => publicTimes(withCrowd(world(records), { ...live, auto: auto({ time: { key, at } }) as never }), T0 + MIN)[1]!;
+    expect(second(null)).toMatchObject({ shown: null, about: false });
+    expect(second(T0 + 60 * MIN)).toMatchObject({ shown: T0 + 60 * MIN, about: true });
   });
 
   it('has the words of the first thing that comes', () => {
