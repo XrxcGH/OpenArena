@@ -132,7 +132,7 @@ body {
 /* FIND A SCREEN: the name of this screen, for a moment. */
 .fs-name {
   position: fixed; left: 50%; bottom: calc(48 * var(--px)); z-index: 40; transform: translateX(-50%);
-  padding: calc(18 * var(--px)) calc(56 * var(--px)); border: calc(8 * var(--px)) solid #fff; background: #ffc21a; color: #120d2b;
+  padding: calc(18 * var(--px)) calc(56 * var(--px)); border: calc(8 * var(--px)) solid var(--b-paper); background: var(--b-gold); color: var(--b-ink);
   font-family: var(--theme-font-display); font-weight: 900; font-size: calc(84 * var(--px)); line-height: 1.1; white-space: nowrap;
 }
 
