@@ -235,7 +235,7 @@
 
 /* A planned break: its clock, the time play goes on, and how much is over. */
 .pause .plate { left: calc(960 * var(--px)); top: calc(534 * var(--px)); }
-.pause .left { position: absolute; z-index: 4; left: calc(685 * var(--px)); top: calc(670 * var(--px)); width: calc(550 * var(--px)); height: calc(30 * var(--px)); background: #ccc4e2; display: flex; }
+.pause .left { position: absolute; z-index: 4; left: calc(685 * var(--px)); top: calc(670 * var(--px)); width: calc(550 * var(--px)); height: calc(30 * var(--px)); background: var(--b-line); display: flex; }
 .pause .left i { background: var(--b-vio); }
 /* A delay is a strip here, so the clock is never hidden. */
 .nextup .dl { align-self: stretch; display: flex; align-items: center; gap: 0.5em; margin-left: auto; margin-right: calc(-1 * var(--edge)); padding: 0 var(--edge) 0 calc(60 * var(--px)); background: var(--b-gold); color: var(--b-ink); font-size: calc(42 * var(--px)); }
