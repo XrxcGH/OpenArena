@@ -33,7 +33,9 @@ import { showReconnecting } from './model.js';
  *   status: 'connecting' | 'live' | 'reconnecting',
  *   lostForMs: number,
  *   params: URLSearchParams,
+ *   lobby: () => boolean,
  * }} SurfaceContext
+ *   `lobby`: the host put this pit page in the lobby group.
  */
 
 /** How often a screen draws, at the least. */
@@ -102,6 +104,7 @@ export function startSurface(options) {
 
   const nameTag = options.named ? document.createElement('div') : null;
   let nameUntil = 0;
+  let inLobby = false;
   /** FIND A SCREEN: the name of this screen at its foot for a moment, never over a match, its result, or an emergency. */
   const syncName = () => {
     nameTag?.classList.toggle('fs-hidden', !state || Boolean(state.alerts.emergency) || !options.named?.() || now() >= nameUntil);
@@ -122,7 +125,7 @@ export function startSurface(options) {
     if (!state) return null;
     const late = status === 'live' ? beatLostMs() : 0;
     const lostForMs = status === 'live' ? late : Date.now() - lostAt;
-    return { state: lostForMs > OLD_BEAT_MS ? withoutItem(state) : state, season, live, posted, stopped, now, status: late ? 'reconnecting' : status, lostForMs, params };
+    return { state: lostForMs > OLD_BEAT_MS ? withoutItem(state) : state, season, live, posted, stopped, now, status: late ? 'reconnecting' : status, lostForMs, params, lobby: () => inLobby };
   };
 
   /** The one writer of the Reconnecting band, on every screen: only after the feed has been down past the threshold. */
@@ -183,6 +186,7 @@ export function startSurface(options) {
       // A planned break begins and ends with no event, so the core says it with each beat.
       if (beat.break !== undefined && state?.screens) state = { ...state, screens: { ...state.screens, break: beat.break } };
       nameUntil = beat.find?.until ?? 0;
+      inLobby = beat.group === 'lobby';
       if (nameTag && beat.find) nameTag.textContent = beat.find.name;
       syncName();
       if (beat.crowd) {

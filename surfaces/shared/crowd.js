@@ -5,7 +5,7 @@
  * decided in screen-order.js. Pure, so tests run it in Node.
  */
 
-import { codeOf, dayTime } from './board-view.js';
+import { clockTime, codeOf, dayTime } from './board-view.js';
 import { compareTeams, pages, sideLabel } from './model.js';
 import { publicTimes } from './next-rows.js';
 
@@ -15,6 +15,8 @@ import { publicTimes } from './next-rows.js';
  * @typedef {{ team: string, code: string, side: string, word: string, time: string, about: boolean, now: boolean }} TeamCard `now`: on the field. No code: no more matches.
  */
 
+/** @typedef {{ day: { from: number, to: number }, high: { score: number, playoff: boolean, sides: Array<{ matchKey: string, side: string, teams: string[] }>, more: number }, climb: { team: string, from: number, to: number } | null }} BestOfDay */
+
 /** Teams on a page of every team's next match. */
 export const TEAMS_PAGE = 24;
 
@@ -23,13 +25,16 @@ export function withCrowd(state, live) {
   const crowd = state.screens?.crowd;
   if (!live || !crowd || !state.screens) return state;
   const on = live.off.some((id) => crowd.on[id]) ? { ...crowd.on, ...Object.fromEntries(live.off.map((id) => [id, false])) } : crowd.on;
-  return { ...state, screens: { ...state.screens, crowd: { ...crowd, ...live, on } } };
+  return { ...state, screens: { ...state.screens, crowd: { ...crowd, ceremony: undefined, auto: undefined, ...live, on } } };
 }
 
-/** The state without the desk's item: a screen that lost the core cannot know that it is still wanted. @param {PublicState} state @returns {PublicState} */
+/** The state without any item: a screen that lost the core cannot know that it is still wanted. The base picture stays. @param {PublicState} state @returns {PublicState} */
 export function withoutItem(state) {
   const crowd = state.screens?.crowd;
-  return crowd?.item && state.screens ? { ...state, screens: { ...state.screens, crowd: { ...crowd, item: null } } } : state;
+  if (!state.screens || !crowd || (!crowd.item && !crowd.auto)) return state;
+  const bare = (/** @type {import('./screen-order.js').AutoShow} */ s) => ({ ...s, item: null });
+  const auto = crowd.auto && { ...crowd.auto, main: Object.fromEntries(Object.entries(crowd.auto.main).map(([k, s]) => [k, bare(s)])), side: bare(crowd.auto.side) };
+  return { ...state, screens: { ...state.screens, crowd: { ...crowd, item: null, ...(auto ? { auto } : {}) } } };
 }
 
 /** Whether somebody set the switch of a feature. Without that a screen looks as it did before there were switches. @param {PublicState} state @param {string} id */
@@ -75,4 +80,31 @@ export function teamPages(state, nowMs, labels) {
   if (next.size === 0) return [];
   const teams = [...new Set([...Object.keys(state.teams ?? {}), ...next.keys()])].sort(compareTeams);
   return pages(teams.map((team) => next.get(team) ?? { team, code: '', side: '', word: '', time: '', about: false, now: false }), TEAMS_PAGE);
+}
+
+/** The words of the picture with the first thing that comes: of the day, of the next day, or of the event. @param {PublicState} state @param {number} nowMs @returns {{ event: string, words: string, time: string, about: boolean }} */
+export function firstWords(state, nowMs) {
+  const f = state.screens?.crowd?.auto?.first;
+  const event = state.event?.name ?? 'OpenArena';
+  if (!f || f.what === 'none') return { event, words: 'SCHEDULE COMING', time: '', about: false };
+  const what = f.what === 'selection' ? 'ALLIANCE SELECTION' : 'FIRST MATCH';
+  if (f.at === null) return { event, words: f.what === 'selection' ? what : 'TIMES WILL FOLLOW', time: '', about: false };
+  return { event, words: [what, f.day.toUpperCase()].filter(Boolean).join(' '), time: (f.day ? clockTime(f.at) : dayTime(f.at, nowMs)).toUpperCase(), about: f.about };
+}
+
+/** The still page of a ceremony: only the name of the event. @param {PublicState} state */
+export const stillWords = (state) => ({ event: '', words: state.event?.name ?? 'OpenArena', time: '', about: false });
+
+/** Best of the day for its page, or null while there is none. @param {PublicState} state */
+export function bestView(state) {
+  const best = state.screens?.crowd?.best;
+  if (!best) return null;
+  const { score, playoff, sides, more } = best.high;
+  return {
+    score: String(score),
+    note: playoff ? 'PLAYOFFS COUNT' : '',
+    rows: sides.map((s) => ({ side: s.side, teams: s.teams, code: state.matches.byKey[s.matchKey] ? codeOf(/** @type {import('./model.js').MatchRecord} */ (state.matches.byKey[s.matchKey]).match) : '' })),
+    more: more > 0 ? `AND ${more} MORE` : '',
+    climb: best.climb && { team: best.climb.team, up: String(best.climb.from - best.climb.to), ranks: `RANK ${best.climb.from} TO ${best.climb.to}` },
+  };
 }

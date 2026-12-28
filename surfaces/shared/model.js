@@ -62,8 +62,8 @@ import {
  *   cards?: { teams: Record<string, 'yellow'>, alliances: Record<string, 'yellow'> },
  *   pits?: { byTeam: Record<string, { area: string, pit: string }> },
  * }} PublicState
- * @typedef {{ item: import('./screen-order.js').CrowdItem | null, match: string | null, running: string | null, off: string[] }} CrowdLive What the desk chose just now. It comes with each beat.
- * @typedef {{ on: Record<string, boolean>, set: string[], sec: Record<string, number>, rest: Record<string, number>, thanks: Array<{ id: string, title: string, line: string }>, minutesLate: boolean, teamTimes: boolean } & Partial<CrowdLive>} CrowdScreens
+ * @typedef {{ item: import('./screen-order.js').CrowdItem | null, match: string | null, running: string | null, off: string[], ceremony?: number, auto?: import('./screen-order.js').CrowdAuto }} CrowdLive What the desk and the autopilot chose just now. It comes with each beat.
+ * @typedef {{ on: Record<string, boolean>, set: string[], sec: Record<string, number>, rest: Record<string, number>, thanks: Array<{ id: string, title: string, line: string }>, minutesLate: boolean, teamTimes: boolean, best?: import('./crowd.js').BestOfDay | null } & Partial<CrowdLive>} CrowdScreens
  *   The crowd features (packages/domain/src/crowd.ts). `set`: the ones somebody set a switch for; the others look as they always did.
  * @typedef {{ id: string, label: string }} SideLabel
  * @typedef {Record<string, Array<{ id: string, score: number, pieces?: number }>>} LiveScores

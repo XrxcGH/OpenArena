@@ -103,6 +103,9 @@ function laterRow(r, nowMs, labels, bracket) {
   return { code: r.code.replace(/ AGAIN$/, ''), time: r.shown === null ? (bracket ? 'TIME LATER' : '') : dayTime(r.shown, nowMs).toUpperCase(), sides: r.sides.map((s) => ({ ...s, word: sideLabel(s.id, labels).toUpperCase() })) };
 }
 
+/** Whether the autopilot has a time of its own for a match. @param {PublicState} state @param {string | undefined} key */
+const isAuto = (state, key) => state.screens?.crowd?.auto?.time?.key === key;
+
 /**
  * Up next: the match's teams on the two sides, when it starts, and the two
  * matches after it. With no `record`, the first match still to play. Null
@@ -134,7 +137,7 @@ export function nextFrame(state, nowMs, opts = {}) {
       field: fieldTag(state, record.match.fieldId),
     },
     code: finalWords(codeOf(record.match), numbersFinals(state)),
-    when: up?.given === null || !up ? 'TIMES WILL FOLLOW' : `${isLate ? 'SCHEDULED' : 'STARTS'} ${dayTime(up.given, nowMs).toUpperCase()}`,
+    when: up?.given === null || !up || up.shown === null ? 'TIMES WILL FOLLOW' : isAuto(state, key) ? `ABOUT ${dayTime(up.shown, nowMs).toUpperCase()}` : `${isLate ? 'SCHEDULED' : 'STARTS'} ${dayTime(up.given, nowMs).toUpperCase()}`,
     sides: boardSides(state, record, labels),
     later: later.map((r) => laterRow(r, nowMs, labels, Boolean(state.playoffs?.bracket))),
     column: later.some((r) => r.about) ? 'ABOUT' : later.some((r) => r.shown !== null) ? 'STARTS' : '',
@@ -159,7 +162,7 @@ export function againFrame(state, record) {
 }
 
 /** Time left, with hours when there are any: "32:10", "1:05:10". @param {number} ms */
-function leftText(ms) {
+export function leftText(ms) {
   const sec = Math.max(0, Math.ceil(ms / 1000));
   const two = (/** @type {number} */ n) => String(n).padStart(2, '0');
   return sec < 3600 ? `${Math.floor(sec / 60)}:${two(sec % 60)}` : `${Math.floor(sec / 3600)}:${two(Math.floor(sec / 60) % 60)}:${two(sec % 60)}`;

@@ -9,6 +9,8 @@
  * The software credit shows in the header and on the standby plate unless
  * the host turned it off on the Displays page.
  *
+ * With the autopilot on, the core says which of its pages is up, so two pit screens turn together.
+ *
  * URL settings: `credit=off` hides the software credit on this screen, `reversed=1`
  * swaps the sides, `dwell=<seconds>` sets how long each page of rankings or pits stays up.
  */
@@ -16,13 +18,13 @@
 import { boardCredit, ink, leftToRight, lineCells, outBox, renderBar, renderHead, renderPlate, same, scoreText, sideName, teamNumber } from '../shared/board.js';
 import { finalsLine } from '../shared/board-view.js';
 import { bracketBoard } from '../shared/bracket-view.js';
-import { crowdSet, crowdTurn, showsMinutes, teamPages, thanksCard } from '../shared/crowd.js';
-import { renderTeams, renderThanks } from '../shared/crowd-panels.js';
+import { bestView, crowdSet, crowdTurn, firstWords, showsMinutes, stillWords, teamPages, thanksCard } from '../shared/crowd.js';
+import { renderBest, renderFirst, renderTeams, renderThanks } from '../shared/crowd-panels.js';
 import { creditOn, h, setText, shortClock, syncCredit } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
 import { icon } from '../shared/icons.js';
 import { idlePlan, showReconnecting } from '../shared/model.js';
-import { crowdOn } from '../shared/screen-order.js';
+import { ceremonyOn, crowdOn } from '../shared/screen-order.js';
 import { PIT_WORDS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { teller } from '../shared/teller.js';
@@ -68,7 +70,15 @@ function draw(ctx) {
   // The pages of the crowd features take a turn of their own between the others.
   const teams = crowdOn(state, 'teamsNext') ? teamPages(state, now, labels) : [];
   const extra = [...(teams.length ? ['teams'] : []), ...(crowdOn(state, 'thanks') && state.screens?.crowd?.thanks.length ? ['thanks'] : [])];
-  if (nothing && !pits.pages.length && !teams.length) {
+  const side = state.screens?.crowd?.auto?.side;
+  const best = crowdOn(state, 'bestOfDay') ? bestView(state) : null;
+  const item = side?.item && now < side.item.until ? side.item : null;
+  // A page of the core's own, or '' for the one with the next matches and the rankings.
+  const picked = (/** @type {string} */ id) => (id === 'teamsNext' && teams.length ? 'teams' : id === 'thanks' && extra.includes('thanks') ? 'thanks' : id === 'bestOfDay' && best ? 'best' : id === 'first' ? 'first' : '');
+  const still = ctx.lobby() && ceremonyOn(state);
+  const chosen = still ? 'still' : side ? picked(item?.id ?? side.base) : null;
+  const from = item?.from ?? side?.since ?? 0;
+  if (nothing && !pits.pages.length && !teams.length && !chosen) {
     showStandby(byId('standby'), idlePlan(state).standby, credit);
     byId('venue').classList.add('fs-hidden');
     return 'idle';
@@ -77,26 +87,41 @@ function draw(ctx) {
   byId('venue').classList.remove('fs-hidden');
 
   // The pit list comes after each page of rankings, so nobody waits through every page of the other.
-  const turn = rotator.current([...pitTurns(nothing ? 0 : (ranks?.pages.length ?? 1), pits.pages.length), ...extra], now, { teams: crowdTurn(state, 'teamsNext', teams.length), thanks: crowdTurn(state, 'thanks') }) ?? '0 0';
+  const pagesNow = pitTurns(nothing ? 0 : (ranks?.pages.length ?? 1), pits.pages.length);
+  // By the clock of the core, so every pit screen has the same page.
+  const turn = chosen || (side ? pagesNow[Math.floor(now / DWELL_MS) % Math.max(1, pagesNow.length)] : rotator.current([...pagesNow, ...extra], now, { teams: crowdTurn(state, 'teamsNext', teams.length), thanks: crowdTurn(state, 'thanks') })) || '0 0';
+  const since = chosen ? from : rotator.since;
   const list = turn.startsWith('pits ') ? pits.pages[Number(turn.split(' ')[1])] : undefined;
-  byId('back').dataset.back = list ? 'hall' : 'field';
-  const page = turn === 'teams' ? Math.min(teams.length - 1, Math.floor((now - rotator.since) / crowdTurn(state, 'teamsNext').ms)) : Number(turn.split(' ')[0]);
-  const own = extra.includes(turn) ? turn : '';
+  const plain = turn === 'first' || turn === 'still';
+  byId('back').dataset.back = list || plain ? 'hall' : 'field';
+  byId('head').classList.toggle('fs-hidden', plain);
+  const page = turn === 'teams' ? Math.min(teams.length - 1, Math.floor((now - since) / crowdTurn(state, 'teamsNext').ms) % (side ? teams.length : Infinity)) : Number(turn.split(' ')[0]);
+  const own = extra.includes(turn) || turn === 'best' || plain ? turn : '';
+  byId('best-view').classList.toggle('fs-hidden', own !== 'best');
+  byId('first-view').classList.toggle('fs-hidden', !plain);
   byId('teams-view').classList.toggle('fs-hidden', own !== 'teams');
   byId('thanks-view').classList.toggle('fs-hidden', own !== 'thanks');
   byId('now-view').classList.toggle('fs-hidden', Boolean(list || own));
   byId('list-view').classList.toggle('fs-hidden', !list);
   // The long title of the teams page needs the room.
   syncCredit(byId('credit'), credit && own !== 'teams', boardCredit);
-  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: own === 'teams' ? "EVERY TEAM'S NEXT MATCH" : own ? 'THANK YOU' : list ? 'PIT LIST' : 'PIT', round: own === 'teams' && teams.length > 1 ? `${page + 1} OF ${teams.length}` : list?.area.toUpperCase(), tag: list || own === 'thanks' || lost ? null : lateTag(next.late, Boolean(state.alerts.statusCard), showsMinutes(state)), event: state.event?.name });
+  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: own === 'teams' ? "EVERY TEAM'S NEXT MATCH" : own === 'best' ? 'BEST OF THE DAY' : own ? 'THANK YOU' : list ? 'PIT LIST' : 'PIT', round: own === 'teams' && teams.length > 1 ? `${page + 1} OF ${teams.length}` : list?.area.toUpperCase(), tag: list || (own && own !== 'teams') || lost ? null : lateTag(next.late, Boolean(state.alerts.statusCard), showsMinutes(state)), event: state.event?.name });
   setText(byId('wall'), shortClock(now));
 
   if (own === 'teams') {
     renderTeams(byId('teams'), teams[page] ?? [], onSide.matches ? 2 : 4);
     return 'teamsNext';
   }
+  if (own === 'best' && best) {
+    renderBest(byId('best'), best);
+    return 'bestOfDay';
+  }
+  if (plain) {
+    renderFirst(byId('first'), own === 'still' ? stillWords(state) : firstWords(state, now));
+    return own === 'still' ? 'ceremony' : 'first';
+  }
   if (own) {
-    renderThanks(byId('thanks'), thanksCard(state, rotator.since));
+    renderThanks(byId('thanks'), thanksCard(state, since));
     return 'thanks';
   }
   if (list) {

@@ -20,6 +20,49 @@ const item = (id: CrowdId, more = {}) => ({ id, n: 1, from: T0 - 1000, until: T0
 const card = { emergency: null, statusCard: { kind: 'technicalDelay', message: '', returnAt: null } };
 const lunch = { kind: 'lunch', title: 'Lunch', from: T0 - MIN, to: T0 + 40 * MIN };
 
+/** What the autopilot sends for one screen. */
+const auto = (more: object = {}, more2: object = {}) => ({ main: { '': { part: 'between', base: 'upNext', since: T0, item: null, ...more } }, side: { part: 'between', base: 'board', since: T0, item: null }, time: null, first: { what: 'match', day: '', at: null, about: false }, selectionAt: null, ...more2 });
+
+describe('the autopilot and a ceremony', () => {
+  const crowdOf = (more: object) => ({ crowd: crowd({ on: everyOn as never, ...more }) });
+  const own = (more: object = {}) => auto({ item: item('bestOfDay', { from: T0 - 1000 }), ...more });
+  it('stands under everything else', () => {
+    const screens = crowdOf({ auto: own() });
+    const seen = (records: MatchRecord[], more: object = {}, patch = {}) => show(world(records, { ...screens, ...more }, patch)).kind;
+    const before = { startedAt: iso(T0 - 10 * MIN), since: iso(T0 - 5000) };
+    expect(seen([at(1, 'scheduled')])).toBe('item');
+    for (const state of ['running', 'aborted', 'scoring', 'underReview', 'committed']) expect(seen([at(1, state, '1', before)]), state).toBe('match');
+    expect(seen([at(1, 'posted', '1', before)], { results: [{ matchKey: key(1), from: T0 - 1000, until: T0 + 29_000 }] })).toBe('result');
+    expect(seen([at(1, 'loaded')])).toBe('loaded');
+    expect(seen([], {}, { playoffs: { screen: {} } })).toBe('selection');
+    expect(seen([], crowdOf({ auto: own(), ceremony: T0 - 1 }))).toBe('ceremony');
+    expect(seen([], crowdOf({ auto: own(), item: item('thanks') }))).toBe('item');
+    expect(seen([], {}, { alerts: card })).toBe('card');
+    // Nobody waits for a match in a break, in the evening and in the morning: there the delay is a strip.
+    expect(show(world([], { break: lunch, ...screens }, { alerts: card }))).toMatchObject({ kind: 'item', card: card.statusCard });
+    expect(show(world([], crowdOf({ auto: auto({ part: 'dayEnd', base: 'first' }) }), { alerts: card }))).toMatchObject({ kind: 'turns', auto: { base: 'first' } });
+  });
+
+  it('lets go of its item by itself: at its end, at a start, and when the feature goes off', () => {
+    const s = world([at(1, 'scheduled')], crowdOf({ auto: own() }));
+    expect(show(s, T0 + 12_000)).toMatchObject({ kind: 'turns', auto: { base: 'upNext' } });
+    expect(show(world([at(1, 'posted', '1', { startedAt: iso(T0) })], crowdOf({ auto: own() }))).kind).toBe('turns');
+    expect(show(world([], { crowd: crowd({ on: { ...everyOn, bestOfDay: false } as never, auto: own() }) })).kind).toBe('turns');
+  });
+
+  it('keeps the page of a ceremony until SHOW MATCH or a start, whatever the clock says', () => {
+    const s = (records: MatchRecord[], more: object = {}) => world(records, { leadSec: 90, ...crowdOf({ ceremony: T0 - 40 * MIN, ...more }) });
+    const wait = s([at(1, 'loaded')]);
+    expect(show(wait, T0 + 30 * MIN).kind).toBe('ceremony');
+    expect(waitingLoaded(wait, T0 + 30 * MIN)).toMatchObject([{ takesMs: null }]);
+    expect(show(s([at(1, 'loaded')], { match: key(1) })).kind).toBe('loaded');
+    expect(show(s([at(1, 'running', '1', { startedAt: iso(T0) })])).kind).toBe('match');
+    expect(show(s([at(1, 'posted', '1', { startedAt: iso(T0) })]), T0 + 9 * MIN).kind).toBe('turns');
+    // One that started before it does not end it.
+    expect(show(s([at(1, 'posted', '1', { startedAt: iso(T0 - 50 * MIN) })])).kind).toBe('ceremony');
+  });
+});
+
 describe('every match state, every feature, every button', () => {
   const before = { startedAt: iso(T0 - 10 * MIN), since: iso(T0 - 5000) };
   /** The level of the plan (4.2) each state has. */

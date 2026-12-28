@@ -31,3 +31,31 @@
 .roll .h { height: calc(70 * var(--px)); background: var(--b-ink); color: var(--b-paper); font-size: calc(30 * var(--px)); letter-spacing: 0.04em; box-shadow: none; }
 .roll .top { background: var(--b-lil); border-bottom: calc(8 * var(--px)) solid var(--b-vio); }
 .roll .box { overflow: hidden; }
+
+/* The first thing that comes: the event, and a dark band with its time in gold. */
+.brd .first { position: fixed; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr) calc(520 * var(--px)) minmax(0, 0.7fr); text-align: center; color: var(--b-paper); }
+.first h2 { align-self: center; justify-self: center; margin: 0; padding-top: calc(60 * var(--px)); max-width: calc(1760 * var(--px)); font-size: calc(104 * var(--px)); line-height: 1.05; text-wrap: balance; }
+.first h2[data-long] { font-size: calc(72 * var(--px)); }
+.first .band { display: grid; align-content: center; justify-items: center; gap: calc(26 * var(--px)); background: rgba(18, 13, 43, 0.93); }
+.first b { display: flex; align-items: center; gap: calc(36 * var(--px)); font-size: calc(260 * var(--px)); font-weight: 900; line-height: 1; color: var(--b-gold); white-space: nowrap; }
+.first b[data-long] { font-size: calc(200 * var(--px)); }
+.first b small { font-size: calc(64 * var(--px)); color: var(--b-paper); }
+.first p { margin: 0; font-size: calc(84 * var(--px)); font-weight: 800; }
+.first p[data-alone] { max-width: calc(1720 * var(--px)); font-size: calc(140 * var(--px)); line-height: 1.08; color: var(--b-gold); text-wrap: balance; }
+.first p[data-long] { font-size: calc(96 * var(--px)); }
+
+/* Best of the day: two plates, the matches of the score in the color of their side. */
+.brd .best { position: fixed; left: var(--edge); right: var(--edge); top: calc(150 * var(--px)); bottom: calc(80 * var(--px)); display: grid; grid-template-columns: 1fr 1fr; gap: calc(40 * var(--px)); }
+.brd .best[data-one] { grid-template-columns: calc(1200 * var(--px)); justify-content: center; }
+.best section { min-width: 0; display: grid; grid-template-rows: calc(116 * var(--px)) calc(300 * var(--px)) minmax(0, 1fr) calc(72 * var(--px)); background: var(--b-paper); box-shadow: var(--b-shade); }
+.best h2 { margin: 0; display: flex; align-items: center; justify-content: center; gap: calc(22 * var(--px)); background: var(--b-ink); color: var(--b-gold); font-size: calc(62 * var(--px)); white-space: nowrap; }
+.best b { display: grid; place-items: center; font-size: calc(230 * var(--px)); font-weight: 900; line-height: 1; }
+.best .who { display: grid; align-content: center; gap: calc(12 * var(--px)); padding: 0 calc(28 * var(--px)); }
+.best p { margin: 0; height: calc(104 * var(--px)); display: grid; grid-template-columns: calc(190 * var(--px)) minmax(0, 1fr); align-items: center; background: var(--c); color: var(--b-paper); font-size: calc(62 * var(--px)); font-weight: 800; white-space: nowrap; text-align: center; }
+.best p > :first-child { align-self: stretch; display: flex; align-items: center; justify-content: center; gap: calc(12 * var(--px)); background: var(--d); }
+.best .ts { display: flex; justify-content: space-evenly; font-size: calc(56 * var(--px)); }
+.best .ts[data-many] { font-size: calc(44 * var(--px)); }
+.best i { font-style: normal; }
+.best .up { background: var(--b-vio); }
+.best .up > :first-child { background: var(--b-vio-dd); color: var(--b-green); }
+.best small { display: grid; place-items: center; font-size: calc(36 * var(--px)); color: var(--b-mute); }

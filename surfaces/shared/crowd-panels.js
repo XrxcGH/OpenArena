@@ -3,6 +3,7 @@
 
 import { same } from './board.js';
 import { h } from './dom.js';
+import { icon } from './icons.js';
 
 /** Seconds the list stands still at its top and at its end. */
 const STILL_SEC = 3;
@@ -63,4 +64,23 @@ export function renderRoll(el, rows, { from, ms, now, jump }) {
   const count = Math.ceil((rows.length - TOP) / page);
   const at = Math.min(count - 1, Math.max(0, Math.floor(((now - from) / ms) * count)));
   list.style.transform = `translateY(${-Math.min(at * page * each, Math.max(0, list.offsetHeight - box.clientHeight))}px)`;
+}
+
+/** The first thing that comes, with its time. @param {HTMLElement} el @param {ReturnType<typeof import('./crowd.js').firstWords>} v */
+export function renderFirst(el, v) {
+  if (same(el, v)) return;
+  el.replaceChildren(
+    h('h2', { 'data-long': v.event.length > 28 }, v.event),
+    h('div', { class: 'band' }, ...(v.time ? [h('b', { class: 'n', 'data-long': v.time.length > 5 }, v.about ? h('small', {}, 'ABOUT') : null, v.time)] : []), h('p', { 'data-alone': !v.time, 'data-long': !v.time && v.words.length > 28 }, v.words)),
+  );
+}
+
+/** Best of the day: the highest score with its matches, and the biggest climb. @param {HTMLElement} el @param {NonNullable<ReturnType<typeof import('./crowd.js').bestView>>} v */
+export function renderBest(el, v) {
+  if (same(el, v)) return;
+  el.toggleAttribute('data-one', !v.climb);
+  el.replaceChildren(
+    h('section', {}, h('h2', {}, icon('cup'), 'HIGHEST SCORE'), h('b', { class: 'n' }, v.score), h('div', { class: 'who' }, ...v.rows.map((r) => h('p', { class: 'n', 'data-side': r.side }, h('span', {}, r.code), h('span', { class: 'ts', 'data-many': r.teams.length > 3 }, ...r.teams.map((t) => h('i', {}, t)))))), h('small', {}, [v.more, v.note].filter(Boolean).join('  \u00b7  '))),
+    ...(v.climb ? [h('section', {}, h('h2', {}, icon('up'), 'BIGGEST CLIMB'), h('b', { class: 'n' }, v.climb.team), h('div', { class: 'who' }, h('p', { class: 'up n' }, h('span', {}, icon('up'), v.climb.up), h('span', { class: 'ts' }, v.climb.ranks))), h('small', {}, ''))] : []),
+  );
 }

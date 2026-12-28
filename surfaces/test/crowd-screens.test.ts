@@ -2,7 +2,8 @@
 import { changeCrowd, crowdView, startingCrowd } from '@openarena/domain';
 import { describe, expect, it } from 'vitest';
 import { crowdOn } from '../shared/screen-order.js';
-import { TEAMS_PAGE, crowdTurn, teamPages, thanksCard, withCrowd, withoutItem } from '../shared/crowd.js';
+import { publicTimes } from '../shared/next-rows.js';
+import { TEAMS_PAGE, crowdTurn, firstWords, teamPages, thanksCard, withCrowd, withoutItem } from '../shared/crowd.js';
 import type { MatchRecord, PublicState } from '../shared/model.js';
 import { AGAIN_MS, teller } from '../shared/teller.js';
 import { Rotator } from '../shared/views.js';
@@ -53,6 +54,35 @@ describe('what the desk chose, with each beat', () => {
     // A core from before the crowd features sends none of this.
     const old = stateWith([]);
     expect(withCrowd(old, { ...live, item })).toBe(old);
+  });
+});
+
+describe('the autopilot on a screen', () => {
+  const show = { part: 'between', base: 'upNext', since: T0, item: { id: 'thanks', n: 1, from: T0, until: T0 + 12_000 } };
+  const auto = (more: object = {}) => ({ main: { '': show }, side: { ...show, base: 'board' }, time: null, first: { what: 'match', day: 'tomorrow', at: T0 + 24 * 60 * MIN, about: false }, selectionAt: null, ...more });
+  it('keeps its base picture when the core is lost, and is gone when it is switched off', () => {
+    const s = withCrowd(world([]), { ...live, auto: auto() });
+    const lost = withoutItem(s).screens!.crowd!.auto!;
+    expect([lost.main['']!.item, lost.side.item, lost.main['']!.base]).toEqual([null, null, 'upNext']);
+    expect(withCrowd(s, live).screens!.crowd!.auto).toBeUndefined();
+  });
+
+  it('gives the next match the time that the core counted, or none', () => {
+    const records = [record(1, 'scheduled', ['99901'], ['99902']), record(2, 'scheduled', ['99903'], ['99904'])];
+    const first = (time: object | null) => publicTimes(withCrowd(world(records), { ...live, auto: auto({ time }) as never }), T0 + MIN)[0]!;
+    const key = records[0]!.match.matchKey;
+    expect(first(null)).toMatchObject({ about: false });
+    expect(first({ key, at: T0 + 5 * MIN })).toMatchObject({ shown: T0 + 5 * MIN, about: true });
+    expect(first({ key, at: null })).toMatchObject({ shown: null, about: false });
+  });
+
+  it('has the words of the first thing that comes', () => {
+    const words = (first: object | null) => firstWords(withCrowd(world([]), { ...live, ...(first ? { auto: auto({ first }) as never } : {}) }), T0);
+    const base = { what: 'match', day: 'tomorrow', at: T0, about: false };
+    expect(words(base)).toMatchObject({ words: 'FIRST MATCH TOMORROW', time: expect.stringMatching(/^\d+:\d\d$/) });
+    expect(words({ ...base, what: 'selection', day: 'today' }).words).toBe('ALLIANCE SELECTION TODAY');
+    expect(words({ ...base, day: '', at: null })).toMatchObject({ words: 'TIMES WILL FOLLOW', time: '' });
+    expect(words({ ...base, what: 'none', at: null }).words).toBe('SCHEDULE COMING');
   });
 });
 
