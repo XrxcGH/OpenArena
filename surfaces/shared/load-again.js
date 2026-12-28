@@ -48,11 +48,12 @@
   let heard = Date.now();
   let checked = heard;
   const arrived = () => performance.getEntriesByType('resource').filter((r) => /\.(js|css)$/.test(r.name)).length;
-  /** How many times in a row the files went silent. @param {number} [set] */
+  /** How many times in a row the files went silent, not long ago. @param {number} [set] */
   const times = (set) => {
     try {
-      if (set !== undefined) sessionStorage.setItem(SILENT_KEY, String(set));
-      return Number(sessionStorage.getItem(SILENT_KEY)) || 0;
+      if (set !== undefined) sessionStorage.setItem(SILENT_KEY, JSON.stringify({ count: set, at: Date.now() }));
+      const last = JSON.parse(sessionStorage.getItem(SILENT_KEY) ?? 'null');
+      return last && Date.now() - last.at < QUIET_MS ? last.count : 0;
     } catch {
       return 0;
     }
@@ -75,13 +76,15 @@
   };
   const here = () => {
     opening = false;
-    times(0);
     // It came after all: nothing to load again.
     if (silent) waits = silent = false;
   };
   window.addEventListener('openarena:asks', asks);
-  window.addEventListener('openarena:here', here);
-  // Fires once the page's own script has run. What it asks for while it runs goes on opening.
+  window.addEventListener('openarena:here', () => {
+    here();
+    times(0);
+  });
+  // Fires once the page's own script has run. What it asks for while it runs goes on opening. It may still ask for more later, so the count stays.
   window.document?.addEventListener('load', (e) => {
     if (e.target instanceof HTMLScriptElement && e.target.type === 'module' && !later) here();
   }, true);
