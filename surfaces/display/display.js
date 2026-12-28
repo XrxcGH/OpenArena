@@ -171,13 +171,14 @@ function draw(live) {
     const f = nextFrame(state, now, { fieldId, labels });
     show('next', 'field', f.head, event);
     renderNext(f);
-    renderNote(byId('next-note'), null, now, state);
+    renderNote(byId('next-note'), card, now, state);
   };
   const idle = () => {
     show('idle', 'calm', null, event);
     const el = byId('idle');
     const lines = [event || 'OpenArena', event ? (beforeFirstMatch(state) ? firstMatchWords(state, now, fieldId) : plan.standby.what) : [plan.standby.what, plan.standby.todo].filter(Boolean).join(' '), credit ? STARTUP_CREDIT : ''];
     if (!same(el, lines)) el.replaceChildren(h('b', { 'data-long': (lines[0]?.length ?? 0) > 34 }, lines[0]), h('span', {}, lines[1]), ...(lines[2] ? [h('small', {}, lines[2])] : []));
+    renderNote(byId('idle-note'), card, now, state);
   };
   const roll = (/** @type {number} */ from) => {
     const rows = rankingsView(state)?.rows ?? [];
@@ -189,12 +190,15 @@ function draw(live) {
     renderComing(byId('roll-next'), coming);
     setText(byId('roll-after'), afterMatch(state));
     setText(byId('roll-count'), `${rows.length} TEAMS`);
+    renderNote(byId('roll-note'), card, now, state);
     renderRoll(byId('roll'), rows, { from, ms, now, jump: params.get('motion') === 'none' });
   };
   const thanks = (/** @type {number} */ from, /** @type {string} */ id = '') => {
     show('thanks', 'field', { title: 'THANK YOU' }, event);
     renderThanks(byId('thanks'), thanksCard(state, from, id));
+    renderNote(byId('thanks-note'), card, now, state);
   };
+  // A delay card stays in view under whatever the desk chose.
   const { item } = order;
   if (item) {
     if (item.id === 'rankings') roll(item.from);

@@ -23,7 +23,9 @@
 .teams [data-now] { background: var(--b-gold); }
 .teams .tc > .no { display: grid; grid-template-rows: none; place-items: center; padding: 0 calc(10 * var(--px)); font-size: calc(24 * var(--px)); line-height: 1.2; text-align: center; color: var(--b-mute); }
 
-/* The full rankings in one pass. */
+/* The full rankings in one pass. A delay card takes a line between the list and the foot. */
+.brd #roll-note { bottom: calc(96 * var(--px)); }
+.brd #roll-note:not(:empty) + .roll { bottom: calc(162 * var(--px)); }
 .brd .roll { position: fixed; left: var(--edge); right: var(--edge); top: calc(112 * var(--px)); bottom: calc(96 * var(--px)); display: grid; grid-template-rows: auto auto minmax(0, 1fr); background: var(--b-paper); box-shadow: var(--b-shade); }
 .roll .rr { display: grid; grid-template-columns: 240fr 460fr 420fr 480fr; align-items: center; text-align: center; height: calc(92 * var(--px)); font-size: calc(52 * var(--px)); box-shadow: inset 0 calc(-3 * var(--px)) 0 var(--b-line); }
 .roll .tn { font-size: calc(58 * var(--px)); }

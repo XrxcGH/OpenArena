@@ -23,6 +23,8 @@ interface Shot {
   has: RegExp;
   page?: Page;
   query?: string;
+  /** With the lost band up. */
+  lost?: boolean;
 }
 
 /** Made when asked, so times are fresh. */
@@ -53,6 +55,15 @@ function shots(each: number): Record<string, () => Shot> {
     'rankings, later': () => ({ state: make([], { item: { id: 'rankings', from: now - 25_000 } }), has: /RANKINGS[^]*40 TEAMS/ }),
     'up next shown': () => ({ state: make(coming, { item: { id: 'upNext' } }), has: /UP NEXT[^]*Q25/ }),
     'break shown': () => ({ state: make(coming, { ...lunch, item: { id: 'breakClock' } }), has: /LUNCH[^]*MATCHES START AT/ }),
+    // A delay card stays in view under whatever the desk chose.
+    ...Object.fromEntries(
+      ([['thanks', { id: 'thanks', card: 'crew' }, /FIELD CREW/], ['up next', { id: 'upNext' }, /Q25[^]*Q26/], ['rankings', { id: 'rankings' }, /W-L-T[^]*Q25/], ['idle', { id: 'upNext' }, /Fern Hollow Scrimmage/]] as const).flatMap(([name, item, has]) =>
+        [['delay', ''], ['long delay', 'The field needs a new part. We start again as soon as it is in.']].flatMap(([word, message]) =>
+          // A browser waits longer and longer after each link that is cut, so only the longest line is seen with the lost band.
+          (message && name !== 'idle' ? [false, true] : [false]).map((lost) => [`${name}, ${word}${lost ? ', lost' : ''}`, (): Shot => ({ state: make(name === 'idle' ? [] : coming, { item }, { alerts: { emergency: null, statusCard: { kind: 'technicalDelay', message, returnAt: message ? iso(now + 20 * MIN) : null } } as never }), lost, has: new RegExp(`(?=[^]*TECHNICAL DELAY)${lost ? '(?=[^]*(RECONNECTING|LAST UPDATED))' : ''}[^]*${has.source}`, 'i') })]),
+        ),
+      ),
+    ),
     'result until the next match': () => ({ state: make([{ ...coming[0]!, postedAt: iso(now - 10 * MIN) }, coming[1]!], { untilNext: true, results: [{ matchKey: 'q13', from: now - 10 * MIN, until: now - 9 * MIN }] } as never, { results: { q13: { matchKey: 'q13', official: true, source: 'openarena', sides: [{ id: 'red', teams: [], score: 173 }, { id: 'blue', teams: [], score: 93 }], result: { winner: 'red', tie: false } } } as never }), has: /Q13|QUALIFICATION 13[^]*173/ }),
     'pages of rankings as before': () => ({ state: make([rec(13, 'posted')], { crowd: null }), has: /RANKINGS[^]*PAGE 1 OF 5/ }),
     'all off': () => ({ state: make(coming, { crowd: { on: { upNext: false, rankings: false } } }), has: /Fern Hollow Scrimmage/ }),
@@ -106,6 +117,11 @@ describe.skipIf(!browser)('the pages of the crowd features', () => {
         if (shot.query) await page.run(`new Promise((done, fail) => { const from = Date.now(); const look = () => (/EVERY TEAM|THANK YOU/.test(document.body.innerText) ? done() : Date.now() - from > 15000 ? fail(new Error('Its turn never came')) : setTimeout(look, 50)); look(); })`);
         for (const size of SIZES) {
           await page.resize(size);
+          // The item goes a moment after the band comes, so each size starts again.
+          if (shot.lost) {
+            await page.open({ state: shot.state, season }, size);
+            await page.drop();
+          }
           await page.run('new Promise((done) => setTimeout(done, 300))');
           expect(await page.run('document.body.innerText'), name).toMatch(shot.has);
           const dir = process.env.LAYOUT_SHOTS;
