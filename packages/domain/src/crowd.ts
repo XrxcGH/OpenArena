@@ -265,7 +265,7 @@ export function changeCrowd(saved: unknown, change: unknown, now = Date.now()): 
   if (typeof change.minutesLate === 'boolean') return yes({ ...s, minutesLate: change.minutesLate });
   if (typeof change.teamTimes === 'boolean') return yes({ ...s, teamTimes: change.teamTimes });
   if (typeof change.autopilot === 'boolean') return yes({ ...s, autopilot: change.autopilot || undefined } as CrowdSettings);
-  if (typeof change.pause === 'boolean') return yes({ ...s, [change.pause ? 'pausedAt' : 'resumedAt']: now });
+  if (typeof change.pause === 'boolean') return yes({ ...s, [change.pause ? 'pausedAt' : 'resumedAt']: Math.max(now, ((change.pause ? s.resumedAt : s.pausedAt) ?? 0) + (change.pause ? 1 : 0)) });
   if (typeof change.hold === 'boolean') return yes({ ...s, heldAt: change.hold ? now : undefined } as CrowdSettings);
   if (typeof change.ceremony === 'boolean') return yes({ ...s, ceremonyAt: change.ceremony ? now : undefined } as CrowdSettings);
 
@@ -313,6 +313,10 @@ export interface CrowdScreenNow {
   /** What has the screen (surfaces/shared/screen-order.js). */
   kind: string;
   base: boolean;
+  /** The base picture of the autopilot, while that is there. */
+  auto: string | null;
+  /** The item that is there, of the desk or of the autopilot. */
+  item: CrowdItem | null;
   match: { matchKey: string; name: string; fieldId: string } | null;
   /** Why SHOW NOW is refused. */
   locked: string | null;
@@ -326,9 +330,38 @@ export interface CrowdScreenNow {
   freeSec: number | null;
 }
 
+/** The strip of the autopilot, which every desk page reads each second. */
+export interface CrowdStrip {
+  now: number;
+  autopilot: boolean;
+  /** The autopilot stopped by itself: the screens turn as they do without it. */
+  failed: boolean;
+  /** The clock of the computer jumped, so the autopilot waits. */
+  clock: boolean;
+  /** A match runs, stops, or waits for its score or its post: nothing is asked. */
+  busy: boolean;
+  /** What the main screen has. */
+  on: { kind: string; id: CrowdId | null; base: string | null; match: string | null; until: number | null };
+  then: { id: CrowdId; at: number } | null;
+  /** Since when each of the marks is set. */
+  paused: number | null;
+  held: number | null;
+  hold: boolean;
+  ceremony: number | null;
+  /** After BACK TO NORMAL: when the autopilot goes on at the latest. */
+  normalUntil: number | null;
+  /** A match that is loaded and does not have the screen. */
+  waits: { matchKey: string; name: string; sec: number | null } | null;
+  /** The next match, for the question before a ceremony. */
+  next: { name: string; at: number } | null;
+  /** The next match is long past its time, and no card says why. */
+  late: { name: string; min: number } | null;
+}
+
 /** What the CROWD page reads each second. */
 export interface CrowdNow {
   now: number;
+  strip: CrowdStrip;
   /** The end of the log this is from: a press sends it along, so a late one is known. */
   seq: number;
   emergency: boolean;

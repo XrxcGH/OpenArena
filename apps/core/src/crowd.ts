@@ -1,13 +1,17 @@
 /**
  * What the desk puts on the big screens between matches: one item with an end,
  * a loaded match shown now, and which of two running matches a shared screen
- * follows. It lives in memory only, so a restart brings nothing back. The
+ * follows. It lives in memory only, so a restart brings nothing back. The marks
+ * of the autopilot (autopilot.ts) are saved, and count here from the press on. The
  * order of the screens (surfaces/shared/screen-order.js) decides what may be
  * shown, here and on every screen.
  */
 
-import { CROWD_FEATURES, crowdFeature, crowdOn, matchShort, rankPassSec, readCrowd, thanksCards, type CrowdId, type CrowdItem, type CrowdLive, type CrowdNow, type CrowdScreenNow, type CrowdSettings, type MatchRecord, type OpenArenaState, type ScreenBreak, type ScreenGroup, type ScreenSeen } from '@openarena/domain';
+import { CROWD_FEATURES, changeCrowd, crowdFeature, crowdOn, matchShort, rankPassSec, readCrowd, BEST_FROM_MATCHES, isPracticeMatch, thanksCards, type CrowdId, type CrowdItem, type CrowdLive, type CrowdNow, type CrowdScreenNow, type CrowdStrip, type CrowdSettings, type MatchRecord, type OpenArenaState, type ScreenBreak, type ScreenGroup, type ScreenSeen } from '@openarena/domain';
 import type { AnyEnvelope } from '@openarena/event-log';
+import { LastRaised, eventDay, marksOn, type EventDay, type Marks } from './auto-marks.js';
+import type { PlanParts } from './auto-facts.js';
+import { Autopilot } from './autopilot.js';
 // @ts-ignore The screens are plain JavaScript; the core asks their own order.
 import { screenOrder, waitingLoaded } from '../../../surfaces/shared/screen-order.js';
 // @ts-ignore The same times as on the screens.
@@ -23,6 +27,8 @@ interface Shown {
   kind: string;
   record: MatchRecord | null;
   base: boolean;
+  item: CrowdItem | null;
+  auto: { base: string } | null;
 }
 type Order = (state: object, nowMs: number, opts: { fieldId: string | null }) => Shown;
 type Waiting = (state: object, nowMs: number, fieldId: string | null) => Array<{ record: MatchRecord; takesMs: number | null }>;
@@ -38,9 +44,20 @@ export interface CrowdDeps {
   screens: () => ScreenSeen[];
   recent: () => readonly AnyEnvelope[];
   now: () => Date;
+  /** What the saved day plan says about the parts of the day. */
+  plan?: () => PlanParts | null;
+  /** A clock that nobody sets. Without one a jump of the clock is not seen. */
+  steady?: () => number;
 }
 
-export type Pressed = { ok: true; item?: CrowdItem | null } | { ok: false; status: number; says: string };
+/** The clock was set, by more than anybody would to keep it right. */
+const JUMP_MS = 120_000;
+/** The screens have these for a match: a strip that asks would be in the way. */
+const PLAYING = new Set(['running', 'aborted', 'scoring', 'underReview', 'committed']);
+const MARKS = ['autopilot', 'pausedAt', 'resumedAt', 'heldAt', 'ceremonyAt'] as const;
+
+/** `save`: it changed a mark, which the disk must have too. */
+export type Pressed = { ok: true; item?: CrowdItem | null; save?: true } | { ok: false; status: number; says: string };
 const no = (says: string, status = 409): Pressed => ({ ok: false, status, says });
 
 const without = (s: CrowdSettings, off: Iterable<CrowdId>): CrowdSettings => {
@@ -60,24 +77,66 @@ export class Crowd {
   #card = -1;
   #calls = new Set<() => void>();
   #findUntil = 0;
+  /** The marks as they are now, while the disk does not have them. */
+  #marks: Pick<CrowdSettings, (typeof MARKS)[number]> | null = null;
+  #marking = new Set<object>();
+  #raised: LastRaised;
+  #day: (EventDay & { tz: string | null }) | null = null;
+  #apart: number | null = null;
+  #jumped = false;
+  #soon = false;
+  readonly auto: Autopilot;
 
-  constructor(private readonly d: CrowdDeps) {}
+  constructor(private readonly d: CrowdDeps) {
+    this.#raised = new LastRaised(d.recent);
+    this.auto = new Autopilot({
+      state: d.state,
+      shown: (live) => d.shown(live),
+      settings: () => this.settings(),
+      chosen: () => this.#chosen(),
+      marks: () => this.marks(),
+      day: () => this.#today(),
+      plan: () => d.plan?.() ?? null,
+      now: () => this.#now(),
+      card: () => this.#nextCard(),
+      tell: () => this.#tell(),
+    });
+  }
+
+  /** Once a second, and soon after each event. Never in the way of one. */
+  tick = (): void => {
+    this.#clockSet();
+    this.auto.tick();
+  };
 
   onEvent = (ev: AnyEnvelope): void => {
     const data = ev.data as { fieldId?: string };
     // A match that starts, or an emergency, ends an item for good.
+    if (!this.#soon) {
+      this.#soon = true;
+      setImmediate(() => {
+        this.#soon = false;
+        this.tick();
+      });
+    }
     if (ev.type === 'emergency.raised' || (ev.type === 'match.started' && (!this.#item?.fieldId || this.#item.fieldId === data.fieldId))) this.#set(null);
   };
 
-  /** What is still true of what the desk chose. */
+  /** What the screens get: what is still true of what the desk chose, and what the autopilot did. */
   live(): CrowdLive {
+    const auto = this.auto.chose();
+    return { ...this.#chosen(), ...(auto ? { auto } : {}) };
+  }
+
+  #chosen(): CrowdLive {
     const { byKey } = this.d.state().matches;
     const is = (key: string | null, state: string) => (key !== null && byKey[key]?.state === state ? key : null);
     this.#match = is(this.#match, 'loaded');
     this.#running = is(this.#running, 'running');
+    const { ceremony } = this.marks();
     const item = this.#item;
     if (item && (item.until <= this.#now() || (item.id === 'breakClock' && !this.d.plannedBreak()))) this.#item = null;
-    return { item: this.#item, match: this.#match, running: this.#running, off: [...new Set([...this.#unsaved, ...[...this.#waiting.values()].flat()])] };
+    return { item: this.#item, match: this.#match, running: this.#running, off: [...new Set([...this.#unsaved, ...[...this.#waiting.values()].flat()])], ...(ceremony === null ? {} : { ceremony }) };
   }
 
   /** Calls back at once when something changed here. */
@@ -93,12 +152,65 @@ export class Crowd {
 
   /** What a change starts from: the saved settings, and what the disk refused to switch off. */
   base(): CrowdSettings {
-    return without(readCrowd(this.d.settings()), this.#unsaved);
+    const saved = readCrowd(this.d.settings());
+    return without(this.#marks ? readCrowd({ ...saved, ...Object.fromEntries(MARKS.map((k) => [k, undefined])), ...this.#marks }) : saved, this.#unsaved);
   }
 
   /** What is in force. */
   settings(): CrowdSettings {
     return without(this.base(), [...this.#waiting.values()].flat());
+  }
+
+  /** The marks that count now. */
+  marks(): Marks {
+    return marksOn(this.base(), this.d.state(), this.#raised.at(), this.#today());
+  }
+
+  /** Whether the event is on a new day. */
+  #today(): EventDay {
+    const now = this.#now();
+    const tz = this.d.state().event.settings?.timeZone ?? null;
+    if (!this.#day || this.#day.tz !== tz || now < this.#day.from || now >= this.#day.to) this.#day = { ...eventDay(now, tz), tz };
+    return this.#day;
+  }
+
+  /** PAUSE, HELD, a ceremony, and AUTOPILOT itself take effect here first. Null, or why not. */
+  mark(change: object, wanted: Record<string, unknown>): string | null {
+    if (wanted.ceremony === true) {
+      if (this.#linked()) return 'LOCKED: THE OFFICIAL SYSTEM HAS THE SCREEN';
+      if (this.d.state().playoffs?.selection.status === 'open') return 'LOCKED: ALLIANCE SELECTION';
+      const r = Object.values(this.d.state().matches.byKey).find((x) => x.state === 'running');
+      if (r) return `NOT STARTED, ${matchShort(r.match)} IS RUNNING`;
+      [this.#item, this.#match] = [null, null];
+    }
+    this.#marking.add(change);
+    this.#mark(wanted);
+    if (wanted.autopilot !== undefined) this.auto.again();
+    if (wanted.pause === false) this.#jumped = false;
+    this.auto.tick();
+    this.#tell();
+    return null;
+  }
+
+  /** Whether `mark` took it. */
+  marked = (change: object): boolean => this.#marking.has(change);
+
+  #mark(wanted: object): void {
+    // RESUME counts from after the message it answers, also when the clock was turned back.
+    const r = changeCrowd(this.base(), wanted, Math.max(this.#now(), (wanted as { pause?: boolean }).pause === false ? (this.#raised.at() ?? 0) : 0));
+    if (r.ok) this.#marks = Object.fromEntries(MARKS.flatMap((k) => (r.next[k] === undefined ? [] : [[k, r.next[k]]])));
+  }
+
+  /** A clock that jumps moves every time on the screens, so the autopilot waits until somebody looked. */
+  #clockSet(): void {
+    if (!this.d.steady) return;
+    const apart = this.#now() - this.d.steady();
+    const jumped = this.#apart !== null && Math.abs(apart - this.#apart) > JUMP_MS;
+    this.#apart = apart;
+    if (!jumped || !this.base().autopilot) return;
+    this.#jumped = true;
+    this.#mark({ pause: true });
+    this.#tell();
   }
 
   /** Off takes effect here first, before `change` waits for the disk. */
@@ -112,6 +224,9 @@ export class Crowd {
   /** The change is over. Saved, the settings say what is off. Else it stays off here. */
   settled(change: object, how: 'saved' | 'notSaved' | 'refused'): void {
     if (how === 'saved') this.#unsaved.clear();
+    this.#marking.delete(change);
+    // The disk has the marks of every press so far, as each save takes them all along.
+    if (how === 'saved' && this.#marking.size === 0) this.#marks = null;
     if (how === 'notSaved') for (const id of this.#waiting.get(change) ?? []) this.#unsaved.add(id);
     this.#waiting.delete(change);
     this.#tell();
@@ -127,8 +242,7 @@ export class Crowd {
     const anyway = body.anyway === true && this.#anyway(target);
     const why = this.#cannot(f.id) ?? this.#late(body.seq) ?? this.#locked(target, anyway) ?? (anyway ? null : this.#long(f.id, this.#wait(target)));
     if (why) return no(why);
-    const cards = f.id === 'thanks' ? this.#cards() : [];
-    if (f.id === 'thanks') this.#card = (this.#card + 1) % cards.length;
+    const card = f.id === 'thanks' ? this.#nextCard() : undefined;
     const item: CrowdItem = {
       id: f.id,
       n: (this.#n = Math.max(this.#n + 1, now)),
@@ -136,7 +250,7 @@ export class Crowd {
       until: now + (this.#lengthSec(f.id) === null ? ASK_MS + ANSWER_MS : this.#lengthSec(f.id)! * 1000),
       ...(anyway ? { any: true as const } : {}),
       ...(target === null ? {} : { fieldId: target }),
-      ...(f.id === 'thanks' ? { card: cards[this.#card]!.id } : {}),
+      ...(card === undefined ? {} : { card }),
     };
     this.#set(item);
     return { ok: true, item };
@@ -145,7 +259,7 @@ export class Crowd {
   /** YES, KEEP IT: an item with no length of its own stays for another 3 minutes. */
   keep(body: Record<string, unknown>): Pressed {
     const { item } = this.live();
-    if (!item || item.n !== body.n || crowdFeature(item.id)!.lengthSec !== null) return no('IT IS GONE ALREADY');
+    if (!item || item.n !== body.n || (!item.pin && crowdFeature(item.id)!.lengthSec !== null)) return no('IT IS GONE ALREADY');
     this.#set({ ...item, until: this.#now() + ASK_MS + ANSWER_MS });
     return { ok: true, item: this.#item };
   }
@@ -155,8 +269,38 @@ export class Crowd {
     if (r?.state === 'running') return no(`${matchShort(r.match)} STARTED. IT HAS THE SCREEN`);
     if (r?.state !== 'loaded') return no('THAT MATCH IS NOT LOADED NOW');
     this.#match = r.match.matchKey;
+    const ends = this.marks().ceremony !== null;
+    if (ends) this.#mark({ ceremony: false });
     this.#set(null);
+    return ends ? { ok: true, save: true } : { ok: true };
+  }
+
+  /** SKIP: the item goes, or the one that would come next waits for another turn. */
+  skip(): Pressed {
+    if (this.#chosen().item) this.#set(null);
+    else if (!this.auto.skip()) return no('NOTHING TO SKIP');
     return { ok: true };
+  }
+
+  /** PIN: what is there stays, until the desk is asked. Up next stays until the day is over. */
+  pin(): Pressed {
+    const now = this.#now();
+    const { kind, item, auto } = (screenOrder as Order)(this.d.shown(this.live()), now, { fieldId: null });
+    const id = kind === 'item' ? item!.id : kind === 'break' ? 'breakClock' : kind === 'turns' ? auto?.base : undefined;
+    if (!id || !crowdFeature(id)?.show || this.#cannot(id as CrowdId)) return no('NOTHING TO PIN');
+    this.#set({ from: now, ...item, id: id as CrowdId, n: (this.#n = Math.max(this.#n + 1, now)), until: id === 'upNext' ? this.#today().to : now + ASK_MS + ANSWER_MS, pin: true });
+    return { ok: true, item: this.#item };
+  }
+
+  unpin(): Pressed {
+    if (this.#item?.pin) this.#set(null);
+    return { ok: true };
+  }
+
+  /** A card that goes off leaves the screens at once. */
+  cardOff(id: string): void {
+    if (this.#item?.card === id) this.#set(null);
+    this.auto.cardOff(id);
   }
 
   follow(body: Record<string, unknown>): Pressed {
@@ -172,6 +316,7 @@ export class Crowd {
     this.#match = null;
     this.#running = null;
     this.#set(null);
+    this.auto.normal();
     return { ok: true };
   }
 
@@ -183,10 +328,11 @@ export class Crowd {
   }
 
   /** What one screen gets with its beat while they are looked for. */
-  finding(seen: ScreenSeen): { find?: { name: string; until: number } } {
-    if (this.#now() >= this.#findUntil || !this.#isBig(seen)) return {};
+  finding(seen: ScreenSeen): { find?: { name: string; until: number }; group?: string } {
+    const lobby = seen.kind === 'pit' && seen.id && this.screen(seen.id)?.group === 'lobby' ? { group: 'lobby' } : {};
+    if (this.#now() >= this.#findUntil || !this.#isBig(seen)) return lobby;
     const { label } = this.#named().find((s) => s.of === seen)!;
-    return { find: { name: label, until: this.#findUntil } };
+    return { ...lobby, find: { name: label, until: this.#findUntil } };
   }
 
   #isBig = (s: ScreenSeen): boolean => s.kind === 'display' || s.kind === 'pit';
@@ -204,6 +350,35 @@ export class Crowd {
     });
   }
 
+  /** What the strip of every desk page says. */
+  strip(state = this.d.shown(this.live())): CrowdStrip {
+    const now = this.#now();
+    const { matches, hold } = this.d.state();
+    const o = (screenOrder as Order)(state, now, { fieldId: null });
+    const { then, normalUntil, late } = this.auto.says(now);
+    const name = (key: string) => (matches.byKey[key] ? matchShort(matches.byKey[key]!.match) : '');
+    const wait = this.#wait(null, state);
+    const next = (publicTimes as Times)(state, now, null)[0];
+    const { paused, held, ceremony } = this.marks();
+    return {
+      now,
+      autopilot: this.base().autopilot === true,
+      failed: this.auto.failed,
+      clock: this.#jumped && paused !== null,
+      busy: Object.values(matches.byKey).some((r) => PLAYING.has(r.state) && !(r.state === 'committed' && isPracticeMatch(r.match))),
+      on: { kind: o.kind, id: o.item?.id ?? null, base: o.auto?.base ?? null, match: o.record ? matchShort(o.record.match) : null, until: o.item?.until ?? null },
+      then,
+      paused,
+      held,
+      hold: hold !== null,
+      ceremony,
+      normalUntil,
+      waits: wait ? { matchKey: wait.record.match.matchKey, name: matchShort(wait.record.match), sec: wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000)) } : null,
+      next: next?.atMs == null ? null : { name: matchShort(next.record.match), at: next.atMs },
+      late: late && hold === null && ceremony === null && !this.d.state().alerts.statusCard ? { name: name(late.key), min: late.min } : null,
+    };
+  }
+
   /** What the CROWD page shows. */
   view(): CrowdNow {
     const live = this.live();
@@ -217,6 +392,7 @@ export class Crowd {
     const named = (r: MatchRecord) => ({ matchKey: r.match.matchKey, name: matchShort(r.match), fieldId: r.match.fieldId });
     return {
       now,
+      strip: this.strip(state),
       seq: meta.lastSeq,
       emergency: alerts.emergency !== null,
       linked: this.#linked(),
@@ -237,6 +413,8 @@ export class Crowd {
           fieldId,
           kind: o.kind,
           base: o.base,
+          auto: o.auto?.base ?? null,
+          item: o.item,
           match: o.record ? named(o.record) : null,
           locked: this.#locked(fieldId, false),
           anyway: this.#anyway(fieldId),
@@ -251,6 +429,12 @@ export class Crowd {
   #now = (): number => this.d.now().getTime();
   #linked = (): boolean => this.d.state().mode.fieldMode === 'linked';
   #cards = () => thanksCards(this.settings(), this.d.state().teams.order.length);
+
+  #nextCard(): string | undefined {
+    const cards = this.#cards();
+    this.#card = (this.#card + 1) % Math.max(1, cards.length);
+    return cards[this.#card]?.id;
+  }
 
   #lengthSec(id: CrowdId): number | null {
     return id === 'rankings' ? rankPassSec(this.d.state().rankings.standings?.rows.length ?? 0) : crowdFeature(id)!.lengthSec;
@@ -267,6 +451,7 @@ export class Crowd {
     if (id === 'rankings' && !this.d.state().rankings.standings?.rows.length) return 'NO RANKINGS YET';
     if (id === 'thanks' && this.#cards().length === 0) return 'EVERY CARD IS OFF';
     if (id === 'breakClock' && !this.d.plannedBreak()) return 'NO BREAK IS ON';
+    if (id === 'bestOfDay' && !(this.d.shown(this.#chosen()) as { screens: { crowd: { best?: unknown } } }).screens.crowd.best) return `AFTER ${BEST_FROM_MATCHES} MATCHES`;
     return null;
   }
 
@@ -312,6 +497,7 @@ export class Crowd {
     }
     if (o.kind === 'result' && !o.base) return `LOCKED: RESULT OF ${name}`;
     if (o.kind === 'selection') return 'LOCKED: ALLIANCE SELECTION';
+    if (o.kind === 'ceremony') return 'LOCKED: CEREMONY';
     if (!anyway && o.kind === 'loaded') return `LOCKED: ${name} IS LOADED`;
     if (!anyway && o.kind === 'again') return `LOCKED: ${name} IS PLAYED AGAIN`;
     return null;

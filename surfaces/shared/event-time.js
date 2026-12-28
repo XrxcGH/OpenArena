@@ -20,8 +20,18 @@ export function setEventZone(timeZone) {
   }
 }
 
-/** A formatter on the event's clock. @param {string | []} locale @param {Intl.DateTimeFormatOptions} options */
-export const eventFormat = (locale, options) => new Intl.DateTimeFormat(locale, { ...options, timeZone: zone });
+/** @type {Map<string, Intl.DateTimeFormat>} */
+const made = new Map();
+
+/** A formatter on the event's clock. Making one takes long, so each is made once. @param {string | []} locale @param {Intl.DateTimeFormatOptions} options */
+export function eventFormat(locale, options) {
+  const key = JSON.stringify([locale, options, zone]);
+  const had = made.get(key);
+  if (had) return had;
+  const format = new Intl.DateTimeFormat(locale, { ...options, timeZone: zone });
+  made.set(key, format);
+  return format;
+}
 
 /** A time of day in the screen's own style. @param {number} ms @param {boolean} [seconds] */
 export const timeText = (ms, seconds = false) => eventFormat([], { hour: 'numeric', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) }).format(ms);

@@ -1022,8 +1022,12 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     screens: () => [...screens.values()],
     recent: () => log.events,
     now: nowFn,
+    plan: () => apiDeps.day.parts(),
+    ...(options.steady || !options.now ? { steady: options.steady ?? (() => performance.now()) } : {}),
   });
   undo.push(bus.subscribe(crowd.onEvent));
+  const autoTimer = setInterval(crowd.tick, 1000);
+  undo.push(() => clearInterval(autoTimer));
   const desk = createDeskApi({
     version: config.version,
     dataDir: config.dataDir,

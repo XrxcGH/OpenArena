@@ -7,6 +7,7 @@
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
 import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readDayPlan, runDay, says, screenBreak, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState, type ScreenBreak } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
+import type { PlanParts } from '../auto-facts.js';
 import { runInSlices } from './slices.js';
 
 export interface DayDeps {
@@ -55,7 +56,7 @@ const BREAK_LOOK_MS = 5000;
 
 export class Day {
   /** The last break worked out for the screens. */
-  #break: { state: OpenArenaState; lastSeq: number; at: number; on: ScreenBreak | null } | null = null;
+  #break: { state: OpenArenaState; lastSeq: number; at: number; on: ScreenBreak | null; parts: PlanParts | null } | null = null;
 
   constructor(
     private readonly d: DayDeps,
@@ -64,22 +65,36 @@ export class Day {
 
   /** The lunch or break of the saved plan that is on now, for the screens. Each screen's beat asks, so it is worked out once for all. */
   breakNow(): ScreenBreak | null {
-    const state = this.d.state();
     const now = this.d.now().getTime();
-    const had = this.#break;
-    const same = had && had.state === state && had.lastSeq === state.meta.lastSeq && now >= had.at && now - had.at < BREAK_LOOK_MS;
-    if (!same) this.#break = { state, lastSeq: state.meta.lastSeq, at: now, on: this.#breakOn(now) };
-    const on = this.#break!.on;
+    const { on } = this.#look(now);
     return on && now < on.to ? on : null;
   }
 
-  #breakOn(now: number): ScreenBreak | null {
-    if (this.d.state().mode.fieldMode === 'linked' || !this.#published()) return null;
+  /** The parts of the day for the autopilot, from the same look. */
+  parts(): PlanParts | null {
+    return this.#look(this.d.now().getTime()).parts;
+  }
+
+  #look(now: number): { on: ScreenBreak | null; parts: PlanParts | null } {
+    const state = this.d.state();
+    const had = this.#break;
+    const same = had && had.state === state && had.lastSeq === state.meta.lastSeq && now >= had.at && now - had.at < BREAK_LOOK_MS;
+    if (!same) this.#break = { state, lastSeq: state.meta.lastSeq, at: now, ...this.#runNow(now) };
+    return this.#break!;
+  }
+
+  #runNow(now: number): { on: ScreenBreak | null; parts: PlanParts | null } {
+    const none = { on: null, parts: null };
+    if (this.d.state().mode.fieldMode === 'linked') return none;
     const season = seasonOf(this.e);
     const plan = planOf(this.e, season);
-    if (!plan || !season) return null;
+    if (!plan || !season) return none;
+    // No time of the plan is public before the schedule is.
+    if (!this.#published()) return { on: null, parts: { matches: true, breaks: [], selectionAt: null } };
     const run = runDay(plan, season, this.#facts());
-    return 'problem' in run ? null : screenBreak(run, now);
+    if ('problem' in run) return none;
+    const breaks = [...run.blocks.filter((b) => (b.kind === 'lunch' || b.kind === 'break') && !b.inside).map((b) => ({ from: b.start, to: b.end })), ...run.playoffs.flatMap((m) => (m.breakFrom === undefined ? [] : [{ from: m.breakFrom, to: m.start }]))];
+    return { on: screenBreak(run, now), parts: { matches: true, breaks, selectionAt: run.blocks.find((b) => b.kind === 'selection')?.start ?? null } };
   }
 
   #write(type: 'desk.day.saved' | 'desk.day.times', data: object, by: string): AnyEnvelope {

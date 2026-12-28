@@ -10,9 +10,10 @@ import { realpathSync, statSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { eventDay } from './auto-marks.js';
 import { HERE_ONLY, MAIN_ONLY, type SecondDesk, type SecondRefusal } from './desk/second-desk.js';
 import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
-import { SCREEN_ID, computeSideScores, crowdView, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { SCREEN_ID, bestOfDay, computeSideScores, crowdOn, crowdView, readCrowd, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type BestOfDay, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
@@ -307,7 +308,7 @@ export function publicState(full: OpenArenaState, live: Record<string, LiveSides
     display: { credit: settings?.groundworkCredit !== false, theme: settings?.eventTheme === 'graphite' ? ('graphite' as const) : ('iris' as const) },
     // How long results stay up and when a loaded match takes the screen, the same for every screen.
     // The crowd features that are on are public too. The names and groups of the screens are not in it.
-    screens: { ...screenTimes(state), crowd: crowdView(settings?.crowd, { teams: Object.keys(publicTeams(state)).length, ranked: state.rankings.standings?.rows.length ?? 0 }) },
+    screens: { ...screenTimes(state), crowd: { ...crowdView(settings?.crowd, { teams: Object.keys(publicTeams(state)).length, ranked: state.rankings.standings?.rows.length ?? 0 }), best: bestNow(state, full, pack) } },
     live: openLive,
     // Alliances and the bracket: alliance and team numbers only.
     playoffs: publicPlayoffs(state, pack),
@@ -316,6 +317,20 @@ export function publicState(full: OpenArenaState, live: Record<string, LiveSides
     // The yellow cards posted results left. Absent without a crew.
     ...(cards ? { cards } : {}),
   };
+}
+
+/** Best of the day of the newest posted result, while its feature is on. Kept until a match or a result changes. */
+let lastBest: { of: unknown[]; best: BestOfDay | null } | null = null;
+function bestNow(state: OpenArenaState, full: OpenArenaState, pack: SeasonPack | null): BestOfDay | null {
+  if (!pack || state.mode.fieldMode !== 'allInOne' || !crowdOn(readCrowd(state.event.settings?.crowd), 'bestOfDay')) return null;
+  // The state without the unposted results is a new one each time, so the full one says what changed.
+  const of = [full.scoring, full.matches, full.event, pack, state === full];
+  if (lastBest?.of.every((x, i) => x === of[i])) return lastBest.best;
+  const last = Object.values(state.matches.byKey).reduce<{ postedSeq?: number; postedAt?: string | null } | null>((a, r) => ((r.postedSeq ?? 0) > (a?.postedSeq ?? 0) ? r : a), null);
+  const at = Date.parse(last?.postedAt ?? '');
+  const best = Number.isFinite(at) ? bestOfDay(state, pack, eventDay(at, state.event.settings?.timeZone)) : null;
+  lastBest = { of, best };
+  return best;
 }
 
 /** Public state with what is only true now: a planned break, and what the desk chose for the screens. */

@@ -45,27 +45,48 @@ afterAll(async () => {
 
 describe('the switches', () => {
   it('start a new event with the values of its preset', async () => {
-    expect((await view()).settings.on).toEqual({ upNext: true, rankings: true, teamsNext: true, breakClock: true, thanks: true });
+    expect((await view()).settings.on).toEqual({ upNext: true, rankings: true, teamsNext: true, breakClock: true, thanks: true, bestOfDay: true });
     expect((await shown()).on.thanks).toBe(true);
   });
 
   it('are for the desk only', async () => {
     const viewer = new Device(() => `http://127.0.0.1:${core.port}`);
-    for (const path of ['show', 'keep', 'match', 'follow', 'normal']) expect((await viewer.post(`/api/crowd/${path}`, {})).status, path).toBe(401);
+    for (const path of ['show', 'keep', 'match', 'follow', 'normal', 'skip', 'pin', 'unpin']) expect((await viewer.post(`/api/crowd/${path}`, {})).status, path).toBe(401);
     expect((await viewer.post('/api/event/crowd', { change: { allOff: true } })).status).toBe(401);
     expect((await viewer.get('/api/crowd')).status).toBe(401);
   });
 
   it('turn all off and the same ones on again, and are still so after a restart', async () => {
     expect((await change({ allOff: true })).status).toBe(200);
-    expect((await shown()).on).toEqual({ upNext: true, rankings: false, teamsNext: false, breakClock: false, thanks: false });
-    expect((await view()).settings.wasOn).toHaveLength(4);
+    expect((await shown()).on).toEqual({ upNext: true, rankings: false, teamsNext: false, breakClock: false, thanks: false, bestOfDay: false });
+    expect((await view()).settings.wasOn).toHaveLength(5);
     expect((await show()).body.says).toBe('TURN IT ON FIRST');
     await core.close();
     core = await start();
     expect((await shown()).on.thanks).toBe(false);
     expect((await change({ backOn: true })).status).toBe(200);
     expect(Object.values((await shown()).on)).not.toContain(false);
+  });
+});
+
+describe('the autopilot', () => {
+  const strip = async () => (await desk.get('/api/crowd/strip')).body;
+  it('is off at a new event, and its marks are saved with the event', async () => {
+    expect(await strip()).toMatchObject({ autopilot: false, paused: null });
+    expect(await shown()).not.toHaveProperty('auto');
+    expect((await change({ autopilot: true })).body.view.settings.autopilot).toBe(true);
+    expect((await shown()).auto.main['']).toMatchObject({ part: 'noSchedule', base: 'event', item: null });
+    expect((await change({ pause: true })).status).toBe(200);
+    expect((await change({ ceremony: true })).status).toBe(200);
+    const { paused, ceremony } = await strip();
+    expect([paused, ceremony]).toEqual([clock.getTime(), clock.getTime()]);
+    await core.close();
+    core = await start();
+    expect(await strip()).toMatchObject({ autopilot: true, paused, ceremony });
+    expect((await show()).body.says).toBe('LOCKED: CEREMONY');
+    for (const c of [{ ceremony: false }, { pause: false }, { autopilot: false }]) expect((await change(c)).status).toBe(200);
+    expect(await strip()).toMatchObject({ autopilot: false, paused: null, ceremony: null });
+    expect(await shown()).not.toHaveProperty('auto');
   });
 });
 
@@ -180,7 +201,7 @@ describe('next to matches', () => {
     expect(w.press().ok).toBe(true);
     w.crowd.normal();
     w.world.now += 350_000;
-    expect(w.crowd.view().screens[0]).toMatchObject({ kind: 'turns', takes: { name: 'Q1', sec: 10 }, long: ['upNext', 'rankings', 'thanks'], anyway: false });
+    expect(w.crowd.view().screens[0]).toMatchObject({ kind: 'turns', takes: { name: 'Q1', sec: 10 }, long: ['upNext', 'rankings', 'thanks', 'bestOfDay'], anyway: false });
     expect(w.press()).toMatchObject({ ok: false, says: 'TOO LONG: Q1 TAKES THE SCREEN FIRST' });
     // SHOW ANYWAY is for a match that has the screen, and not before.
     expect(w.press({ anyway: true })).toMatchObject({ ok: false, says: 'TOO LONG: Q1 TAKES THE SCREEN FIRST' });
@@ -265,5 +286,11 @@ describe('next to matches', () => {
     expect(w.crowd.base().on!.thanks).toBe(false);
     w.crowd.settled({}, 'saved');
     expect(w.crowd.live().off).toEqual([]);
+    // A mark counts from the press on, also when the disk never takes it.
+    const mark = {};
+    expect(w.crowd.mark(mark, { ceremony: true })).toBeNull();
+    w.crowd.settled(mark, 'notSaved');
+    expect(w.crowd.live().ceremony).toBe(T);
+    expect(w.crowd.base().ceremonyAt).toBe(T);
   });
 });

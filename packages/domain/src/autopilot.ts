@@ -80,6 +80,8 @@ export interface AutoNow {
   quiet: boolean;
   /** How long before its start a loaded match takes the screen. */
   leadMs: number;
+  /** When a loaded match takes the screen, as the screens count it. Null: nobody knows. Absent: counted from `leadMs`. */
+  takesAt?: number | null;
 }
 
 export interface AutoItem {
@@ -196,7 +198,7 @@ export function autoMain(was: AutoScreen | null, f: AutoFacts, s: AutoNow): Auto
   const ending = part === 'break' && f.break!.to - s.now <= BREAK_END_MS;
   const turns = ending ? (['upNext'] as const) : TURNS[part];
   // Only a loaded match needs room for a page: with none there it can go at any moment.
-  const match = f.next?.loaded && f.next.expected !== null ? f.next.expected - s.leadMs : Infinity;
+  const match = s.takesAt !== undefined ? (s.takesAt ?? Infinity) : f.next?.loaded && f.next.expected !== null ? f.next.expected - s.leadMs : Infinity;
   const selection = f.selection.today && !f.selection.opened && f.next?.loaded ? (f.selection.at ?? Infinity) : Infinity;
   return step(was, { part, base: basePicture(part, f, s.ready), turns: s.quiet ? turns.filter((id) => id === 'rankings') : turns, newOnly: NEW_ONLY.has(part), roomMs: Math.min(match, selection) - s.now }, s, f.results);
 }
