@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findBrowser, startDisplay, type Display } from './browser.js';
-import { CLIMB_SCENES, desk, SCENES, type Desk } from './tablets.js';
+import { desk, SCENES, type Desk } from './tablets.js';
 
 const browser = findBrowser();
 const { OPENARENA_SHOTS: shots, OPENARENA_SCENE: only } = process.env;
@@ -113,7 +113,7 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
     await wait(400);
   };
 
-  for (const s of [...SCENES, ...CLIMB_SCENES].filter((x) => !only || x.name.startsWith(only))) {
+  for (const s of SCENES.filter((x) => !only || x.name.startsWith(only))) {
     it(s.name, async () => {
       const d = desk(s.make());
       await open(d, s.page);

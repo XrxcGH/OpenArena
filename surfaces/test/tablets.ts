@@ -242,6 +242,8 @@ export const SCENES: Scene[] = [
   { name: '01k-scorer-replay', page: 'score', make: () => ({ at: 60, state: 'replayPending', station: scorer('red'), unlisted: true }) },
   { name: '01l-scorer-no-match', page: 'score', make: () => ({ at: null, state: 'scheduled', station: scorer('red'), unlisted: true }) },
   { name: '01m-scorer-frc-4-teams', page: 'score', make: () => ({ at: 40, state: 'running', station: scorer('red', true), flat: { 's.red.teleopFuel': 118, ...climbs }, live: [122, 135], match: { sides: four(ex.aCard!.headReferee.match).sides } }), tap: ['RED'] },
+  { name: '05j-referee-change-climbs', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { fouls: [] }), station: NEAR, flat: climbs }), tap: ['CHANGE'] },
+  { name: '05k-referee-change-climbs-4-teams', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { fouls: [], match: four(ex.afterTheMatch!.referee.match) }), station: NEAR, flat: climbs }), tap: ['CHANGE'] },
   { name: '05g-referee-went-without', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'without', next: { inMatches: 3, placeId: 'blueNear', label: 'BLUE NEAR' } }), station: NEAR, flat: climbs }) },
   { name: '05h-referee-with-the-desk', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'ready', submit: 'submitted' }), station: NEAR, flat: climbs }) },
   { name: '05i-referee-change-after-submit', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'ready', submit: 'submitted' }), station: NEAR, flat: climbs }), tap: ['CHANGE MY CALLS'] },
@@ -254,12 +256,6 @@ export const SCENES: Scene[] = [
   { name: '08i-head-playoff-cards', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: allianceCards(['red', 'blue']), redFirst: { first: 'red', record: 'red' }, match: { ...lineup(ex.aCard!.headReferee.match) } }) }) },
   { name: '08j-head-playoff-red-score', page: 'ref', make: () => ({ at: 180, state: 'underReview', head: head('aCard', { cards: allianceCards(['red']), match: { ...lineup(ex.aCard!.headReferee.match), sides: lineup(ex.aCard!.headReferee.match).sides.map((x: Any, i: number) => (i ? x : { ...x, score: 0, played: 142 })) } }) }) },
   { name: '12c-head-ftc', page: 'ref', make: () => ({ pack: FTC, at: 98, state: 'running', head: head('duringTheMatch', { match: { ...ex.duringTheMatch!.headReferee.match, sides: ex.duringTheMatch!.headReferee.match.sides.map((s: Any) => ({ ...s, teams: s.teams.slice(0, 2), yellow: [] })) }, rules: rulesFtc }), live: [122, 135] }) },
-];
-
-/** The box with the climbs after the match. Not in SCENES: READY and TALK FIRST still lie where its DONE was, which double-tap.test.ts would say. */
-export const CLIMB_SCENES: Scene[] = [
-  { name: '05j-referee-change-climbs', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { fouls: [] }), station: NEAR, flat: climbs }), tap: ['CHANGE'] },
-  { name: '05k-referee-change-climbs-4-teams', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { fouls: [], match: four(ex.afterTheMatch!.referee.match) }), station: NEAR, flat: climbs }), tap: ['CHANGE'] },
 ];
 
 const plain = (more: Any = {}, state = 'underReview'): Setup => ({ at: 180, state, crew: false, plain: more });

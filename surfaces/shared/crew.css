@@ -694,7 +694,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .tab button { cursor: pointer }
 .tab button:active:not(:disabled) { filter: brightness(.88) }
 .tab button:disabled { cursor: default }
-.stage.soon button:not(.stm) { opacity: .45 }
+.stage.soon button:not(.stm), .stage .held { opacity: .45 }
 .tab button:focus-visible, .tab input:focus-visible { outline: 5px solid var(--warn); outline-offset: 2px }
 .last.blue .to { color: var(--red) }
 .plate { top: var(--y) }

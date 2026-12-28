@@ -618,6 +618,67 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     expect(ftc.posts.filter((p) => p.body?.final)).toEqual([]);
   }, 120_000);
 
+  /** Closes a question with a finger on `words`, waits `ms`, and taps `to(box)`. True once that second tap came between 0.6 and 1 s after the first. */
+  const lateAfter = async (words: string, to: string, during: () => void = () => {}) => {
+    const at = await spot(words);
+    const p = await b.run<At>(`(() => { const box = document.querySelector('.dlg').getBoundingClientRect(); window.downs = []; window.addEventListener('pointerdown', (e) => window.downs.push(e.timeStamp), true); const seen = [...document.querySelectorAll('.stage button')].filter((x) => !x.closest('.dlg') && ${JSON.stringify(to)}.split('|').includes(x.textContent.trim())).map((x) => x.getBoundingClientRect()); const r = seen.find((x) => ${at.x} > x.left && ${at.x} < x.right && ${at.y} > x.top && ${at.y} < x.bottom); if (r) return { x: ${at.x}, y: ${at.y} }; const o = seen.map((x) => [Math.max(x.left, box.left), Math.max(x.top, box.top), Math.min(x.right, box.right), Math.min(x.bottom, box.bottom)]).find(([l, t, r2, b2]) => r2 - l > 10 && b2 - t > 10); if (!o) throw new Error('Nothing lies there'); return { x: (o[0] + o[2]) / 2, y: (o[1] + o[3]) / 2 }; })()`);
+    await finger(at);
+    await expect.poll(() => b.run(`Boolean(document.querySelector('.dlg'))`), { interval: 20 }).toBe(false);
+    during();
+    await b.run(`new Promise((done) => setTimeout(done, window.downs[0] + 760 - performance.now()))`);
+    await finger(p);
+    const gap = await b.run<number>('window.downs[1] - window.downs[0]');
+    return { p, late: gap > 600 && gap < 990 };
+  };
+  const votes = (d: Desk) => d.posts.filter((x) => x.path === '/api/referee/vote').length;
+
+  for (const [scene, nth, words] of [['05-referee-thumbs', 0, 'CANCEL'], ['05-referee-thumbs', 0, 'REMOVE'], ['05-referee-thumbs', 0, 'SAVE'], ['05j-referee-change-climbs', 0, 'DONE']] as const) {
+    it(`never send a thumb with a late second tap on ${words}, and send it a second later`, async () => {
+      let d: Desk;
+      let p: At;
+      for (let k = 0; ; k += 1) {
+        d = await open(scene);
+        await finger(await spot('CHANGE', nth));
+        await wait(750);
+        // The page is drawn again meanwhile: that makes it no longer.
+        const r = await lateAfter(words, 'READY|TALK FIRST', () => { d.view.match.short = 'Q15'; });
+        p = r.p;
+        if (r.late) break;
+        if (k === 5) throw new Error('This computer is too slow for a late tap');
+      }
+      const dim = await b.run<boolean>(`document.elementFromPoint(${p.x}, ${p.y}).closest('button').matches('.held')`);
+      await wait(300);
+      expect(votes(d)).toBe(0);
+      expect(dim).toBe(true);
+      await b.run(`new Promise((done) => setTimeout(done, window.downs[0] + 1200 - performance.now()))`);
+      expect(await b.run(`Boolean(document.querySelector('.held'))`)).toBe(false);
+      await finger(p);
+      await expect.poll(() => votes(d), { timeout: 5000 }).toBe(1);
+    }, 90_000);
+  }
+
+  it('count a foul at once after a question closed, but not with a finger that came down before', async () => {
+    const d = await open('04e-referee-change-foul');
+    const fouls = () => d.posts.filter((x) => x.path === '/api/foul/add').length;
+    await finger(await spot('CHANGE').catch(() => spot('+ RULE')));
+    await wait(750);
+    const p = await b.run<At>(`(() => { const box = document.querySelector('.dlg').getBoundingClientRect(); for (const x of document.querySelectorAll('.fl button')) { const r = x.getBoundingClientRect(); const [l, t, r2, b2] = [Math.max(r.left, box.left), Math.max(r.top, box.top), Math.min(r.right, box.right), Math.min(r.bottom, box.bottom)]; if (r2 - l > 10 && b2 - t > 10) return { x: (l + r2) / 2, y: (t + b2) / 2 }; } throw new Error('No MINOR under it'); })()`);
+    await b.touch('touchStart', [{ ...p, id: 1 }]);
+    await b.run(`[...document.querySelectorAll('.dlg button')].find((x) => x.textContent.trim() === 'CANCEL').click()`);
+    await wait(60);
+    await b.touch('touchEnd', []);
+    await wait(1200);
+    expect(fouls()).toBe(0);
+
+    await finger(await spot('+ RULE'));
+    await wait(750);
+    const cancel = await spot('CANCEL');
+    const minor = await b.run<At>(`(() => { const r = [...document.querySelectorAll('.fl button')].at(-1).getBoundingClientRect(); return { x: r.right - 12, y: r.bottom - 12 }; })()`);
+    await finger(cancel);
+    await finger(minor);
+    await expect.poll(fouls, { timeout: 5000 }).toBe(1);
+  }, 60_000);
+
   it('count every Enter, though the page is drawn again after each', async () => {
     await open('01-scorer-frc');
     await b.run(`[...document.querySelectorAll('.cnt button')].find((x) => x.textContent === '+1').focus()`);

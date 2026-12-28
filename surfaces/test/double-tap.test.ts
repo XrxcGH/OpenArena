@@ -4,7 +4,8 @@
  * finds every button that can be pressed there, and taps it twice on the same
  * spot. Only a button that counts (data-repeat) may act on the second tap. A
  * question that opened may have no answer where the finger still is, also
- * later. A new confirm step is found the same way.
+ * later, and a question that closed may have none behind it for a second. A
+ * new confirm step is found the same way.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -157,7 +158,28 @@ describe.skipIf(!browser)('a double tap on a tablet', () => {
         const under = await b.run<Array<{ name: string; x: number; y: number }>>(`(() => { const out = []; for (const i of [0.5, 0.02, 0.98, 0.25, 0.75]) for (const j of [0.5, 0.05, 0.95]) { const p = { x: ${x - one.w / 2} + i * ${one.w}, y: ${y - one.h / 2} + j * ${one.h} }; const name = T.at(p.x, p.y); if (name && !out.some((o) => o.name === name)) out.push({ name, ...p }); } return out; })()`);
         const where = await b.run<string>('T.where()');
         let moved = false;
+        // A question closed: for a second nothing is sent from where it lay. After that a tap there is meant. Counts are not held back, and go out by themselves a moment later.
+        const decided = () => posts() - d.posts.filter((p) => p.path === '/api/score/entry' && !p.body.final).length;
+        const closes = rooted && !(await b.run<boolean>('T.root() !== document'));
         for (const u of under) {
+          for (let k = 0; closes; k += 1) {
+            d = await open(s, size);
+            await again();
+            await b.tap(x, y);
+            await wait(620);
+            const at = decided();
+            await b.tap(u.x, u.y);
+            const gap = await b.run<number>('T.taps.at(-1) - T.taps.at(-2)');
+            fresh = false;
+            if (gap < 600 || gap >= 980) {
+              if (k < 5) continue;
+              throw new Error(`${s.name}: this computer is too slow for a late tap after "${one.name}"`);
+            }
+            await wait(250);
+            if (decided() > at) wrong.push(`${s.name}: "${u.name}" answers right after "${one.name}"`);
+            break;
+          }
+          if (closes) continue;
           // Pressed in this box before: it sends or it does not, wherever it lies.
           const kind = `${where}|${u.name.replace(/\d+/g, '#')}`;
           if (sends.get(kind) === false) continue;

@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, climbs, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, some, stays, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
+import { ask, band, bar, btn, climbs, clockOf, draftRule, enterBtn, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, sends, some, stays, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
 import { tabletNow, tabletState } from '../shared/tablet.js';
 import { robotPaths } from '../score/entry.js';
 import { callId, unsent, unsure, withCalls, withTaps } from './calls.js';
@@ -266,7 +266,7 @@ export function startReferee(app, o) {
     const last = list[0];
     const half = (/** @type {any} */ s) => {
       const word = `FOUL BY ${s.id.toUpperCase()}`;
-      const flag = (/** @type {'minor' | 'major'} */ kind, /** @type {number | null} */ count) => stays(`${s.id} ${kind}`, btn(kind === 'major' ? 'maj' : '', () => {
+      const flag = (/** @type {'minor' | 'major'} */ kind, /** @type {number | null} */ count) => stays(`${s.id} ${kind}`, enterBtn(kind === 'major' ? 'maj' : '', () => {
         if (!newPress(`${s.id} ${kind}`)) return;
         if (count === null) addFoul(s.id, kind, ui.pick[s.id] ?? null, null);
         else {
@@ -336,7 +336,7 @@ export function startReferee(app, o) {
           ? h('section', { class: 'tl2', style: 'position:static;height:auto;flex:none' }, ...v.match.sides.map((/** @type {any} */ s) => h('div', { class: tone(s.id) }, h('h2', { class: 'num' }, h('span', {}, `FOULS BY ${s.id.toUpperCase()}`)), ...['minor', 'major'].map((k) => h('div', { class: 'k4' }, h('span', { class: 'lab' }, k.toUpperCase()), repeats(named('One less', btn('gh', () => { tap(s.id, k, -1); page.draw(); }, icon('minus'))), `${s.id} ${k} -1`), h('b', { class: 'num' }, String(c[s.id]?.[/** @type {'minor'} */ (k)] ?? 0)), repeats(named('One more', btn('act', () => { tap(s.id, k, 1); page.draw(); }, icon('plus'))), `${s.id} ${k} +1`))))))
           : box.el,
         ...own().map(climbLine),
-        v.submit === 'submitted' ? h('div', { class: 'th one' }, h('p', {}, 'The desk has this score. A change takes it back.'), btn('gh', () => { ui.late = false; page.draw(); }, icon('back'), 'GO BACK')) : h('div', { class: `th${list.length > 2 || own().length > 1 ? ' lo' : ''}` }, stays('ready', btn('upb', busy ? null : () => go('ready'), icon('up'), busy ? 'SENDING' : 'READY')), stays('talk', btn('dnb', busy ? null : () => go('talk'), icon('down'), 'TALK FIRST'))),
+        v.submit === 'submitted' ? h('div', { class: 'th one' }, h('p', {}, 'The desk has this score. A change takes it back.'), btn('gh', () => { ui.late = false; page.draw(); }, icon('back'), 'GO BACK')) : h('div', { class: `th${list.length > 2 || own().length > 1 ? ' lo' : ''}` }, sends(stays('ready', btn('upb', busy ? null : () => go('ready'), icon('up'), busy ? 'SENDING' : 'READY'))), sends(stays('talk', btn('dnb', busy ? null : () => go('talk'), icon('down'), 'TALK FIRST')))),
       ),
       foot([saved()], only() ? [] : [btn('ghost', () => openFoul(null), icon('plus'), 'ADD FOUL')]),
     ];
@@ -353,7 +353,7 @@ export function startReferee(app, o) {
     const mine = only() ? null : fouls().filter((f) => !f.removed).length;
     const done = [mine === null ? note('check', 'COUNT') : note('check', some(mine, 'foul').toUpperCase()), ...(own().length ? [note('check', 'CLIMB')] : [])];
     const change = btn('ghost', busy ? null : () => void answer('waiting'), icon('pen'), 'CHANGE MY CALLS');
-    const now = stays('ready now', btn('upb slot', busy ? null : () => void answer('ready'), icon('up'), 'READY NOW'));
+    const now = sends(stays('ready now', btn('upb slot', busy ? null : () => void answer('ready'), icon('up'), 'READY NOW')));
     /** @type {Record<string, [string, import('../shared/crew-icons.js').CrewIcon, string, string, any[], any[]]>} */
     const say = {
       ready: ['', 'up', 'READY', 'Sent to the head referee.', done, [change, h('span', { class: 'slot' })]],
@@ -375,7 +375,7 @@ export function startReferee(app, o) {
       page.draw();
     };
     if (b.kind === 'unseen') {
-      return ask(`${some(ui.below, 'call')} not seen`, '', h('div', { class: 'da half2' }, btn('gh', () => { close(); app.querySelector?.('.mlist')?.scrollBy({ top: 240, behavior: 'smooth' }); }, icon('dnar'), 'SEE THEM'), stays('ready anyway', btn('upb', () => void answer('ready'), icon('up'), 'READY ANYWAY'))));
+      return ask(`${some(ui.below, 'call')} not seen`, '', h('div', { class: 'da half2' }, btn('gh', () => { close(); app.querySelector?.('.mlist')?.scrollBy({ top: 240, behavior: 'smooth' }); }, icon('dnar'), 'SEE THEM'), sends(stays('ready anyway', btn('upb', () => void answer('ready'), icon('up'), 'READY ANYWAY')))));
     }
     if (b.kind === 'climb') return ask('Change the climbs', b.side.toUpperCase(), h('div', { class: 'cbx' }, h('span', { class: 'lab' }, 'AUTO'), climbRow(b.side, true), h('span', { class: 'lab' }, 'TELEOP'), climbRow(b.side, false)), h('div', { class: 'da' }, stays(`climbs done ${b.side}`, btn('go', close, 'DONE'))));
     return foulBox({

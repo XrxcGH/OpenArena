@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, some, stays, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
+import { ask, band, bar, btn, cardMark, clockOf, draftRule, enterBtn, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, sends, some, stays, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
 import { tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
 import { sawValues } from './review-words.js';
 import { load, save } from '../score/entry.js';
@@ -374,7 +374,7 @@ export function startHead(app, o) {
     const st = offline ? 'link' : stopped ? 'stop' : '';
     const half = (/** @type {any} */ s) => {
       const name = sideName(match, s);
-      const flag = (/** @type {'minor' | 'major'} */ kind) => stays(`${s.id} ${kind}`, btn(kind === 'major' ? 'maj' : '', begun() ? () => { if (!newPress(`${s.id} ${kind}`)) return; addFoul(s.id, kind, ui.pick[s.id] ?? null, null); redraw(); } : null, icon(begun() ? 'flag' : 'lock'), kind.toUpperCase()));
+      const flag = (/** @type {'minor' | 'major'} */ kind) => stays(`${s.id} ${kind}`, enterBtn(kind === 'major' ? 'maj' : '', begun() ? () => { if (!newPress(`${s.id} ${kind}`)) return; addFoul(s.id, kind, ui.pick[s.id] ?? null, null); redraw(); } : null, icon(begun() ? 'flag' : 'lock'), kind.toUpperCase()));
       return h(
         'section',
         { class: `hh ${tone(s.id)}` },
@@ -569,7 +569,7 @@ export function startHead(app, o) {
           c.count && !c.count.agrees ? note('warn', 'COUNTS DIFFER', 'bad') : null,
           blocks.length > 2 ? null : redCards(),
         ],
-        [free && !busy && !taps.length ? stays('submit', btn('go', submit, icon('send'), 'SUBMIT TO DESK')) : busy === 'submit' ? stays('submit', locked('SENDING')) : locked('SUBMIT TO DESK')],
+        [free && !busy && !taps.length ? sends(stays('submit', btn('go', submit, icon('send'), 'SUBMIT TO DESK'))) : busy === 'submit' ? stays('submit', locked('SENDING')) : locked('SUBMIT TO DESK')],
       ),
     ];
   };
