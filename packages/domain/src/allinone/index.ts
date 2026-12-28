@@ -23,6 +23,7 @@ export * from './selection-run.js';
 export * from './playoffs.js';
 export * from './playoff-times.js';
 export * from './unposted.js';
+export * from './best-of-day.js';
 export * from './pits.js';
 export * from './day-plan.js';
 export * from './day-solve.js';

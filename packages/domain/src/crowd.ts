@@ -4,11 +4,12 @@
  * An event that saved nothing here shows the screens it always had.
  */
 
+import type { CrowdAuto } from './autopilot.js';
 import type { ScreenSeen } from './desk.js';
 import type { ScreenBreak } from './screen-times.js';
 
-export type CrowdId = 'upNext' | 'rankings' | 'teamsNext' | 'breakClock' | 'thanks';
-export type CrowdGroup = 'matches' | 'messages';
+export type CrowdId = 'upNext' | 'rankings' | 'teamsNext' | 'breakClock' | 'thanks' | 'bestOfDay';
+export type CrowdGroup = 'matches' | 'messages' | 'teams';
 export type CrowdPreset = 'offSeason' | 'scrimmage' | 'practice';
 export type ScreenGroup = 'main' | 'pit' | 'lobby';
 
@@ -26,8 +27,8 @@ export interface CrowdFeature {
   /** On at an event that saved nothing: only what the screens showed before there were switches. */
   today: boolean;
   screens: readonly ScreenGroup[];
-  /** What side screens do with it while a match is played. */
-  inMatch: 'stays';
+  /** What side screens do with it while a match is played, until its result had its time. */
+  inMatch: 'stays' | 'leaves';
   /** How long it stays up, or one page of it. Null: until it is over. */
   lengthSec: number | null;
   /** How long before its next turn. */
@@ -45,11 +46,13 @@ export const CROWD_FEATURES: readonly CrowdFeature[] = [
   { id: 'teamsNext', group: 'matches', name: "EVERY TEAM'S NEXT MATCH", line: 'On the pit and lobby screens, 24 teams a page', label: 'NO PRESSES', search: 'schedule teams when where list pit', preset: preset(true, true, false), today: false, screens: ['pit', 'lobby'], inMatch: 'stays', lengthSec: 15, restSec: 120, show: false },
   { id: 'breakClock', group: 'matches', name: 'BREAK COUNTDOWN', line: 'Lunch and breaks', label: 'NO PRESSES', search: 'lunch pause clock timer food', preset: preset(true, true, true), today: true, screens: ALL, inMatch: 'stays', lengthSec: null, restSec: 0, show: true },
   { id: 'thanks', group: 'messages', name: 'THANK-YOU SLIDES', line: 'One card at a time', label: 'NO PRESSES', search: 'crew volunteers referees families host cards', preset: preset(true, false, false), today: false, screens: ALL, inMatch: 'stays', lengthSec: 12, restSec: 600, show: true },
+  { id: 'bestOfDay', group: 'teams', name: 'BEST OF THE DAY', line: 'Highest score and biggest climb, from posted results', label: 'NO PRESSES', search: 'high score record climb rank top teams', preset: preset(true, true, false), today: false, screens: ALL, inMatch: 'leaves', lengthSec: 15, restSec: 900, show: true },
 ];
 
 export const CROWD_GROUPS: ReadonlyArray<{ id: CrowdGroup; name: string }> = [
   { id: 'matches', name: 'MATCHES' },
   { id: 'messages', name: 'MESSAGES' },
+  { id: 'teams', name: 'TEAMS' },
 ];
 
 export const crowdFeature = (id: string): CrowdFeature | undefined => CROWD_FEATURES.find((f) => f.id === id);
@@ -81,7 +84,16 @@ export interface CrowdSettings {
   /** False hides the times on the page of every team's next match. */
   teamTimes?: boolean;
   screens?: NamedScreen[];
+  /** AUTOPILOT is on. Absent: the screens turn by themselves, as they did before there was one. */
+  autopilot?: true;
+  /** When each of these was pressed last, in ms. They end by themselves too (apps/core/src/autopilot.ts). */
+  pausedAt?: number;
+  resumedAt?: number;
+  heldAt?: number;
+  ceremonyAt?: number;
 }
+
+const PRESSED = ['pausedAt', 'resumedAt', 'heldAt', 'ceremonyAt'] as const;
 
 const TEAMS = '{TEAMS}';
 export const READY_THANKS: readonly ThanksCard[] = [
@@ -119,6 +131,8 @@ export function readCrowd(v: unknown): CrowdSettings {
     ...(v.minutesLate === false ? { minutesLate: false } : {}),
     ...(v.teamTimes === false ? { teamTimes: false } : {}),
     ...(screens.length > 0 ? { screens: screens.slice(0, SCREENS_MOST) } : {}),
+    ...(v.autopilot === true ? { autopilot: true } : {}),
+    ...Object.fromEntries(PRESSED.flatMap((k) => (typeof v[k] === 'number' && Number.isFinite(v[k]) ? [[k, v[k]]] : []))),
   };
 }
 
@@ -183,6 +197,8 @@ export interface CrowdItem {
   fieldId?: string;
   /** The thank-you card. */
   card?: string;
+  /** PIN: it stays until the desk is asked, and Up next until the day is over. */
+  pin?: true;
 }
 
 /** What the desk chose for the screens and nobody has to save. */
@@ -194,6 +210,10 @@ export interface CrowdLive {
   running: string | null;
   /** Switched off this moment, also while that is still on its way to the disk. */
   off: CrowdId[];
+  /** Since when the page of a ceremony is up. */
+  ceremony?: number;
+  /** What the autopilot chose. Absent: the screens turn by themselves. */
+  auto?: CrowdAuto;
 }
 
 /** One press on the CROWD page. */
@@ -206,13 +226,22 @@ export type CrowdChange =
   /** A card changed or added (`id` absent), or taken out. */
   | { card: { id?: string; title?: string; line?: string; off?: boolean; remove?: true } }
   /** A name of null takes the name away. */
-  | { screen: { id: string; name: string | null; group?: ScreenGroup } };
+  | { screen: { id: string; name: string | null; group?: ScreenGroup } }
+  | { autopilot: boolean }
+  /** PAUSE SCREENS and RESUME. */
+  | { pause: boolean }
+  /** SCREENS HELD BY DESK and RELEASE. */
+  | { hold: boolean }
+  | { ceremony: boolean };
 
 type Changed = { ok: true; next: CrowdSettings; off: CrowdId[] } | { ok: false; says: string };
 const no = (says: string): Changed => ({ ok: false, says });
 
+/** Whether a change is one of the marks that act before they are saved, features apart. */
+export const isMark = (change: unknown): boolean => isObject(change) && ['autopilot', 'pause', 'hold', 'ceremony'].some((k) => typeof change[k] === 'boolean');
+
 /** The settings after one press, or why not. Everything is checked here, whatever the page showed. */
-export function changeCrowd(saved: unknown, change: unknown): Changed {
+export function changeCrowd(saved: unknown, change: unknown, now = Date.now()): Changed {
   const s = readCrowd(saved);
   if (!isObject(change)) return no('Send the change.');
   const yes = (next: CrowdSettings): Changed => ({ ok: true, next: readCrowd(next), off: CROWD_FEATURES.map((f) => f.id).filter((id) => crowdOn(s, id) && !crowdOn(readCrowd(next), id)) });
@@ -235,6 +264,10 @@ export function changeCrowd(saved: unknown, change: unknown): Changed {
   if (change.backOn === true) return s.wasOn ? yes({ ...s, on: { ...s.on, ...Object.fromEntries(s.wasOn.map((id) => [id, true])) }, wasOn: [] }) : no('NOTHING TO TURN BACK ON');
   if (typeof change.minutesLate === 'boolean') return yes({ ...s, minutesLate: change.minutesLate });
   if (typeof change.teamTimes === 'boolean') return yes({ ...s, teamTimes: change.teamTimes });
+  if (typeof change.autopilot === 'boolean') return yes({ ...s, autopilot: change.autopilot || undefined } as CrowdSettings);
+  if (typeof change.pause === 'boolean') return yes({ ...s, [change.pause ? 'pausedAt' : 'resumedAt']: now });
+  if (typeof change.hold === 'boolean') return yes({ ...s, heldAt: change.hold ? now : undefined } as CrowdSettings);
+  if (typeof change.ceremony === 'boolean') return yes({ ...s, ceremonyAt: change.ceremony ? now : undefined } as CrowdSettings);
 
   if (isObject(change.card)) {
     const c = change.card;

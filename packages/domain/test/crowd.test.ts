@@ -30,8 +30,8 @@ describe('the feature list', () => {
 
   it('starts a new event with the values of its preset', () => {
     const of = (p: CrowdPreset) => onAt(startingCrowd(p));
-    expect(of('offSeason')).toEqual(['upNext', 'rankings', 'teamsNext', 'breakClock', 'thanks']);
-    expect(of('scrimmage')).toEqual(['upNext', 'rankings', 'teamsNext', 'breakClock']);
+    expect(of('offSeason')).toEqual(['upNext', 'rankings', 'teamsNext', 'breakClock', 'thanks', 'bestOfDay']);
+    expect(of('scrimmage')).toEqual(['upNext', 'rankings', 'teamsNext', 'breakClock', 'bestOfDay']);
     expect(of('practice')).toEqual(['upNext', 'breakClock']);
   });
 });
@@ -55,13 +55,13 @@ describe('the switches', () => {
     const start = startingCrowd('scrimmage');
     const off = after(start, { allOff: true });
     expect(onAt(off)).toEqual(['upNext']);
-    expect(off.wasOn).toEqual(['rankings', 'teamsNext', 'breakClock']);
+    expect(off.wasOn).toEqual(['rankings', 'teamsNext', 'breakClock', 'bestOfDay']);
     const back = after(off, { backOn: true });
     expect(onAt(back)).toEqual(onAt(start));
     expect(back.wasOn).toBeUndefined();
     expect(refused(back, { backOn: true })).toBe('NOTHING TO TURN BACK ON');
     // One that somebody set since is no longer in the count.
-    expect(after(off, { on: { rankings: true } }).wasOn).toEqual(['teamsNext', 'breakClock']);
+    expect(after(off, { on: { rankings: true } }).wasOn).toEqual(['teamsNext', 'breakClock', 'bestOfDay']);
   });
 
   it('names what goes off, so the screens hear of it first', () => {
@@ -121,4 +121,22 @@ it('keeps UNTIL THE NEXT MATCH beside a time that an older version reads', () =>
   expect(patch).toEqual({ resultSec: 30, resultUntilNext: true });
   expect(eventValue('screens.result', patch)).toBe('untilNext');
   expect(eventValue('screens.result', { ...patch, ...eventPatch('screens.result', 45) })).toBe(45);
+});
+
+describe('the marks of the autopilot', () => {
+  it('are off at every event, and each has its own end', () => {
+    for (const p of ['offSeason', 'scrimmage', 'practice'] as const) expect(startingCrowd(p).autopilot).toBeUndefined();
+    const at = (s: unknown, c: unknown, now: number) => {
+      const r = changeCrowd(s, c, now);
+      return r.ok ? r.next : null;
+    };
+    const on = at({ on: { thanks: true } }, { autopilot: true }, 1)!;
+    expect(on).toEqual({ on: { thanks: true }, autopilot: true });
+    const all = at(at(at(on, { pause: true }, 2), { hold: true }, 3), { ceremony: true }, 4)!;
+    expect(all).toMatchObject({ autopilot: true, pausedAt: 2, heldAt: 3, ceremonyAt: 4 });
+    expect(at(all, { pause: false }, 5)).toEqual({ ...all, resumedAt: 5 });
+    expect(at(at(all, { hold: false }, 5), { ceremony: false }, 5)).toEqual({ ...on, pausedAt: 2 });
+    expect(at(all, { autopilot: false }, 5)!.autopilot).toBeUndefined();
+    expect(readCrowd({ autopilot: 'yes', pausedAt: 'x', heldAt: NaN })).toEqual({});
+  });
 });
