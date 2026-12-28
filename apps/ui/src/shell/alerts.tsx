@@ -49,11 +49,11 @@ export function bannerReach(screens: ReadonlyArray<Pick<ScreenSeen, 'kind'>> | u
 /** A delay is asked about this long after the time it was to end. */
 const STILL_DELAYED_MS = 10 * 60_000;
 
-/** Whether the desk is asked if a delay still goes on: some time after it was to end, and when a planned break or a match has begun since. */
+/** Whether the desk is asked if a delay still goes on: some time after it was to end, and when a planned break or a match has begun since. The card of one field ends with the start on that field, and a match on another says nothing about it. */
 export function stillDelayed(card: StatusCardState, plannedBreak: ScreenBreak | null | undefined, nowMs: number, matches: ReadonlyArray<{ startedAt: string | null }> = []): boolean {
   if (!DELAY_CARDS.includes(card.kind)) return false;
   const raised = Date.parse(card.raisedAt);
-  return nowMs - Date.parse(card.returnAt ?? '') >= STILL_DELAYED_MS || (plannedBreak != null && raised < plannedBreak.from) || matches.some((m) => Date.parse(m.startedAt ?? '') > raised);
+  return nowMs - Date.parse(card.returnAt ?? '') >= STILL_DELAYED_MS || (plannedBreak != null && raised < plannedBreak.from) || (card.fieldId == null && matches.some((m) => Date.parse(m.startedAt ?? '') > raised));
 }
 
 export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
@@ -258,7 +258,7 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
       <Problems items={problems} />
       {up ? (
         <p>
-          Up now: <strong>{emergencyWord(up)}</strong>. The new banner takes its place on every screen at once.
+          Up now: <strong>{emergencyWord(up)}{up.place ? `, ${up.place}` : ''}</strong>. The new banner takes its place on every screen at once.
         </p>
       ) : (
         <p>{says(kind === 'shelter' ? 'emergency.confirmShelter' : 'emergency.confirmRaise')}</p>
