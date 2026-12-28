@@ -53,6 +53,8 @@ export interface MatchRecord {
   postedAt?: string;
   /** A count that goes up with each post in the log. It orders posts, since the event computer's clock may be turned back. */
   postedSeq?: number;
+  /** The same for each start. */
+  startedSeq?: number;
   /** When it came into the state it is in. Absent in a match nothing has happened to. */
   since?: string;
   /** When its score was saved. A practice result shows from here on, and a later KEEP does not show it again. */
@@ -140,6 +142,8 @@ export interface SavedDay {
   previous?: DayPlan;
   /** The draft made from this very plan. */
   draftId?: string;
+  /** When a start ended a break of one press, by the id of its block. */
+  over?: Record<string, string>;
 }
 
 export interface BackupStatus {

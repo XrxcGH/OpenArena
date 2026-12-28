@@ -28,6 +28,7 @@ export function autoWorld(start: number, more: { fields?: number; teams?: number
   const w: World = { now: start, steady: 0, settings: more.crowd ?? { on: EVERY_ON, autopilot: true }, pause: null, plan: null, leadSec: more.leadSec === undefined ? 60 : more.leadSec, best: true, inLook: null };
   const fields = Array.from({ length: more.fields ?? 1 }, (_, i) => ({ fieldId: String(i + 1), label: `Field ${i + 1}` }));
   let seq = 1;
+  let starts = 0;
   const events: any[] = [];
   const state: any = {
     meta: { get lastSeq() { return seq; } }, mode: { fieldMode: 'allInOne' }, alerts: { emergency: null, statusCard: null },
@@ -72,7 +73,7 @@ export function autoWorld(start: number, more: { fields?: number; teams?: number
     w, state, add, say, step, box,
     get crowd() { return box.crowd; },
     load: (key: string) => set(key, 'loaded'),
-    start: (key: string) => set(key, 'running', { startedAt: iso(w.now) }),
+    start: (key: string) => set(key, 'running', { startedAt: iso(w.now), startedSeq: (starts += 1) }),
     set,
     post: (key: string) => set(key, 'posted', { postedAt: iso(w.now), postedSeq: seq + 1 }),
     raise: () => {

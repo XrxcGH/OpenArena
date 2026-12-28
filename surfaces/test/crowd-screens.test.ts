@@ -39,7 +39,7 @@ describe('turns with a length and a rest', () => {
 });
 
 describe('what the desk chose, with each beat', () => {
-  const item = { id: 'thanks', n: 1, from: T0, until: T0 + 12_000 };
+  const item = { id: 'thanks', n: 1, starts: 0, from: T0, until: T0 + 12_000 };
   it('turns a feature off until the state is loaded again', () => {
     const s = withCrowd(world([]), { ...live, off: ['thanks'] });
     expect(crowdOn(s, 'thanks')).toBe(false);
@@ -58,7 +58,7 @@ describe('what the desk chose, with each beat', () => {
 });
 
 describe('the autopilot on a screen', () => {
-  const show = { part: 'between', base: 'upNext', since: T0, item: { id: 'thanks', n: 1, from: T0, until: T0 + 12_000 } };
+  const show = { part: 'between', base: 'upNext', since: T0, item: { id: 'thanks', n: 1, starts: 0, from: T0, until: T0 + 12_000 } };
   const auto = (more: object = {}) => ({ main: { '': show }, side: { ...show, base: 'board' }, time: null, first: { what: 'match', day: 'tomorrow', at: T0 + 24 * 60 * MIN, about: false }, selectionAt: null, ...more });
   it('keeps its base picture when the core is lost, and is gone when it is switched off', () => {
     const s = withCrowd(world([]), { ...live, auto: auto() });

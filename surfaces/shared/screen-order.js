@@ -26,7 +26,7 @@ import { publicTimes } from './next-rows.js';
  * @typedef {NonNullable<PublicState['alerts']['statusCard']>} StatusCard
  * @typedef {{ matchKey: string, from: number | null, until: number | null, strip?: number }} ResultTime
  * @typedef {{ kind: string, title: string, from: number, to: number }} PlannedBreak
- * @typedef {{ id: string, n: number, from: number, until: number, any?: true, fieldId?: string, card?: string, pin?: true }} CrowdItem
+ * @typedef {{ id: string, n: number, starts: number, from: number, until: number, any?: true, fieldId?: string, card?: string, pin?: true }} CrowdItem
  * @typedef {{ part: string, base: string, since: number, item: CrowdItem | null }} AutoShow
  * @typedef {{ main: Record<string, AutoShow>, side: AutoShow, time: { key: string, at: number | null } | null, first: { what: string, day: string, at: number | null, about: boolean }, selectionAt: number | null }} CrowdAuto
  * @typedef {'match' | 'result' | 'loaded' | 'again' | 'selection' | 'ceremony' | 'item' | 'card' | 'break' | 'turns'} ShownKind
@@ -85,29 +85,30 @@ const TODAY = new Set(['upNext', 'rankings', 'breakClock']);
 /** Whether a crowd feature is on. @param {PublicState} state @param {string} id */
 export const crowdOn = (state, id) => state.screens?.crowd?.on?.[id] ?? TODAY.has(id);
 
-/** The item the desk chose for this screen, or null. One from before a match that started here is over, however late the word of its end comes. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {CrowdItem | null} */
+/** The item the desk chose for this screen, or null. One from before a match that started here is over, by the order of the log and not by a clock, however late the word of its end comes. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {CrowdItem | null} */
 export function itemNow(state, nowMs, fieldId) {
   const item = state.screens?.crowd?.item;
   return item && (!item.fieldId || item.fieldId === fieldId) && isUp(item, state, nowMs, fieldId) ? item : null;
 }
 
 /** @param {CrowdItem} item @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] */
-const isUp = (item, state, nowMs, fieldId) => nowMs < item.until && crowdOn(state, item.id) && !startedSince(state, item.from, fieldId);
+const isUp = (item, state, nowMs, fieldId) => nowMs < item.until && crowdOn(state, item.id) && !startedSince(state, item.starts, fieldId);
 
-/** @param {PublicState} state @param {number} from @param {string | null} [fieldId] */
-const startedSince = (state, from, fieldId) => Object.values(state.matches.byKey).some((r) => (!fieldId || r.match.fieldId === fieldId) && ms(r.startedAt) >= from);
+/** By the order of the log, never by a clock. @param {PublicState} state @param {number} starts @param {string | null} [fieldId] */
+const startedSince = (state, starts, fieldId) => Object.values(state.matches.byKey).some((r) => (!fieldId || r.match.fieldId === fieldId) && (r.startedSeq ?? 0) > starts);
 
 /** Whether the page of a ceremony is up. Any match that starts ends it. @param {PublicState} state */
 export function ceremonyOn(state) {
-  const from = state.screens?.crowd?.ceremony;
-  return from !== undefined && !startedSince(state, from);
+  const up = state.screens?.crowd?.ceremony;
+  return up !== undefined && !startedSince(state, up.starts);
 }
 
 /** What the autopilot chose for this screen, or null while it is off. @param {PublicState} state @param {string | null} [fieldId] @returns {AutoShow | null} */
 export const autoNow = (state, fieldId) => state.screens?.crowd?.auto?.main[fieldId ?? ''] ?? state.screens?.crowd?.auto?.main[''] ?? null;
 
-/** Here a delay card is only a strip: nobody waits for a match. */
+/** Here a delay card is only a strip: nobody waits for a match. The bracket and the champions have no room for one. */
 const AT_REST = new Set(['break', 'dayEnd', 'morning']);
+const NO_ROOM = new Set(['bracket', 'champion']);
 /** Here the next match is what the hall waits for, so the last result may stay. */
 const IN_PLAY = new Set(['late', 'playoffs', 'between', 'longGap']);
 
@@ -223,7 +224,7 @@ export function screenOrder(state, nowMs, opts = {}) {
   if (selection) return out('selection');
   if (ceremony) return out('ceremony');
   if (item) return out('item');
-  const rests = Boolean(pause && crowdOn(state, 'breakClock')) || (auto !== null && AT_REST.has(auto.part));
+  const rests = Boolean(pause && crowdOn(state, 'breakClock')) || (auto !== null && AT_REST.has(auto.part) && !NO_ROOM.has(auto.base));
   if (card && !rests) return out('card');
   if (own) return out('item');
   if (pause && crowdOn(state, 'breakClock')) return out('break');

@@ -82,11 +82,15 @@ export interface AutoNow {
   leadMs: number;
   /** When a loaded match takes the screen, as the screens count it. Null: nobody knows. Absent: counted from `leadMs`. */
   takesAt?: number | null;
+  /** The newest start in the log. */
+  starts: number;
 }
 
 export interface AutoItem {
   id: CrowdId;
   n: number;
+  /** The newest start in the log when it was put up. A later one ends it on every screen. */
+  starts: number;
   from: number;
   until: number;
   card?: string;
@@ -186,7 +190,7 @@ function step(was: AutoScreen | null, t: Turn, s: AutoNow, results: number): Aut
   const next = s.busy ? undefined : options.sort((a, b) => Math.max(a.at, now) - Math.max(b.at, now) || a.waited - b.waited)[0];
   if (next && !item && next.at <= now) {
     if (next.id === 'rankings') seen = results;
-    const up = { id: next.id, n: now, from: now, until: now + next.ms };
+    const up = { id: next.id, n: now, starts: s.starts, from: now, until: now + next.ms };
     return { part: t.part, base: t.base, since, item: up, used, seen, then: null };
   }
   return { part: t.part, base: t.base, since, item, used, seen, then: next ? { id: next.id, at: next.at } : null };

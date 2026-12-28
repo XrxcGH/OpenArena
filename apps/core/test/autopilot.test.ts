@@ -329,6 +329,25 @@ describe('a ceremony', () => {
   });
 });
 
+describe('a clock that is set back', () => {
+  it('leaves HELD and a ceremony in place, and the next start still ends them', () => {
+    const x = playing();
+    x.play(x.keys[0]!);
+    x.w.now -= 20 * MIN;
+    x.mark({ hold: true });
+    x.mark({ ceremony: true });
+    expect(x.crowd.marks()).toMatchObject({ held: x.w.now, ceremony: x.w.now });
+    x.step();
+    expect(x.order().kind).toBe('ceremony');
+    x.load(x.keys[1]!);
+    x.w.now -= 20 * MIN;
+    x.start(x.keys[1]!);
+    expect(x.crowd.marks()).toMatchObject({ held: null, ceremony: null });
+    x.restart();
+    expect(x.crowd.marks()).toMatchObject({ held: null, ceremony: null });
+  });
+});
+
 describe('a delay', () => {
   const card = { kind: 'delay', headline: 'Delay', body: '', returnAt: null };
   it('is a strip in lunch and overnight, and the whole screen between matches', () => {

@@ -1,6 +1,6 @@
 /** The marks that stop the autopilot, and the page of a ceremony: when each was set, and whether it still counts. */
 
-import type { CrowdSettings, OpenArenaState } from '@openarena/domain';
+import { newestStart, type CrowdSettings, type OpenArenaState } from '@openarena/domain';
 import { ulidTime, type AnyEnvelope } from '@openarena/event-log';
 import { eventMidnight } from './desk/sessionEnd.js';
 
@@ -25,14 +25,15 @@ export interface Marks {
 /** Every mark ends at midnight. HELD and a ceremony end with the next match that starts, and a ceremony with alliance selection too. */
 export function marksOn(s: CrowdSettings, state: Pick<OpenArenaState, 'matches' | 'playoffs'>, raisedAt: number | null, day: EventDay): Marks {
   const today = (at: number | null | undefined): number | null => (at != null && at >= day.from && at < day.to ? at : null);
-  const untilStart = (at: number | null) => (at !== null && Object.values(state.matches.byKey).some((r) => Date.parse(r.startedAt ?? '') >= at) ? null : at);
+  const last = newestStart(state.matches.byKey);
+  const untilStart = (at: number | null, starts = 0) => (last > starts ? null : at);
   const stopped = Math.max(today(s.pausedAt) ?? -Infinity, today(raisedAt) ?? -Infinity);
   const selection = state.playoffs?.selection;
-  const ceremony = untilStart(today(s.ceremonyAt));
+  const ceremony = untilStart(today(s.ceremonyAt), s.ceremonyStarts);
   const picked = ceremony !== null && (selection?.status === 'open' || (selection?.finalEventId != null && ulidTime(selection.finalEventId) >= ceremony));
   return {
     paused: s.autopilot && stopped > (s.resumedAt ?? -Infinity) ? stopped : null,
-    held: untilStart(today(s.heldAt)),
+    held: untilStart(today(s.heldAt), s.heldStarts),
     ceremony: picked ? null : ceremony,
   };
 }

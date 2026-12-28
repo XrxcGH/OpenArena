@@ -181,11 +181,12 @@ function draw(live) {
     const f = nextFrame(state, now, { fieldId, labels });
     show('next', 'field', f.head, event);
     renderNext(f);
-    renderNote(byId('next-note'), null, now, state);
+    renderNote(byId('next-note'), card, now, state);
   };
   const idle = () => {
     show('idle', 'calm', null, event);
     renderIdle(event || 'OpenArena', event ? (beforeFirstMatch(state) ? firstMatchWords(state, now, fieldId) : plan.standby.what) : [plan.standby.what, plan.standby.todo].filter(Boolean).join(' '), credit ? STARTUP_CREDIT : '');
+    renderNote(byId('idle-note'), card, now, state);
   };
   const roll = (/** @type {number} */ from, /** @type {import('./frame.js').Tag | null} */ tag = null) => {
     const rows = rankingsView(state)?.rows ?? [];
@@ -193,19 +194,20 @@ function draw(live) {
     // Whatever stays longer than half a minute has the next match under it.
     const coming = ms > STRIP_FROM_MS ? comingUp(state, now, fieldId, labels) : null;
     show('roll', 'field', { title: 'RANKINGS', round: coming ? afterMatch(state) : '', tag }, event);
-    const delay = card ? noteWords(card, now, state) : '';
-    byId('roll-foot').classList.toggle('fs-hidden', coming !== null || delay !== '');
-    renderComing(byId('roll-next'), coming, delay);
+    byId('roll-foot').classList.toggle('fs-hidden', coming !== null);
+    renderComing(byId('roll-next'), coming);
     setText(byId('roll-after'), afterMatch(state));
     setText(byId('roll-count'), `${rows.length} TEAMS`);
+    renderNote(byId('roll-note'), card, now, state);
     renderRoll(byId('roll'), rows, { from, ms, now, jump: params.get('motion') === 'none' });
   };
   const thanks = (/** @type {number} */ from, /** @type {string} */ id = '') => {
     show('thanks', 'field', { title: 'THANK YOU' }, event);
     renderThanks(byId('thanks'), thanksCard(state, from, id));
-    note();
+    renderNote(byId('thanks-note'), card, now, state);
   };
   const best = bestView(state);
+  // A delay card stays in view under whatever the desk or the autopilot chose.
   const { item } = order;
   if (item) {
     if (item.id === 'rankings') roll(item.from);
@@ -258,6 +260,7 @@ function draw(live) {
     else {
       show('idle', 'calm', null, event);
       renderIdle(event || 'OpenArena', '', credit ? STARTUP_CREDIT : '');
+      renderNote(byId('idle-note'), card, now, state);
     }
     return { what: base === 'breakClock' ? 'upNext' : base };
   }

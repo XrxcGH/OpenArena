@@ -7,7 +7,7 @@
  */
 
 import { runInThisContext } from 'node:vm';
-import { aboutTime, autoMain, autoSide, autoSkip, dayPart, firstView, type AboutState, type AutoFacts, type AutoNow, type AutoScreen, type AutoShow, type CrowdAuto, type CrowdId, type CrowdLive, type CrowdSettings, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { aboutTime, autoMain, autoSide, autoSkip, dayPart, firstView, newestStart, type AboutState, type AutoFacts, type AutoNow, type AutoScreen, type AutoShow, type CrowdAuto, type CrowdId, type CrowdLive, type CrowdSettings, type MatchRecord, type OpenArenaState } from '@openarena/domain';
 // @ts-ignore The screens are plain JavaScript; the core asks their own order.
 import { screenOrder, waitingLoaded } from '../../../surfaces/shared/screen-order.js';
 // @ts-ignore The pace of play, as on the screens.
@@ -177,6 +177,7 @@ export class Autopilot {
     const with_ = (part: string) => ({ ...shown, screens: { ...shown.screens, crowd: { ...crowd, auto: { main: { '': { part, base: 'upNext', since: 0, item: null } } } } } });
     const urgent = this.d.state().alerts.emergency !== null;
     const quiet = marked || this.#normal !== null;
+    const starts = newestStart(this.d.state().matches.byKey);
 
     const main: Record<string, AutoShow> = {};
     for (const fieldId of [null, ...(fields.length > 1 ? fields.map((f) => f.fieldId) : [])]) {
@@ -185,11 +186,11 @@ export class Autopilot {
       const order = (screenOrder as Order)(view, now, { fieldId });
       const busy = urgent || !(order.kind === 'turns' || order.kind === 'break' || (order.kind === 'result' && order.base));
       const takes = (waitingLoaded as Waiting)(view, now, fieldId).flatMap((w) => (w.takesMs === null ? [] : [now + w.takesMs]));
-      const next = this.#carded(autoMain(this.#main.get(fieldId ?? '') ?? null, f, { now, ready, start: this.#start, busy, quiet, leadMs, takesAt: takes.length > 0 ? Math.min(...takes) : null }));
+      const next = this.#carded(autoMain(this.#main.get(fieldId ?? '') ?? null, f, { now, ready, start: this.#start, busy, quiet, leadMs, starts, takesAt: takes.length > 0 ? Math.min(...takes) : null }));
       this.#main.set(fieldId ?? '', next);
       main[fieldId ?? ''] = sent(next, busy);
     }
-    this.#side = this.#carded(autoSide(this.#side, facts, { now, ready, start: this.#start, busy: urgent, quiet, leadMs }));
+    this.#side = this.#carded(autoSide(this.#side, facts, { now, ready, start: this.#start, busy: urgent, quiet, leadMs, starts }));
     this.#about = aboutTime(this.#about, facts.next, now);
     const time = this.#about && { key: this.#about.key, at: this.#about.at };
     const auto: CrowdAuto = { main, side: sent(this.#side, urgent), time, first: firstView(dayPart(facts, now), facts, time), selectionAt: facts.selection.today && !facts.selection.opened ? facts.selection.at : null };

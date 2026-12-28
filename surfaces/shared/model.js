@@ -41,7 +41,7 @@ import {
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
- * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, since?: string, savedAt?: string, stopped?: { at: string }, goalFirst?: { side: string, by: string } }} MatchRecord
+ * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, startedSeq?: number, since?: string, savedAt?: string, stopped?: { at: string }, goalFirst?: { side: string, by: string } }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
  * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string, cards?: Array<{ side: string, team: string | null, card: 'yellow' | 'red' }> }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
@@ -62,7 +62,7 @@ import {
  *   cards?: { teams: Record<string, 'yellow'>, alliances: Record<string, 'yellow'> },
  *   pits?: { byTeam: Record<string, { area: string, pit: string }> },
  * }} PublicState
- * @typedef {{ item: import('./screen-order.js').CrowdItem | null, match: string | null, running: string | null, off: string[], ceremony?: number, auto?: import('./screen-order.js').CrowdAuto }} CrowdLive What the desk and the autopilot chose just now. It comes with each beat.
+ * @typedef {{ item: import('./screen-order.js').CrowdItem | null, match: string | null, running: string | null, off: string[], ceremony?: { starts: number }, auto?: import('./screen-order.js').CrowdAuto }} CrowdLive What the desk and the autopilot chose just now. It comes with each beat.
  * @typedef {{ on: Record<string, boolean>, set: string[], sec: Record<string, number>, rest: Record<string, number>, thanks: Array<{ id: string, title: string, line: string }>, minutesLate: boolean, teamTimes: boolean, best?: import('./crowd.js').BestOfDay | null } & Partial<CrowdLive>} CrowdScreens
  *   The crowd features (packages/domain/src/crowd.ts). `set`: the ones somebody set a switch for; the others look as they always did.
  * @typedef {{ id: string, label: string }} SideLabel

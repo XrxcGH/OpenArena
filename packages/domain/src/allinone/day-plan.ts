@@ -38,6 +38,8 @@ export interface DayBlock {
   /** Minutes. A fun block works its own out. */
   min: number;
   fun?: { who: FunWho; count: number };
+  /** A break of one press at the desk. The next START of any match ends it for good. */
+  pressed?: true;
 }
 
 export interface DayTimes {
@@ -760,6 +762,7 @@ export function readDayPlan(value: unknown, s: DaySeason): { ok: true; plan: Day
       place: at,
       min: kind === 'fun' ? 0 : r.number(b.min, `The minutes of ${title}`, 1, 600),
       ...(fun ? { fun: { who: fun.who === 'people' ? ('people' as const) : ('robots' as const), count: r.number(fun.count, `The number of ${title}`, 1, 9) } } : {}),
+      ...(b.pressed === true ? { pressed: true as const } : {}),
     };
   });
   const awards = r.list(value.awards, 'awards', 40).map((a): DayAward => {

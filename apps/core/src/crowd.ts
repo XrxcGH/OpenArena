@@ -7,7 +7,7 @@
  * shown, here and on every screen.
  */
 
-import { CROWD_FEATURES, changeCrowd, crowdFeature, crowdOn, matchShort, rankPassSec, readCrowd, BEST_FROM_MATCHES, isPracticeMatch, thanksCards, type CrowdId, type CrowdItem, type CrowdLive, type CrowdNow, type CrowdScreenNow, type CrowdStrip, type CrowdSettings, type MatchRecord, type OpenArenaState, type ScreenBreak, type ScreenGroup, type ScreenSeen } from '@openarena/domain';
+import { CROWD_FEATURES, changeCrowd, crowdFeature, crowdOn, matchShort, rankPassSec, readCrowd, BEST_FROM_MATCHES, isPracticeMatch, newestStart, thanksCards, type CrowdId, type CrowdItem, type CrowdLive, type CrowdNow, type CrowdScreenNow, type CrowdStrip, type CrowdSettings, type MatchRecord, type OpenArenaState, type ScreenBreak, type ScreenGroup, type ScreenSeen } from '@openarena/domain';
 import type { AnyEnvelope } from '@openarena/event-log';
 import { LastRaised, eventDay, marksOn, type EventDay, type Marks } from './auto-marks.js';
 import type { PlanParts } from './auto-facts.js';
@@ -54,7 +54,7 @@ export interface CrowdDeps {
 const JUMP_MS = 120_000;
 /** The screens have these for a match: a strip that asks would be in the way. */
 const PLAYING = new Set(['running', 'aborted', 'scoring', 'underReview', 'committed']);
-const MARKS = ['autopilot', 'pausedAt', 'resumedAt', 'heldAt', 'ceremonyAt'] as const;
+const MARKS = ['autopilot', 'pausedAt', 'resumedAt', 'heldAt', 'ceremonyAt', 'heldStarts', 'ceremonyStarts'] as const;
 
 /** `save`: it changed a mark, which the disk must have too. */
 export type Pressed = { ok: true; item?: CrowdItem | null; save?: true } | { ok: false; status: number; says: string };
@@ -79,7 +79,8 @@ export class Crowd {
   #findUntil = 0;
   /** The marks as they are now, while the disk does not have them. */
   #marks: Pick<CrowdSettings, (typeof MARKS)[number]> | null = null;
-  #marking = new Set<object>();
+  /** The marks from before each change that is on its way. */
+  #marking = new Map<object, Pick<CrowdSettings, (typeof MARKS)[number]> | null>();
   #raised: LastRaised;
   #day: (EventDay & { tz: string | null }) | null = null;
   #apart: number | null = null;
@@ -136,7 +137,7 @@ export class Crowd {
     const { ceremony } = this.marks();
     const item = this.#item;
     if (item && (item.until <= this.#now() || (item.id === 'breakClock' && !this.d.plannedBreak()))) this.#item = null;
-    return { item: this.#item, match: this.#match, running: this.#running, off: [...new Set([...this.#unsaved, ...[...this.#waiting.values()].flat()])], ...(ceremony === null ? {} : { ceremony }) };
+    return { item: this.#item, match: this.#match, running: this.#running, off: [...new Set([...this.#unsaved, ...[...this.#waiting.values()].flat()])], ...(ceremony === null ? {} : { ceremony: { starts: this.base().ceremonyStarts ?? 0 } }) };
   }
 
   /** Calls back at once when something changed here. */
@@ -183,7 +184,7 @@ export class Crowd {
       if (r) return `NOT STARTED, ${matchShort(r.match)} IS RUNNING`;
       [this.#item, this.#match] = [null, null];
     }
-    this.#marking.add(change);
+    this.#marking.set(change, this.#marks);
     this.#mark(wanted);
     if (wanted.autopilot !== undefined) this.auto.again();
     if (wanted.pause === false) this.#jumped = false;
@@ -197,7 +198,7 @@ export class Crowd {
 
   #mark(wanted: object): void {
     // RESUME counts from after the message it answers, also when the clock was turned back.
-    const r = changeCrowd(this.base(), wanted, Math.max(this.#now(), (wanted as { pause?: boolean }).pause === false ? (this.#raised.at() ?? 0) : 0));
+    const r = changeCrowd(this.base(), wanted, Math.max(this.#now(), (wanted as { pause?: boolean }).pause === false ? (this.#raised.at() ?? 0) : 0), this.#starts());
     if (r.ok) this.#marks = Object.fromEntries(MARKS.flatMap((k) => (r.next[k] === undefined ? [] : [[k, r.next[k]]])));
   }
 
@@ -224,12 +225,19 @@ export class Crowd {
   /** The change is over. Saved, the settings say what is off. Else it stays off here. */
   settled(change: object, how: 'saved' | 'notSaved' | 'refused'): void {
     if (how === 'saved') this.#unsaved.clear();
+    const before = this.#marking.get(change);
     this.#marking.delete(change);
+    if (how === 'refused' && before !== undefined && this.#marking.size === 0) this.#marks = before;
     // The disk has the marks of every press so far, as each save takes them all along.
     if (how === 'saved' && this.#marking.size === 0) this.#marks = null;
     if (how === 'notSaved') for (const id of this.#waiting.get(change) ?? []) this.#unsaved.add(id);
     this.#waiting.delete(change);
     this.#tell();
+  }
+
+  /** The request of a change is over, whatever way it went. One that nobody settled was refused before its turn. */
+  left(change: object): void {
+    if (this.#waiting.has(change) || this.#marking.has(change)) this.settled(change, 'refused');
   }
 
   show(body: Record<string, unknown>): Pressed {
@@ -238,14 +246,17 @@ export class Crowd {
     const target = this.#target(body.fieldId);
     if (target === undefined) return no('Choose a field of this event.', 400);
     const now = this.#now();
+    const bare = this.#bare();
+    const under = this.#order(bare, target);
     // SHOW ANYWAY is only for a screen that a loaded match, or one to be played again, has now.
-    const anyway = body.anyway === true && this.#anyway(target);
-    const why = this.#cannot(f.id) ?? this.#late(body.seq) ?? this.#locked(target, anyway) ?? (anyway ? null : this.#long(f.id, this.#wait(target)));
+    const anyway = body.anyway === true && this.#anyway(target, under);
+    const why = this.#cannot(f.id, bare) ?? this.#late(body.seq) ?? this.#locked(target, under, anyway) ?? (anyway ? null : this.#long(f.id, this.#wait(target, bare)));
     if (why) return no(why);
     const card = f.id === 'thanks' ? this.#nextCard() : undefined;
     const item: CrowdItem = {
       id: f.id,
       n: (this.#n = Math.max(this.#n + 1, now)),
+      starts: this.#starts(),
       from: now,
       until: now + (this.#lengthSec(f.id) === null ? ASK_MS + ANSWER_MS : this.#lengthSec(f.id)! * 1000),
       ...(anyway ? { any: true as const } : {}),
@@ -285,10 +296,11 @@ export class Crowd {
   /** PIN: what is there stays, until the desk is asked. Up next stays until the day is over. */
   pin(): Pressed {
     const now = this.#now();
-    const { kind, item, auto } = (screenOrder as Order)(this.d.shown(this.live()), now, { fieldId: null });
+    const shown = this.d.shown(this.live());
+    const { kind, item, auto } = this.#order(shown, null);
     const id = kind === 'item' ? item!.id : kind === 'break' ? 'breakClock' : kind === 'turns' ? auto?.base : undefined;
-    if (!id || !crowdFeature(id)?.show || this.#cannot(id as CrowdId)) return no('NOTHING TO PIN');
-    this.#set({ from: now, ...item, id: id as CrowdId, n: (this.#n = Math.max(this.#n + 1, now)), until: id === 'upNext' ? this.#today().to : now + ASK_MS + ANSWER_MS, pin: true });
+    if (!id || !crowdFeature(id)?.show || this.#cannot(id as CrowdId, shown)) return no('NOTHING TO PIN');
+    this.#set({ from: now, starts: this.#starts(), ...item, id: id as CrowdId, n: (this.#n = Math.max(this.#n + 1, now)), until: id === 'upNext' ? this.#today().to : now + ASK_MS + ANSWER_MS, pin: true });
     return { ok: true, item: this.#item };
   }
 
@@ -383,7 +395,9 @@ export class Crowd {
   view(): CrowdNow {
     const live = this.live();
     const now = this.#now();
-    const state = this.d.shown(live);
+    // The public state is much work for the core: once as it is, and once without the item.
+    const bare = this.#bare(live);
+    const state = live.item ? this.d.shown(live) : bare;
     const { matches, event, alerts, meta } = this.d.state();
     const fields = event.settings?.fields ?? [];
     const mains = this.d.screens().filter((s) => s.kind === 'display');
@@ -401,13 +415,14 @@ export class Crowd {
       settings: this.settings(),
       fields: fields.map((f) => ({ fieldId: f.fieldId, label: f.label })),
       break: this.d.plannedBreak(),
-      ready: Object.fromEntries(CROWD_FEATURES.filter((f) => f.show).map((f) => [f.id, { sec: this.#lengthSec(f.id), why: this.#cannot(f.id) }])),
+      ready: Object.fromEntries(CROWD_FEATURES.filter((f) => f.show).map((f) => [f.id, { sec: this.#lengthSec(f.id), why: this.#cannot(f.id, bare) }])),
       running: Object.values(matches.byKey).filter((r) => r.state === 'running').map(named),
       loaded: Object.values(matches.byKey).filter((r) => r.state === 'loaded' && matches.onField[r.match.fieldId] === r.match.matchKey).map((r) => ({ ...named(r), since: Date.parse(r.since ?? '') || null })),
       seen: this.#named().map(({ of: _of, ...s }) => s),
       screens: [...(shared ? [null] : []), ...asked].map((fieldId): CrowdScreenNow => {
-        const o = (screenOrder as Order)(state, now, { fieldId });
-        const wait = this.#wait(fieldId, state);
+        const under = this.#order(bare, fieldId);
+        const o = state === bare ? under : this.#order(state, fieldId);
+        const wait = this.#wait(fieldId, bare);
         const next = (publicTimes as Times)(state, now, fieldId)[0];
         return {
           fieldId,
@@ -416,8 +431,8 @@ export class Crowd {
           auto: o.auto?.base ?? null,
           item: o.item,
           match: o.record ? named(o.record) : null,
-          locked: this.#locked(fieldId, false),
-          anyway: this.#anyway(fieldId),
+          locked: this.#locked(fieldId, under, false),
+          anyway: this.#anyway(fieldId, under),
           takes: wait ? { name: matchShort(wait.record.match), sec: wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000)) } : null,
           long: CROWD_FEATURES.filter((f) => f.show && this.#long(f.id, wait) !== null).map((f) => f.id),
           freeSec: wait ? (wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000))) : next?.atMs == null ? null : Math.max(0, Math.round((next.atMs - now) / 1000)),
@@ -426,6 +441,7 @@ export class Crowd {
     };
   }
 
+  #starts = (): number => newestStart(this.d.state().matches.byKey);
   #now = (): number => this.d.now().getTime();
   #linked = (): boolean => this.d.state().mode.fieldMode === 'linked';
   #cards = () => thanksCards(this.settings(), this.d.state().teams.order.length);
@@ -446,12 +462,12 @@ export class Crowd {
   }
 
   /** Why a feature has nothing to show, or null. */
-  #cannot(id: CrowdId): string | null {
+  #cannot(id: CrowdId, shown?: object): string | null {
     if (!crowdOn(this.settings(), id)) return 'TURN IT ON FIRST';
     if (id === 'rankings' && !this.d.state().rankings.standings?.rows.length) return 'NO RANKINGS YET';
     if (id === 'thanks' && this.#cards().length === 0) return 'EVERY CARD IS OFF';
     if (id === 'breakClock' && !this.d.plannedBreak()) return 'NO BREAK IS ON';
-    if (id === 'bestOfDay' && !(this.d.shown(this.#chosen()) as { screens: { crowd: { best?: unknown } } }).screens.crowd.best) return `AFTER ${BEST_FROM_MATCHES} MATCHES`;
+    if (id === 'bestOfDay' && !((shown ?? this.#bare()) as { screens: { crowd: { best?: unknown } } }).screens.crowd.best) return `AFTER ${BEST_FROM_MATCHES} MATCHES`;
     return null;
   }
 
@@ -468,8 +484,12 @@ export class Crowd {
     return null;
   }
 
+  /** The screens as they are without an item, so a second one may take the place of the first. */
+  #bare = (live = this.live()): object => this.d.shown({ ...live, item: null });
+  #order = (state: object, fieldId: string | null): Shown => (screenOrder as Order)(state, this.#now(), { fieldId });
+
   /** The loaded match that takes the screen first. */
-  #wait = (fieldId: string | null, state = this.d.shown(this.live())) => (waitingLoaded as Waiting)(state, this.#now(), fieldId).sort((a, b) => (a.takesMs ?? Infinity) - (b.takesMs ?? Infinity))[0];
+  #wait = (fieldId: string | null, state: object) => (waitingLoaded as Waiting)(state, this.#now(), fieldId).sort((a, b) => (a.takesMs ?? Infinity) - (b.takesMs ?? Infinity))[0];
 
   /** Why it does not fit before a loaded match takes the screen, or null. Nothing is cut short to fit. */
   #long(id: CrowdId, wait: ReturnType<Waiting>[number] | undefined): string | null {
@@ -479,17 +499,14 @@ export class Crowd {
   }
 
   /** Whether SHOW ANYWAY may cover what has the screen now. */
-  #anyway(fieldId: string | null): boolean {
-    const o = (screenOrder as Order)(this.d.shown({ ...this.live(), item: null }), this.#now(), { fieldId });
-    return ['loaded', 'again'].includes(o.kind) && this.#locked(fieldId, true) === null;
+  #anyway(fieldId: string | null, under: Shown): boolean {
+    return ['loaded', 'again'].includes(under.kind) && this.#locked(fieldId, under, true) === null;
   }
 
-  /** What has the screen that no item may cover, or null. */
-  #locked(fieldId: string | null, anyway: boolean): string | null {
+  /** What has the screen that no item may cover, or null. `o`: the screen without an item. */
+  #locked(fieldId: string | null, o: Shown, anyway: boolean): string | null {
     if (this.d.state().alerts.emergency) return 'LOCKED: EMERGENCY MESSAGE';
     if (this.#linked()) return 'LOCKED: THE OFFICIAL SYSTEM HAS THE SCREEN';
-    // As it is without an item, so a second one may take the place of the first.
-    const o = (screenOrder as Order)(this.d.shown({ ...this.live(), item: null }), this.#now(), { fieldId });
     const name = o.record ? matchShort(o.record.match) : '';
     if (o.kind === 'match') {
       const running = Object.values(this.d.state().matches.byKey).filter((r) => r.state === 'running' && (!fieldId || r.match.fieldId === fieldId));

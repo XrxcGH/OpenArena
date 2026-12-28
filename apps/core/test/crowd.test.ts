@@ -149,7 +149,7 @@ describe('an item on the main screen', () => {
 describe('next to matches', () => {
   const T = Date.parse('2027-03-13T18:00:00Z');
   const make = (leadSec: number | null = null) => {
-    const world = { screens: [] as any[], now: T, seq: 10, events: [] as any[], pause: null as any };
+    const world = { screens: [] as any[], now: T, seq: 10, events: [] as any[], pause: null as any, made: 0 };
     const rec = (n: number, state: string, fieldId = '1', more = {}) => ({ state, startedAt: null, since: new Date(T).toISOString(), match: { matchKey: `m${n}`, level: 'qualification', number: n, fieldId, scheduledStart: new Date(T + n * 420_000).toISOString(), sides: [] }, ...more });
     const state: any = {
       meta: { get lastSeq() { return world.seq; } }, mode: { fieldMode: 'allInOne' }, hold: null, alerts: { emergency: null, statusCard: null }, teams: { order: ['1'] }, rankings: { standings: { rows: [{}] } },
@@ -160,7 +160,7 @@ describe('next to matches', () => {
       if (!state.matches.order.includes(r.match.matchKey)) state.matches.order.push(r.match.matchKey);
       state.matches.onField[r.match.fieldId] = r.match.matchKey;
     };
-    const crowd: Crowd = new Crowd({ state: () => state, shown: (live) => ({ ...state, results: {}, playoffs: null, screens: { resultSec: 30, leadSec, results: [], again: [], crowd: { ...live, on: { thanks: true, upNext: true, rankings: true, breakClock: true } }, ...(world.pause ? { break: world.pause } : {}) } }), settings: () => ({ on: { thanks: true } }), plannedBreak: () => world.pause, screens: () => world.screens, recent: () => world.events, now: () => new Date(world.now) });
+    const crowd: Crowd = new Crowd({ state: () => state, shown: (live) => (world.made += 1, { ...state, results: {}, playoffs: null, screens: { resultSec: 30, leadSec, results: [], again: [], crowd: { ...live, on: { thanks: true, upNext: true, rankings: true, breakClock: true } }, ...(world.pause ? { break: world.pause } : {}) } }), settings: () => ({ on: { thanks: true } }), plannedBreak: () => world.pause, screens: () => world.screens, recent: () => world.events, now: () => new Date(world.now) });
     const begin = (n: number, fieldId = '1') => {
       put(rec(n, 'running', fieldId, { startedAt: new Date((world.now += 1000)).toISOString() }));
       const ev = { type: 'match.started', seq: (world.seq += 1), data: { matchKey: `m${n}`, fieldId } } as any;
@@ -208,6 +208,27 @@ describe('next to matches', () => {
     w.world.now += 11_000;
     expect(w.press()).toMatchObject({ says: 'LOCKED: Q1 IS LOADED' });
     expect(w.press({ anyway: true }).ok).toBe(true);
+  });
+
+  it('makes the public state no more than twice for the page, whatever the screens', () => {
+    const w = make();
+    w.world.screens = [null, '1', '2'].map((field) => ({ kind: 'display', station: null, field, address: '', since: '' }));
+    w.put(w.rec(1, 'loaded', '1'));
+    expect(w.crowd.view().screens).toHaveLength(3);
+    expect(w.world.made).toBe(1);
+    expect(w.press({ fieldId: '2' }).ok).toBe(true);
+    w.world.made = 0;
+    w.crowd.view();
+    expect(w.world.made).toBe(2);
+  });
+
+  it('shows an item after the clock was set back, and ends it at the next start', () => {
+    const w = make();
+    w.put(w.rec(14, 'posted', '1', { startedAt: new Date(T + 1_200_000).toISOString(), startedSeq: 1 }));
+    expect(w.press().ok).toBe(true);
+    expect(w.crowd.view().screens[0]!.kind).toBe('item');
+    w.begin(15);
+    expect(w.crowd.live().item).toBeNull();
   });
 
   it('counts to the match that takes a shared screen first', () => {
@@ -290,7 +311,13 @@ describe('next to matches', () => {
     const mark = {};
     expect(w.crowd.mark(mark, { ceremony: true })).toBeNull();
     w.crowd.settled(mark, 'notSaved');
-    expect(w.crowd.live().ceremony).toBe(T);
+    expect(w.crowd.live().ceremony).toEqual({ starts: 0 });
     expect(w.crowd.base().ceremonyAt).toBe(T);
+    // One that is refused before its turn is as it was.
+    const late = {};
+    w.crowd.mark(late, { ceremony: false });
+    expect(w.crowd.live().ceremony).toBeUndefined();
+    w.crowd.left(late);
+    expect(w.crowd.live().ceremony).toEqual({ starts: 0 });
   });
 });

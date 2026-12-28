@@ -43,7 +43,7 @@ export function renderTeams(el, cards, columns) {
  * @param {{ from: number, ms: number, now: number, jump: boolean }} pass `jump`: whole pages instead of a movement.
  */
 export function renderRoll(el, rows, { from, ms, now, jump }) {
-  if (!same(el, [rows, from, ms, jump, innerWidth, innerHeight])) {
+  if (!same(el, [rows, from, ms, jump, innerWidth, el.clientHeight])) {
     const row = (/** @type {typeof rows[number]} */ r) => h('div', { class: 'rr' }, h('span', { class: 'rk' }, String(r.rank)), h('span', { class: 'tn' }, r.team), h('span', {}, r.score), h('span', {}, r.record));
     const list = h('div', { class: 'list' }, ...rows.slice(TOP).map(row));
     const box = h('div', { class: 'box' }, list);

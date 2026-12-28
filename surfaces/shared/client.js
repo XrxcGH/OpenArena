@@ -154,7 +154,8 @@ function withMatch(state, ev) {
   }
   if (ev.type === 'match.started') {
     if (record.state !== 'loaded') return state;
-    const next = put({ ...record, state: 'running', startedAt: ev.at, since: ev.at }, onField);
+    const startedSeq = Math.max(0, ...Object.values(state.matches.byKey).map((r) => r.startedSeq ?? 0)) + 1;
+    const next = put({ ...record, state: 'running', startedAt: ev.at, startedSeq, since: ev.at }, onField);
     const card = state.alerts?.statusCard;
     return card?.fieldId && card.fieldId === data.fieldId ? { ...next, alerts: { ...state.alerts, statusCard: null } } : next;
   }

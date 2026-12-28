@@ -91,9 +91,15 @@ export interface CrowdSettings {
   resumedAt?: number;
   heldAt?: number;
   ceremonyAt?: number;
+  /** The newest start in the log (`startedSeq`) when each was pressed. A later one ends it. */
+  heldStarts?: number;
+  ceremonyStarts?: number;
 }
 
-const PRESSED = ['pausedAt', 'resumedAt', 'heldAt', 'ceremonyAt'] as const;
+const PRESSED = ['pausedAt', 'resumedAt', 'heldAt', 'ceremonyAt', 'heldStarts', 'ceremonyStarts'] as const;
+
+/** The number of the newest start in the log. */
+export const newestStart = (byKey: Record<string, { startedSeq?: number }>): number => Math.max(0, ...Object.values(byKey).map((r) => r.startedSeq ?? 0));
 
 const TEAMS = '{TEAMS}';
 export const READY_THANKS: readonly ThanksCard[] = [
@@ -189,6 +195,8 @@ export interface CrowdItem {
   id: CrowdId;
   /** Goes up with each item, so a screen can say which one it draws. */
   n: number;
+  /** The newest start in the log when it was put up (`startedSeq`). A later one ends it, whatever the clock says. */
+  starts: number;
   from: number;
   until: number;
   /** SHOW ANYWAY: it covers a loaded match, or one that will be played again. */
@@ -211,7 +219,7 @@ export interface CrowdLive {
   /** Switched off this moment, also while that is still on its way to the disk. */
   off: CrowdId[];
   /** Since when the page of a ceremony is up. */
-  ceremony?: number;
+  ceremony?: { starts: number };
   /** What the autopilot chose. Absent: the screens turn by themselves. */
   auto?: CrowdAuto;
 }
@@ -241,7 +249,7 @@ const no = (says: string): Changed => ({ ok: false, says });
 export const isMark = (change: unknown): boolean => isObject(change) && ['autopilot', 'pause', 'hold', 'ceremony'].some((k) => typeof change[k] === 'boolean');
 
 /** The settings after one press, or why not. Everything is checked here, whatever the page showed. */
-export function changeCrowd(saved: unknown, change: unknown, now = Date.now()): Changed {
+export function changeCrowd(saved: unknown, change: unknown, now = Date.now(), starts = 0): Changed {
   const s = readCrowd(saved);
   if (!isObject(change)) return no('Send the change.');
   const yes = (next: CrowdSettings): Changed => ({ ok: true, next: readCrowd(next), off: CROWD_FEATURES.map((f) => f.id).filter((id) => crowdOn(s, id) && !crowdOn(readCrowd(next), id)) });
@@ -266,8 +274,8 @@ export function changeCrowd(saved: unknown, change: unknown, now = Date.now()): 
   if (typeof change.teamTimes === 'boolean') return yes({ ...s, teamTimes: change.teamTimes });
   if (typeof change.autopilot === 'boolean') return yes({ ...s, autopilot: change.autopilot || undefined } as CrowdSettings);
   if (typeof change.pause === 'boolean') return yes({ ...s, [change.pause ? 'pausedAt' : 'resumedAt']: Math.max(now, ((change.pause ? s.resumedAt : s.pausedAt) ?? 0) + (change.pause ? 1 : 0)) });
-  if (typeof change.hold === 'boolean') return yes({ ...s, heldAt: change.hold ? now : undefined } as CrowdSettings);
-  if (typeof change.ceremony === 'boolean') return yes({ ...s, ceremonyAt: change.ceremony ? now : undefined } as CrowdSettings);
+  if (typeof change.hold === 'boolean') return yes({ ...s, heldAt: change.hold ? now : undefined, heldStarts: change.hold ? starts : undefined } as CrowdSettings);
+  if (typeof change.ceremony === 'boolean') return yes({ ...s, ceremonyAt: change.ceremony ? now : undefined, ceremonyStarts: change.ceremony ? starts : undefined } as CrowdSettings);
 
   if (isObject(change.card)) {
     const c = change.card;

@@ -10,7 +10,7 @@ const facts = (more: Partial<AutoFacts> = {}): AutoFacts => ({
   allPosted: false, selection: { planned: true, today: true, opened: false, at: null }, bracket: false, champion: false, today: { what: 'match', at: T }, later: null, begun: true, left: true, results: 4, ...more,
 });
 const READY: AutoNow['ready'] = { upNext: 14, rankings: 45, breakClock: 0, thanks: 12, bestOfDay: 15, teamsNext: 30 };
-const at = (now: number, more: Partial<AutoNow> = {}): AutoNow => ({ now, ready: READY, start: T - 60 * MIN, busy: false, quiet: false, leadMs: 90_000, ...more });
+const at = (now: number, more: Partial<AutoNow> = {}): AutoNow => ({ now, ready: READY, start: T - 60 * MIN, busy: false, quiet: false, leadMs: 90_000, starts: 3, ...more });
 
 describe('the part of the day', () => {
   const lunch = { from: T - MIN, to: T + 40 * MIN };

@@ -100,7 +100,7 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
         ) : null}
         <div className="cr-acts">
           {matches.map((m) => (
-            <button key={m.matchKey} type="button" className="go" disabled={now.emergency || now.live.match === m.matchKey} onClick={() => void on.press('/api/crowd/match', { matchKey: m.matchKey })}>
+            <button key={m.matchKey} type="button" aria-pressed={screen.kind === 'loaded' && screen.match?.matchKey === m.matchKey} disabled={now.emergency || now.live.match === m.matchKey} onClick={() => void on.press('/api/crowd/match', { matchKey: m.matchKey })}>
               SHOW {m.name}
               {many ? `, ${label(m.fieldId).toUpperCase()}` : ''}
             </button>
