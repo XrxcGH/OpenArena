@@ -5,6 +5,7 @@
 
 import { STATE_NOW_EVENT } from '../api.js';
 import { LINK_MS, endAfter, isLate, readSignal, saveLimit, saveSignal } from '../lib/link.js';
+import { coreNow } from '../lib/coreClock.js';
 import { sendStopAll } from '../lib/stopSend.js';
 import { matchName } from '@openarena/domain';
 import { parseMatchKey } from '@openarena/event-log';
@@ -183,13 +184,13 @@ export const BENCH_STATUS_WORDS: Record<BenchStatus, string> = { pass: 'Passed',
 /** These stop a robot. The page speaks up soon, and the request stays on its way: a stop that comes late still helps. */
 const isStop = (action: string, body: Record<string, unknown>): boolean => action === 'disable' || action === 'team-stop' || action === 'bench-abort' || body.mark === 'stop';
 
-/** Sends one action, and never waits for ever. Nothing but a stop can arrive after its answer was given up. */
+/** Sends one action, and never waits for ever. A press that got stuck can still arrive after its answer was given up, so it says when it was made: the core starts no robot for an old one. */
 async function send(action: string, body: Record<string, unknown>): Promise<unknown> {
   const path = `/api/robot/${action}`;
   const stop = isStop(action, body);
   const limitMs = saveLimit(path, body);
   const signal = stop || !limitMs ? saveSignal() : endAfter(limitMs, saveSignal());
-  const answer = fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal }).then((res) => res.json());
+  const answer = fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(stop ? body : { ...body, pressedAt: coreNow() }), signal }).then((res) => res.json());
   if (!stop) return answer;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new DOMException('No answer', 'AbortError')), LINK_MS)));
