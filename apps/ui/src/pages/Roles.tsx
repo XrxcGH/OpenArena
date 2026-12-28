@@ -135,6 +135,7 @@ function RolesBody() {
             <button type="button" className="btn small" onClick={async () => {
               const r = await post<{ cleared: number }>('/api/codes/clear-lockouts', {});
               if (r.ok) toast(`Cleared ${r.cleared} locks.`);
+              else toast(r.says, 'err');
               await refresh();
             }}>
               <Icon name="x" size={14} />
