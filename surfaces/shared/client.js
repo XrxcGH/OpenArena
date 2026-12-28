@@ -16,7 +16,7 @@ export { SAYS };
 /**
  * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, rewrites?: number, now?: number, beatMs?: number }} Hello
  * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string, result?: object }} FeedEvent
- * @typedef {{ now: number, n?: number, emergency?: { kind: string, message: string } | null, fields?: Array<{ fieldId: string, matchKey: string | null, state: string | null, startedAt: string | null }>, break?: import('./screen-order.js').PlannedBreak | null }} Beat
+ * @typedef {{ now: number, n?: number, emergency?: { kind: string, message: string } | null, fields?: Array<{ fieldId: string, matchKey: string | null, state: string | null, startedAt: string | null }>, break?: import('./screen-order.js').PlannedBreak | null, crowd?: import('./model.js').CrowdLive }} Beat
  * @typedef {{
  *   onState: (state: any) => void,
  *   onEvent?: (event: FeedEvent) => void,
@@ -27,6 +27,20 @@ export { SAYS };
  *   followsMatch?: boolean,
  * }} ConnectOptions
  */
+
+const DEVICE = 'fs-screen-id';
+/** A word this browser made up and keeps, so the desk can give the screen a name. New each time where nothing can be kept. */
+function deviceId() {
+  const made = Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => (n % 36).toString(36)).join('');
+  try {
+    const kept = localStorage.getItem(DEVICE) ?? '';
+    if (/^[a-z0-9]{8}$/.test(kept)) return kept;
+    localStorage.setItem(DEVICE, made);
+  } catch {
+    // The name then lasts until the page is loaded again.
+  }
+  return made;
+}
 
 /**
  * Reads one of the core's public answers. After a link died, a browser may send the
@@ -332,6 +346,7 @@ export function connect(options) {
     if (name) id.set('name', name.slice(0, 24));
     // The desk's projector preview says so, and the core leaves it out of the screen count.
     if (q.get('preview') === '1') id.set('preview', '1');
+    else if (id.get('surface') === 'display' || id.get('surface') === 'pit') id.set('id', deviceId());
     const ws = new WebSocket(`${proto}//${location.host}/ws?${id}`);
     let over = false;
     let heard = performance.now();

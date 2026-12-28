@@ -8,6 +8,7 @@
 
 import { AGAIN, barView, boardSides, boardTitle, clockTime, codeOf, dayTime, fieldTag, finalWords, isAgain, kindOf, numbersFinals, partOf, plateOf, resultView, roundOf, withPieces } from '../shared/board-view.js';
 import { isPractice, matchOnField, matchViewKind, shownScoreView, sideLabel, upcomingWithTimes } from '../shared/model.js';
+import { showsMinutes } from '../shared/crowd.js';
 import { LATE_FROM_MIN, nextRows, publicTimes } from '../shared/next-rows.js';
 import { copyOfField } from '../shared/says.js';
 
@@ -129,7 +130,7 @@ export function nextFrame(state, nowMs, opts = {}) {
     head: {
       title: 'UP NEXT',
       round: kindOf(state, record),
-      tag: again ? { word: AGAIN, tone: 'late' } : isLate ? { word: late > 90 ? 'RUNNING LATE' : `${late} MIN LATE`, tone: 'late' } : null,
+      tag: again ? { word: AGAIN, tone: 'late' } : isLate ? { word: late > 90 || !showsMinutes(state) ? 'RUNNING LATE' : `${late} MIN LATE`, tone: 'late' } : null,
       field: fieldTag(state, record.match.fieldId),
     },
     code: finalWords(codeOf(record.match), numbersFinals(state)),

@@ -8,9 +8,9 @@
 
 import { CROWD_FEATURES, crowdFeature, crowdOn, matchShort, rankPassSec, readCrowd, thanksCards, type CrowdId, type CrowdItem, type CrowdLive, type CrowdNow, type CrowdScreenNow, type CrowdSettings, type MatchRecord, type OpenArenaState, type ScreenBreak, type ScreenGroup, type ScreenSeen } from '@openarena/domain';
 import type { AnyEnvelope } from '@openarena/event-log';
-// @ts-expect-error The screens are plain JavaScript; the core asks their own order.
+// @ts-ignore The screens are plain JavaScript; the core asks their own order.
 import { screenOrder, waitingLoaded } from '../../../surfaces/shared/screen-order.js';
-// @ts-expect-error The same times as on the screens.
+// @ts-ignore The same times as on the screens.
 import { publicTimes } from '../../../surfaces/shared/next-rows.js';
 
 /** An item with no length of its own: the desk is asked at 3:00, and with no answer it goes 20 seconds later. */
@@ -194,6 +194,7 @@ export class Crowd {
       ready: Object.fromEntries(CROWD_FEATURES.filter((f) => f.show).map((f) => [f.id, { sec: this.#lengthSec(f.id), why: this.#cannot(f.id) }])),
       running: Object.values(matches.byKey).filter((r) => r.state === 'running').map(named),
       loaded: Object.values(matches.byKey).filter((r) => r.state === 'loaded' && matches.onField[r.match.fieldId] === r.match.matchKey).map((r) => ({ ...named(r), since: Date.parse(r.since ?? '') || null })),
+      seen: this.d.screens().filter((s) => s.kind === 'display' || s.kind === 'pit').map((s) => ({ ...s, ...(s.id ? this.screen(s.id) : null) })),
       screens: [...(shared ? [null] : []), ...asked].map((fieldId): CrowdScreenNow => {
         const o = (screenOrder as Order)(state, now, { fieldId });
         const wait = (waitingLoaded as Waiting)(state, now, fieldId)[0];

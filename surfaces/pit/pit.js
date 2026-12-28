@@ -16,10 +16,13 @@
 import { boardCredit, ink, leftToRight, lineCells, outBox, renderBar, renderHead, renderPlate, same, scoreText, sideName, teamNumber } from '../shared/board.js';
 import { finalsLine } from '../shared/board-view.js';
 import { bracketBoard } from '../shared/bracket-view.js';
+import { crowdSet, crowdTurn, showsMinutes, teamPages, thanksCard } from '../shared/crowd.js';
+import { renderTeams, renderThanks } from '../shared/crowd-panels.js';
 import { creditOn, h, setText, shortClock, syncCredit } from '../shared/dom.js';
 import { showStandby } from '../shared/client.js';
 import { icon } from '../shared/icons.js';
 import { idlePlan, showReconnecting } from '../shared/model.js';
+import { crowdOn } from '../shared/screen-order.js';
 import { PIT_WORDS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator } from '../shared/views.js';
@@ -33,58 +36,89 @@ const LONG_LINE = 34;
 const onSide = matchMedia('(max-aspect-ratio: 3/4)');
 const rotator = new Rotator(DWELL_MS);
 
+/** What this screen last told the core that it draws. */
+let told = '';
+
 /** @param {import('../shared/surface.js').SurfaceContext} ctx */
 function render(ctx) {
+  const drawn = draw(ctx);
+  const what = ctx.state.alerts.emergency ? 'emergency' : drawn;
+  if (what === told) return;
+  told = what;
+  link.tell({ t: 'shows', what });
+}
+
+/** @param {import('../shared/surface.js').SurfaceContext} ctx @returns {string} What it drew, in one word. */
+function draw(ctx) {
   const { state, season, params } = ctx;
   const labels = season.profile?.sides ?? [];
   const now = ctx.now();
   const credit = creditOn(state, params);
-  syncCredit(byId('credit'), credit, boardCredit);
 
   const lost = showReconnecting(ctx);
   // What this screen shows may be old: it goes grey, and no longer says ON TIME.
   byId('venue').toggleAttribute('data-stale', lost);
   const opts = { timing: season.pack, stopped: ctx.stopped, labels, lost, clockText: shortClock };
-  const strip = pitStrip(state, now, opts);
+  const strip = pitStrip(state, now, { ...opts, breaks: crowdSet(state, 'breakClock') && crowdOn(state, 'breakClock') });
   const next = pitNext(state, now, opts);
   const alliances = pitAlliances(state);
   const winner = next.rows.length ? null : bracketBoard(state).champion;
   const champion = winner && { ...winner, finals: finalsLine(state) };
-  const ranks = alliances.length ? null : rankingsPages(state);
+  const ranks = alliances.length || !crowdOn(state, 'rankings') ? null : rankingsPages(state);
   const pits = pitListPages(state, onSide.matches ? PIT_LIST_ROWS * 2 * (PIT_LIST_COLUMNS / 2) : undefined);
 
   const nothing = strip.kind === 'none' && next.rows.length === 0 && !ranks && !alliances.length;
-  if (nothing && !pits.pages.length) {
+  // The pages of the crowd features take a turn of their own between the others.
+  const teams = crowdOn(state, 'teamsNext') ? teamPages(state, now, labels) : [];
+  const extra = [...(teams.length ? ['teams'] : []), ...(crowdOn(state, 'thanks') && state.screens?.crowd?.thanks.length ? ['thanks'] : [])];
+  if (nothing && !pits.pages.length && !teams.length) {
     showStandby(byId('standby'), idlePlan(state).standby, credit);
     byId('venue').classList.add('fs-hidden');
-    return;
+    return 'idle';
   }
   byId('standby').classList.add('fs-hidden');
   byId('venue').classList.remove('fs-hidden');
 
   // The pit list comes after each page of rankings, so nobody waits through every page of the other.
-  const turn = rotator.current(pitTurns(nothing ? 0 : (ranks?.pages.length ?? 1), pits.pages.length), now) ?? '0 0';
+  const turn = rotator.current([...pitTurns(nothing ? 0 : (ranks?.pages.length ?? 1), pits.pages.length), ...extra], now, { teams: crowdTurn(state, 'teamsNext', teams.length), thanks: crowdTurn(state, 'thanks') }) ?? '0 0';
   const list = turn.startsWith('pits ') ? pits.pages[Number(turn.split(' ')[1])] : undefined;
   byId('back').dataset.back = list ? 'hall' : 'field';
-  byId('now-view').classList.toggle('fs-hidden', Boolean(list));
+  const page = turn === 'teams' ? Math.min(teams.length - 1, Math.floor((now - rotator.since) / crowdTurn(state, 'teamsNext').ms)) : Number(turn.split(' ')[0]);
+  const own = extra.includes(turn) ? turn : '';
+  byId('teams-view').classList.toggle('fs-hidden', own !== 'teams');
+  byId('thanks-view').classList.toggle('fs-hidden', own !== 'thanks');
+  byId('now-view').classList.toggle('fs-hidden', Boolean(list || own));
   byId('list-view').classList.toggle('fs-hidden', !list);
-  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: list ? 'PIT LIST' : 'PIT', round: list?.area.toUpperCase(), tag: list || lost ? null : lateTag(next.late, Boolean(state.alerts.statusCard)), event: state.event?.name });
+  // The long title of the teams page needs the room.
+  syncCredit(byId('credit'), credit && own !== 'teams', boardCredit);
+  renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { title: own === 'teams' ? "EVERY TEAM'S NEXT MATCH" : own ? 'THANK YOU' : list ? 'PIT LIST' : 'PIT', round: own === 'teams' && teams.length > 1 ? `${page + 1} OF ${teams.length}` : list?.area.toUpperCase(), tag: list || own === 'thanks' || lost ? null : lateTag(next.late, Boolean(state.alerts.statusCard), showsMinutes(state)), event: state.event?.name });
   setText(byId('wall'), shortClock(now));
 
+  if (own === 'teams') {
+    renderTeams(byId('teams'), teams[page] ?? [], onSide.matches ? 2 : 4);
+    return 'teamsNext';
+  }
+  if (own) {
+    renderThanks(byId('thanks'), thanksCard(state, rotator.since));
+    return 'thanks';
+  }
   if (list) {
     renderList(byId('list'), list.teams);
     byId('missing').classList.toggle('fs-hidden', !pits.missing);
     setText(byId('missing'), PIT_WORDS.notListed);
-    return;
+    return 'pits';
   }
-  const page = Number(turn.split(' ')[0]);
   renderStrip(byId('strip'), strip);
+  // A feature that is off leaves its place to the other one. The alliances and the champions have no switch.
+  byId('now-view').toggleAttribute('data-no-ranks', !alliances.length && !crowdOn(state, 'rankings'));
+  byId('now-view').toggleAttribute('data-no-next', !champion && !crowdOn(state, 'upNext'));
   renderNext(byId('next'), next, labels, champion, noneLeft(state));
   if (alliances.length) renderAlliances(byId('ranks'), alliances);
   else renderRanks(byId('ranks'), ranks?.pages[page] ?? [], [ranks?.asOf ?? '', (ranks?.pages.length ?? 0) > 1 ? `${page + 1} OF ${ranks?.pages.length}` : '']);
   const live = strip.kind === 'field' ? strip : null;
   byId('bar').classList.toggle('fs-hidden', !live);
   if (live) renderBar(byId('bar'), live.bar, live.lost);
+  return 'pit';
 }
 
 /** @param {HTMLElement} el @param {import('./pit-view.js').PitStrip} strip */
@@ -191,7 +225,7 @@ function renderList(el, teams) {
   );
 }
 
-startSurface({
+const link = startSurface({
   render,
   tick: render,
   emergency: byId('emergency'),

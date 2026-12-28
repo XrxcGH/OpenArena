@@ -12,7 +12,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { HERE_ONLY, MAIN_ONLY, type SecondDesk, type SecondRefusal } from './desk/second-desk.js';
 import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
-import { SCREEN_ID, computeSideScores, crowdView, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenGroup, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { SCREEN_ID, computeSideScores, crowdView, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
@@ -117,7 +117,7 @@ export interface ServerDeps {
   /** The planned lunch or break that is on now, for the screens. */
   getBreak?: () => ScreenBreak | null;
   /** What the desk chose for the screens (crowd.ts). `changed` calls back at once, before the next beat. */
-  crowd?: { live(): CrowdLive; changed(call: () => void): () => void; screen(id: string): { name: string; group: ScreenGroup } | null };
+  crowd?: { live(): CrowdLive; changed(call: () => void): () => void };
   now?: () => Date;
   /** How far the clock was set since a match started, by its start (clock-set.ts). */
   getMoved?: () => Record<string, number>;
@@ -954,8 +954,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     // A link that still has something to send gets no beat: it would only come late.
     const beat = () => {
       if (ws.bufferedAmount !== 0) return;
-      const screen = seen?.id === undefined ? null : (deps.crowd?.screen(seen.id) ?? null);
-      send({ t: 'beat', n: (sentBeats += 1), now: now().getTime(), emergency: deps.getState().alerts.emergency, fields: fieldsNow(deps.getState()), break: breakNow(), ...(deps.crowd ? { crowd: deps.crowd.live() } : {}), ...(screen ? { screen } : {}) });
+      send({ t: 'beat', n: (sentBeats += 1), now: now().getTime(), emergency: deps.getState().alerts.emergency, fields: fieldsNow(deps.getState()), break: breakNow(), ...(deps.crowd ? { crowd: deps.crowd.live() } : {}), });
     };
     const crowdChanged = deps.crowd?.changed(beat);
     const ping = setInterval(() => {

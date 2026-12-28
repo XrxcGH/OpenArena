@@ -10,6 +10,7 @@ import { OLD_BEAT_MS, behind, isLate, missedEmergency } from './beat.js';
 import { SAYS, connect, fetchSeason, markSimulation, restartOnError, showEmergency, showStandby } from './client.js';
 import { startMs } from './clock.js';
 import { coreClock } from './core-clock.js';
+import { withCrowd, withoutItem } from './crowd.js';
 import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
 import { timeText } from './event-time.js';
 import { showReconnecting } from './model.js';
@@ -92,6 +93,8 @@ export function startSurface(options) {
   /** What the last beat had that this screen did not, and what the state was last loaded again for. */
   let differs = '';
   let askedFor = '';
+  /** What the desk chose for the screens, from the last beat of this link. It is newer than any state on its way. @type {import('./model.js').CrowdLive | null} */
+  let chosen = null;
 
   const { now } = clock;
 
@@ -105,7 +108,8 @@ export function startSurface(options) {
   const ctx = () => {
     if (!state) return null;
     const late = status === 'live' ? beatLostMs() : 0;
-    return { state, season, live, posted, stopped, now, status: late ? 'reconnecting' : status, lostForMs: status === 'live' ? late : Date.now() - lostAt, params };
+    const lostForMs = status === 'live' ? late : Date.now() - lostAt;
+    return { state: lostForMs > OLD_BEAT_MS ? withoutItem(state) : state, season, live, posted, stopped, now, status: late ? 'reconnecting' : status, lostForMs, params };
   };
 
   /** The one writer of the Reconnecting band, on every screen: only after the feed has been down past the threshold. */
@@ -164,6 +168,12 @@ export function startSurface(options) {
       }
       // A planned break begins and ends with no event, so the core says it with each beat.
       if (beat.break !== undefined && state?.screens) state = { ...state, screens: { ...state.screens, break: beat.break } };
+      if (beat.crowd) {
+        const other = JSON.stringify(chosen) !== JSON.stringify(beat.crowd);
+        chosen = beat.crowd;
+        if (state) state = withCrowd(state, chosen);
+        if (other) draw();
+      }
     },
     onState: (s) => {
       // A screen opened or reloaded mid-match shows the live score at once.
@@ -181,7 +191,7 @@ export function startSurface(options) {
         if (Number.isFinite(stop)) stopped[k] = stop;
       }
       const rules = state && s.event?.rulesSeq !== state.event?.rulesSeq;
-      state = s;
+      state = withCrowd(s, chosen);
       draw();
       // The event changed its own lengths or points: read the season again, so the clock counts the new ones.
       if (rules) fetchSeason().then((v) => { season = v; draw(); }, () => undefined);
@@ -223,6 +233,7 @@ export function startSurface(options) {
       if (s === 'connecting') lostAt = Date.now();
       status = s;
       goodBeat = null;
+      chosen = null;
       if (s === 'live') void sync();
       syncReconnect();
       if (!state && options.standby) showStandby(options.standby, SAYS.connecting);

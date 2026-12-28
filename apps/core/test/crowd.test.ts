@@ -92,9 +92,8 @@ describe('an item on the main screen', () => {
     await show();
     later(12);
     expect((await view()).live.item).toBeNull();
-    // A name for this screen goes to it with the beat.
     expect((await change({ screen: { id: 'display-abcd1234', name: 'Main wall' } })).status).toBe(200);
-    await expect.poll(() => beats.at(-1).screen, { timeout: 4000 }).toEqual({ name: 'Main wall', group: 'main' });
+    expect((await desk.get('/api/desk')).body.screens[0]).toMatchObject({ name: 'Main wall', group: 'main' });
     ws.close();
   });
 

@@ -208,7 +208,7 @@
 .rank-row:nth-child(odd) { background: var(--b-panel); }
 .rank-row.h { background: var(--b-paper); font-size: calc(34 * var(--px)); letter-spacing: 0.04em; color: var(--b-mute); border-bottom: calc(4 * var(--px)) solid var(--b-ink); }
 .rank-row .rk { color: var(--b-vio); }
-#rank-view .fb { font-size: calc(36 * var(--px)); }
+.brd #roll-foot, #rank-view .fb { font-size: calc(36 * var(--px)); }
 
 /* Delay card, and the next match under it. */
 .delay { position: absolute; left: 0; right: 0; top: calc(264 * var(--px)); height: calc(540 * var(--px)); display: grid; align-content: center; justify-items: center; gap: calc(56 * var(--px)); color: var(--b-paper); text-align: center; isolation: isolate; }

@@ -1,0 +1,66 @@
+// @ts-check
+/** The pictures of the crowd features, for the audience display and the pit. Styles in crowd.css. */
+
+import { same } from './board.js';
+import { h } from './dom.js';
+
+/** Seconds the list stands still at its top and at its end. */
+const STILL_SEC = 3;
+/** Rows that never scroll away. */
+const TOP = 3;
+
+/** A thank-you card. @param {HTMLElement} el @param {{ title: string, line: string } | null} card */
+export function renderThanks(el, card) {
+  if (same(el, card)) return;
+  el.replaceChildren(...(card ? [h('b', { 'data-long': card.title.length > 12, 'data-longest': card.title.length > 15 }, card.title), ...(card.line ? [h('p', {}, card.line)] : [])] : []));
+}
+
+/** @param {HTMLElement} el @param {import('./crowd.js').TeamCard[]} cards @param {number} columns */
+export function renderTeams(el, cards, columns) {
+  if (same(el, [cards, columns])) return;
+  const rows = 24 / columns;
+  el.style.setProperty('--columns', String(columns));
+  el.style.setProperty('--rows', String(rows));
+  el.replaceChildren(
+    ...cards.map((c) =>
+      h(
+        'div',
+        { class: 'tc', 'data-side': c.side || undefined, 'data-now': c.now },
+        h('b', { class: 'n' }, c.team),
+        c.code
+          ? h('div', {}, h('span', { class: 'mt', 'data-long': c.code.length > 4 }, c.code, h('small', {}, c.word)), h('span', { class: 'when', 'data-long': c.time.length > 8 }, c.about ? h('small', {}, 'ABOUT') : null, c.time))
+          : h('div', { class: 'no' }, 'NO MORE MATCHES SCHEDULED'),
+      ),
+    ),
+  );
+}
+
+/**
+ * The full rankings in one pass: the top 3 stay, the rest goes up under them.
+ * @param {HTMLElement} el
+ * @param {Array<{ rank: number, team: string, score: string, record: string }>} rows
+ * @param {{ from: number, ms: number, now: number, jump: boolean }} pass `jump`: whole pages instead of a movement.
+ */
+export function renderRoll(el, rows, { from, ms, now, jump }) {
+  if (!same(el, [rows, from, ms, jump, innerWidth, innerHeight])) {
+    const row = (/** @type {typeof rows[number]} */ r) => h('div', { class: 'rr' }, h('span', { class: 'rk' }, String(r.rank)), h('span', { class: 'tn' }, r.team), h('span', {}, r.score), h('span', {}, r.record));
+    const list = h('div', { class: 'list' }, ...rows.slice(TOP).map(row));
+    const box = h('div', { class: 'box' }, list);
+    el.replaceChildren(h('div', { class: 'rr h' }, ...['RANK', 'TEAM', 'RP', 'W-L-T'].map((t) => h('span', {}, t))), h('div', { class: 'top' }, ...rows.slice(0, TOP).map(row)), box);
+    const far = Math.max(0, list.offsetHeight - box.clientHeight);
+    if (far > 0 && !jump) {
+      const still = Math.min(0.2, (STILL_SEC * 1000) / ms);
+      const move = list.animate([{ transform: 'translateY(0)' }, { transform: 'translateY(0)', offset: still }, { transform: `translateY(${-far}px)`, offset: 1 - still }, { transform: `translateY(${-far}px)` }], { duration: ms, fill: 'both' });
+      move.currentTime = Math.max(0, now - from);
+    }
+  }
+  if (!jump) return;
+  const box = /** @type {HTMLElement} */ (el.lastElementChild);
+  const list = /** @type {HTMLElement} */ (box.firstElementChild);
+  const each = /** @type {HTMLElement | null} */ (list.firstElementChild)?.offsetHeight ?? 0;
+  if (!each) return;
+  const page = Math.max(1, Math.floor(box.clientHeight / each));
+  const count = Math.ceil((rows.length - TOP) / page);
+  const at = Math.min(count - 1, Math.max(0, Math.floor(((now - from) / ms) * count)));
+  list.style.transform = `translateY(${-Math.min(at * page * each, Math.max(0, list.offsetHeight - box.clientHeight))}px)`;
+}

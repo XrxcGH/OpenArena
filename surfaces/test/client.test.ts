@@ -290,6 +290,7 @@ describe('client.js socket name', () => {
     expect(FakeSocket.last!.url).toBe('ws://desk.test/ws?surface=display&field=1&preview=1');
     vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', pathname: '/s/display/', search: '?field=1' });
     connect({ onState: () => undefined });
-    expect(FakeSocket.last!.url).toBe('ws://desk.test/ws?surface=display&field=1');
+    // Its own word, for the name the event gives this screen.
+    expect(FakeSocket.last!.url).toMatch(/^ws:\/\/desk\.test\/ws\?surface=display&field=1&id=[a-z0-9]{8}$/);
   });
 });

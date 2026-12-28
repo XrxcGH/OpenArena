@@ -4,6 +4,7 @@
  * An event that saved nothing here shows the screens it always had.
  */
 
+import type { ScreenSeen } from './desk.js';
 import type { ScreenBreak } from './screen-times.js';
 
 export type CrowdId = 'upNext' | 'rankings' | 'teamsNext' | 'breakClock' | 'thanks';
@@ -307,4 +308,6 @@ export interface CrowdNow {
   running: Array<{ matchKey: string; name: string; fieldId: string }>;
   loaded: Array<{ matchKey: string; name: string; fieldId: string; since: number | null }>;
   screens: CrowdScreenNow[];
+  /** The audience and pit pages that are connected, with what each one says it draws. */
+  seen: ScreenSeen[];
 }

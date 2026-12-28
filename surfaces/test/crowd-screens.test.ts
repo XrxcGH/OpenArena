@@ -1,0 +1,108 @@
+/** What the crowd features put on a screen: turns with a rest, the beat of the core, and every team's next match. */
+import { changeCrowd, crowdView, startingCrowd } from '@openarena/domain';
+import { describe, expect, it } from 'vitest';
+import { crowdOn } from '../shared/screen-order.js';
+import { TEAMS_PAGE, crowdTurn, teamPages, thanksCard, withCrowd, withoutItem } from '../shared/crowd.js';
+import type { MatchRecord, PublicState } from '../shared/model.js';
+import { Rotator } from '../shared/views.js';
+import { lateTag, pitStrip } from '../pit/pit-view.js';
+import { T0, iso, record, stateWith } from './fixtures.js';
+
+const MIN = 60_000;
+const view = (saved: unknown = startingCrowd('offSeason')) => crowdView(saved, { teams: 8, ranked: 8 });
+const world = (records: MatchRecord[], saved?: unknown, patch: Partial<PublicState> = {}) => stateWith(records, { screens: { resultSec: 30, leadSec: null, results: [], again: [], crowd: view(saved) }, ...patch });
+const live = { item: null, match: null, running: null, off: [] as string[] };
+
+describe('turns with a length and a rest', () => {
+  const own = { slow: { ms: 3000, rest: 10_000 } };
+  it('skips a panel until it has rested', () => {
+    const r = new Rotator(1000);
+    const at = (t: number) => r.current(['a', 'slow', 'b'], t, own);
+    expect([0, 1000, 3999, 4000, 5000, 6000, 7000].map(at)).toEqual(['a', 'slow', 'slow', 'b', 'a', 'b', 'a']);
+    // Rested since 14000.
+    expect([13_000, 14_000, 15_000].map(at)).toEqual(['b', 'a', 'slow']);
+  });
+
+  it('goes on with the longest waiting one when nothing has rested', () => {
+    const r = new Rotator(1000);
+    expect([0, 3000, 6000].map((t) => r.current(['slow'], t, own))).toEqual(['slow', 'slow', 'slow']);
+  });
+
+  it('has the lengths of the plan', () => {
+    const s = world([]);
+    expect(crowdTurn(s, 'rankings')).toEqual({ ms: 14_000, rest: 180_000 });
+    expect(crowdTurn(s, 'teamsNext', 2)).toEqual({ ms: 30_000, rest: 120_000 });
+    expect(crowdTurn(s, 'thanks')).toEqual({ ms: 12_000, rest: 600_000 });
+  });
+});
+
+describe('what the desk chose, with each beat', () => {
+  const item = { id: 'thanks', n: 1, from: T0, until: T0 + 12_000 };
+  it('turns a feature off until the state is loaded again', () => {
+    const s = withCrowd(world([]), { ...live, off: ['thanks'] });
+    expect(crowdOn(s, 'thanks')).toBe(false);
+    // Saved now: the beat no longer says so, and the old state must not bring it back.
+    expect(crowdOn(withCrowd(s, live), 'thanks')).toBe(false);
+  });
+
+  it('puts an item on, and a screen that lost the core lets go of it', () => {
+    const s = withCrowd(world([]), { ...live, item });
+    expect(s.screens!.crowd!.item).toEqual(item);
+    expect(withoutItem(s).screens!.crowd!.item).toBeNull();
+    // A core from before the crowd features sends none of this.
+    const old = stateWith([]);
+    expect(withCrowd(old, { ...live, item })).toBe(old);
+  });
+});
+
+describe("every team's next match", () => {
+  const red = ['99901', '99902'];
+  const blue = ['99903', '99904'];
+  it('has one card for each team, by number, with the time the teams were given', () => {
+    const s = world([record(1, 'running', red, blue), record(2, 'scheduled', ['99903', '99901'], ['99905', '99906'])], undefined, { teams: { '99906': 'F', '99907': 'G', '99901': 'A' } });
+    const [cards] = teamPages(s, T0 - MIN, []);
+    expect(cards!.map((c) => c.team)).toEqual(['99901', '99902', '99903', '99904', '99905', '99906', '99907']);
+    expect(cards![0]).toMatchObject({ code: 'Q1', side: 'red', time: 'ON THE FIELD', now: true });
+    expect(cards![4]).toMatchObject({ code: 'Q2', side: 'blue', about: false, now: false });
+    expect(cards![4]!.time).toMatch(/^\d+:\d\d$/);
+    expect(cards![6]).toMatchObject({ code: '', time: '' });
+  });
+
+  it('says ABOUT only on a late day, and hides the times when the host says so', () => {
+    const records = [record(1, 'scheduled', red, blue)];
+    expect(teamPages(world(records), T0 - MIN, [])[0]![0]!.about).toBe(false);
+    // The word follows the same rule as up next: a time that moved.
+    const back = { alerts: { emergency: null, statusCard: { kind: 'technicalDelay', message: '', returnAt: iso(T0 + 30 * MIN) } } };
+    expect(teamPages(world(records, undefined, back), T0, [])[0]![0]!.about).toBe(true);
+    const hidden = changeCrowd(startingCrowd('offSeason'), { teamTimes: false });
+    expect(teamPages(world(records, hidden.ok && hidden.next, back), T0, [])[0]![0]).toMatchObject({ code: 'Q1', time: '', about: false });
+  });
+
+  it('has 24 teams a page, and none once the bracket is out or nothing is left', () => {
+    const teams = Array.from({ length: 30 }, (_, i) => String(25501 + i));
+    const all = world([record(1, 'scheduled', teams.slice(0, 15), teams.slice(15))]);
+    expect(teamPages(all, T0, []).map((p) => p.length)).toEqual([TEAMS_PAGE, 6 + 2]);
+    expect(teamPages({ ...all, playoffs: { bracket: { champion: null } } } as never, T0, [])).toEqual([]);
+    expect(teamPages(world([record(1, 'posted', red, blue)]), T0, [])).toEqual([]);
+  });
+});
+
+it('shows the card the desk item names, else the next one each turn', () => {
+  const s = world([]);
+  const cards = s.screens!.crowd!.thanks;
+  expect(thanksCard(s, 0, 'host')!.title).toBe('OUR HOST');
+  expect([0, 1, 2, 6].map((n) => thanksCard(s, n * 612_000)!.id)).toEqual([cards[0]!.id, cards[1]!.id, cards[2]!.id, cards[0]!.id]);
+});
+
+it('hides the minutes behind, and still says that it is late', () => {
+  expect(lateTag(12)!.word).toBe('12 MIN LATE');
+  expect(lateTag(12, false, false)!.word).toBe('RUNNING LATE');
+  expect(lateTag(2, false, false)!.word).toBe('ON TIME');
+});
+
+it('says in the pit when a break ends, only where somebody set the switch', () => {
+  const s = world([], undefined);
+  s.screens!.break = { kind: 'lunch', title: 'Lunch', from: T0, to: T0 + 40 * MIN };
+  expect(pitStrip(s, T0 + MIN, { clockText: () => '9:40', breaks: true })).toEqual({ kind: 'card', word: 'LUNCH', message: '', back: 'ENDS AT 9:40' });
+  expect(pitStrip(s, T0 + MIN, { clockText: () => '9:40' }).kind).toBe('none');
+});

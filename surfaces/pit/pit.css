@@ -110,6 +110,11 @@
   .sch[data-late] ~ .rnk:not([data-alliances]) { width: calc(490 * var(--px)); }
 }
 
+/* The next matches or the rankings are off: the other one has the whole width. */
+[data-no-ranks] .rnk, [data-no-next] .sch { display: none; }
+[data-no-ranks] .sch { right: calc(60 * var(--px)); width: auto; }
+[data-no-next] .rnk { left: calc(60 * var(--px)); width: auto; }
+
 /* With no match on the field there is no period bar, so the panels reach down to the edge. */
 .pit:not([data-stale]) .fb:has(#bar.fs-hidden) { display: none; }
 .pit:not([data-stale]):has(#bar.fs-hidden) :is(.sch, .rnk) { bottom: calc(40 * var(--px)); }

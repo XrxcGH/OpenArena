@@ -21,11 +21,13 @@
 import { boardCredit, cardWord, ink, leftToRight, lineCells, outBox, renderAlarm, renderBar, renderHalves, renderHead, renderPlate, same, scoreText, sideName, teamNumber } from '../shared/board.js';
 import { AGAIN, afterMatch, cardFrame, finalsLine } from '../shared/board-view.js';
 import { bracketBoard } from '../shared/bracket-view.js';
+import { crowdMs, crowdSet, crowdTurn, thanksCard } from '../shared/crowd.js';
+import { renderRoll, renderThanks } from '../shared/crowd-panels.js';
 import { creditOn, h, setText, STARTUP_CREDIT, syncCredit } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { RANK_PAGE, holdMs, idlePlan, pages, rankingsView, showReconnecting } from '../shared/model.js';
 import { allianceRows, lastAnswerLine, playoffPanels } from '../shared/playoffs.js';
-import { screenOrder } from '../shared/screen-order.js';
+import { crowdOn, screenOrder } from '../shared/screen-order.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { Rotator, showPanel } from '../shared/views.js';
 import { hideSelection, renderSelection } from './selection.js';
@@ -49,6 +51,8 @@ const panels = {
   result: byId('result-view'),
   champion: byId('champion-view'),
   rankings: byId('rank-view'),
+  roll: byId('roll-view'),
+  thanks: byId('thanks-view'),
   alliances: byId('alliance-view'),
   bracket: byId('bracket-view'),
   card: byId('card-view'),
@@ -56,6 +60,8 @@ const panels = {
   idle: byId('idle-view'),
 };
 const rotator = new Rotator(DWELL_MS);
+/** An item that stays longer than this has the next match under it. */
+const STRIP_FROM_MS = 30_000;
 /** How long each covered result stays in the strip, when there are more than one. */
 const STRIP_MS = 5000;
 
@@ -86,8 +92,25 @@ function showNothing() {
   byId('arena').classList.add('fs-hidden');
 }
 
+/** What this screen last told the core that it draws. */
+let told = '';
+/** Tells the core what the screen draws, for the desk. @param {string} what @param {number} [item] The number of the desk's item. */
+function tell(what, item) {
+  const now = `${what} ${item ?? ''}`;
+  if (now === told) return;
+  told = now;
+  link.tell({ t: 'shows', what, ...(item === undefined ? {} : { item }) });
+}
+
 /** @param {SurfaceContext} live */
 function render(live) {
+  const drawn = draw(live);
+  if (live.state.alerts.emergency) tell('emergency');
+  else tell(drawn.what, drawn.item);
+}
+
+/** @param {SurfaceContext} live @returns {{ what: string, item?: number }} What it drew, in one word. */
+function draw(live) {
   // The desk's after-post preview draws a committed match as posted; every real screen draws the state as it is.
   const ctx = { ...live, state: asPostedPreview(live.state, live.params) };
   const { state, season, params } = ctx;
@@ -109,54 +132,110 @@ function render(live) {
   byId('arena').toggleAttribute('data-offline', f?.kind === 'board' && f.alarm === 'link');
   if (OVER_VIDEO && f?.kind !== 'board') {
     showNothing();
-    return;
+    return { what: 'camera' };
   }
-  if (f?.kind === 'board') return renderBoard(f, card, strip, event, now, state);
+  if (f?.kind === 'board') {
+    renderBoard(f, card, strip, event, now, state);
+    return { what: 'match' };
+  }
   if (f?.kind === 'result') {
     show('result', 'field', f.head, event);
     renderResult(f.view);
     renderStrip(byId('result-strip'), strip);
     renderNote(byId('result-note'), strip ? null : card, now, state);
-    return;
+    return { what: 'result' };
   }
   if (f) {
     show('next', 'field', f.head, event);
     renderNext(f);
     renderNote(byId('next-note'), card, now, state);
-    return;
+    return { what: 'loaded' };
   }
-  if (record) return renderAgain(againFrame(state, record), event);
+  if (record) {
+    renderAgain(againFrame(state, record), event);
+    return { what: 'again' };
+  }
   // Roll call and alliance selection hold the screen with a page of their own.
   if (order.kind === 'selection' && renderSelection(ctx, credit, card ? noteWords(card, now, state) : '')) {
     byId('standby').classList.add('fs-hidden');
     byId('arena').classList.add('fs-hidden');
-    return;
+    return { what: 'selection' };
   }
-  if (order.kind === 'break' && order.break) return renderBreak(breakFrame(order.break, now, { next: comingUp(state, now, fieldId, labels), delay: card !== null }), card, event, now, state);
-  if (order.kind === 'card' && state.alerts.statusCard) return renderCard(state.alerts.statusCard, comingUp(state, now, fieldId, labels), delayPart(state, now, fieldId), event, now, state);
+  const pause = (/** @type {import('../shared/screen-order.js').PlannedBreak} */ b) => renderBreak(breakFrame(b, now, { next: comingUp(state, now, fieldId, labels), delay: card !== null }), card, event, now, state);
   const plan = idlePlan(state, fieldId);
-  const ranks = rankingsView(state);
-  const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
-  /** @type {string[]} */
-  const list = [];
-  // The alliances hold the screen after a selection without a page of its own; once the bracket is out it takes the rankings' turn.
-  const extra = playoffPanels(state);
-  const champion = extra.includes('bracket') ? bracketBoard(state).champion : null;
-  if (extra.includes('alliances')) list.push('alliances');
-  else if (!beforeFirstMatch(state) || extra.includes('bracket')) {
-    if (champion) list.push('champion');
-    if (plan.panels.includes('next')) list.push('next');
-    if (extra.includes('bracket')) list.push('bracket');
-    else rankPages.forEach((_, i) => list.push(`rank:${i}`));
-  } else if (plan.panels.includes('next')) list.push('idle', 'next');
-  const active = rotator.current(list, now) ?? 'idle';
-
-  if (active === 'next') {
+  const hasNext = crowdOn(state, 'upNext') && plan.panels.includes('next');
+  const upNext = () => {
     const f = nextFrame(state, now, { fieldId, labels });
     show('next', 'field', f.head, event);
     renderNext(f);
     renderNote(byId('next-note'), null, now, state);
-  } else if (active === 'alliances') {
+  };
+  const idle = () => {
+    show('idle', 'calm', null, event);
+    const el = byId('idle');
+    const lines = [event || 'OpenArena', event ? (beforeFirstMatch(state) ? firstMatchWords(state, now, fieldId) : plan.standby.what) : [plan.standby.what, plan.standby.todo].filter(Boolean).join(' '), credit ? STARTUP_CREDIT : ''];
+    if (!same(el, lines)) el.replaceChildren(h('b', { 'data-long': (lines[0]?.length ?? 0) > 34 }, lines[0]), h('span', {}, lines[1]), ...(lines[2] ? [h('small', {}, lines[2])] : []));
+  };
+  const roll = (/** @type {number} */ from) => {
+    const rows = rankingsView(state)?.rows ?? [];
+    const ms = crowdMs(state, 'rankings', 45);
+    // Whatever stays longer than half a minute has the next match under it.
+    const coming = ms > STRIP_FROM_MS ? comingUp(state, now, fieldId, labels) : null;
+    show('roll', 'field', { title: 'RANKINGS', round: coming ? afterMatch(state) : '' }, event);
+    byId('roll-foot').classList.toggle('fs-hidden', coming !== null);
+    renderComing(byId('roll-next'), coming);
+    setText(byId('roll-after'), afterMatch(state));
+    setText(byId('roll-count'), `${rows.length} TEAMS`);
+    renderRoll(byId('roll'), rows, { from, ms, now, jump: params.get('motion') === 'none' });
+  };
+  const thanks = (/** @type {number} */ from, /** @type {string} */ id = '') => {
+    show('thanks', 'field', { title: 'THANK YOU' }, event);
+    renderThanks(byId('thanks'), thanksCard(state, from, id));
+  };
+  const { item } = order;
+  if (item) {
+    if (item.id === 'rankings') roll(item.from);
+    else if (item.id === 'thanks') thanks(item.from, item.card);
+    else if (item.id === 'breakClock' && state.screens?.break) pause(state.screens.break);
+    else if (hasNext) upNext();
+    else idle();
+    return { what: item.id, item: item.n };
+  }
+  if (order.kind === 'break' && order.break) {
+    pause(order.break);
+    return { what: 'break' };
+  }
+  if (order.kind === 'card' && state.alerts.statusCard) {
+    renderCard(state.alerts.statusCard, comingUp(state, now, fieldId, labels), delayPart(state, now, fieldId), event, now, state);
+    return { what: 'card' };
+  }
+  // The alliances hold the screen after a selection without a page of its own; once the bracket is out it takes the rankings' turn.
+  const extra = playoffPanels(state);
+  const champion = extra.includes('bracket') ? bracketBoard(state).champion : null;
+  const ranks = crowdOn(state, 'rankings') ? rankingsView(state) : null;
+  const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
+  /** @type {string[]} */
+  const list = [];
+  if (extra.includes('alliances')) list.push('alliances');
+  else if (!beforeFirstMatch(state) || extra.includes('bracket')) {
+    if (champion) list.push('champion');
+    if (hasNext) list.push('next');
+    if (extra.includes('bracket')) list.push('bracket');
+    // Once somebody turned them on they scroll. Before that they are the pages they always were.
+    else if (ranks && crowdSet(state, 'rankings')) list.push('rankings');
+    else rankPages.forEach((_, i) => list.push(`rank:${i}`));
+  } else if (hasNext) list.push('idle', 'next');
+  if (!extra.includes('alliances') && crowdOn(state, 'thanks') && state.screens?.crowd?.thanks.length) {
+    // The slides rest, so something else has to be there.
+    if (list.length === 0) list.push('idle');
+    list.push('thanks');
+  }
+  const active = rotator.current(list, now, { rankings: crowdTurn(state, 'rankings'), thanks: crowdTurn(state, 'thanks') }) ?? 'idle';
+
+  if (active === 'next') upNext();
+  else if (active === 'rankings') roll(rotator.since);
+  else if (active === 'thanks') thanks(rotator.since);
+  else if (active === 'alliances') {
     show('alliances', 'field', { title: 'ALLIANCE SELECTION', round: lastAnswerLine(state).replace(/\.$/, '').toUpperCase() }, event);
     renderAlliances(byId('alliances'), state);
   } else if (active === 'bracket') {
@@ -171,12 +250,8 @@ function render(live) {
     renderRanks(byId('rank-board'), rankPages[page] ?? []);
     setText(byId('rank-after'), afterMatch(state));
     setText(byId('rank-page'), rankPages.length > 1 ? `PAGE ${page + 1} OF ${rankPages.length}` : '');
-  } else {
-    show('idle', 'calm', null, event);
-    const el = byId('idle');
-    const lines = [event || 'OpenArena', event ? (beforeFirstMatch(state) ? firstMatchWords(state, now, fieldId) : plan.standby.what) : [plan.standby.what, plan.standby.todo].filter(Boolean).join(' '), credit ? STARTUP_CREDIT : ''];
-    if (!same(el, lines)) el.replaceChildren(h('b', { 'data-long': (lines[0]?.length ?? 0) > 34 }, lines[0]), h('span', {}, lines[1]), ...(lines[2] ? [h('small', {}, lines[2])] : []));
-  }
+  } else idle();
+  return { what: active === 'next' ? 'upNext' : active.startsWith('rank:') ? 'rankings' : active };
 }
 
 /**
@@ -461,7 +536,7 @@ function renderAlliances(el, state) {
   );
 }
 
-startSurface({
+const link = startSurface({
   render,
   tick: render,
   emergency: byId('emergency'),
