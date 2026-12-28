@@ -679,6 +679,33 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await expect.poll(fouls, { timeout: 5000 }).toBe(1);
   }, 60_000);
 
+  it('take back one foul with a late second tap on UNDO, and the next one a second later', async () => {
+    let d: Desk;
+    const gone = () => new Set(d.posts.filter((x) => x.path === '/api/foul/remove').map((x) => x.body.foulId)).size;
+    for (let k = 0; ; k += 1) {
+      d = await open('04-referee-teleop');
+      d.view.fouls = [1, 2].map((i) => ({ ...d.view.fouls[0], foulId: `f-undo000${i}` }));
+      await expect.poll(() => b.run<string>(`document.querySelector('.last').textContent`), { timeout: 10_000 }).toContain('MY FOULS 2');
+      await b.run(`window.downs = []; window.addEventListener('pointerdown', (e) => window.downs.push(e.timeStamp), true); true`);
+      const at = await spot('UNDO');
+      await finger(at);
+      await b.run(`new Promise((done) => setTimeout(done, window.downs[0] + 760 - performance.now()))`);
+      await finger(at);
+      if ((await b.run<number>('window.downs[1] - window.downs[0]')) < 990) {
+        await b.run(`new Promise((done) => setTimeout(done, window.downs[0] + 1200 - performance.now()))`);
+        expect(gone()).toBe(1);
+        // The desk has it.
+        const first = d.posts.find((x) => x.path === '/api/foul/remove')!.body.foulId;
+        d.view.fouls = d.view.fouls.filter((x: { foulId: string }) => x.foulId !== first);
+        await wait(1300);
+        await finger(at);
+        await expect.poll(gone, { timeout: 5000 }).toBe(2);
+        return;
+      }
+      if (k === 5) throw new Error('This computer is too slow for a late tap');
+    }
+  }, 90_000);
+
   it('count every Enter, though the page is drawn again after each', async () => {
     await open('01-scorer-frc');
     await b.run(`[...document.querySelectorAll('.cnt button')].find((x) => x.textContent === '+1').focus()`);

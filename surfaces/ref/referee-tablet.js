@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, climbs, clockOf, draftRule, enterBtn, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, sends, some, stays, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
+import { PAGE_MS, ask, band, bar, btn, climbs, clockOf, draftRule, enterBtn, foot, foulBox, foulRow, h, holds, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, sends, some, stays, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
 import { tabletNow, tabletState } from '../shared/tablet.js';
 import { robotPaths } from '../score/entry.js';
 import { callId, unsent, unsure, withCalls, withTaps } from './calls.js';
@@ -296,14 +296,16 @@ export function startReferee(app, o) {
           ui.lastTap = null;
           page.draw();
         })
-        : lastRow(last ?? null, () => openFoul(last), () => { remove(last, true); page.draw(); }),
+        : lastRow(last ?? null, () => openFoul(last), () => { undoneAt = performance.now(); remove(last, true); page.draw(); }),
       foot([saved()], [stopped ? btn('locked slim', null, icon('clock'), 'WAIT FOR HEAD REFEREE') : over ? locked(v.match.level === 'practice' ? 'PRACTICE' : 'WAIT') : locked('DONE', offline ? 'NEEDS LINK' : 'AFTER MATCH')]),
     ];
   };
 
+  /** When a foul was last taken back: the UNDO of the one before it lies in the same place. */
+  let undoneAt = -Infinity;
   /** The last call, with its rule and UNDO. @param {any} f @param {(() => void) | null} rule @param {() => void} undo */
   const lastRow = (f, rule, undo) => f
-    ? h('section', { class: `last ${tone(f.side)}` }, h('span', { class: 's' }, f.side.toUpperCase()), f.team === undefined ? null : h('span', {}, f.team ?? 'No team'), h('span', {}, kindWord(f.kind)), h('span', { class: 'to' }, pointsWord(f)), f.wait && offline ? waits('NOT SENT') : null, only() ? null : h('span', { class: 'mine' }, 'MY FOULS ', h('b', { class: 'num' }, String(fouls().filter((x) => !x.removed).length))), rule ? btn('add sp', rule, f.rule ? f.rule.code : '+ RULE') : h('span', { class: 'sp' }), btn('dk', undo, icon('undo'), 'UNDO'))
+    ? h('section', { class: `last ${tone(f.side)}` }, h('span', { class: 's' }, f.side.toUpperCase()), f.team === undefined ? null : h('span', {}, f.team ?? 'No team'), h('span', {}, kindWord(f.kind)), h('span', { class: 'to' }, pointsWord(f)), f.wait && offline ? waits('NOT SENT') : null, only() ? null : h('span', { class: 'mine' }, 'MY FOULS ', h('b', { class: 'num' }, String(fouls().filter((x) => !x.removed).length))), rule ? btn('add sp', rule, f.rule ? f.rule.code : '+ RULE') : h('span', { class: 'sp' }), holds(btn('dk', undo, icon('undo'), 'UNDO'), undoneAt + PAGE_MS))
     : h('section', { class: 'last' }, h('span', {}, only() ? 'Tap to count a foul.' : 'No fouls from you yet.'));
 
   /** @param {string} s */
