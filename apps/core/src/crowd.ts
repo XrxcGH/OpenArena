@@ -128,9 +128,11 @@ export class Crowd {
     const target = this.#target(body.fieldId);
     if (target === undefined) return no('Choose a field of this event.', 400);
     const now = this.#now();
+    const bare = this.#bare();
+    const under = this.#order(bare, target);
     // SHOW ANYWAY is only for a screen that a loaded match, or one to be played again, has now.
-    const anyway = body.anyway === true && this.#anyway(target);
-    const why = this.#cannot(f.id) ?? this.#late(body.seq) ?? this.#locked(target, anyway) ?? (anyway ? null : this.#long(f.id, this.#wait(target)));
+    const anyway = body.anyway === true && this.#anyway(target, under);
+    const why = this.#cannot(f.id) ?? this.#late(body.seq) ?? this.#locked(target, under, anyway) ?? (anyway ? null : this.#long(f.id, this.#wait(target, bare)));
     if (why) return no(why);
     const cards = f.id === 'thanks' ? this.#cards() : [];
     if (f.id === 'thanks') this.#card = (this.#card + 1) % cards.length;
@@ -213,7 +215,9 @@ export class Crowd {
   view(): CrowdNow {
     const live = this.live();
     const now = this.#now();
-    const state = this.d.shown(live);
+    // The public state is much work for the core: once as it is, and once without the item.
+    const bare = this.#bare(live);
+    const state = live.item ? this.d.shown(live) : bare;
     const { matches, event, alerts, meta } = this.d.state();
     const fields = event.settings?.fields ?? [];
     const mains = this.d.screens().filter((s) => s.kind === 'display');
@@ -235,16 +239,17 @@ export class Crowd {
       loaded: Object.values(matches.byKey).filter((r) => r.state === 'loaded' && matches.onField[r.match.fieldId] === r.match.matchKey).map((r) => ({ ...named(r), since: Date.parse(r.since ?? '') || null })),
       seen: this.#named().map(({ of: _of, ...s }) => s),
       screens: [...(shared ? [null] : []), ...asked].map((fieldId): CrowdScreenNow => {
-        const o = (screenOrder as Order)(state, now, { fieldId });
-        const wait = this.#wait(fieldId, state);
+        const under = this.#order(bare, fieldId);
+        const o = state === bare ? under : this.#order(state, fieldId);
+        const wait = this.#wait(fieldId, bare);
         const next = (publicTimes as Times)(state, now, fieldId)[0];
         return {
           fieldId,
           kind: o.kind,
           base: o.base,
           match: o.record ? named(o.record) : null,
-          locked: this.#locked(fieldId, false),
-          anyway: this.#anyway(fieldId),
+          locked: this.#locked(fieldId, under, false),
+          anyway: this.#anyway(fieldId, under),
           takes: wait ? { name: matchShort(wait.record.match), sec: wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000)) } : null,
           long: CROWD_FEATURES.filter((f) => f.show && this.#long(f.id, wait) !== null).map((f) => f.id),
           freeSec: wait ? (wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000))) : next?.atMs == null ? null : Math.max(0, Math.round((next.atMs - now) / 1000)),
@@ -288,8 +293,12 @@ export class Crowd {
     return null;
   }
 
+  /** The screens as they are without an item, so a second one may take the place of the first. */
+  #bare = (live = this.live()): object => this.d.shown({ ...live, item: null });
+  #order = (state: object, fieldId: string | null): Shown => (screenOrder as Order)(state, this.#now(), { fieldId });
+
   /** The loaded match that takes the screen first. */
-  #wait = (fieldId: string | null, state = this.d.shown(this.live())) => (waitingLoaded as Waiting)(state, this.#now(), fieldId).sort((a, b) => (a.takesMs ?? Infinity) - (b.takesMs ?? Infinity))[0];
+  #wait = (fieldId: string | null, state: object) => (waitingLoaded as Waiting)(state, this.#now(), fieldId).sort((a, b) => (a.takesMs ?? Infinity) - (b.takesMs ?? Infinity))[0];
 
   /** Why it does not fit before a loaded match takes the screen, or null. Nothing is cut short to fit. */
   #long(id: CrowdId, wait: ReturnType<Waiting>[number] | undefined): string | null {
@@ -299,17 +308,14 @@ export class Crowd {
   }
 
   /** Whether SHOW ANYWAY may cover what has the screen now. */
-  #anyway(fieldId: string | null): boolean {
-    const o = (screenOrder as Order)(this.d.shown({ ...this.live(), item: null }), this.#now(), { fieldId });
-    return ['loaded', 'again'].includes(o.kind) && this.#locked(fieldId, true) === null;
+  #anyway(fieldId: string | null, under: Shown): boolean {
+    return ['loaded', 'again'].includes(under.kind) && this.#locked(fieldId, under, true) === null;
   }
 
-  /** What has the screen that no item may cover, or null. */
-  #locked(fieldId: string | null, anyway: boolean): string | null {
+  /** What has the screen that no item may cover, or null. `o`: the screen without an item. */
+  #locked(fieldId: string | null, o: Shown, anyway: boolean): string | null {
     if (this.d.state().alerts.emergency) return 'LOCKED: EMERGENCY MESSAGE';
     if (this.#linked()) return 'LOCKED: THE OFFICIAL SYSTEM HAS THE SCREEN';
-    // As it is without an item, so a second one may take the place of the first.
-    const o = (screenOrder as Order)(this.d.shown({ ...this.live(), item: null }), this.#now(), { fieldId });
     const name = o.record ? matchShort(o.record.match) : '';
     if (o.kind === 'match') {
       const running = Object.values(this.d.state().matches.byKey).filter((r) => r.state === 'running' && (!fieldId || r.match.fieldId === fieldId));

@@ -128,7 +128,7 @@ describe('an item on the main screen', () => {
 describe('next to matches', () => {
   const T = Date.parse('2027-03-13T18:00:00Z');
   const make = (leadSec: number | null = null) => {
-    const world = { screens: [] as any[], now: T, seq: 10, events: [] as any[], pause: null as any };
+    const world = { screens: [] as any[], now: T, seq: 10, events: [] as any[], pause: null as any, made: 0 };
     const rec = (n: number, state: string, fieldId = '1', more = {}) => ({ state, startedAt: null, since: new Date(T).toISOString(), match: { matchKey: `m${n}`, level: 'qualification', number: n, fieldId, scheduledStart: new Date(T + n * 420_000).toISOString(), sides: [] }, ...more });
     const state: any = {
       meta: { get lastSeq() { return world.seq; } }, mode: { fieldMode: 'allInOne' }, hold: null, alerts: { emergency: null, statusCard: null }, teams: { order: ['1'] }, rankings: { standings: { rows: [{}] } },
@@ -139,7 +139,7 @@ describe('next to matches', () => {
       if (!state.matches.order.includes(r.match.matchKey)) state.matches.order.push(r.match.matchKey);
       state.matches.onField[r.match.fieldId] = r.match.matchKey;
     };
-    const crowd: Crowd = new Crowd({ state: () => state, shown: (live) => ({ ...state, results: {}, playoffs: null, screens: { resultSec: 30, leadSec, results: [], again: [], crowd: { ...live, on: { thanks: true, upNext: true, rankings: true, breakClock: true } }, ...(world.pause ? { break: world.pause } : {}) } }), settings: () => ({ on: { thanks: true } }), plannedBreak: () => world.pause, screens: () => world.screens, recent: () => world.events, now: () => new Date(world.now) });
+    const crowd: Crowd = new Crowd({ state: () => state, shown: (live) => (world.made += 1, { ...state, results: {}, playoffs: null, screens: { resultSec: 30, leadSec, results: [], again: [], crowd: { ...live, on: { thanks: true, upNext: true, rankings: true, breakClock: true } }, ...(world.pause ? { break: world.pause } : {}) } }), settings: () => ({ on: { thanks: true } }), plannedBreak: () => world.pause, screens: () => world.screens, recent: () => world.events, now: () => new Date(world.now) });
     const begin = (n: number, fieldId = '1') => {
       put(rec(n, 'running', fieldId, { startedAt: new Date((world.now += 1000)).toISOString() }));
       const ev = { type: 'match.started', seq: (world.seq += 1), data: { matchKey: `m${n}`, fieldId } } as any;
@@ -187,6 +187,18 @@ describe('next to matches', () => {
     w.world.now += 11_000;
     expect(w.press()).toMatchObject({ says: 'LOCKED: Q1 IS LOADED' });
     expect(w.press({ anyway: true }).ok).toBe(true);
+  });
+
+  it('makes the public state no more than twice for the page, whatever the screens', () => {
+    const w = make();
+    w.world.screens = [null, '1', '2'].map((field) => ({ kind: 'display', station: null, field, address: '', since: '' }));
+    w.put(w.rec(1, 'loaded', '1'));
+    expect(w.crowd.view().screens).toHaveLength(3);
+    expect(w.world.made).toBe(1);
+    expect(w.press({ fieldId: '2' }).ok).toBe(true);
+    w.world.made = 0;
+    w.crowd.view();
+    expect(w.world.made).toBe(2);
   });
 
   it('counts to the match that takes a shared screen first', () => {
