@@ -1,6 +1,7 @@
 // Things that go wrong, or not as planned, in the qualification matches. Add a
 // row to add one. `nth`: the match, counted from 1. `moment`: before, during,
-// review, desk (the score is at the desk), or after. `needs`: a route the core must have. Each happens once.
+// review, desk (the score is at the desk), or after. `needs`: a route the core must have. Each happens once. One that fails
+// runs again when its step is tried again, but not with `once`: a second press of that would do it twice.
 
 const giveCard = async (sim, m, card) => {
   const [side] = m.sides;
@@ -19,7 +20,7 @@ export const INCIDENTS = [
       const [tablet] = Object.values(m.places);
       await tablet.must('/api/emergency/call', { callId: `sim-call-${m.nth}-${m.attempt}` });
       const { calls } = await sim.desk.get('/api/emergency/calls');
-      if (calls.length === 0) throw new Error('The desk did not get the emergency call.');
+      if (calls.length === 0 && !(await sim.state()).calls.some((c) => c.answeredAt)) throw new Error('The desk did not get the emergency call.');
       for (const c of calls) {
         sim.say('Desk', `The desk answers ${c.label}.`);
         await sim.desk.must('/api/emergency/answer', { callId: c.callId });
@@ -43,7 +44,9 @@ export const INCIDENTS = [
     title: 'One team does not come to the field.',
     needs: '/api/schedule/edit',
     run: async (sim, m) => {
-      const team = m.sides[0].teams.at(-1);
+      const [side] = (await sim.state()).matches.byKey[m.matchKey].match.sides;
+      if (side.noShows?.length) return;
+      const team = side.teams.at(-1);
       await sim.admin.must('/api/schedule/edit', { kind: 'noShow', matchKey: m.matchKey, team, counts: 'zero', reason: 'Simulated no-show' });
     },
   },
@@ -51,6 +54,7 @@ export const INCIDENTS = [
     id: 'stop',
     nth: 3,
     moment: 'during',
+    once: true,
     who: 'Desk',
     title: 'STOP is pressed in the middle of the match.',
     needs: '/api/robot/stop-all',
@@ -60,6 +64,7 @@ export const INCIDENTS = [
     id: 'send-back',
     nth: 4,
     moment: 'desk',
+    once: true,
     who: 'Desk',
     title: 'The desk sends the score back to the head referee.',
     needs: '/api/review/send-back',
@@ -100,7 +105,7 @@ export const INCIDENTS = [
     title: 'The emergency banner is tested.',
     needs: '/api/emergency/raise',
     run: async (sim) => {
-      await sim.desk.must('/api/emergency/raise', { kind: 'custom', message: 'SIMULATION: this is only a test', confirm: true });
+      if (!(await sim.state()).alerts.emergency) await sim.desk.must('/api/emergency/raise', { kind: 'custom', message: 'SIMULATION: this is only a test', confirm: true });
       try {
         await sim.pace.wait({ seconds: 30, min: 2000, label: 'Emergency test: every screen shows the banner' });
       } finally {
@@ -123,6 +128,7 @@ export const INCIDENTS = [
     id: 'correction',
     nth: 8,
     moment: 'after',
+    once: true,
     who: 'Head referee',
     title: 'A posted score is corrected.',
     needs: '/api/correction',
