@@ -1,24 +1,57 @@
 /** What the CROWD page says and counts. */
 import { describe, expect, it } from 'vitest';
-import { changeCrowd, startingCrowd, type CrowdChange, type CrowdNow, type CrowdScreenNow, type CrowdSettings, type ScreenSeen } from '@openarena/domain';
+import { changeCrowd, startingCrowd, type CrowdChange, type CrowdNow, type CrowdScreenNow, type CrowdSettings, type CrowdStrip, type ScreenSeen } from '@openarena/domain';
 import { asksToKeep, featureList, followOf, itemOn, onNow, screensWith, showTiles, undoOf } from '../src/pages/crowd/words.js';
+import { stripOn, stripView } from '../src/pages/crowd/strip.js';
 import { freeName } from '../src/pages/crowd/FeatureSettings.js';
 import { PAGES } from '../src/pages/index.js';
 import { screenRows, type FieldNow } from '../src/pages/allinone/console.js';
 
-const screen: CrowdScreenNow = { fieldId: null, kind: 'turns', base: false, match: null, locked: null, anyway: false, takes: null, long: [], freeSec: null };
+const screen: CrowdScreenNow = { fieldId: null, kind: 'turns', base: false, match: null, locked: null, anyway: false, takes: null, long: [], freeSec: null, auto: null, item: null };
+const strip: CrowdStrip = { now: 0, autopilot: true, failed: false, clock: false, busy: false, on: { kind: 'turns', id: null, base: 'upNext', match: null, until: null }, then: { id: 'bestOfDay', at: 9000 }, paused: null, held: null, hold: false, ceremony: null, normalUntil: null, waits: null, next: null, late: null };
 const seen = (kind: 'display' | 'pit', more: Partial<ScreenSeen> = {}): ScreenSeen => ({ kind, station: null, field: null, address: '', since: '', showsAt: 0, ...more });
 const now = (more: Partial<CrowdNow> = {}): CrowdNow => ({
-  now: 0, seq: 1, emergency: false, linked: false, hold: false, live: { item: null, match: null, running: null, off: [] }, settings: startingCrowd('offSeason'), fields: [{ fieldId: '1', label: 'Field 1' }], break: null,
-  ready: { upNext: { sec: 14, why: null }, rankings: { sec: 45, why: null }, breakClock: { sec: null, why: 'NO BREAK IS ON' }, thanks: { sec: 12, why: null } }, running: [], loaded: [], screens: [screen], seen: [], ...more,
+  now: 0, strip, seq: 1, emergency: false, linked: false, hold: false, live: { item: null, match: null, running: null, off: [] }, settings: startingCrowd('offSeason'), fields: [{ fieldId: '1', label: 'Field 1' }], break: null,
+  ready: { upNext: { sec: 14, why: null }, rankings: { sec: 45, why: null }, breakClock: { sec: null, why: 'NO BREAK IS ON' }, thanks: { sec: 12, why: null }, bestOfDay: { sec: 15, why: 'AFTER 6 MATCHES' } }, running: [], loaded: [], screens: [screen], seen: [], ...more,
 });
 const ids = (list: Array<{ id: string }>) => list.map((f) => f.id);
+
+describe('the strip', () => {
+  const MIN = 60_000;
+  const view = (more: Partial<CrowdStrip> = {}, at = 0, kept: number[] = []) => {
+    const v = stripView({ ...strip, ...more }, at, new Set(kept));
+    return [v.on, v.says, v.buttons.map((b) => b.name).join(', ')];
+  };
+  it('says what is on and what comes, and counts', () => {
+    expect(view()).toEqual(['UP NEXT', 'THEN: BEST OF THE DAY IN 0:09', 'SKIP, PAUSE SCREENS']);
+    expect(view({ on: { ...strip.on, kind: 'item', id: 'thanks', until: 12_000 }, then: null }, 3000)).toEqual(['THANK-YOU SLIDES 0:09', '', 'SKIP, PAUSE SCREENS']);
+    expect(view({ waits: { matchKey: 'q14', name: 'Q14', sec: 50 } })).toEqual(['UP NEXT', 'Q14 ON SCREEN IN 0:50', 'SHOW Q14, PAUSE SCREENS']);
+    expect(view({ normalUntil: 250_000 })[1]).toBe('AUTOPILOT RETURNS IN 4:10');
+    expect(view({ late: { name: 'Q14', min: 12 } })).toEqual(['UP NEXT', 'Q14 IS 12 MIN LATE', 'RAISE DELAY CARD, PAUSE SCREENS']);
+  });
+  it('only has what is on while a match needs the desk, whatever else is due', () => {
+    expect(view({ busy: true, on: { ...strip.on, kind: 'match', match: 'Q14' }, paused: 0, late: { name: 'Q15', min: 9 } }, 30 * MIN)).toEqual(['Q14', '', '']);
+  });
+  it('shows a mark with its minutes, and asks once when it stands long', () => {
+    expect(view({ paused: 0 }, 9 * MIN)).toEqual(['UP NEXT', 'PAUSED 9 MIN', 'RESUME']);
+    expect(view({ paused: 1 }, 12 * MIN + 1)).toEqual(['UP NEXT', 'PAUSED 12 MIN. GO ON?', 'KEEP, RESUME']);
+    expect(view({ paused: 1 }, 12 * MIN + 1, [1])).toEqual(['UP NEXT', 'PAUSED 12 MIN', 'RESUME']);
+    expect(view({ held: 1, paused: 1 }, 12 * MIN + 1)).toEqual(['UP NEXT', 'HELD 12 MIN. RELEASE?', 'KEEP, RELEASE']);
+    expect(view({ clock: true, paused: 0 })[1]).toBe('CHECK THE CLOCK');
+    expect(view({ ceremony: 0 }, 21 * MIN)).toEqual(['UP NEXT', 'CEREMONY OVER?', 'END CEREMONY']);
+    expect(view({ autopilot: false, then: null })).toEqual(['UP NEXT', 'AUTOPILOT OFF', 'TURN ON']);
+    expect(view({ failed: true })).toEqual(['UP NEXT', 'AUTOPILOT STOPPED', 'TURN ON AGAIN']);
+  });
+  it('is on the pages of an event that uses it, and always on the CROWD page', () => {
+    expect([stripOn(strip, 'teams'), stripOn({ ...strip, autopilot: false }, 'teams'), stripOn({ ...strip, autopilot: false }, 'crowd'), stripOn({ ...strip, autopilot: false, ceremony: 5 }, 'teams')]).toEqual([true, false, true, true]);
+  });
+});
 
 describe('the list', () => {
   it('counts by group, by what is on, and by what is not as before', () => {
     expect(ids(featureList(now(), 'messages'))).toEqual(['thanks']);
     expect(ids(featureList(now({ settings: {} }), 'on'))).toEqual(['upNext', 'rankings', 'breakClock']);
-    expect(ids(featureList(now(), 'changed'))).toEqual(['teamsNext', 'thanks']);
+    expect(ids(featureList(now(), 'changed'))).toEqual(['teamsNext', 'thanks', 'bestOfDay']);
     const off = startingCrowd('offSeason');
     expect(ids(featureList(now({ settings: { ...off, thanks: [{ id: 'a', title: 'A', line: '', off: true }] } }), 'needs'))).toEqual(['thanks']);
   });
@@ -87,7 +120,7 @@ describe('UNDO', () => {
 describe('SHOW NOW', () => {
   const says = (n: CrowdNow, s = screen, anyway = false) => Object.fromEntries(showTiles(n, s, anyway).map((t) => [t.id, `${t.says}${t.open ? '' : ' (shut)'}`]));
   it('says how long each takes, and why not', () => {
-    expect(says(now())).toEqual({ upNext: '0:14, FITS', rankings: '0:45, FITS', breakClock: 'NO BREAK IS ON (shut)', thanks: '0:12, FITS' });
+    expect(says(now())).toEqual({ upNext: '0:14, FITS', rankings: '0:45, FITS', breakClock: 'NO BREAK IS ON (shut)', thanks: '0:12, FITS', bestOfDay: 'AFTER 6 MATCHES (shut)' });
   });
   it('shuts what is not over before the match takes the screen', () => {
     expect(says(now(), { ...screen, takes: { name: 'Q14', sec: 20 }, long: ['rankings'] }).rankings).toBe('0:45, TOO LONG (shut)');
@@ -100,7 +133,7 @@ describe('SHOW NOW', () => {
   it('counts the screens that draw the item, and asks to keep one with no length', () => {
     const item = { id: 'breakClock' as const, n: 5, from: 0, until: 200_000 };
     const n = now({ live: { item, match: null, running: null, off: [] }, seen: [seen('display', { shows: 'breakClock', item: 5 }), seen('display', { shows: 'breakClock', item: 4 }), seen('display', { field: '1', item: 5 })] });
-    expect(itemOn(n, { ...screen, kind: 'item' })).toEqual({ on: 1, of: 2 });
+    expect(itemOn(n, { ...screen, kind: 'item', item })).toEqual({ on: 1, of: 2 });
     expect([179_000, 181_000, 200_000].map((t) => asksToKeep(n, t))).toEqual([null, 19, null]);
   });
 });

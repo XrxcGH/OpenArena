@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { crowdFeature, type CrowdChange, type CrowdNow, type ThanksCard } from '@openarena/domain';
 import { EmptyState } from '../shell/pageKit.js';
+import { SCREENS_NOW } from '../shell/AutoStrip.js';
 import { Icon } from '../shell/icons.js';
 import { post, useDesk } from '../desk.js';
 import { useNow, usePoll } from './allinone/client.js';
@@ -47,6 +48,11 @@ export function CrowdPage({ state }: PageProps) {
     setPart(next);
     setSaid({ kind: 'idle', words: '' });
   };
+  useEffect(() => {
+    const open = () => openPart('now');
+    window.addEventListener(SCREENS_NOW, open);
+    return () => window.removeEventListener(SCREENS_NOW, open);
+  }, []);
   useEffect(() => {
     if (said.kind !== 'saved') return undefined;
     const t = setTimeout(() => setSaid({ kind: 'idle', words: '' }), SAID_MS);

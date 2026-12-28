@@ -7,7 +7,7 @@ export const clock = (sec: number): string => `${Math.floor(Math.max(0, sec) / 6
 /** What a screen draws, by the word it sent. */
 const SHOWS: Record<string, string> = {
   emergency: 'EMERGENCY', camera: 'CAMERA', match: 'A MATCH', result: 'RESULT', loaded: 'LINEUP', again: 'PLAYED AGAIN', selection: 'ALLIANCE SELECTION', break: 'BREAK COUNTDOWN',
-  card: 'DELAY CARD', alliances: 'ALLIANCES', bracket: 'PLAYOFFS', champion: 'CHAMPIONS', idle: 'EVENT NAME', pit: 'PIT', pits: 'PIT LIST',
+  card: 'DELAY CARD', alliances: 'ALLIANCES', bracket: 'PLAYOFFS', champion: 'CHAMPIONS', idle: 'EVENT NAME', event: 'EVENT NAME', first: 'FIRST MATCH', ceremony: 'CEREMONY', pit: 'PIT', pits: 'PIT LIST',
 };
 /** A screen says every 4 seconds what it draws. */
 const OLD_MS = 12_000;
@@ -39,9 +39,9 @@ export const mainScreens = (now: CrowdNow, fieldId: string | null): ScreenSeen[]
 
 /** "ON 2 OF 2": how many of them really draw the item. Null with no item there. */
 export function itemOn(now: CrowdNow, screen: CrowdScreenNow): { on: number; of: number } | null {
-  if (screen.kind !== 'item' || !now.live.item) return null;
+  if (screen.kind !== 'item' || !screen.item) return null;
   const all = mainScreens(now, screen.fieldId);
-  return { on: all.filter((s) => answers(now, s) && s.item === now.live.item!.n).length, of: all.length };
+  return { on: all.filter((s) => answers(now, s) && s.item === screen.item!.n).length, of: all.length };
 }
 
 export const KIND_NAME = (s: ScreenSeen): string => s.label ?? s.name?.toUpperCase() ?? (s.kind === 'display' ? 'MAIN SCREEN' : 'PIT SCREEN');
@@ -89,6 +89,8 @@ export function undoOf(s: CrowdSettings, change: CrowdChange): Undo | null {
   if ('backOn' in change) return s.wasOn ? { words: `${s.wasOn.length} BACK ON`, change: { on: Object.fromEntries(s.wasOn.map((id) => [id, false])) } } : null;
   if ('minutesLate' in change) return { words: `MINUTES ${change.minutesLate ? 'SHOWN' : 'HIDDEN'}`, change: { minutesLate: !change.minutesLate } };
   if ('teamTimes' in change) return { words: `TIMES ${change.teamTimes ? 'SHOWN' : 'HIDDEN'}`, change: { teamTimes: !change.teamTimes } };
+  if ('autopilot' in change) return { words: `AUTOPILOT ${onOff(change.autopilot)}`, change: { autopilot: !change.autopilot } };
+  if ('pause' in change || 'hold' in change || 'ceremony' in change) return null;
   if ('card' in change) {
     const cards = s.thanks ?? READY_THANKS;
     const was = cards.find((c) => c.id === change.card.id);
@@ -123,7 +125,7 @@ export function showTiles(now: CrowdNow, screen: CrowdScreenNow, anyway = false)
 /** An item with no length of its own is asked about for its last 20 seconds. */
 export function asksToKeep(now: CrowdNow, atMs: number): number | null {
   const { item } = now.live;
-  if (!item || crowdFeature(item.id)!.lengthSec !== null) return null;
+  if (!item || (!item.pin && crowdFeature(item.id)!.lengthSec !== null)) return null;
   const left = Math.ceil((item.until - atMs) / 1000);
   return left <= 20 && left > 0 ? left : null;
 }

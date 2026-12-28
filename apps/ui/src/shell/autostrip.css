@@ -1,0 +1,82 @@
+/* The strip of the autopilot. One height in every state, so the page above it never moves. */
+.autostrip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 60px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border-strong);
+  background: var(--panel);
+}
+.autostrip button {
+  flex: none;
+  height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.autostrip button:hover {
+  background: var(--panel-hover);
+}
+.autostrip button:disabled {
+  opacity: 0.55;
+}
+.autostrip .go {
+  border-color: var(--btn-primary-border);
+  background: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+}
+.autostrip .as-on {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 2px;
+  padding: 0 12px;
+  text-align: left;
+}
+.as-on small {
+  font: 700 11px/1 var(--font-head);
+  color: var(--text-2);
+}
+.as-on b {
+  font: 800 16px/1.1 var(--font-head);
+}
+.autostrip > span {
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  font: 800 14px/1.15 var(--font-head);
+}
+.autostrip[data-tone='warn'] > span {
+  align-self: stretch;
+  display: grid;
+  align-content: center;
+  margin: 6px 0;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  background: var(--warn-btn);
+  color: var(--on-warn);
+}
+.autostrip .settle {
+  display: flex;
+  gap: 8px;
+}
+@media (max-width: 1100px) {
+  .autostrip {
+    gap: 6px;
+    padding: 0 8px;
+  }
+  .autostrip button {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .as-on b {
+    font-size: 14px;
+  }
+}

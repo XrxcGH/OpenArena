@@ -17,7 +17,7 @@ export interface CrowdOn {
   open: (part: CrowdPart) => void;
 }
 
-export type CrowdPart = 'features' | 'now' | 'upNext' | 'rankings' | 'teamsNext' | 'breakClock' | 'thanks' | 'screens';
+export type CrowdPart = 'features' | 'now' | 'upNext' | 'rankings' | 'teamsNext' | 'breakClock' | 'thanks' | 'bestOfDay' | 'screens';
 
 /** The large switch of the crowd pages: green with ON, or an outline with OFF. */
 export function BigSwitch({ on, label, disabled, onChange }: { on: boolean; label: string; disabled?: boolean; onChange: (on: boolean) => void }) {

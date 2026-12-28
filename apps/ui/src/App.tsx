@@ -17,6 +17,7 @@ import { setUiScale, stepUiScale, useUiScale } from './lib/uiScale.js';
 import { HOME_PAGE, PAGES } from './pages/index.js';
 import { SignInAsk } from './shell/AdminGate.js';
 import { BannerWaiting, EmergencyDialog, EmergencyStrip, NotAnswering, StatusCardDialog, useBannerGoesOn } from './shell/alerts.js';
+import { AutoStrip } from './shell/AutoStrip.js';
 import { setMode, syncDesktopAppearance, useAppearance } from './shell/appearance.js';
 import { CallStrip } from './shell/Calls.js';
 import { ClockBackNotice } from './shell/ClockBack.js';
@@ -387,6 +388,7 @@ export function App() {
           {lost ? null : (
             <>
               <ToastHost />
+              <AutoStrip page={page.id} onScreens={() => go('crowd')} onDelay={() => setCardOpen(true)} />
               <StatusBar status={status} desk={desk} />
             </>
           )}

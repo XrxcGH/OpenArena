@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { crowdFeature } from '@openarena/domain';
+import { useDesk } from '../../desk.js';
+import { timeOf } from '../../lib/time.js';
 import { Icon } from '../../shell/icons.js';
+import { Modal } from '../../shell/Modal.js';
 import { Settle, useSettling } from '../../shell/Settle.js';
 import type { CrowdOn } from './parts.js';
+import { DUE_MS } from './strip.js';
 import { KIND_NAME, answers, asksToKeep, clock, followOf, itemOn, mainScreens, onNow, screenList, showTiles, showsWords } from './words.js';
 
 /** What the main screen shows, what may go on it, and what the other screens show. */
 export function ScreensNow({ on }: { on: CrowdOn }) {
   const { now, at } = on;
+  const { desk } = useDesk();
   const [picked, setPicked] = useState<string | null>(null);
   const [anyway, setAnyway] = useState('');
   const screen = now.screens.find((s) => s.fieldId === picked) ?? now.screens[0]!;
@@ -15,7 +20,14 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
   const over = screen.anyway ? `${screen.kind} ${screen.match?.matchKey}` : '';
   const open = over !== '' && anyway === over;
   const { item } = now.live;
-  const up = screen.kind === 'item' && item ? item : null;
+  const up = screen.item;
+  const { strip } = now;
+  const [asking, setAsking] = useState(false);
+  // A match that is due soon would wait for the ceremony.
+  const due = strip.next && strip.next.at - at < DUE_MS ? strip.next : null;
+  const ceremony = () => (setAsking(false), void on.change({ ceremony: true }));
+  const pinned = item?.pin === true;
+  const canPin = screen.fieldId === null && (up !== null || screen.kind === 'break' || (screen.kind === 'turns' && ['upNext', 'rankings'].includes(screen.auto ?? '')));
   const seen = itemOn(now, screen);
   const keep = asksToKeep(now, at);
   const fresh = useSettling(keep !== null);
@@ -60,7 +72,7 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
             <dt>ON NOW</dt>
             <dd>{onNow(now, screen)}</dd>
           </div>
-          {up && feature!.lengthSec !== null ? (
+          {up && !up.pin && crowdFeature(up.id)!.lengthSec !== null ? (
             <div>
               <dt>TIME LEFT</dt>
               <dd>{clock(Math.ceil((up.until - at) / 1000))}</dd>
@@ -98,16 +110,58 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
               FOLLOW {m.name}, {label(m.fieldId).toUpperCase()}
             </button>
           ))}
-          {item ? (
-            <button type="button" onClick={() => void on.change({ on: { [item.id]: false } })}>
-              TURN OFF {feature!.name}
+          {pinned ? (
+            <button type="button" onClick={() => void on.press('/api/crowd/unpin')}>
+              UNPIN
             </button>
-          ) : null}
-          <button type="button" disabled={!chosen} onClick={() => void on.press('/api/crowd/normal')}>
+          ) : (
+            <button type="button" disabled={!canPin || now.emergency} onClick={() => void on.press('/api/crowd/pin')}>
+              PIN
+            </button>
+          )}
+          {/* The slide changes by itself, and never under a finger. */}
+          <Settle on={`${item?.n} ${up?.n}`}>
+            {up?.id === 'thanks' && up.card ? (
+              <button type="button" onClick={() => void on.change({ card: { id: up.card!, off: true } })}>
+                NEVER SHOW THIS AGAIN
+              </button>
+            ) : item ? (
+              <button type="button" onClick={() => void on.change({ on: { [item.id]: false } })}>
+                TURN OFF {feature!.name}
+              </button>
+            ) : null}
+          </Settle>
+          <button type="button" aria-pressed={strip.held !== null} disabled={on.busy} onClick={() => void on.change({ hold: strip.held === null })}>
+            {strip.held === null ? 'HOLD SCREENS' : 'RELEASE SCREENS'}
+          </button>
+          <button type="button" aria-pressed={strip.ceremony !== null} disabled={on.busy || now.linked || (strip.ceremony === null && (now.running.length > 0 || screen.kind === 'selection'))} onClick={() => (strip.ceremony !== null ? void on.change({ ceremony: false }) : due ? setAsking(true) : ceremony())}>
+            {strip.ceremony === null ? 'START CEREMONY' : 'END CEREMONY'}
+          </button>
+          <button type="button" disabled={!chosen && !strip.autopilot} onClick={() => void on.press('/api/crowd/normal')}>
             BACK TO NORMAL
           </button>
         </div>
         {now.break ? <BreakButtons on={on} /> : null}
+        {asking && due ? (
+          <Modal
+            title="START THE CEREMONY?"
+            onClose={() => setAsking(false)}
+            actions={
+              <>
+                <button type="button" className="btn" onClick={() => setAsking(false)}>
+                  CANCEL
+                </button>
+                <button type="button" className="btn primary" onClick={ceremony}>
+                  START CEREMONY
+                </button>
+              </>
+            }
+          >
+            <p>
+              {due.name} AT {timeOf(due.at, desk.event?.timeZone)} WAITS UNTIL YOU END IT
+            </p>
+          </Modal>
+        ) : null}
       </div>
       <div className="cr-side">
         <h2>{screen.locked && !open ? screen.locked : screen.freeSec === null ? 'SHOW NOW' : `SHOW NOW: ${clock(screen.freeSec)} FREE`}</h2>

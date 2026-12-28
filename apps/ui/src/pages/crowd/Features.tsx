@@ -11,6 +11,8 @@ export function Features({ on }: { on: CrowdOn }) {
   const [typed, setTyped] = useState('');
   const count = (p: ListPick) => featureList(now, p).length;
   const list = featureList(now, pick, typed);
+  const words = typed.toLowerCase().trim();
+  const pilot = words ? 'autopilot automatic by itself'.includes(words) : pick === 'matches' || (pick === 'on' && now.settings.autopilot === true);
   const Pick = ({ id, name }: { id: ListPick; name: string }) => (
     <button type="button" aria-pressed={!typed && pick === id} onClick={() => (setTyped(''), setPick(id))}>
       {name}
@@ -30,7 +32,8 @@ export function Features({ on }: { on: CrowdOn }) {
         ))}
       </nav>
       <div className="cr-rows">
-        {list.length === 0 ? <p className="cr-none">{typed ? 'NOTHING FOUND. TRY ANOTHER WORD' : pick === 'on' ? 'EVERY FEATURE IS OFF' : 'NOTHING HERE'}</p> : null}
+        {pilot ? <PilotRow on={on} /> : null}
+        {list.length === 0 && !pilot ? <p className="cr-none">{typed ? 'NOTHING FOUND. TRY ANOTHER WORD' : pick === 'on' ? 'EVERY FEATURE IS OFF' : 'NOTHING HERE'}</p> : null}
         {list.map((f) => {
           const screens = screensWith(now, f.id);
           return (
@@ -56,6 +59,22 @@ export function Features({ on }: { on: CrowdOn }) {
         })}
       </div>
     </div>
+  );
+}
+
+/** AUTOPILOT: the features that are on take turns by themselves, each at its time. */
+function PilotRow({ on }: { on: CrowdOn }) {
+  const s = on.now.strip;
+  return (
+    <section className="cr-row" aria-label="AUTOPILOT">
+      <div>
+        <h2>AUTOPILOT</h2>
+        <small>{s.failed ? 'It stopped. Switch it off and on again' : 'Shows what is on at its right time, never over a match'}</small>
+      </div>
+      <span className="cr-label">NO PRESSES</span>
+      <BigSwitch on={s.autopilot} label="AUTOPILOT" disabled={on.busy} onChange={(v) => void on.change({ autopilot: v })} />
+      <span />
+    </section>
   );
 }
 
