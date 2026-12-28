@@ -101,8 +101,9 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     const undo = await b.run<At>(`(() => { const r = [...document.querySelectorAll('.ft button')].find((x) => x.textContent.startsWith('UNDO')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     await both(undo, one, true);
     expect(await lead()).toBe(188);
+    // The one more can go out before the UNDO. What is sent last counts.
     await wait(1300);
-    expect(entries(d).at(-1)!.body.values['s.red.teleopFuel']).toBe(188);
+    await expect.poll(() => entries(d).at(-1)!.body.values['s.red.teleopFuel'], { timeout: 10_000 }).toBe(188);
   }, 60_000);
 
   it('count when the thumbs are never both up, and show it at once', async () => {
