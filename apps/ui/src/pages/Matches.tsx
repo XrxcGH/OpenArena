@@ -236,7 +236,7 @@ export function MatchesPage({ state }: PageProps) {
               packStations={packStations}
               state={state}
               now={now}
-              onAir={screenRows([{ kind: 'display', station: null, field: shown.fieldId, address: '', since: '' }], fieldsNow, card, fieldNow(null), emergency)[0]?.shows ?? ''}
+              onAir={screenRows([{ ...desk?.screens?.find((s) => s.kind === 'display' && s.field === shown.fieldId), name: undefined, kind: 'display', station: null, field: shown.fieldId, address: '', since: '' }], fieldsNow, card, fieldNow(null), emergency)[0]?.shows ?? ''}
             >
               <ProjectorCard field={shown} resultSec={state.event.settings?.resultSec} />
               <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} any={fieldNow(null)} card={card} emergency={emergency} />

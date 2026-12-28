@@ -31,7 +31,7 @@
 .evs-head h1 {
   margin: 0;
 }
-.evs-head button {
+.evs-head > button {
   display: grid;
   place-items: center;
   width: 48px;

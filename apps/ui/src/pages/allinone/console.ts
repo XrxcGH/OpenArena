@@ -13,6 +13,7 @@ import {
   RESULT_SEC,
   STATUS_CARD_LABELS,
   computeSideScores,
+  crowdFeature,
   lostPartWords,
   matchShort,
   message,
@@ -393,8 +394,11 @@ export function idleWords(playoffs: PublicPlayoffs | null, ranked: boolean): str
   return ranked ? 'Rankings' : 'Standby';
 }
 
-function displayWords(f: FieldNow, card: StatusCardKind | null): string {
+/** What a display itself says it draws goes first for the pages the desk can choose or switch off. */
+function displayWords(f: FieldNow, card: StatusCardKind | null, seen?: Pick<ScreenSeen, 'shows' | 'item'>): string {
   const { kind, record: r } = f.shown;
+  const drawn = crowdFeature(seen?.shows ?? '');
+  if (drawn && (seen!.item !== undefined || (kind === 'turns' && drawn.id !== 'upNext'))) return drawn.name[0] + drawn.name.slice(1).toLowerCase();
   if (kind === 'card' && card) return cardWords(card);
   if (kind === 'break') return `${f.shown.break?.title ?? 'Break'} clock`;
   if (kind === 'selection') return 'Alliance selection';
@@ -455,7 +459,7 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
       const label = `${s.name ? `${s.name}: ` : ''}${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
       let shows = 'Test card';
       if (emergency && s.kind !== 'testcard') shows = `Emergency message: ${EMERGENCY_LABELS[emergency]}${soundWords(sound)}`;
-      else if (s.kind === 'display') shows = f ? displayWords(f, card) : card ? cardWords(card) : 'Standby';
+      else if (s.kind === 'display') shows = f ? displayWords(f, card, s) : card ? cardWords(card) : 'Standby';
       else if (s.kind === 'timer') shows = `${f ? timerWords(f) : 'Waiting for the next match'}${soundWords(sound)}`;
       else if (s.kind === 'pit') {
         const now = fields.map((x) => x.record).find((r) => r && r.state !== 'posted');
