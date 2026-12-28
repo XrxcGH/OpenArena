@@ -22,6 +22,11 @@ describe('screenTimes', () => {
     expect([s.leadSec, s.results[0]!.until]).toEqual([90, T + 60_000]);
   });
 
+  it('tells the screens that a result stays until the next match, only where the event says so', () => {
+    expect(screenTimes(world([], { resultSec: 30, resultUntilNext: true }))).toMatchObject({ resultSec: 30, untilNext: true });
+    expect(screenTimes(world([], { resultSec: 30 }))).not.toHaveProperty('untilNext');
+  });
+
   it('names no result that waits for the post', () => {
     expect(screenTimes(world([rec(1, 'committed', { savedAt: iso(T) })])).results).toEqual([]);
   });

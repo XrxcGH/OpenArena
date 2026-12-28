@@ -34,7 +34,7 @@ function shots(each: number): Record<string, () => Shot> {
     state, isReplay: false, period: null, startedAt: null, ...extra,
   });
   const rows = Array.from({ length: TEAMS }, (_, i) => ({ rank: i + 1, team: team((i * 7) % TEAMS), matchesCounted: 6, wins: 5 - (i % 5), losses: i % 5, ties: 1, rankingScore: 4.5 - i / 10 }));
-  const make = (records: MatchRecord[], { crowd = startingCrowd('offSeason') as unknown, item = null as Partial<CrowdItem> | null, ...screens } = {}, patch: Partial<PublicState> = {}) =>
+  const make = (records: MatchRecord[], { crowd = startingCrowd('offSeason'), item = null, ...screens }: { crowd?: unknown; item?: Partial<CrowdItem> | null; [more: string]: unknown } = {}, patch: Partial<PublicState> = {}) =>
     stateWith(records, {
       event: { name: 'Fern Hollow Scrimmage', fields: [{ fieldId: '1', label: 'Field 1' }] },
       teams: Object.fromEntries(Array.from({ length: TEAMS }, (_, i) => [team(i), ''])),
