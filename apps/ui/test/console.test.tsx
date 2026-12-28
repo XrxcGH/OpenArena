@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { emptyBreakdown, type DeskInfo, type MatchResult, type ScreenSeen } from '@openarena/domain';
+import { emptyBreakdown, initialState, type DeskInfo, type MatchRecord, type MatchResult, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import {
@@ -11,7 +11,6 @@ import {
   commitWords,
   committedLine,
   foulsLine,
-  heldOnField,
   idleWords,
   lostWords,
   openDialogs,
@@ -22,6 +21,7 @@ import {
   projectorThen,
   reviewHeading,
   screenRows,
+  shownOn,
   sideTeams,
   startWhy,
   stationTeams,
@@ -361,6 +361,7 @@ describe('the screens card', () => {
     fieldId: '1',
     fieldLabel: 'Field 1',
     record: { state, match },
+    shown: { kind: state === 'loaded' ? 'loaded' : 'match', record: { state, match } },
     clock,
     next: { match: { ...match, matchKey: 'qm15', number: 15 } },
   });
@@ -395,14 +396,14 @@ describe('the screens card', () => {
 
   it('says a status card is up: on the audience display between matches, and on the pit always', () => {
     const screens = [screen('display', { field: '1' }), screen('pit'), screen('timer', { field: '1' })];
-    const idle = { ...field('loaded'), record: null };
+    const idle = { ...field('loaded'), record: null, shown: { kind: 'card' as const, record: null } };
     expect(screenRows(screens, [idle], 'lunch').map((r) => r.shows)).toEqual(['Lunch card', 'Lunch card, on deck Q15', 'Waiting for the next match']);
     expect(screenRows(screens, [field('running', 'TELEOP 1:12')], 'lunch').map((r) => r.shows)).toEqual(['Q14, live score', 'Lunch card, on deck Q15', 'TELEOP 1:12']);
   });
 
   it('with no match left, names what the audience display shows', () => {
     const over = { ...field('loaded'), record: null, next: null };
-    const shows = (idle: string, card: 'lunch' | null = null) => screenRows([screen('display', { field: '1' })], [{ ...over, idle }], card)[0]!.shows;
+    const shows = (idle: string, card: 'lunch' | null = null) => screenRows([screen('display', { field: '1' })], [{ ...over, idle, shown: { kind: card ? 'card' : 'turns', record: null } }], card)[0]!.shows;
     const playoffs = (champion: number | null, bracket = true) => ({ selection: { status: 'final' }, bracket: bracket ? { champion } : null }) as unknown as Parameters<typeof idleWords>[0];
     expect(shows(idleWords(playoffs(1), true))).toBe('Playoff bracket, Alliance 1 wins the playoffs');
     expect(shows(idleWords(playoffs(null), true))).toBe('Playoff bracket');
@@ -424,30 +425,30 @@ describe('the screens card', () => {
     expect(screenRows(screens, [field('loaded')], 'lunch', undefined, 'medical').map((r) => r.shows)).toEqual(['Emergency message: Medical', 'Emergency message: Medical', 'Emergency message: Medical, sound on', 'Test card']);
   });
 
-  it('says the final score is still up while the display holds it, unless the next match has started', () => {
-    const screens = [screen('display', { field: '1' })];
-    const held = { match: { ...match, matchKey: 'qm13', number: 13 } };
-    const shows = (f: FieldNow, card: 'lunch' | null = null) => screenRows(screens, [{ ...f, held }], card)[0]!.shows;
-    expect(shows({ ...field('loaded'), record: null })).toBe('Q13, final score');
-    expect(shows({ ...field('loaded'), record: null }, 'lunch')).toBe('Q13, final score');
-    expect(shows(field('loaded'))).toBe('Q13, final score');
-    expect(shows(field('running'))).toBe('Q14, live score');
-  });
-
-  it('finds the posted match a field still holds, for 30 s after the post', () => {
+  it('names what the display puts first, by its own order', () => {
     const at = Date.parse('2027-02-06T18:00:00.000Z');
-    const posted = { match, state: 'posted' as const, postedAt: new Date(at).toISOString() };
-    const byKey = { qm14: posted, qm13: { ...posted, match: { ...match, matchKey: 'qm13' }, postedAt: new Date(at - 20_000).toISOString() } };
-    const results = { qm13: {}, qm14: {} };
-    expect(heldOnField(byKey, results, '1', at + 29_000)?.match.matchKey).toBe('qm14');
-    expect(heldOnField(byKey, results, '1', at + 30_000)).toBeNull();
-    expect(heldOnField(byKey, results, '2', at + 1000)).toBeNull();
-    expect(heldOnField(byKey, {}, '1', at + 1000)).toBeNull();
-    // No field: the newest post on any field.
-    expect(heldOnField(byKey, results, null, at + 1000)?.match.matchKey).toBe('qm14');
-    // The log's order says which post is the newest, not a clock that was turned back.
-    const turned = { qm13: { ...byKey.qm13, postedSeq: 9, postedAt: new Date(at + 3_600_000).toISOString() }, qm14: { ...posted, postedSeq: 12 } };
-    expect(heldOnField(turned, results, '1', at + 1000)?.match.matchKey).toBe('qm14');
+    const state = initialState();
+    const put = (number: number, s: MatchRecord['state'], more: Partial<MatchRecord> = {}) => {
+      const matchKey = `qm${number}`;
+      state.matches.byKey[matchKey] = { match: { ...match, matchKey, number }, state: s, isReplay: false, period: null, startedAt: null, ...more };
+      state.matches.onField['1'] = s === 'posted' ? null : matchKey;
+    };
+    const shows = (now: number, card: 'lunch' | null = null) => {
+      state.alerts.statusCard = card && { kind: card, message: '', returnAt: null, raisedAt: '' };
+      return screenRows([screen('display', { field: '1' })], [{ ...field('loaded'), shown: shownOn(state, '1', now) }], card)[0]!.shows;
+    };
+    put(13, 'posted', { postedAt: new Date(at).toISOString(), postedSeq: 1 });
+    state.scoring.results['qm13'] = { matchKey: 'qm13' } as MatchResult;
+    expect(shows(at + 1000)).toBe('Q13, final score');
+    expect(shows(at + 1000, 'lunch')).toBe('Q13, final score');
+    put(14, 'loaded');
+    expect(shows(at + 29_000)).toBe('Q13, final score');
+    expect(shows(at + 30_000)).toBe('Q14, setting up');
+    expect(shows(at + 30_000, 'lunch')).toBe('Lunch card');
+    put(14, 'running', { startedAt: new Date(at + 5000).toISOString() });
+    expect(shows(at + 6000)).toBe('Q14, live score');
+    put(14, 'replayPending', { since: new Date(at + 60_000).toISOString() });
+    expect(shows(at + 61_000)).toBe('Q14, played again');
   });
 
   it('says what the projector shows next', () => {
@@ -455,7 +456,8 @@ describe('the screens card', () => {
     expect(projectorThen('committed')).toMatch(/final score for 30 s, then Up next/);
     expect(projectorThen(null)).toBe('');
     // A practice match has no post: its final is on the screen from the commit.
-    expect(projectorThen('committed', true)).toBe('The final score stays until you clear the field');
+    expect(projectorThen('committed', true)).toBe('The final score for 30 s, then Up next');
+    expect(projectorThen('committed', false, 60)).toBe('After you post: the final score for 60 s, then Up next');
     for (const s of ['running', 'scoring', 'underReview'] as const) expect(projectorThen(s, true)).not.toMatch(/post/);
   });
 });
@@ -523,6 +525,22 @@ describe('the Up next start time', () => {
           if (back > 0) expect(desk.atMs).toBeGreaterThanOrEqual(now + back * MIN);
         }
       }
+    }
+  });
+
+  it('moves only the matches of the field a delay is on, as the screens do', () => {
+    const MIN = 60_000;
+    const there = (n: number, fieldId: string) => ({ ...rec(n, 'scheduled'), match: { ...rec(n, 'scheduled').match, fieldId } });
+    const matches = matchesOf([there(4, '1'), there(5, '2'), there(6, '1'), there(7, '2')] as never);
+    const now = T0 + 20 * MIN;
+    const card = { kind: 'technicalDelay', message: '', returnAt: iso(now + 90 * MIN), fieldId: '1' };
+    const list = (statusCard: object | null) => upcomingWithTimes({ matches, mode: { fieldMode: 'allInOne' }, alerts: { emergency: null, statusCard } } as never, now, null) as Array<{ record: { match: { matchKey: string; fieldId: string } }; atMs: number }>;
+    const free = new Map(list(null).map((u) => [u.record.match.matchKey, u.atMs]));
+    for (const u of list(card)) {
+      const { matchKey, fieldId } = u.record.match;
+      if (fieldId === '1') expect(u.atMs).toBeGreaterThanOrEqual(now + 90 * MIN);
+      else expect(u.atMs).toBe(free.get(matchKey));
+      expect(upcomingStart(matches as never, now, null, matchKey, card)?.atMs, matchKey).toBe(u.atMs);
     }
   });
 
