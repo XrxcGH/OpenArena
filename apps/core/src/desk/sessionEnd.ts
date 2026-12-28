@@ -26,15 +26,19 @@ function nextMidnightIn(t: Date, tz: string): Date {
   return new Date(utc);
 }
 
-/** Midnight in the event's time zone (this computer's when absent or unknown), or 16 hours, whichever is first. */
-export function sessionExpiry(start: Date, tz?: string | null): Date {
-  let midnight = nextLocalMidnight(start);
+/** The next midnight after `t` in the event's time zone (this computer's when absent or unknown). */
+export function eventMidnight(t: Date, tz?: string | null): Date {
   if (tz) {
     try {
-      midnight = nextMidnightIn(start, tz);
+      return nextMidnightIn(t, tz);
     } catch {
       // An unknown time zone falls back to this computer's.
     }
   }
-  return new Date(Math.min(midnight.getTime(), start.getTime() + SESSION_MAX_MS));
+  return nextLocalMidnight(t);
+}
+
+/** Midnight at the event, or 16 hours, whichever is first. */
+export function sessionExpiry(start: Date, tz?: string | null): Date {
+  return new Date(Math.min(eventMidnight(start, tz).getTime(), start.getTime() + SESSION_MAX_MS));
 }

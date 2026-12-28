@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readDayPlan, runDay, says, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readDayPlan, runDay, says, screenBreak, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState, type ScreenBreak } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 import { runInSlices } from './slices.js';
 
@@ -50,11 +50,37 @@ export function plannedPlayoffStart(e: Engine, seriesId: string, now: number): n
   return first?.id === seriesId ? Math.ceil(first.start / 60_000 - 1e-6) * 60_000 : -Infinity;
 }
 
+/** How long a worked-out break holds while nothing happens at the event. */
+const BREAK_LOOK_MS = 5000;
+
 export class Day {
+  /** The last break worked out for the screens. */
+  #break: { state: OpenArenaState; lastSeq: number; at: number; on: ScreenBreak | null } | null = null;
+
   constructor(
     private readonly d: DayDeps,
     private readonly e: Engine,
   ) {}
+
+  /** The lunch or break of the saved plan that is on now, for the screens. Each screen's beat asks, so it is worked out once for all. */
+  breakNow(): ScreenBreak | null {
+    const state = this.d.state();
+    const now = this.d.now().getTime();
+    const had = this.#break;
+    const same = had && had.state === state && had.lastSeq === state.meta.lastSeq && now >= had.at && now - had.at < BREAK_LOOK_MS;
+    if (!same) this.#break = { state, lastSeq: state.meta.lastSeq, at: now, on: this.#breakOn(now) };
+    const on = this.#break!.on;
+    return on && now < on.to ? on : null;
+  }
+
+  #breakOn(now: number): ScreenBreak | null {
+    if (this.d.state().mode.fieldMode === 'linked' || !this.#published()) return null;
+    const season = seasonOf(this.e);
+    const plan = planOf(this.e, season);
+    if (!plan || !season) return null;
+    const run = runDay(plan, season, this.#facts());
+    return 'problem' in run ? null : screenBreak(run, now);
+  }
 
   #write(type: 'desk.day.saved' | 'desk.day.times', data: object, by: string): AnyEnvelope {
     return this.d.append({ program: this.e.program(), eventKey: this.e.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: type === 'desk.day.times' ? 'public' : 'private', type, data: data as Record<string, unknown>, by });

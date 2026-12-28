@@ -10,6 +10,7 @@ import type { Period, RankingPointRule, SeasonPack } from '@openarena/schemas';
 import { withByes } from '../allinone/bracket-byes.js';
 import { countsFoulsOnly } from '../allinone/crew.js';
 import type { EventSettings } from '../event.js';
+import { RESULT_SEC } from '../screen-times.js';
 
 export type RuleValue = number | string;
 /** Only what this event changed, by setting key. A key that is not here has the season's own value. */
@@ -274,6 +275,11 @@ function selectionDefs(pack: SeasonPack, own: number): SettingDef[] {
   return defs;
 }
 
+/** Seconds a result may stay on the big screens. */
+export const RESULT_SECS = [15, 20, 30, 45, 60, 90, 120];
+/** Seconds before its start that a loaded match may take the big screen. */
+export const LEAD_SECS = [45, 90, 120, 180, 300];
+
 /** Every setting this event has, in page order. `pack` is the season's own pack, not the event's. Only settings something reads are here. */
 export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'eventTier'>): SettingDef[] {
   const tier = settings.eventTier || 'standard';
@@ -346,10 +352,12 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'eve
     }
   }
 
-  const screen = (key: string, label: string, help: string, choices: SettingDef['choices'], start: string): void => {
+  const screen = (key: string, label: string, help: string, choices: SettingDef['choices'], start: RuleValue): void => {
     defs.push({ key, area: 'screens', tab: 'SCREENS', label, help, kind: 'choice', choices: choices!, start, official: 'NONE', officialValue: null, lock: 'none', home: 'event' });
   };
   screen('screens.theme', 'COLORS', 'Of the big screens', [{ value: 'iris', label: 'IRIS' }, { value: 'graphite', label: 'GRAPHITE' }], 'iris');
+  screen('screens.result', 'A RESULT STAYS', 'On the big screens', RESULT_SECS.map((n) => ({ value: n, label: clockWords(n) })), RESULT_SEC);
+  screen('screens.lead', 'A LOADED MATCH SHOWS', 'On the big screens, before its start', [{ value: 'atOnce', label: 'AT ONCE' }, ...LEAD_SECS.map((n) => ({ value: n, label: `${clockWords(n)} BEFORE` }))], 'atOnce');
   screen('screens.credit', 'OPENARENA CREDIT', 'A small line on the screens', ON_OFF, 'on');
   screen('screens.pitList', 'PIT LIST', 'Anyone can see where a team is', ON_OFF, 'off');
   return defs;
@@ -361,6 +369,8 @@ export function eventValue(key: string, s: Partial<EventSettings>): RuleValue {
   if (key === 'selection.allianceCount') return s.allianceCount ?? 'auto';
   if (key === 'screens.theme') return s.eventTheme ?? 'iris';
   if (key === 'screens.credit') return s.groundworkCredit === false ? 'off' : 'on';
+  if (key === 'screens.result') return s.resultSec ?? RESULT_SEC;
+  if (key === 'screens.lead') return s.screenLeadSec ?? 'atOnce';
   return s.pitList === true ? 'on' : 'off';
 }
 
@@ -370,6 +380,8 @@ export function eventPatch(key: string, value: RuleValue): Partial<EventSettings
   if (key === 'selection.allianceCount') return { allianceCount: typeof value === 'number' ? value : null };
   if (key === 'screens.theme') return { eventTheme: value as 'iris' | 'graphite' };
   if (key === 'screens.credit') return { groundworkCredit: value === 'on' };
+  if (key === 'screens.result') return { resultSec: Number(value) };
+  if (key === 'screens.lead') return { screenLeadSec: typeof value === 'number' ? value : null };
   return { pitList: value === 'on' };
 }
 

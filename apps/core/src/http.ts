@@ -12,7 +12,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { HERE_ONLY, MAIN_ONLY, type SecondDesk, type SecondRefusal } from './desk/second-desk.js';
 import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
-import { computeSideScores, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type CommitPack, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { computeSideScores, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type CommitPack, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
@@ -114,6 +114,8 @@ export interface ServerDeps {
   getSeason?: () => PublicSeason;
   /** The event's scoring pack, so public results carry points by period. Absent or null: results have no parts. */
   getPack?: () => SeasonPack | null;
+  /** The planned lunch or break that is on now, for the screens. */
+  getBreak?: () => ScreenBreak | null;
   now?: () => Date;
   /** How far the clock was set since a match started, by its start (clock-set.ts). */
   getMoved?: () => Record<string, number>;
@@ -291,6 +293,8 @@ export function publicState(full: OpenArenaState, live: Record<string, LiveSides
     teams: publicTeams(state),
     // Screen settings the host chose. The software credit is on unless the host turned it off; the event theme is Iris unless the host picked Graphite.
     display: { credit: settings?.groundworkCredit !== false, theme: settings?.eventTheme === 'graphite' ? ('graphite' as const) : ('iris' as const) },
+    // How long results stay up and when a loaded match takes the screen, the same for every screen.
+    screens: screenTimes(state),
     live: openLive,
     // Alliances and the bracket: alliance and team numbers only.
     playoffs: publicPlayoffs(state, pack),
@@ -477,7 +481,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   let feedsOpen = 0;
   /** The state as of the last event, and what it showed once that was needed. */
   let before: { state: OpenArenaState; shown?: unknown } = { state: deps.getState() };
-  let publicBody: { state: OpenArenaState; lastSeq: number; pack: SeasonPack | null; body: Buffer } | null = null;
+  let publicBody: { state: OpenArenaState; lastSeq: number; pack: SeasonPack | null; pause: string; body: Buffer } | null = null;
 
   // Before any link hears of the event.
   const stopWatching = deps.bus.subscribe((e) => {
@@ -513,12 +517,27 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   server.maxHeadersCount = MAX_HEADERS;
 
   const mark = deps.simulation ? { simulation: true } : {};
+  /** The planned break that is on. A plan that cannot be read must never stop a beat. */
+  const breakNow = (): ScreenBreak | null => {
+    try {
+      return deps.getBreak?.() ?? null;
+    } catch {
+      return null;
+    }
+  };
+  /** Public state with what depends on the time now. */
+  const publicNow = (unposted = false) => {
+    const shown = publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, unposted);
+    const pause = breakNow();
+    return { ...shown, ...(pause ? { screens: { ...shown.screens, break: pause } } : {}), ...mark };
+  };
   /** Public state as sent. Every screen asks after each event, so it is worked out once per event and shared. */
   function publicStateBody(): Buffer {
     const state = deps.getState();
     const pack = deps.getPack?.() ?? null;
-    if (publicBody?.state !== state || publicBody.lastSeq !== state.meta.lastSeq || publicBody.pack !== pack) {
-      publicBody = { state, lastSeq: state.meta.lastSeq, pack, body: Buffer.from(JSON.stringify({ ...publicState(state, deps.getLive?.() ?? {}, pack), ...mark })) };
+    const pause = JSON.stringify(breakNow());
+    if (publicBody?.state !== state || publicBody.lastSeq !== state.meta.lastSeq || publicBody.pack !== pack || publicBody.pause !== pause) {
+      publicBody = { state, lastSeq: state.meta.lastSeq, pack, pause, body: Buffer.from(JSON.stringify(publicNow())) };
     }
     return publicBody.body;
   }
@@ -599,7 +618,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     }
     if (path === '/api/public-state') {
       // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.
-      if (url.searchParams.get('unposted') === '1' && seesUnposted(req)) return sendJson(res, 200, { ...publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, true), ...mark });
+      if (url.searchParams.get('unposted') === '1' && seesUnposted(req)) return sendJson(res, 200, publicNow(true));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return void res.end(publicStateBody());
     }
@@ -901,7 +920,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       bytes = read;
       answered = false;
       answer();
-      send({ t: 'beat', now: now().getTime() });
+      send({ t: 'beat', now: now().getTime(), break: breakNow() });
       if (ws.readyState === ws.OPEN) ws.ping();
     }, BEAT_MS);
     ws.on('close', () => {

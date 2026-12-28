@@ -1,7 +1,7 @@
 /** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
 
 import { canonicalize, type FieldMode } from '@openarena/event-log';
-import { blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
+import { LEAD_SECS, RESULT_SECS, blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
 import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
@@ -10,13 +10,13 @@ import { updateRefusal } from '../update-hold.js';
 import { MAX_BODY, json, refuse, str, type Ctx, type Handler } from './request.js';
 
 /** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
-const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme', 'pitList'] as const;
+const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme', 'pitList', 'resultSec', 'screenLeadSec'] as const;
 
 /** What a person calls these fields when another desk changed one. */
 const FIELD_NAMES: Record<(typeof EVENT_FIELDS)[number], string> = {
   eventKey: 'event key', name: 'event name', shortName: 'short name', startDate: 'first day', endDate: 'last day', timeZone: 'time zone', programId: 'program', seasonPackId: 'season', eventTier: 'event level',
   fieldSystemMode: 'field system', fieldSystemSource: 'field system', official: 'official or not', hostKind: 'host', hostName: 'host name', venueName: 'venue', playoffFormat: 'playoff format', allianceCount: 'alliances', fields: 'fields',
-  tables: 'tables', scorerStations: 'scorer stations', backupLocationLabel: 'backup place', groundworkCredit: 'credit on screens', eventTheme: 'event theme', pitList: 'pit list',
+  tables: 'tables', scorerStations: 'scorer stations', backupLocationLabel: 'backup place', groundworkCredit: 'credit on screens', eventTheme: 'event theme', pitList: 'pit list', resultSec: 'time of a result', screenLeadSec: 'when a loaded match shows',
 };
 /** The ones whose value is words a person typed. */
 const SHOWN = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'hostName', 'venueName', 'backupLocationLabel'];
@@ -85,6 +85,8 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (next.groundworkCredit !== undefined && typeof next.groundworkCredit !== 'boolean') return refuse(ctx, 400, 'The credit on screens is on or off.');
     if (next.eventTheme !== undefined && next.eventTheme !== 'iris' && next.eventTheme !== 'graphite') return refuse(ctx, 400, 'The event theme is Iris or Graphite.');
     if (next.pitList !== undefined && typeof next.pitList !== 'boolean') return refuse(ctx, 400, 'The pit list is on or off.');
+    if (next.resultSec !== undefined && !RESULT_SECS.includes(next.resultSec)) return refuse(ctx, 400, 'Choose how long a result stays from the list.');
+    if (next.screenLeadSec != null && !LEAD_SECS.includes(next.screenLeadSec)) return refuse(ctx, 400, 'Choose when a loaded match shows from the list.');
     if (next.official && next.fieldSystemMode === 'allInOne') return refuse(ctx, 400, says('mode.officialLinkedOnly'));
     if (next.programId && !profileFor(next.programId)) return refuse(ctx, 400, 'Choose a program from the list.');
     if (next.seasonPackId && !packChoices().some((p) => p.packId === next.seasonPackId && p.programId === next.programId)) return refuse(ctx, 400, 'Choose a season pack for this program.');

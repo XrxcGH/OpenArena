@@ -170,6 +170,12 @@ describe('playoffs of an event with a day plan', () => {
       expect(new Date(starts[0]!).toISOString()).toBe('2027-03-06T20:50:00.000Z');
       expect(starts[1]! - starts[0]!).toBe(plan.playoffs!.cycleSec * 1000);
       expect(plannedPace(core.engine)!.breaksMs[pause]).toBe(25 * 60_000);
+      // Every screen hears of the lunch that is on, and nothing else of the plan.
+      const shown = async () => (await desk.get('/api/public-state')).body.screens.break;
+      const noon = Date.parse('2027-03-06T12:00:00-08:00');
+      expect(await shown()).toEqual({ kind: 'lunch', title: 'Lunch', from: noon + 10 * 60_000, to: noon + 50 * 60_000 });
+      clock = new Date(noon + 50 * 60_000);
+      expect(await shown()).toBeUndefined();
     } finally {
       await core.close();
     }

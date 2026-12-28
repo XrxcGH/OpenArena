@@ -3,6 +3,7 @@
 import type { FieldMode } from '@openarena/event-log';
 import type { EventSettings, NetworkBinding, NetworkCategory } from './event.js';
 import type { Role } from './roles.js';
+import type { ScreenBreak } from './screen-times.js';
 import type { Team } from './team.js';
 
 /** event.json: the event settings plus when the wizard finished. */
@@ -247,6 +248,8 @@ export interface DeskInfo {
   screens?: ScreenSeen[];
   /** Absent from an older core. A second desk gets no folder paths: they are empty. */
   secondDesk?: SecondDeskInfo;
+  /** The lunch or break of the day plan that is on now, as the screens have it. Absent from an older core. */
+  plannedBreak?: ScreenBreak | null;
   /** The core runs a made-up event of the simulator. It was started as one, so no real event ever has this. */
   simulation?: true;
 }

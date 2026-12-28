@@ -1,7 +1,7 @@
 /** The emergency banner and status cards. */
 
 import { EMERGENCY_KINDS, type EmergencyCleared, type EmergencyKind, type EmergencyRaised } from '@openarena/event-log';
-import { CUSTOM_EMERGENCY_MAX, EMERGENCY_DEFAULT_TEXT, emergencyMessageProblem, matchName, robotsMayRun, says } from '@openarena/domain';
+import { CUSTOM_EMERGENCY_MAX, DELAY_CARDS, EMERGENCY_DEFAULT_TEXT, emergencyMessageProblem, matchName, robotsMayRun, says } from '@openarena/domain';
 import type { DeskKit } from './kit.js';
 import { json, refuse, str } from './request.js';
 
@@ -114,8 +114,14 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     if (kind === 'custom' && !message) return refuse(ctx, 400, 'A custom card needs text.');
     if (message.length > 80) return refuse(ctx, 400, 'A status card is one line of at most 80 characters.');
     const returnAt = typeof ctx.body.returnAt === 'string' && !Number.isNaN(Date.parse(ctx.body.returnAt)) ? new Date(ctx.body.returnAt).toISOString() : null;
+    // A delay is about a field: the one the desk names, the only one there is, or all of them.
+    const delay = (DELAY_CARDS as readonly string[]).includes(kind);
+    const fields = deps.events.event?.fields ?? [];
+    const asked = str(ctx.body.fieldId, 40);
+    if (delay && asked && !fields.some((f) => f.fieldId === asked)) return refuse(ctx, 400, 'Choose a field of this event, or all fields.');
+    const fieldId = asked || (fields.length === 1 ? fields[0]!.fieldId : null);
     const role = ctx.session?.role ?? 'desk';
-    write('desk.status.card', { kind, message, returnAt: kind === 'cleared' ? null : returnAt }, 'public', role);
+    write('desk.status.card', { kind, message, returnAt: kind === 'cleared' ? null : returnAt, ...(delay ? { fieldId } : {}) }, 'public', role);
     json(ctx, 200, { ok: true });
   });
 }

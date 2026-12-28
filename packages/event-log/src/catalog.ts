@@ -607,6 +607,8 @@ export interface DeskStatusCard {
   kind: string;
   message: string;
   returnAt: string | null;
+  /** The field a delay is on, or null for all fields. A delay on one field ends with the next match that starts there. Absent on any other card, and in older logs: it stays until it is cleared. */
+  fieldId?: string | null;
 }
 
 export interface DeskLadderTier {

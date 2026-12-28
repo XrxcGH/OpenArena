@@ -93,6 +93,10 @@ export interface EventSettings {
   eventTheme?: EventTheme;
   /** The Pit list switch: anyone may see each team's area and pit label while it is on. Absent counts as off. */
   pitList?: boolean;
+  /** Seconds a result stays on the big screens. Absent counts as 30. */
+  resultSec?: number;
+  /** Seconds before its expected start that a loaded match takes the main screen. Null or absent: as soon as it is loaded. */
+  screenLeadSec?: number | null;
 }
 
 /** The two built-in event themes for display surfaces. Both are dark. */

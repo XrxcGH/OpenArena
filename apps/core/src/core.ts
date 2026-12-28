@@ -32,6 +32,7 @@ import { UnsavedFile } from './unsaved.js';
 import { updateHold, updateRefusal, type OtherEvent, type UpdateHold } from './update-hold.js';
 import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
+import { eventMidnight } from './desk/sessionEnd.js';
 import { PROFILES, offersFtcRobotControl, profileFor } from './desk/catalog.js';
 import { sessionToken } from './desk/request.js';
 import { SecondDesk } from './desk/second-desk.js';
@@ -172,6 +173,8 @@ export interface StartOptions {
   liveScoreGapMs?: number;
   /** How often a Stop All or banner change the disk refused is tried again (tests shorten it). */
   saveRetryMs?: number;
+  /** How often a delay card is looked at for the end of its day (tests shorten it). */
+  dayCheckMs?: number;
   /** Test hooks for LAN serving. */
   lanHooks?: Pick<Parameters<typeof startLan>[0], 'interfaces' | 'teamTools'>;
   packs?: PackRegistry;
@@ -1021,6 +1024,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     port: () => servingPort,
     clients,
     screens: () => [...screens.values()],
+    plannedBreak: () => apiDeps.day.breakNow(),
     loop: () => ({ lagMs: monitor.lagMs, maxLagMs: monitor.maxLagMs }),
     startedAt,
     restarts: config.restarts ?? null,
@@ -1139,6 +1143,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs().map((p) => (p === engine.seasonPack() ? engine.pack()! : p)), state.event.settings?.eventTier),
     // The pack the event scores with, so public results carry points by period.
     getPack: () => engine.pack(),
+    getBreak: () => apiDeps.day.breakNow(),
     getMoved: () => clockSet.moved(),
     ...(options.now ? { now: options.now } : {}),
   };
@@ -1166,6 +1171,18 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   undo.push(() => endServer(server));
 
+  /** A delay card never stays up past its own day. */
+  const endDelay = (): void => {
+    const card = state.alerts.statusCard;
+    if (card?.fieldId === undefined || nowFn() < eventMidnight(new Date(card.raisedAt), state.event.settings?.timeZone)) return;
+    try {
+      engine.writeCrew('desk.status.card', { kind: 'cleared', message: '', returnAt: null }, 'openarena', undefined, 'public');
+    } catch {
+      // Tried again in a minute.
+    }
+  };
+  const dayTimer = setInterval(endDelay, options.dayCheckMs ?? 60_000);
+  dayTimer.unref();
   const snapTimer = setInterval(() => snapshot(), 60_000);
   snapTimer.unref();
   const saveTimer = setInterval(() => {
@@ -1186,7 +1203,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     backupNow('interval').catch(() => undefined);
   }, BACKUP_EVERY_MS);
   backupTimer.unref();
-  undo.push(() => [snapTimer, saveTimer, backupTimer].forEach((t) => clearInterval(t)));
+  undo.push(() => [dayTimer, snapTimer, saveTimer, backupTimer].forEach((t) => clearInterval(t)));
 
   const port = (server.address() as AddressInfo).port;
   servingPort = port;

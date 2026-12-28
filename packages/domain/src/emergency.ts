@@ -49,10 +49,15 @@ export function emergencyMessageProblem(kind: EmergencyKind, message: string): s
 
 export type StatusCardKind = 'fieldReset' | 'technicalDelay' | 'lunch' | 'break' | 'custom';
 
+/** The cards that stand for a delay: they are about a field, and end by themselves. */
+export const DELAY_CARDS: readonly StatusCardKind[] = ['fieldReset', 'technicalDelay'];
+
 export interface StatusCardState {
   kind: StatusCardKind;
   message: string;
   /** Return time, ISO 8601; the card counts down to it. */
   returnAt: string | null;
   raisedAt: string;
+  /** The field a delay is on, or null for all fields. Absent on any other card. */
+  fieldId?: string | null;
 }
