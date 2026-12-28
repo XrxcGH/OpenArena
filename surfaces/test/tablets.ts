@@ -62,7 +62,7 @@ export const seasonOf = (p: any) => ({
 export function desk(o: Setup): Desk {
   const p = o.pack ?? FRC;
   const startedAt = o.at === null ? null : new Date(Date.now() - o.at * 1000).toISOString();
-  const view = copy(o.referee ?? o.head ?? {}) as Any;
+  const view = copy(o.referee ?? o.head ?? o.plain ?? {}) as Any;
   if (view.match) Object.assign(view.match, { startedAt }, o.match);
   const sides = view.match?.sides ?? o.match?.sides ?? [{ id: 'red', teams: ['25501', '25502', '25503'].slice(0, p === FTC ? 2 : 3) }, { id: 'blue', teams: ['25511', '25512', '25513'].slice(0, p === FTC ? 2 : 3) }];
   if (o.head) view.rotation = { direction: 'clockwise', ...view.rotation };
@@ -109,7 +109,7 @@ export function desk(o: Setup): Desk {
       if (path === '/api/referee/context') return o.referee ? { status: 200, body: { ...view, now: new Date().toISOString() } } : no;
       if (path === '/api/score/context') return st ? ok({ packName: 'Demo', stations: [st], station: st, matches: view.match === null || o.unlisted ? [] : [{ ...match, state: o.state, paths, myEntry: entry, sentBack: o.entry?.sentBack ?? null, revs: {}, returns: 0 }], says: null, stationClaim: 'you', stationSays: null }) : no;
       if (path === '/api/crew') return o.head ? ok({ now: '', foulRecord: 'full', setup: { headReferee: 'tablet' }, pinSet: true, seats: [], referees: [], fields: [{ fieldId: '1', label: 'Field 1', now: view.now, next: view.next, rotation: view.rotation, closed: view.match?.state === 'running' ? 'Places change between matches.' : null, head: view.head }] }) : no;
-      if (path === '/api/review' && o.plain) return ok(plainReview(p, match, o));
+      if (path === '/api/review' && o.plain) return ok(plainReview(p, match, { ...o, plain: view }));
       if (path === '/api/review') return o.head ? ok({ mode: 'manual', candidates: [], matchKey: view.match?.matchKey ?? null, view: view.match ? reviewOf(p, match, o.review) : null, stations: o.review?.stations ?? stationsOf(p), crew: view }) : no;
       return no;
     },

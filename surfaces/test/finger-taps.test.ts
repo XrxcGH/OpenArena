@@ -706,6 +706,40 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     }
   }, 90_000);
 
+  it('leave the keyboard on the buttons of the panel without a crew when it is drawn again', async () => {
+    const at = () => b.run<string>(`(document.activeElement.closest('button')?.textContent ?? document.activeElement.tagName).trim()`);
+    const go = (words: string) => b.run(`[...(document.querySelector('.fs-confirm') ?? document.getElementById('app')).querySelectorAll('button')].find((x) => !x.disabled && x.textContent.trim().startsWith('${words}')).focus({ focusVisible: true })`);
+    const drawn = async (change: () => void) => {
+      await b.run(`document.getElementById('app').firstElementChild.dataset.old = ''`);
+      change();
+      await expect.poll(() => b.run(`Boolean(document.querySelector('#app > :first-child:not([data-old])'))`), { timeout: 10_000 }).toBe(true);
+    };
+
+    const d = await open('20-panel-review');
+    await b.enter();
+    const marks = [['25501'], ['25512']];
+    for (const words of ['Mark fouls as checked', 'Set a value']) {
+      await go(words);
+      await drawn(() => { d.view.dqMarks = marks.pop(); });
+      expect(await at()).toBe(words);
+    }
+    // Undo is another button than the one that marks them.
+    await go('Mark fouls as checked');
+    await drawn(() => { d.view.foulsChecked = { at: '2026-12-27T18:44:00.000Z', byRole: 'official' }; });
+    expect(await at()).toBe('BODY');
+
+    const asks = await open('20b-panel-dq-asks');
+    await b.enter();
+    for (const words of ['Disqualify a team', '25502']) {
+      await b.run(`[...document.querySelectorAll('#app button')].find((x) => x.textContent.trim().startsWith('${words}')).click()`);
+      await wait(700);
+    }
+    const yes = await b.run<string>(`document.querySelector('.fs-confirm button.primary').textContent.trim()`);
+    await go(yes);
+    await drawn(() => { asks.view.dqMarks = ['25512']; });
+    expect(await at()).toBe(yes);
+  }, 60_000);
+
   it('count every Enter, though the page is drawn again after each', async () => {
     await open('01-scorer-frc');
     await b.run(`[...document.querySelectorAll('.cnt button')].find((x) => x.textContent === '+1').focus()`);
