@@ -2,7 +2,16 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
-## Unreleased
+## 0.1.0-beta.13
+
+Released 2026-12-27. Watch a whole made-up event on every screen before your real one, and small fixes at the desk and on the tablets.
+
+**Before you update**
+
+- **Beta 12 can install this version by itself**, when you close it or start it with no event in progress. Beta 11.1 and older cannot: install it by hand.
+- **Repeat the bench tests** before you use robot control with this version. How a start reaches the robot changed.
+
+**What changed**
 
 - **Simulate an event**: a new button on the Events page of the desktop app plays a whole made-up event, from the empty folder to the champion, so you can see every screen in use. Choose FRC or FTC and the speed. It runs in its own windows, on a core of its own, with SIMULATION in yellow on every page of its desk, every tablet, and every crowd screen, and in large letters over an emergency. Result files you save from it say SIMULATION too. It does not start while a real event is open, it ends when one opens, and it is deleted when it ends, or at the next start after a crash. It opens no network, writes no backup, opens no other event, and never talks to a robot. Stop All, Emergency and the Stop All key always go to the real system, never to the simulation.
 - **No answer at the desk**: when OpenArena does not answer a press, the button comes back after about 10 seconds. It takes 15 for a press that also writes a backup, and 65 for one with a PIN or a code, which can wait for its turn. The desk says that it is not known whether it worked and to look first. It never sends the press again by itself. Slow work, such as making a schedule or a backup, still takes the time it needs.
