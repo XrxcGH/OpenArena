@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { crowdOn } from '../shared/screen-order.js';
 import { TEAMS_PAGE, crowdTurn, teamPages, thanksCard, withCrowd, withoutItem } from '../shared/crowd.js';
 import type { MatchRecord, PublicState } from '../shared/model.js';
+import { AGAIN_MS, teller } from '../shared/teller.js';
 import { Rotator } from '../shared/views.js';
 import { lateTag, pitStrip } from '../pit/pit-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
@@ -105,4 +106,30 @@ it('says in the pit when a break ends, only where somebody set the switch', () =
   s.screens!.break = { kind: 'lunch', title: 'Lunch', from: T0, to: T0 + 40 * MIN };
   expect(pitStrip(s, T0 + MIN, { clockText: () => '9:40', breaks: true })).toEqual({ kind: 'card', word: 'LUNCH', message: '', back: 'ENDS AT 9:40' });
   expect(pitStrip(s, T0 + MIN, { clockText: () => '9:40' }).kind).toBe('none');
+});
+
+describe('what a screen tells the core', () => {
+  it('goes out at once on a change, and again every few seconds while nothing changes', () => {
+    let now = 0;
+    const sent: unknown[] = [];
+    const tell = teller((m) => sent.push(m), () => now);
+    const drawn = { what: 'thanks', turn: 'thanks', from: 5 };
+    tell(drawn);
+    now = AGAIN_MS - 1;
+    tell(drawn);
+    expect(sent).toEqual([{ t: 'shows', ...drawn }]);
+    tell({ what: 'loaded' });
+    expect(sent).toHaveLength(2);
+    now += AGAIN_MS;
+    tell({ what: 'loaded' });
+    expect(sent.slice(1)).toEqual([{ t: 'shows', what: 'loaded' }, { t: 'shows', what: 'loaded' }]);
+  });
+
+  it('is the turn that the small picture takes over, with its start', () => {
+    const r = new Rotator(1000);
+    r.current(['a', 'b', 'c'], 0);
+    expect(r.follow(['a', 'b', 'c'], 'c', 700)).toBe(true);
+    expect([r.since, r.current(['a', 'b', 'c'], 1600)]).toEqual([700, 'c']);
+    expect(r.follow(['a', 'b'], 'c', 900)).toBe(false);
+  });
 });
