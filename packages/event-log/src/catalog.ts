@@ -298,6 +298,8 @@ export interface EmergencyRaised {
   kind: EmergencyKind;
   /** One line, at most 100 characters (200 in logs from before beta 8). */
   message: string;
+  /** Shelter only: where everybody goes in a storm. Without it people stay where they are. */
+  place?: string;
   raisedBy: string;
   /** The id the desk sent it with, so a copy that comes after a restart raises nothing. */
   press?: string;

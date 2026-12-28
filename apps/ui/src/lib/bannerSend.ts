@@ -20,6 +20,9 @@ const KEPT_MS = 10 * 60_000;
 export interface Banner {
   kind: EmergencyKind;
   message: string;
+  /** Shelter in a storm, and the place this page knows for it. */
+  storm?: boolean;
+  place?: string;
 }
 interface Sending extends Banner {
   id: string;
@@ -55,7 +58,7 @@ async function send(what: Sending, onWaiting: () => void = () => {}): Promise<Ba
     bannerWaiting.set(what);
     onWaiting();
   };
-  const body = JSON.stringify(what.back ? { takeBack: [what.id, ...what.instead] } : { kind: what.kind, message: what.message, confirm: true, press: what.id, instead: what.instead });
+  const body = JSON.stringify(what.back ? { takeBack: [what.id, ...what.instead] } : { kind: what.kind, message: what.message, ...(what.storm ? { storm: true, place: what.place } : {}), confirm: true, press: what.id, instead: what.instead });
   const untilAnswered = async () => {
     const timer = setTimeout(wait, SEND_TIMEOUT_MS);
     while (!end.signal.aborted) {

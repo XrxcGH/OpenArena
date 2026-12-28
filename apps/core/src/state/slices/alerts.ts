@@ -6,7 +6,7 @@ export function alertsSlice(slice: AlertsSlice, ev: AnyEnvelope): AlertsSlice {
   switch (ev.type) {
     case 'emergency.raised': {
       const data = ev.data as unknown as EmergencyRaised;
-      return { ...slice, emergency: { kind: data.kind, message: data.message, raisedBy: data.raisedBy, raisedAt: ev.at, eventId: ev.id } };
+      return { ...slice, emergency: { kind: data.kind, message: data.message, ...(data.place ? { place: data.place } : {}), raisedBy: data.raisedBy, raisedAt: ev.at, eventId: ev.id } };
     }
     case 'emergency.cleared': {
       const data = ev.data as unknown as EmergencyCleared;

@@ -1,7 +1,7 @@
 /** The emergency banner and status cards. */
 
 import { EMERGENCY_KINDS, type EmergencyCleared, type EmergencyKind, type EmergencyRaised } from '@openarena/event-log';
-import { CUSTOM_EMERGENCY_MAX, DELAY_CARDS, EMERGENCY_DEFAULT_TEXT, emergencyMessageProblem, matchName, robotsMayRun, says } from '@openarena/domain';
+import { CUSTOM_EMERGENCY_MAX, DELAY_CARDS, EMERGENCY_DEFAULT_TEXT, SHELTER_PLACE_MAX, emergencyMessageProblem, matchName, robotsMayRun, says, shelterText } from '@openarena/domain';
 import type { DeskKit } from './kit.js';
 import { json, refuse, str } from './request.js';
 
@@ -58,7 +58,7 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
       while (left && gone.has(left.eventId)) left = gone.get(left.eventId) ?? null;
       if (up && !left) write('emergency.cleared', { kind: up.kind, clearedBy: role }, 'public', role, deps.appendSafety);
       else if (left && left.eventId !== up?.eventId) {
-        const again = write('emergency.raised', { kind: left.kind, message: left.message, raisedBy: left.raisedBy }, 'public', role, deps.appendSafety);
+        const again = write('emergency.raised', { kind: left.kind, message: left.message, ...(left.place ? { place: left.place } : {}), raisedBy: left.raisedBy }, 'public', role, deps.appendSafety);
         // It is a new event now, and whoever sent it can still take it back.
         for (const own of sent.values()) if (own?.eventId === left.eventId) own.eventId = again.id;
       }
@@ -70,6 +70,9 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     const kind = ctx.body.kind as EmergencyKind;
     if (!EMERGENCY_KINDS.includes(kind)) return refuse(ctx, 400, 'Choose evacuate, shelter, medical, hold, or a custom message.');
     let message = str(ctx.body.message, 200).trim();
+    // The place the desk showed when STORM was pressed, or the one of the event when that page did not know it.
+    const place = kind === 'shelter' && ctx.body.storm === true ? (str(ctx.body.place, SHELTER_PLACE_MAX) || str(deps.events.event?.shelterPlace, SHELTER_PLACE_MAX)).replace(/\s+/g, ' ').trim() : '';
+    if (place && (!message || message === EMERGENCY_DEFAULT_TEXT.shelter)) message = shelterText(place);
     if (!message && kind !== 'custom') message = EMERGENCY_DEFAULT_TEXT[kind];
     const problem = emergencyMessageProblem(kind, message);
     if (problem) return refuse(ctx, 400, problem);
@@ -79,7 +82,7 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     let id = press === undefined ? null : (sent.get(press)?.eventId ?? null);
     if (press === undefined || !sent.has(press)) {
       const before = deps.state().alerts.emergency;
-      const ev = write('emergency.raised', { kind, message, raisedBy: role, ...(press === undefined ? {} : { press }) }, 'public', role, deps.appendSafety);
+      const ev = write('emergency.raised', { kind, message, ...(place ? { place } : {}), raisedBy: role, ...(press === undefined ? {} : { press }) }, 'public', role, deps.appendSafety);
       id = ev.id;
       if (press !== undefined) note(press, { eventId: id, before });
     }

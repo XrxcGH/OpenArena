@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { blankEvent, initialState, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { EmergencyStrip, StatusCardDialog, statusCardRequest, stillDelayed } from '../src/shell/alerts.js';
+import { EmergencyStrip, ShelterWhy, StatusCardDialog, statusCardRequest, stillDelayed } from '../src/shell/alerts.js';
 import { buildMenus } from '../src/shell/menus.js';
 import { LinkedNotice, offeredPrograms } from '../src/wizard/Wizard.js';
 
@@ -56,6 +56,17 @@ describe('status cards from the desk', () => {
     expect(statusCardRequest('lunch', ' Pizza ', '12:30', now, undefined)).toEqual({ body: { kind: 'lunch', message: 'Pizza', returnAt: new Date(2027, 0, 16, 12, 30).toISOString() } });
     expect(statusCardRequest('break', '', '', now, undefined)).toEqual({ body: { kind: 'break', message: '', returnAt: null } });
     expect(statusCardRequest('lunch', '', '11:00', now, undefined)).toEqual({ problem: expect.stringMatching(/later than now/) });
+  });
+
+  it('says where a storm sends people, or that nobody typed it', () => {
+    const why = (place: string, known = true) => render(<ShelterWhy storm={null} place={place} known={known} onPick={() => {}} />);
+    expect(why('East hallway')).toContain('Every screen says Go to: East hallway');
+    expect(why('')).toContain('No place typed, tell people by voice where to go.');
+    expect(why('', false)).not.toContain('No place typed');
+    expect(why('')).not.toContain('checked');
+    const s = withCard();
+    s.alerts = { statusCard: null, emergency: { kind: 'shelter', message: 'Go to: East hallway', place: 'East hallway', raisedBy: 'desk', raisedAt: '2027-01-16T12:00:00.000Z', eventId: 'e1' } };
+    expect(render(<EmergencyStrip state={s} onClear={() => {}} />)).toContain('Go to shelter');
   });
 
   it('names the field of a delay, and asks when it should be over', () => {

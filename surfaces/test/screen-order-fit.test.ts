@@ -58,6 +58,7 @@ function pages(each: number): Record<string, () => { state: PublicState; has: Re
     'two results': () => ({ state: make(posted, { results: [full(14), full(13)] }), has: /1102[^]*Q13[^]*RESULT/ }),
     'loaded, delay': () => ({ state: make([{ ...loaded, match: { ...loaded.match, scheduledStart: iso(now + MIN) } }], {}, delay({ returnAt: iso(now + MIN) })), has: /TECHNICAL DELAY/ }),
     'delay card with a field': () => ({ state: make([next], {}, delay({ fieldId: '1' })), has: /FIELD 1[^]*TECHNICAL DELAY[^]*NEXT/i }),
+    'emergency, storm': () => ({ state: make([next], {}, { alerts: { emergency: { kind: 'shelter', message: 'Go to: East hallway', place: 'East hallway' }, statusCard: null } } as never), has: /GO TO[^]*SHELTER[^]*Go to: East hallway/i }),
     'selection, delay': () => ({ state: make([], {}, { ...selection, ...long }), has: /TECHNICAL DELAY/ }),
   };
 }

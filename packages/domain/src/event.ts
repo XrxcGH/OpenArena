@@ -69,6 +69,8 @@ export interface EventSettings {
   hostName: string;
   /** Off-air by default. */
   venueName: string | null;
+  /** Where everybody goes in a storm, for the shelter plate. Absent or null: none typed, so the plate says to stay inside. */
+  shelterPlace?: string | null;
   playoffFormat: string | null;
   allianceCount: number | null;
   fields: FieldDefinition[];

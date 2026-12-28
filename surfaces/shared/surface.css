@@ -121,8 +121,10 @@ body {
 .fs-emergency[data-kind='medical'] span { --ink-x: -0.0286em; --ink-y: 0.0125em; }
 .fs-emergency[data-kind='shelter'] span { --ink-x: -0.0072em; }
 .fs-emergency[data-kind='shelter'] span + span { --ink-x: -0.0143em; }
-/* These two tell people where to go, so their message is larger. */
-.fs-emergency:is([data-kind='evacuate'], [data-kind='shelter']) .fs-emergency-message:not(.long) { font-size: var(--d-title); line-height: 1.15; }
+.fs-emergency[data-kind='storm'] span { --ink-x: -0.0018em; }
+.fs-emergency[data-kind='storm'] span + span { --ink-x: -0.0092em; }
+/* These tell people where to go, so their message is larger. */
+.fs-emergency:is([data-kind='evacuate'], [data-kind='shelter'], [data-kind='storm']) .fs-emergency-message:not(.long) { font-size: var(--d-title); line-height: 1.15; }
 .fs-emergency[data-kind='custom'] .fs-emergency-kind { font-size: var(--a-plate-text); line-height: 1.1; text-transform: none; overflow-wrap: anywhere; }
 .fs-emergency-message { grid-row: 3; align-self: end; min-width: 0; overflow-wrap: anywhere; font-size: var(--d-primary); font-weight: 700; line-height: 1.2; text-wrap: balance; }
 

@@ -430,6 +430,28 @@ describe('emergency banner', () => {
     expect(up()).toBeNull();
   });
 
+  it('names the shelter place only in a storm, and only when one is typed', async () => {
+    const raise = async (body: object) => {
+      expect((await call('/api/emergency/raise', { confirm: true, kind: 'shelter', ...body })).status).toBe(200);
+      return core.state().alerts.emergency!;
+    };
+    const stay = 'Stay inside. Follow staff directions.';
+    expect(await raise({ storm: true })).toMatchObject({ message: stay });
+    expect((await call('/api/event/settings', { settings: { shelterPlace: 'x'.repeat(41) } })).status).toBe(400);
+    expect((await call('/api/event/settings', { settings: { shelterPlace: 'East hallway' } })).status).toBe(200);
+    expect(await raise({ storm: true, message: stay })).toMatchObject({ message: 'Go to: East hallway', place: 'East hallway' });
+    expect(await raise({ storm: true, place: 'Gym' })).toMatchObject({ message: 'Go to: Gym', place: 'Gym' });
+    expect(await raise({})).toMatchObject({ message: stay });
+    expect(await raise({})).not.toHaveProperty('place');
+    expect(await raise({ kind: 'hold', storm: true })).not.toHaveProperty('place');
+    await raise({ storm: true, press: 'storm-1' });
+    await raise({ kind: 'hold', press: 'storm-2' });
+    // Taking the newer one back brings the storm back with its place.
+    await call('/api/emergency/raise', { takeBack: ['storm-2'] });
+    expect(core.state().alerts.emergency).toMatchObject({ kind: 'shelter', place: 'East hallway' });
+    expect((await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency!.eventId })).status).toBe(200);
+  });
+
   it('shows and clears a status card', async () => {
     expect((await call('/api/status-card', { kind: 'fieldReset', message: 'Field reset', returnAt: '2027-01-16T10:05:00-08:00' })).status).toBe(200);
     expect(core.state().alerts.statusCard?.kind).toBe('fieldReset');

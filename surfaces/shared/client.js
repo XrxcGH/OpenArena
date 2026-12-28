@@ -105,7 +105,7 @@ export async function measureClockOffset() {
 /** The events a screen draws at once, without waiting for the state that has them. */
 const URGENT = new Set(['emergency.raised', 'emergency.cleared', 'match.aborted']);
 
-/** The ones a screen for the crowd draws from the message too: ollowsMatch. */
+/** The ones a screen for the crowd draws from the message too, with `followsMatch`. */
 const URGENT_THERE = new Set(['match.loaded', 'match.started', 'match.posted']);
 
 /** The public events that move a stopped match on. The state that has them draws what it became. */
@@ -122,7 +122,7 @@ function withUrgent(state, ev) {
   if (URGENT_THERE.has(ev.type)) return withMatch(state, ev);
   const up = state.alerts?.emergency ?? null;
   if (ev.type === 'emergency.cleared' && up && up.kind !== data.kind) return state;
-  return { ...state, alerts: { ...state.alerts, emergency: ev.type === 'emergency.raised' ? { kind: data.kind, message: data.message } : null } };
+  return { ...state, alerts: { ...state.alerts, emergency: ev.type === 'emergency.raised' ? { kind: data.kind, message: data.message, ...(data.place ? { place: data.place } : {}) } : null } };
 }
 
 /** `state` with a match loaded, started, or posted. The state that comes after it has the rest, such as the new rankings. @param {any} state @param {FeedEvent} ev */
@@ -495,9 +495,10 @@ export function markSimulation(state, venue = false) {
 
 /**
  * Shows or hides the latched emergency plate: who raised it, the kind word,
- * and the message. It covers the whole screen and never flashes.
+ * and the message. It covers the whole screen and never flashes. A shelter
+ * plate with a place sends people there instead of telling them to stay.
  * @param {HTMLElement} el
- * @param {{ kind: string, message: string } | null} emergency
+ * @param {{ kind: string, message: string, place?: string } | null} emergency
  */
 export function showEmergency(el, emergency) {
   if (!emergency) {
@@ -506,16 +507,17 @@ export function showEmergency(el, emergency) {
     delete el.dataset.key;
     return;
   }
-  const key = `${emergency.kind}|${emergency.message}`;
+  const key = `${emergency.kind}|${emergency.place ?? ''}|${emergency.message}`;
   el.classList.remove('fs-hidden');
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   const kind = document.createElement('p');
   kind.className = 'fs-emergency-kind';
   const word = emergency.kind === 'custom' ? undefined : EMERGENCY_LABELS[emergency.kind];
-  el.dataset.kind = word ? emergency.kind : 'custom';
+  const storm = emergency.kind === 'shelter' && Boolean(emergency.place);
+  el.dataset.kind = storm ? 'storm' : word ? emergency.kind : 'custom';
   // Each line of the word is its own box, so its letters can be centered by eye (surface.css).
-  const lines = emergency.kind === 'shelter' && word ? ['Shelter ', 'in place'] : [word ?? emergency.message];
+  const lines = storm ? ['Go to ', 'shelter'] : emergency.kind === 'shelter' && word ? ['Shelter ', 'in place'] : [word ?? emergency.message];
   kind.append(
     ...lines.map((text) => {
       const line = document.createElement('span');

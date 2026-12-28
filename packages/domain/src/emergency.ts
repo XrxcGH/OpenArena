@@ -10,6 +10,8 @@ export type { EmergencyKind };
 export interface EmergencyState {
   kind: EmergencyKind;
   message: string;
+  /** Shelter in a storm: the place everybody goes to. Absent on any other plate. */
+  place?: string;
   raisedBy: string;
   raisedAt: string;
   /** Id of the emergency.raised event. */
@@ -23,6 +25,15 @@ export const EMERGENCY_LABELS: Record<EmergencyKind, string> = {
   hold: 'Hold',
   custom: 'Message',
 };
+
+/** The big word of a plate. A shelter plate with a place sends people there. */
+export const emergencyWord = (e: { kind: EmergencyKind; place?: string }): string => (e.kind === 'shelter' && e.place ? 'Go to shelter' : EMERGENCY_LABELS[e.kind]);
+
+/** The longest shelter place, so the plate can be read from the seats. */
+export const SHELTER_PLACE_MAX = 40;
+
+/** The text of a shelter plate that sends people to a place. */
+export const shelterText = (place: string): string => `Go to: ${place}`;
 
 /** Default plate text per kind. A host edits these as templates. */
 export const EMERGENCY_DEFAULT_TEXT: Record<Exclude<EmergencyKind, 'custom'>, string> = {

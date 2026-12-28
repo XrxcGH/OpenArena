@@ -382,11 +382,14 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
     // Older versions took 200 letters. Such a message can still be up after an update.
     const OLD = `${LONGEST} ${LONGEST.slice(0, 99)}`;
     expect([LONGEST.length, OLD.length]).toEqual([100, 200]);
+    const up = (kind: string, word: string, message: string) => ({ kind, message, ...(word === 'Go to shelter' ? { place: message.slice(7) } : {}) });
     const found: string[] = [];
     for (const [kind, word, message] of [
       ['hold', 'Hold', 'Matches are on hold. Please stay where you are.'],
       ['evacuate', 'Evacuate', 'Leave the building now by the nearest safe exit. Follow staff directions.'],
       ['shelter', 'Shelter in place', 'Stay inside. Follow staff directions.'],
+      ['shelter', 'Go to shelter', 'Go to: East hallway'],
+      ['shelter', 'Go to shelter', `Go to: ${'WAREHOUSE '.repeat(4).trim()}`],
       ['shelter', 'Shelter in place', LONGEST],
       ['shelter', 'Shelter in place', OLD],
       ['medical', 'Medical', 'Medical response in progress. Keep the area clear.'],
@@ -397,7 +400,7 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
       ['custom', LONGEST, LONGEST],
     ] as const) {
       const shown = states(3, readSeason('frc-2026-rebuilt')).emergency!;
-      await page.open({ ...shown, state: { ...(shown as any).state, alerts: { emergency: { kind, message }, statusCard: null } } } as never, HD, '', 'timer');
+      await page.open({ ...shown, state: { ...(shown as any).state, alerts: { emergency: up(kind, word, message), statusCard: null } } } as never, HD, '', 'timer');
       found.push(...(await check(`emergency, ${kind}, ${message.length}`)));
       const p = await page.run<{ text: string; off: number; wide: number; top: number; low: number; foot: number }>(plate);
       expect(p.text).toBe(word);
@@ -406,9 +409,9 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
       expect(Math.min(p.top, p.low, p.foot), kind).toBeGreaterThanOrEqual(0);
       // A pit screen on its side: no word breaks, and nothing leaves the screen.
       if (message === OLD || message.startsWith('W')) continue;
-      const up = { width: 1080, height: 1920 };
-      await page.open({ ...shown, state: { ...(shown as any).state, alerts: { emergency: { kind, message }, statusCard: null } } } as never, up, '', 'pit');
-      found.push(...(await check(`emergency, pit on its side, ${kind}, ${message.length}`, [], [up])));
+      const tall = { width: 1080, height: 1920 };
+      await page.open({ ...shown, state: { ...(shown as any).state, alerts: { emergency: up(kind, word, message), statusCard: null } } } as never, tall, '', 'pit');
+      found.push(...(await check(`emergency, pit on its side, ${kind}, ${message.length}`, [], [tall])));
       found.push(...(await page.run<string[]>(BROKEN)).map((x) => `${kind}: ${x} is broken`));
     }
     expect(found).toEqual([]);
