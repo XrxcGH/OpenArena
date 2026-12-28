@@ -70,7 +70,7 @@ export function createDeskApi(deps: DeskDeps) {
         // Asked again once it is this one's turn: from here on it is saved whole. The banner never waits for a sign-in.
         if (url.pathname === CROWD_SETTINGS && (kit.secondEnded(ctx) || !crowdFirst(ctx))) return;
         const run = async () => (method === 'POST' && url.pathname !== RAISE && kit.secondEnded(ctx) ? undefined : handler(ctx));
-        await (line ? line.add(run) : run());
+        await (line ? line.add(run) : run()).finally(() => deps.crowd.left(ctx));
       } catch (err) {
         if (res.headersSent) throw err;
         const partly = err instanceof LogWriteError && asking.getStore()?.wrote === true;

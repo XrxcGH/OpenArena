@@ -117,6 +117,11 @@ export class Crowd {
     this.#tell();
   }
 
+  /** The request of a change is over, whatever way it went. One that nobody settled was refused before its turn. */
+  left(change: object): void {
+    if (this.#waiting.has(change)) this.settled(change, 'refused');
+  }
+
   show(body: Record<string, unknown>): Pressed {
     const f = crowdFeature(String(body.id));
     if (!f?.show) return no('OpenArena does not know that feature.', 400);

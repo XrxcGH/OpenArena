@@ -269,6 +269,32 @@ describe('a disk that hangs', () => {
     expect((await late).status).toBe(401);
     expect(core.state().teams.order).not.toContain('99977');
   });
+
+  it('a switch it turned off is on again when that change is refused, and works after it', async () => {
+    const turnTo = (rankings: boolean) => main.post('/api/event/crowd', { change: { on: { rankings } } });
+    const on = async () => {
+      const { live, settings } = good(await main.get('/api/crowd'));
+      return { off: live.off, page: settings.on.rankings, screens: good(await main.get('/api/public-state')).screens.crowd.on.rankings };
+    };
+    good(await turnTo(true));
+    const d = await deskAway();
+    disk.only = /teams\.json/;
+    disk.hold = true;
+    const first = main.post('/api/teams/import', { csv: 'number,displayName\n99901,Fixture A' });
+    await new Promise((r) => setTimeout(r, 100));
+    const late = d.post('/api/event/crowd', { change: { on: { rankings: false } } });
+    // Off leaves the screens at once, before the change has its turn.
+    await until(async () => (await on()).off.includes('rankings'));
+    good(await turn(false));
+    disk.release();
+    good(await first);
+    expect((await late).status).toBe(401);
+    expect(await on()).toEqual({ off: [], page: true, screens: true });
+    good(await turnTo(false));
+    expect((await on()).page).toBe(false);
+    good(await turnTo(true));
+    expect(await on()).toEqual({ off: [], page: true, screens: true });
+  });
 });
 
 describe('sent again, or in a crowd', () => {
