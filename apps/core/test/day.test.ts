@@ -3,7 +3,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { dayFacts, firstDayPlan, runDay, setFunCount, setPlayoffs, solveDay, type DayPlan } from '@openarena/domain';
 import { canonicalize } from '@openarena/event-log';
 import { plannedPace, seasonOf } from '../src/allinone/day.js';
@@ -173,85 +173,151 @@ describe('from the plan to the schedule and through a late day', () => {
 });
 
 describe.each([['frc', 'frc-2026-rebuilt'], ['ftc', 'ftc-2026-27-biobuzz']] as const)('a break of one press on two fields, %s', (program, seasonPackId) => {
-  it('is over for good at the first start on either field, also after more minutes, for a replay, and after a restart', async () => {
-    let clock = new Date('2027-03-13T07:30:00-08:00');
-    const later = (sec: number) => (clock = new Date(clock.getTime() + sec * 1000));
-    let core = await start(`press-${program}`, 'press-scrimmage', program, () => clock);
-    try {
-      const base = () => `http://127.0.0.1:${core.port}`;
-      const [admin, desk, official] = [new Device(base), new Device(base), new Device(base)];
-      const good = (r: { status: number; body: any }) => {
-        expect(r.status, JSON.stringify(r.body)).toBe(200);
-        return r.body;
-      };
-      good(await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE }));
-      good(await admin.post('/api/event/settings', { settings: { eventKey: 'press-scrimmage', name: 'Press scrimmage', shortName: 'Press', startDate: '2027-03-13', endDate: '2027-03-13', timeZone: TZ, programId: program, seasonPackId, eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }] } }));
-      good(await admin.post('/api/wizard/finish'));
-      good(await admin.post('/api/teams/import', { csv: csv(24) }));
-      const signIn = async () => {
-        for (const [who, role] of [[admin, 'admin'], [desk, 'desk'], [official, 'desk'], [official, 'official']] as const) good(await who.post('/api/session/sign-in', { role, code: CODE }));
-      };
-      await signIn();
-      const s = seasonOf(core.engine)!;
-      good(await desk.post('/api/day/save', { plan: { ...firstDayPlan(s, { startDate: '2027-03-13', endDate: '2027-03-13', teams: 24 }), blocks: [], awards: [] }, rev: 0, change: 'First' }));
-      good(await admin.post('/api/day/schedule'));
-      good(await admin.post('/api/day/publish', { rev: 1, acceptFailedChecks: true }));
-      const key = (field: string) => core.state().matches.order.find((k) => core.state().matches.byKey[k]!.match.fieldId === field)!;
-      const [one, two] = [key('1'), key('2')];
-      const shown = async () => (await desk.get('/api/public-state')).body.screens.break;
-      const press = (body: object) => desk.post('/api/day/break', body);
-      const play = async (matchKey: string) => {
-        good(await desk.post('/api/match/load', { matchKey }));
-        good(await official.post('/api/match/start', { matchKey, override: true }));
-      };
-      const stop = async (matchKey: string) => good(await official.post('/api/match/abort', { matchKey }));
-      const again = async (matchKey: string) => good(await official.post('/api/match/replay', { matchKey, cause: 'fieldFault', text: 'The field stopped.' }));
-      /** Over, and no match waits for the end it had. */
-      const over = async (end: number, why: string) => {
-        expect(await shown(), why).toBeUndefined();
-        const run = runDay(core.state().schedule.day!.plan, seasonOf(core.engine)!, dayFacts(core.state(), clock.getTime()));
-        if ('problem' in run) throw new Error(run.problem);
-        expect(Math.min(...Object.values(run.expected)), why).toBeLessThan(end);
-      };
-      clock = new Date(core.state().matches.byKey[one]!.match.scheduledStart);
+  let core: RunningCore;
+  let clock: Date;
+  let name = '';
+  const base = () => `http://127.0.0.1:${core.port}`;
+  const [admin, desk, official] = [new Device(base), new Device(base), new Device(base)];
+  const later = (sec: number) => (clock = new Date(clock.getTime() + sec * 1000));
+  const good = (r: { status: number; body: any }) => {
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return r.body;
+  };
+  const signIn = async () => {
+    for (const [who, role] of [[admin, 'admin'], [desk, 'desk'], [official, 'desk'], [official, 'official']] as const) good(await who.post('/api/session/sign-in', { role, code: CODE }));
+  };
+  const again = async () => {
+    await core.close();
+    core = await start(name, 'press-scrimmage', program, () => clock);
+    await signIn();
+  };
+  const run = () => {
+    const r = runDay(core.state().schedule.day!.plan, seasonOf(core.engine)!, dayFacts(core.state(), clock.getTime()));
+    if ('problem' in r) throw new Error(r.problem);
+    return r;
+  };
+  const next = () => Math.min(...Object.values(run().expected));
+  const shown = async () => (await desk.get('/api/public-state')).body.screens.break;
+  const press = (body: object) => desk.post('/api/day/break', body);
+  const keys = (field: string) => core.state().matches.order.filter((k) => core.state().matches.byKey[k]!.match.fieldId === field);
+  const play = async (matchKey: string) => {
+    good(await desk.post('/api/match/load', { matchKey }));
+    good(await official.post('/api/match/start', { matchKey, override: true }));
+  };
+  const stop = async (matchKey: string) => good(await official.post('/api/match/abort', { matchKey }));
+  let n = 0;
+  beforeEach(async () => {
+    clock = new Date('2027-03-13T07:30:00-08:00');
+    name = `press-${program}-${(n += 1)}`;
+    core = await start(name, 'press-scrimmage', program, () => clock);
+    for (const d of [admin, desk, official]) d.cookies.clear();
+    good(await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE }));
+    good(await admin.post('/api/event/settings', { settings: { eventKey: 'press-scrimmage', name: 'Press scrimmage', shortName: 'Press', startDate: '2027-03-13', endDate: '2027-03-13', timeZone: TZ, programId: program, seasonPackId, eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }] } }));
+    good(await admin.post('/api/wizard/finish'));
+    good(await admin.post('/api/teams/import', { csv: csv(24) }));
+    await signIn();
+    good(await desk.post('/api/day/save', { plan: { ...firstDayPlan(seasonOf(core.engine)!, { startDate: '2027-03-13', endDate: '2027-03-13', teams: 24 }), blocks: [], awards: [] }, rev: 0, change: 'First' }));
+    good(await admin.post('/api/day/schedule'));
+    good(await admin.post('/api/day/publish', { rev: 1, acceptFailedChecks: true }));
+    clock = new Date(core.state().matches.byKey[keys('1')[0]!]!.match.scheduledStart);
+  }, 60_000);
+  afterEach(() => core.close());
 
-      // Made longer, then a start on the second field.
+  it('begins at the press soon after a match, and the desk can change it at once', async () => {
+    const cycle = core.state().schedule.day!.plan.cycleSec * 1000;
+    const matchMs = seasonOf(core.engine)!.matchSec * 1000;
+    const [q1, q3] = keys('1');
+    const q2 = keys('2')[0]!;
+    /** On at once, its minutes from the press, and one break only. `started`: the match before it. */
+    const pressed = async (started: number) => {
+      const from = clock.getTime();
+      const had = core.state().schedule.day!.plan.blocks.length;
       good(await press({ action: 'start', min: 10 }));
-      later(60);
-      good(await press({ action: 'more', min: 5 }));
-      const { to } = await shown();
-      later(60);
-      await play(two);
-      await over(to, 'started');
-      expect((await press({ action: 'more', min: 5 })).body.says).toBe('NO BREAK IS ON');
-      later(20);
-      await stop(two);
-      await over(to, 'stopped');
-      await again(two);
-      await over(to, 'waits for its replay');
-
-      // A second one, and the replay starts in it.
-      later(15 * 60);
-      good(await press({ action: 'start', min: 10 }));
-      const second = (await shown()).to;
-      later(60);
-      expect(await shown()).toBeDefined();
-      await play(two);
-      await over(second, 'the replay started');
-      later(20);
-      await stop(two);
-      await again(two);
-      good(await desk.post('/api/match/load', { matchKey: two }));
-      await over(second, 'loaded again');
-      await core.close();
-      core = await start(`press-${program}`, 'press-scrimmage', program, () => clock);
-      await signIn();
+      expect(await shown()).toEqual({ kind: 'break', title: 'Break', from, to: from + 10 * 60_000 });
+      expect((await press({ action: 'start', min: 10 })).body.says).toBe('BREAK IS ON ALREADY');
+      expect(core.state().schedule.day!.plan.blocks).toHaveLength(had + 1);
+      for (const [min, all] of [[2, 12], [5, 17]] as const) {
+        good(await press({ action: 'more', min }));
+        expect((await shown()).to).toBe(from + all * 60_000);
+      }
+      expect(next()).toBeGreaterThanOrEqual(from + 17 * 60_000);
+      await again();
+      expect((await shown()).to).toBe(from + 17 * 60_000);
       later(5);
-      await over(second, 'after a restart');
-      same(core);
-    } finally {
-      await core.close();
-    }
+      good(await press({ action: 'end' }));
+      expect(await shown()).toBeUndefined();
+      // The field is not clear any earlier for it.
+      expect(run().expected[q3!]).toBeGreaterThanOrEqual(started + cycle);
+    };
+
+    // Stopped after 20 seconds, and pressed 10 seconds later.
+    let started = clock.getTime();
+    await play(q1!);
+    later(20);
+    await stop(q1!);
+    later(10);
+    await pressed(started);
+
+    // Two fields: while one still plays there is no break, and right after it there is.
+    later(20 * 60);
+    started = clock.getTime();
+    good(await official.post('/api/match/replay', { matchKey: q1, cause: 'fieldFault', text: 'The field stopped.' }));
+    await play(q1!);
+    later(15);
+    await play(q2);
+    await stop(q1!);
+    const rev = core.state().schedule.day!.rev;
+    expect((await press({ action: 'start', min: 10 })).body.says).toBe('A MATCH IS RUNNING. START THE BREAK AFTER IT');
+    expect(core.state().schedule.day!.rev).toBe(rev);
+    // This one goes on to its end.
+    later(matchMs / 1000);
+    good(await desk.post('/api/match/end', { matchKey: q2 }));
+    later(10);
+    await pressed(started);
+    same(core);
+  }, 120_000);
+
+  it('is over for good at the first start on either field, also after more minutes, for a replay, and after a restart', async () => {
+    const two = keys('2')[0]!;
+    const replayed = async (matchKey: string) => good(await official.post('/api/match/replay', { matchKey, cause: 'fieldFault', text: 'The field stopped.' }));
+    /** Over, and no match waits for the end it had. */
+    const over = async (end: number, why: string) => {
+      expect(await shown(), why).toBeUndefined();
+      expect(next(), why).toBeLessThan(end);
+    };
+
+    // Made longer, then a start on the second field.
+    good(await press({ action: 'start', min: 10 }));
+    later(60);
+    good(await press({ action: 'more', min: 5 }));
+    const { to } = await shown();
+    later(60);
+    await play(two);
+    await over(to, 'started');
+    expect((await press({ action: 'more', min: 5 })).body.says).toBe('NO BREAK IS ON');
+    later(20);
+    await stop(two);
+    await over(to, 'stopped');
+    await replayed(two);
+    await over(to, 'waits for its replay');
+
+    // A second one, and the replay starts in it.
+    later(15 * 60);
+    good(await press({ action: 'start', min: 10 }));
+    const second = (await shown()).to;
+    later(60);
+    expect(await shown()).toBeDefined();
+    await play(two);
+    await over(second, 'the replay started');
+    later(20);
+    await stop(two);
+    await replayed(two);
+    good(await desk.post('/api/match/load', { matchKey: two }));
+    await over(second, 'loaded again');
+    await again();
+    later(5);
+    await over(second, 'after a restart');
+    same(core);
   }, 120_000);
 });
 

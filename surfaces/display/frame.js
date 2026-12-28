@@ -7,6 +7,7 @@
  */
 
 import { AGAIN, barView, boardSides, boardTitle, clockTime, codeOf, dayTime, fieldTag, finalWords, isAgain, kindOf, numbersFinals, partOf, plateOf, resultView, roundOf, withPieces } from '../shared/board-view.js';
+import { wholeMinute } from '../shared/event-time.js';
 import { isPractice, matchOnField, matchViewKind, shownScoreView, sideLabel, upcomingWithTimes } from '../shared/model.js';
 import { showsMinutes } from '../shared/crowd.js';
 import { LATE_FROM_MIN, nextRows, publicTimes } from '../shared/next-rows.js';
@@ -176,7 +177,7 @@ export function leftText(ms) {
  * @returns {BreakFrame}
  */
 export function breakFrame(b, nowMs, { next, delay }) {
-  const at = dayTime(b.to, nowMs).toUpperCase();
+  const at = dayTime(wholeMinute(b.to), nowMs).toUpperCase();
   return {
     title: b.title.toUpperCase(),
     clock: leftText(b.to - nowMs),
