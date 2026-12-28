@@ -55,7 +55,7 @@
 .sch .sd:last-child { border-right: var(--stripe) solid var(--c); }
 .sch .an { font-size: calc(44 * var(--px)); margin-left: calc(24 * var(--px)); }
 /* A late day: when each match is expected, and the time the teams were given. */
-.sch[data-late] .r { grid-template-columns: calc(124 * var(--px)) calc(136 * var(--px)) calc(104 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); }
+.sch[data-late] .r { grid-template-columns: calc(112 * var(--px)) calc(128 * var(--px)) calc(98 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); }
 .sch[data-late] .w { color: var(--b-vio); }
 .sch[data-late] .w:not([data-long]) { font-size: calc(46 * var(--px)); }
 .sch[data-late] .st { color: var(--b-vio); }
@@ -65,8 +65,6 @@
 .sch .tts[data-count='4'] { display: grid; grid-template-columns: auto auto; justify-content: center; gap: calc(12 * var(--px)) calc(36 * var(--px)); font-size: calc(36 * var(--px)); }
 .sch .an + .tts[data-count='3'] { display: grid; grid-template-columns: auto auto; justify-content: center; gap: calc(12 * var(--px)) calc(36 * var(--px)); font-size: calc(36 * var(--px)); }
 .sch .an + .tts[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }
-.sch[data-late] .tts[data-count='3'] { display: grid; grid-template-columns: auto auto; justify-content: center; gap: calc(12 * var(--px)) calc(36 * var(--px)); font-size: calc(36 * var(--px)); }
-.sch[data-late] .tts[data-count='3'] span:last-child { grid-column: 1 / 3; justify-self: center; }
 .sch[data-late] .an + .tts[data-count] { column-gap: calc(18 * var(--px)); margin-left: calc(12 * var(--px)); }
 /* The card already keeps the numbers off the alliance number. */
 .sch[data-late] .an:has(.cd) + .tts[data-count] { column-gap: calc(14 * var(--px)); margin-left: 0; }
@@ -105,6 +103,12 @@
 .rnk [data-out] .ts[data-count='4'] { font-size: calc(25 * var(--px)); letter-spacing: -0.03em; }
 .rnk .ts b { background: var(--b-mute); color: var(--b-paper); font-size: calc(24 * var(--px)); letter-spacing: 0.02em; padding: calc(5 * var(--px)) calc(9 * var(--px)); }
 .rnk [data-out] .k { opacity: 0.6; }
+
+/* The column GIVEN takes its room from the rankings, so three numbers of five digits stay on one line, as large as on any other day. */
+@media not all and (max-aspect-ratio: 3/4) {
+  .sch[data-late]:has(~ .rnk:not([data-alliances])) { width: calc(1280 * var(--px)); }
+  .sch[data-late] ~ .rnk:not([data-alliances]) { width: calc(490 * var(--px)); }
+}
 
 /* With no match on the field there is no period bar, so the panels reach down to the edge. */
 .pit:not([data-stale]) .fb:has(#bar.fs-hidden) { display: none; }
