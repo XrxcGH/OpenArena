@@ -56,6 +56,7 @@
 .sch .an { font-size: calc(44 * var(--px)); margin-left: calc(24 * var(--px)); }
 /* A late day: when each match is expected, and the time the teams were given. */
 .sch[data-late] .r { grid-template-columns: calc(112 * var(--px)) calc(128 * var(--px)) calc(98 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); }
+.sch[data-late] .m[data-four] { font-size: calc(35 * var(--px)); }
 .sch[data-late] .w { color: var(--b-vio); }
 .sch[data-late] .w:not([data-long]) { font-size: calc(46 * var(--px)); }
 .sch[data-late] .st { color: var(--b-vio); }

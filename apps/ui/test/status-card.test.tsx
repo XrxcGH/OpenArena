@@ -97,6 +97,8 @@ describe('status cards from the desk', () => {
     expect(started(null)).toBe(false);
     expect(started('2027-01-16T11:59:00.000Z')).toBe(false);
     expect(started('2027-01-16T12:10:00.000Z')).toBe(true);
+    // The card of field 2 says nothing about a start on field 1, and ends by itself with one on its own.
+    expect(stillDelayed({ ...open, fieldId: '2' }, null, at, [{ startedAt: '2027-01-16T12:10:00.000Z' }])).toBe(false);
     // One put up in the break is news of its own.
     expect(stillDelayed({ ...card, raisedAt: new Date(at).toISOString() }, pause, at)).toBe(false);
     expect(stillDelayed({ ...card, kind: 'lunch' }, pause, at + 9e6)).toBe(false);
