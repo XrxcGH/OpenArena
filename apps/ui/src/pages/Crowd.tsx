@@ -15,6 +15,7 @@ import type { PageProps } from './index.js';
 import './event/event.css';
 import './crowd/crowd.css';
 
+const SAID_MS = 5000;
 const TABS: ReadonlyArray<[CrowdPart, string]> = [
   ['now', 'SCREENS NOW'],
   ['features', 'FEATURES'],
@@ -41,6 +42,17 @@ export function CrowdPage({ state }: PageProps) {
   const latest = useRef(now);
   latest.current = now;
 
+  // A result is about the last press. It goes with the page it was made on, and after a moment; a refusal stays until the next press.
+  const openPart = (next: CrowdPart) => {
+    setPart(next);
+    setSaid({ kind: 'idle', words: '' });
+  };
+  useEffect(() => {
+    if (said.kind !== 'saved') return undefined;
+    const t = setTimeout(() => setSaid({ kind: 'idle', words: '' }), SAID_MS);
+    return () => clearTimeout(t);
+  }, [said]);
+
   const send = async (path: string, body: unknown): Promise<{ ok: boolean; says?: string }> => {
     setBusy(true);
     setSaid({ kind: 'saving', words: 'ONE MOMENT' });
@@ -62,13 +74,13 @@ export function CrowdPage({ state }: PageProps) {
   };
   const press = async (path: string, body: Record<string, unknown> = {}): Promise<boolean> => {
     const r = await send(path, body);
-    setSaid(r.ok ? { kind: 'saved', words: 'DONE' } : { kind: 'bad', words: r.says ?? 'THAT DID NOT WORK' });
+    setSaid(r.ok ? { kind: 'saved', words: path === '/api/crowd/find' ? 'EACH SCREEN SHOWS ITS NAME' : 'DONE' } : { kind: 'bad', words: r.says ?? 'THAT DID NOT WORK' });
     if (r.ok) void refresh();
     return r.ok;
   };
 
   if (!now) return <EmptyState icon="displays" title={polled ? (polled.says ?? 'The crowd page did not load') : 'Loading the screens'} />;
-  const on: CrowdOn = { now, at, busy, change, press, open: setPart };
+  const on: CrowdOn = { now, at, busy, change, press, open: openPart };
   const tab = TABS.some(([id]) => id === part);
   const title = part === 'thanks' ? 'THANK-YOU SLIDES' : (crowdFeature(part)?.name ?? 'CROWD');
   const note = part === 'thanks' ? 'NO NAMES OF PEOPLE' : part === 'screens' ? 'THE FIELD COMES FROM THE ADDRESS OF THE SCREEN' : now.linked ? 'THE OFFICIAL SYSTEM HAS THE MAIN SCREEN' : null;
@@ -76,7 +88,7 @@ export function CrowdPage({ state }: PageProps) {
     <div className="evs crowd">
       <div className="evs-head">
         {tab ? null : (
-          <button type="button" aria-label="Back to the features" onClick={() => setPart('features')}>
+          <button type="button" aria-label="Back to the features" onClick={() => openPart('features')}>
             <Icon name="back" size={22} />
           </button>
         )}
@@ -84,7 +96,7 @@ export function CrowdPage({ state }: PageProps) {
         {tab ? (
           <nav className="evs-tabs" aria-label="Parts of this page">
             {TABS.map(([id, name]) => (
-              <button key={id} type="button" aria-current={part === id ? 'page' : undefined} onClick={() => setPart(id)}>
+              <button key={id} type="button" aria-current={part === id ? 'page' : undefined} onClick={() => openPart(id)}>
                 {name}
               </button>
             ))}
@@ -94,6 +106,12 @@ export function CrowdPage({ state }: PageProps) {
       {part === 'now' ? <ScreensNow on={on} /> : part === 'features' ? <Features on={on} /> : part === 'screens' ? <ScreenNames on={on} /> : part === 'thanks' ? <Slides on={on} teams={state.teams.order.length} editing={card} setEditing={setCard} /> : <FeatureSettings on={on} id={part} />}
       <CrowdFoot said={said} undo={undo} note={note} busy={busy} onUndo={() => undo && void change(undo.change, true)}>
         {part === 'features' || part === 'now' ? <AllOff on={on} /> : null}
+        {part === 'screens' ? (
+          <button type="button" disabled={now.seen.length === 0} onClick={() => void press('/api/crowd/find')}>
+            <Icon name="displays" size={18} />
+            FIND A SCREEN
+          </button>
+        ) : null}
         {part === 'thanks' ? (
           <button type="button" disabled={cardsLeft(on) <= 0} onClick={() => setCard('new')}>
             <Icon name="plus" size={18} />

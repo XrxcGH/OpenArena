@@ -29,6 +29,7 @@ import { RANK_PAGE, holdMs, idlePlan, pages, rankingsView, showReconnecting } fr
 import { allianceRows, lastAnswerLine, playoffPanels } from '../shared/playoffs.js';
 import { crowdOn, screenOrder } from '../shared/screen-order.js';
 import { byId, startSurface } from '../shared/surface.js';
+import { teller } from '../shared/teller.js';
 import { Rotator, showPanel } from '../shared/views.js';
 import { hideSelection, renderSelection } from './selection.js';
 import { againFrame, asPostedPreview, beforeFirstMatch, breakFrame, comingUp, delayPart, firstMatchWords, matchFrame, nextFrame, stripFrame } from './frame.js';
@@ -92,24 +93,26 @@ function showNothing() {
   byId('arena').classList.add('fs-hidden');
 }
 
-/** What this screen last told the core that it draws. */
-let told = '';
-/** Tells the core what the screen draws, for the desk. @param {string} what @param {number} [item] The number of the desk's item. */
-function tell(what, item) {
-  const now = `${what} ${item ?? ''}`;
-  if (now === told) return;
-  told = now;
-  link.tell({ t: 'shows', what, ...(item === undefined ? {} : { item }) });
-}
+const tell = teller((msg) => link.tell(msg));
+/** The desk's small picture shows the panel that the real screen has up. It gets that from the page around it. @type {{ turn: string, from: number } | null} */
+let follow = null;
+if (PARAMS.get('preview') === '1')
+  addEventListener('message', (e) => {
+    if (e.origin === location.origin && e.source === parent && e.data?.t === 'follow') follow = e.data.follow;
+  });
+/** What was drawn last, in one word. */
+let drawnNow = '';
+/** Pages that a name at the foot may lie on. */
+const FREE = new Set(['upNext', 'rankings', 'thanks', 'break', 'breakClock', 'idle', 'bracket', 'alliances', 'champion', 'card']);
 
 /** @param {SurfaceContext} live */
 function render(live) {
   const drawn = draw(live);
-  if (live.state.alerts.emergency) tell('emergency');
-  else tell(drawn.what, drawn.item);
+  drawnNow = drawn.what;
+  tell(live.state.alerts.emergency ? { what: 'emergency' } : drawn);
 }
 
-/** @param {SurfaceContext} live @returns {{ what: string, item?: number }} What it drew, in one word. */
+/** @param {SurfaceContext} live @returns {{ what: string, item?: number, turn?: string, from?: number }} What it drew, in one word. */
 function draw(live) {
   // The desk's after-post preview draws a committed match as posted; every real screen draws the state as it is.
   const ctx = { ...live, state: asPostedPreview(live.state, live.params) };
@@ -230,7 +233,7 @@ function draw(live) {
     if (list.length === 0) list.push('idle');
     list.push('thanks');
   }
-  const active = rotator.current(list, now, { rankings: crowdTurn(state, 'rankings'), thanks: crowdTurn(state, 'thanks') }) ?? 'idle';
+  const active = follow && rotator.follow(list, follow.turn, follow.from) ? follow.turn : rotator.current(list, now, { rankings: crowdTurn(state, 'rankings'), thanks: crowdTurn(state, 'thanks') }) ?? 'idle';
 
   if (active === 'next') upNext();
   else if (active === 'rankings') roll(rotator.since);
@@ -251,7 +254,7 @@ function draw(live) {
     setText(byId('rank-after'), afterMatch(state));
     setText(byId('rank-page'), rankPages.length > 1 ? `PAGE ${page + 1} OF ${rankPages.length}` : '');
   } else idle();
-  return { what: active === 'next' ? 'upNext' : active.startsWith('rank:') ? 'rankings' : active };
+  return { what: active === 'next' ? 'upNext' : active.startsWith('rank:') ? 'rankings' : active, turn: active, from: rotator.since };
 }
 
 /**
@@ -539,6 +542,7 @@ function renderAlliances(el, state) {
 const link = startSurface({
   render,
   tick: render,
+  named: () => FREE.has(drawnNow),
   emergency: byId('emergency'),
   standby: byId('standby'),
   reconnectStrip: byId('reconnect'),

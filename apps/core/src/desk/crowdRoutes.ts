@@ -27,6 +27,7 @@ export function crowdRoutes({ deps, on, needDesk, noEventOpen, configChanged, se
   press('match', (body) => crowd.showMatch(body));
   press('follow', (body) => crowd.follow(body));
   press('normal', () => crowd.normal());
+  press('find', () => crowd.find());
 
   on('POST', CROWD_SETTINGS, async (ctx) => {
     if (noEventOpen(ctx) || !needDesk(ctx)) return;

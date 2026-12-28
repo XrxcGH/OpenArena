@@ -275,6 +275,13 @@ export interface ScreenSeen {
   /** What it draws, by its own word, and the number of the crowd item in it. Absent from an older page. */
   shows?: string;
   item?: number;
+  /** The panel of its rotation that is up, and since when by the core's clock: the desk's picture shows the same. */
+  turn?: string;
+  turnFrom?: number;
+  /** When it last said so, by the core's clock. It says it every few seconds. */
+  showsAt?: number;
+  /** What the desk calls it, also without a name: PIT SCREEN 2. */
+  label?: string;
 }
 
 /** One event folder on this computer, as the Events home lists it. Never another event's log. */

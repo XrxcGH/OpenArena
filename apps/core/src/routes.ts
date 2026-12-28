@@ -88,6 +88,7 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/crowd/match', role: 'desk', loopbackOnly: false, says: 'Give a loaded match the main screen now.' },
   { method: 'POST', path: '/api/crowd/follow', role: 'desk', loopbackOnly: false, says: 'Choose which of two running matches a shared screen follows.' },
   { method: 'POST', path: '/api/crowd/normal', role: 'desk', loopbackOnly: false, says: 'Take every item away. The switches stay.' },
+  { method: 'POST', path: '/api/crowd/find', role: 'desk', loopbackOnly: false, says: 'Each screen shows its own name for 10 seconds.' },
   { method: 'POST', path: '/api/event/crowd', role: 'desk', loopbackOnly: false, says: 'Change a switch, a card, or a screen name of the crowd features.' },
   { method: 'GET', path: '/cert/openarena-local-ca.cer', role: 'viewer', loopbackOnly: false, says: 'OpenArena\'s local certificate authority, for devices to install.' },
 

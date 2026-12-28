@@ -287,6 +287,8 @@ export interface CrowdScreenNow {
   anyway: boolean;
   /** The loaded match that waits for this screen. No seconds while a hold or a delay leaves them open. */
   takes: { name: string; sec: number | null } | null;
+  /** What is not over before that match takes the screen. SHOW NOW refuses it. */
+  long: CrowdId[];
   /** How long until a match may need the screen. */
   freeSec: number | null;
 }

@@ -62,7 +62,9 @@ export function applyDisplayParams(params) {
  *   standby?: HTMLElement,
  *   reconnectStrip?: HTMLElement,
  *   lastUpdated?: (ctx: SurfaceContext) => boolean,
+ *   named?: () => boolean,
  * }} options `lastUpdated`: whether the band says how old the page is, for a page with no match on it.
+ * `named`: whether what is up now leaves room for the name of the screen. Without it the screen never shows one.
  * @returns {ReturnType<typeof connect>} The link, so a screen can tell the core about itself.
  */
 export function startSurface(options) {
@@ -98,6 +100,17 @@ export function startSurface(options) {
 
   const { now } = clock;
 
+  const nameTag = options.named ? document.createElement('div') : null;
+  let nameUntil = 0;
+  /** FIND A SCREEN: the name of this screen at its foot for a moment, never over a match, its result, or an emergency. */
+  const syncName = () => {
+    nameTag?.classList.toggle('fs-hidden', !state || Boolean(state.alerts.emergency) || !options.named?.() || now() >= nameUntil);
+  };
+  if (nameTag) {
+    nameTag.className = 'fs-name fs-hidden';
+    document.body.append(nameTag);
+  }
+
   /** How long the last good beat is ago, once that is too long; else 0. */
   const beatLostMs = () => {
     const ago = goodBeat === null ? 0 : performance.now() - goodBeat;
@@ -132,6 +145,7 @@ export function startSurface(options) {
     // How this program marks a carried yellow card (board.js, teamNumber).
     document.documentElement.dataset.cardOn = c.season.profile?.cardOn ?? '';
     options.render(c);
+    syncName();
   };
 
   const sync = async () => {
@@ -168,6 +182,9 @@ export function startSurface(options) {
       }
       // A planned break begins and ends with no event, so the core says it with each beat.
       if (beat.break !== undefined && state?.screens) state = { ...state, screens: { ...state.screens, break: beat.break } };
+      nameUntil = beat.find?.until ?? 0;
+      if (nameTag && beat.find) nameTag.textContent = beat.find.name;
+      syncName();
       if (beat.crowd) {
         const other = JSON.stringify(chosen) !== JSON.stringify(beat.crowd);
         chosen = beat.crowd;
@@ -256,6 +273,7 @@ export function startSurface(options) {
     setTimeout(beat, untilTick());
     if (status === 'live') clock.watch();
     syncReconnect();
+    syncName();
     const c = ctx();
     if (c && options.tick) options.tick(c);
   };

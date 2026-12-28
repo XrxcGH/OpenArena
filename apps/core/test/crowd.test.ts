@@ -81,8 +81,10 @@ describe('an item on the main screen', () => {
     const r = await show();
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     await expect.poll(() => beats.find((b) => b.crowd.item)?.crowd.item.n).toBe(r.body.item.n);
-    ws.send(JSON.stringify({ t: 'shows', what: 'thanks', item: r.body.item.n }));
-    await expect.poll(async () => (await desk.get('/api/desk')).body.screens[0]).toMatchObject({ id: 'display-abcd1234', shows: 'thanks', item: r.body.item.n });
+    ws.send(JSON.stringify({ t: 'shows', what: 'thanks', item: r.body.item.n, turn: 'thanks', from: 5 }));
+    await expect.poll(async () => (await desk.get('/api/desk')).body.screens[0]).toMatchObject({ id: 'display-abcd1234', shows: 'thanks', item: r.body.item.n, turn: 'thanks', turnFrom: 5, showsAt: clock.getTime() });
+    expect((await desk.post('/api/crowd/find')).status).toBe(200);
+    await expect.poll(() => beats.at(-1)?.find?.name).toBe('MAIN SCREEN');
     expect((await view()).screens[0]).toMatchObject({ kind: 'item', locked: null });
     // Turned off while it is up: it goes now, and on again never brings it back.
     await change({ on: { thanks: false } });
@@ -125,8 +127,8 @@ describe('an item on the main screen', () => {
 /** The rest against a state made by hand: matches need crews, checks and tablets that this is not about. */
 describe('next to matches', () => {
   const T = Date.parse('2027-03-13T18:00:00Z');
-  const make = () => {
-    const world = { now: T, seq: 10, events: [] as any[], pause: null as any };
+  const make = (leadSec: number | null = null) => {
+    const world = { screens: [] as any[], now: T, seq: 10, events: [] as any[], pause: null as any };
     const rec = (n: number, state: string, fieldId = '1', more = {}) => ({ state, startedAt: null, since: new Date(T).toISOString(), match: { matchKey: `m${n}`, level: 'qualification', number: n, fieldId, scheduledStart: new Date(T + n * 420_000).toISOString(), sides: [] }, ...more });
     const state: any = {
       meta: { get lastSeq() { return world.seq; } }, mode: { fieldMode: 'allInOne' }, hold: null, alerts: { emergency: null, statusCard: null }, teams: { order: ['1'] }, rankings: { standings: { rows: [{}] } },
@@ -137,7 +139,7 @@ describe('next to matches', () => {
       if (!state.matches.order.includes(r.match.matchKey)) state.matches.order.push(r.match.matchKey);
       state.matches.onField[r.match.fieldId] = r.match.matchKey;
     };
-    const crowd: Crowd = new Crowd({ state: () => state, shown: (live) => ({ ...state, results: {}, playoffs: null, screens: { resultSec: 30, leadSec: null, results: [], again: [], crowd: { ...live, on: { thanks: true, upNext: true, rankings: true, breakClock: true } }, ...(world.pause ? { break: world.pause } : {}) } }), settings: () => ({ on: { thanks: true } }), plannedBreak: () => world.pause, screens: () => [], recent: () => world.events, now: () => new Date(world.now) });
+    const crowd: Crowd = new Crowd({ state: () => state, shown: (live) => ({ ...state, results: {}, playoffs: null, screens: { resultSec: 30, leadSec, results: [], again: [], crowd: { ...live, on: { thanks: true, upNext: true, rankings: true, breakClock: true } }, ...(world.pause ? { break: world.pause } : {}) } }), settings: () => ({ on: { thanks: true } }), plannedBreak: () => world.pause, screens: () => world.screens, recent: () => world.events, now: () => new Date(world.now) });
     const begin = (n: number, fieldId = '1') => {
       put(rec(n, 'running', fieldId, { startedAt: new Date((world.now += 1000)).toISOString() }));
       const ev = { type: 'match.started', seq: (world.seq += 1), data: { matchKey: `m${n}`, fieldId } } as any;
@@ -169,6 +171,44 @@ describe('next to matches', () => {
     w.begin(14);
     expect(w.crowd.live().match).toBeNull();
     expect(w.crowd.showMatch({ matchKey: 'm14' })).toMatchObject({ says: 'Q14 STARTED. IT HAS THE SCREEN' });
+  });
+
+  it('refuses what is not over before the match takes the screen, also a request made by hand', () => {
+    const w = make(60);
+    // Q1 starts in 7:00, so it takes the screen in 6:00.
+    w.put(w.rec(1, 'loaded'));
+    expect(w.press().ok).toBe(true);
+    w.crowd.normal();
+    w.world.now += 350_000;
+    expect(w.crowd.view().screens[0]).toMatchObject({ kind: 'turns', takes: { name: 'Q1', sec: 10 }, long: ['upNext', 'rankings', 'thanks'], anyway: false });
+    expect(w.press()).toMatchObject({ ok: false, says: 'TOO LONG: Q1 TAKES THE SCREEN FIRST' });
+    // SHOW ANYWAY is for a match that has the screen, and not before.
+    expect(w.press({ anyway: true })).toMatchObject({ ok: false, says: 'TOO LONG: Q1 TAKES THE SCREEN FIRST' });
+    w.world.now += 11_000;
+    expect(w.press()).toMatchObject({ says: 'LOCKED: Q1 IS LOADED' });
+    expect(w.press({ anyway: true }).ok).toBe(true);
+  });
+
+  it('counts to the match that takes a shared screen first', () => {
+    const w = make(60);
+    w.put(w.rec(5, 'loaded', '1'));
+    w.put(w.rec(1, 'loaded', '2'));
+    expect(w.crowd.view().screens[0]!.takes!.name).toBe('Q1');
+  });
+
+  it('tells each screen its name for a moment after FIND A SCREEN', () => {
+    const w = make();
+    const [a, b, timer] = ['pit', 'pit', 'timer'].map((kind) => ({ kind, station: null, field: null, address: '', since: '' }));
+    w.world.screens = [a, b, timer];
+    expect(w.crowd.finding(a as any)).toEqual({});
+    let told = 0;
+    w.crowd.changed(() => (told += 1));
+    w.crowd.find();
+    expect(told).toBe(1);
+    expect([a, b, timer].map((s) => w.crowd.finding(s as any).find?.name)).toEqual(['PIT SCREEN 1', 'PIT SCREEN 2', undefined]);
+    expect(w.crowd.view().seen.map((s) => s.label)).toEqual(['PIT SCREEN 1', 'PIT SCREEN 2']);
+    w.world.now += 10_000;
+    expect(w.crowd.finding(a as any)).toEqual({});
   });
 
   it('works for one field while the other plays', () => {

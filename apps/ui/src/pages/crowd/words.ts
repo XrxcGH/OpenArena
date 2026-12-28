@@ -7,20 +7,31 @@ export const clock = (sec: number): string => `${Math.floor(Math.max(0, sec) / 6
 /** What a screen draws, by the word it sent. */
 const SHOWS: Record<string, string> = {
   emergency: 'EMERGENCY', camera: 'CAMERA', match: 'A MATCH', result: 'RESULT', loaded: 'LINEUP', again: 'PLAYED AGAIN', selection: 'ALLIANCE SELECTION', break: 'BREAK COUNTDOWN',
-  card: 'DELAY CARD', alliances: 'ALLIANCES', bracket: 'PLAYOFFS', champion: 'CHAMPIONS', idle: 'EVENT NAME', pit: 'PIT', pits: 'PIT LIST', turns: 'BY ITS TURNS',
+  card: 'DELAY CARD', alliances: 'ALLIANCES', bracket: 'PLAYOFFS', champion: 'CHAMPIONS', idle: 'EVENT NAME', pit: 'PIT', pits: 'PIT LIST',
 };
-export const showsWords = (word: string | undefined): string => (word === undefined ? 'NO ANSWER' : (crowdFeature(word)?.name ?? SHOWS[word] ?? word.toUpperCase()));
+/** A screen says every 4 seconds what it draws. */
+const OLD_MS = 12_000;
+export const answers = (now: CrowdNow, s: ScreenSeen): boolean => s.shows !== undefined && now.now - (s.showsAt ?? -Infinity) < OLD_MS;
+export const showsWords = (now: CrowdNow, s: ScreenSeen): string => (answers(now, s) ? (crowdFeature(s.shows!)?.name ?? SHOWS[s.shows!] ?? s.shows!.toUpperCase()) : 'NO ANSWER');
 
-/** What has a main screen now, for the desk. */
+/** What the main screens say they draw. The names of the match and the break come from the core. */
 export function onNow(now: CrowdNow, screen: CrowdScreenNow): string {
-  if (now.emergency) return 'EMERGENCY';
-  const { item } = now.live;
-  if (screen.kind === 'item' && item) return crowdFeature(item.id)!.name;
-  if (screen.kind === 'result' && screen.match) return `RESULT OF ${screen.match.name}`;
-  if (screen.kind === 'break') return (now.break?.title ?? 'Break').toUpperCase();
-  if (screen.match) return screen.kind === 'again' ? `${screen.match.name} PLAYED AGAIN` : screen.match.name;
-  const seen = mainScreens(now, screen.fieldId)[0]?.shows;
-  return showsWords(screen.kind === 'turns' && seen && !crowdFeature(seen)?.show && !['bracket', 'champion', 'alliances', 'idle', 'teamsNext'].includes(seen) ? 'turns' : (seen ?? screen.kind));
+  const all = mainScreens(now, screen.fieldId);
+  if (all.length === 0) return 'NO SCREEN IS CONNECTED';
+  const live = all.filter((s) => answers(now, s));
+  if (live.length === 0) return 'THE SCREEN DOES NOT ANSWER';
+  const words = (s: ScreenSeen) => {
+    if (s.shows === 'break') return (now.break?.title ?? 'Break').toUpperCase();
+    if (!screen.match || s.shows !== screen.kind) return showsWords(now, s);
+    return screen.kind === 'result' ? `RESULT OF ${screen.match.name}` : screen.kind === 'again' ? `${screen.match.name} PLAYED AGAIN` : screen.match.name;
+  };
+  return [...new Set(live.map(words))].join(' AND ');
+}
+
+/** The panel of its rotation that the first main screen has up, for the small picture. */
+export function followOf(now: CrowdNow, fieldId: string | null): { turn: string; from: number } | null {
+  const s = mainScreens(now, fieldId).find((x) => answers(now, x));
+  return s?.turn !== undefined && s.turnFrom !== undefined ? { turn: s.turn, from: s.turnFrom } : null;
 }
 
 /** The audience displays that show this picture. */
@@ -30,10 +41,10 @@ export const mainScreens = (now: CrowdNow, fieldId: string | null): ScreenSeen[]
 export function itemOn(now: CrowdNow, screen: CrowdScreenNow): { on: number; of: number } | null {
   if (screen.kind !== 'item' || !now.live.item) return null;
   const all = mainScreens(now, screen.fieldId);
-  return { on: all.filter((s) => s.item === now.live.item!.n).length, of: all.length };
+  return { on: all.filter((s) => answers(now, s) && s.item === now.live.item!.n).length, of: all.length };
 }
 
-export const KIND_NAME = (s: ScreenSeen): string => s.name?.toUpperCase() ?? (s.kind === 'display' ? 'MAIN SCREEN' : 'PIT SCREEN');
+export const KIND_NAME = (s: ScreenSeen): string => s.label ?? s.name?.toUpperCase() ?? (s.kind === 'display' ? 'MAIN SCREEN' : 'PIT SCREEN');
 
 /** Each device once, as two tabs of one browser are one screen to the host. */
 export function screenList(seen: readonly ScreenSeen[]): ScreenSeen[] {
@@ -42,7 +53,7 @@ export function screenList(seen: readonly ScreenSeen[]): ScreenSeen[] {
 
 /** The screens that show a feature now. The pit page has the next matches and the rankings side by side. */
 export function screensWith(now: CrowdNow, id: CrowdId): string[] {
-  const has = (s: ScreenSeen) => s.shows === id || (id === 'breakClock' && s.shows === 'break') || (s.shows === 'pit' && (id === 'upNext' || (id === 'rankings' && now.ready.rankings?.why === null)));
+  const has = (s: ScreenSeen) => answers(now, s) && (s.shows === id || (id === 'breakClock' && s.shows === 'break') || (s.shows === 'pit' && (id === 'upNext' || (id === 'rankings' && now.ready.rankings?.why === null))));
   return crowdOn(now.settings, id) ? [...new Set(screenList(now.seen).filter(has).map(KIND_NAME))] : [];
 }
 
@@ -104,8 +115,7 @@ export function showTiles(now: CrowdNow, screen: CrowdScreenNow, anyway = false)
   const locked = screen.locked !== null && !(anyway && screen.anyway);
   return CROWD_FEATURES.filter((f) => f.show).map((f) => {
     const { sec, why } = now.ready[f.id] ?? { sec: null, why: 'NOT READY' };
-    // A loaded match takes the screen, so only what is over by then may go up. Without one the time is only a guess.
-    const long = !anyway && sec !== null && screen.takes?.sec != null && sec > screen.takes.sec;
+    const long = !anyway && screen.long.includes(f.id);
     return { id: f.id, name: f.name, says: why ?? (long ? `${clock(sec!)}, TOO LONG` : sec === null ? 'UNTIL IT IS OVER' : `${clock(sec)}, FITS`), open: !locked && why === null && !long };
   });
 }

@@ -16,6 +16,8 @@ import { publicTimes } from '../../../surfaces/shared/next-rows.js';
 /** An item with no length of its own: the desk is asked at 3:00, and with no answer it goes 20 seconds later. */
 export const ASK_MS = 180_000;
 export const ANSWER_MS = 20_000;
+/** How long each screen shows its own name after FIND A SCREEN. */
+export const FIND_MS = 10_000;
 
 interface Shown {
   kind: string;
@@ -57,6 +59,7 @@ export class Crowd {
   #n = 0;
   #card = -1;
   #calls = new Set<() => void>();
+  #findUntil = 0;
 
   constructor(private readonly d: CrowdDeps) {}
 
@@ -119,9 +122,11 @@ export class Crowd {
     if (!f?.show) return no('OpenArena does not know that feature.', 400);
     const target = this.#target(body.fieldId);
     if (target === undefined) return no('Choose a field of this event.', 400);
-    const why = this.#cannot(f.id) ?? this.#late(body.seq) ?? this.#locked(target, body.anyway === true);
-    if (why) return no(why);
     const now = this.#now();
+    // SHOW ANYWAY is only for a screen that a loaded match, or one to be played again, has now.
+    const anyway = body.anyway === true && this.#anyway(target);
+    const why = this.#cannot(f.id) ?? this.#late(body.seq) ?? this.#locked(target, anyway) ?? (anyway ? null : this.#long(f.id, this.#wait(target)));
+    if (why) return no(why);
     const cards = f.id === 'thanks' ? this.#cards() : [];
     if (f.id === 'thanks') this.#card = (this.#card + 1) % cards.length;
     const item: CrowdItem = {
@@ -129,7 +134,7 @@ export class Crowd {
       n: (this.#n = Math.max(this.#n + 1, now)),
       from: now,
       until: now + (this.#lengthSec(f.id) === null ? ASK_MS + ANSWER_MS : this.#lengthSec(f.id)! * 1000),
-      ...(body.anyway === true ? { any: true as const } : {}),
+      ...(anyway ? { any: true as const } : {}),
       ...(target === null ? {} : { fieldId: target }),
       ...(f.id === 'thanks' ? { card: cards[this.#card]!.id } : {}),
     };
@@ -170,6 +175,35 @@ export class Crowd {
     return { ok: true };
   }
 
+  /** FIND A SCREEN: each screen says its name for a moment. */
+  find(): Pressed {
+    this.#findUntil = this.#now() + FIND_MS;
+    this.#tell();
+    return { ok: true };
+  }
+
+  /** What one screen gets with its beat while they are looked for. */
+  finding(seen: ScreenSeen): { find?: { name: string; until: number } } {
+    if (this.#now() >= this.#findUntil || !this.#isBig(seen)) return {};
+    const { label } = this.#named().find((s) => s.of === seen)!;
+    return { find: { name: label, until: this.#findUntil } };
+  }
+
+  #isBig = (s: ScreenSeen): boolean => s.kind === 'display' || s.kind === 'pit';
+
+  /** The big screens by their names. Those without one are numbered when there are more, each device once. */
+  #named(): Array<ScreenSeen & { label: string; of: ScreenSeen }> {
+    const all = this.d.screens().filter(this.#isBig);
+    const bare = (kind: string) => [...new Set(all.filter((s) => s.kind === kind && !s.name && !(s.id && this.screen(s.id))).map((s) => s.id ?? s))];
+    return all.map((s) => {
+      const saved = s.id ? this.screen(s.id) : null;
+      const name = saved?.name ?? s.name;
+      const others = bare(s.kind);
+      const label = name?.toUpperCase() ?? `${s.kind === 'display' ? 'MAIN' : 'PIT'} SCREEN${others.length > 1 ? ` ${others.indexOf(s.id ?? s) + 1}` : ''}`;
+      return { ...s, ...saved, label, of: s };
+    });
+  }
+
   /** What the CROWD page shows. */
   view(): CrowdNow {
     const live = this.live();
@@ -194,10 +228,10 @@ export class Crowd {
       ready: Object.fromEntries(CROWD_FEATURES.filter((f) => f.show).map((f) => [f.id, { sec: this.#lengthSec(f.id), why: this.#cannot(f.id) }])),
       running: Object.values(matches.byKey).filter((r) => r.state === 'running').map(named),
       loaded: Object.values(matches.byKey).filter((r) => r.state === 'loaded' && matches.onField[r.match.fieldId] === r.match.matchKey).map((r) => ({ ...named(r), since: Date.parse(r.since ?? '') || null })),
-      seen: this.d.screens().filter((s) => s.kind === 'display' || s.kind === 'pit').map((s) => ({ ...s, ...(s.id ? this.screen(s.id) : null) })),
+      seen: this.#named().map(({ of: _of, ...s }) => s),
       screens: [...(shared ? [null] : []), ...asked].map((fieldId): CrowdScreenNow => {
         const o = (screenOrder as Order)(state, now, { fieldId });
-        const wait = (waitingLoaded as Waiting)(state, now, fieldId)[0];
+        const wait = this.#wait(fieldId, state);
         const next = (publicTimes as Times)(state, now, fieldId)[0];
         return {
           fieldId,
@@ -205,8 +239,9 @@ export class Crowd {
           base: o.base,
           match: o.record ? named(o.record) : null,
           locked: this.#locked(fieldId, false),
-          anyway: ['loaded', 'again'].includes(o.kind) && this.#locked(fieldId, true) === null,
+          anyway: this.#anyway(fieldId),
           takes: wait ? { name: matchShort(wait.record.match), sec: wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000)) } : null,
+          long: CROWD_FEATURES.filter((f) => f.show && this.#long(f.id, wait) !== null).map((f) => f.id),
           freeSec: wait ? (wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000))) : next?.atMs == null ? null : Math.max(0, Math.round((next.atMs - now) / 1000)),
         };
       }),
@@ -246,6 +281,22 @@ export class Crowd {
       if (ev.type === 'emergency.raised') return 'NOT SHOWN, AN EMERGENCY MESSAGE WENT UP';
     }
     return null;
+  }
+
+  /** The loaded match that takes the screen first. */
+  #wait = (fieldId: string | null, state = this.d.shown(this.live())) => (waitingLoaded as Waiting)(state, this.#now(), fieldId).sort((a, b) => (a.takesMs ?? Infinity) - (b.takesMs ?? Infinity))[0];
+
+  /** Why it does not fit before a loaded match takes the screen, or null. Nothing is cut short to fit. */
+  #long(id: CrowdId, wait: ReturnType<Waiting>[number] | undefined): string | null {
+    const sec = this.#lengthSec(id);
+    if (sec === null || !wait || wait.takesMs === null || sec * 1000 <= wait.takesMs) return null;
+    return `TOO LONG: ${matchShort(wait.record.match)} TAKES THE SCREEN FIRST`;
+  }
+
+  /** Whether SHOW ANYWAY may cover what has the screen now. */
+  #anyway(fieldId: string | null): boolean {
+    const o = (screenOrder as Order)(this.d.shown({ ...this.live(), item: null }), this.#now(), { fieldId });
+    return ['loaded', 'again'].includes(o.kind) && this.#locked(fieldId, true) === null;
   }
 
   /** What has the screen that no item may cover, or null. */

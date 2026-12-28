@@ -1,13 +1,13 @@
 /** What the CROWD page says and counts. */
 import { describe, expect, it } from 'vitest';
 import { changeCrowd, startingCrowd, type CrowdChange, type CrowdNow, type CrowdScreenNow, type CrowdSettings, type ScreenSeen } from '@openarena/domain';
-import { asksToKeep, featureList, itemOn, onNow, screensWith, showTiles, undoOf } from '../src/pages/crowd/words.js';
+import { asksToKeep, featureList, followOf, itemOn, onNow, screensWith, showTiles, undoOf } from '../src/pages/crowd/words.js';
 import { freeName } from '../src/pages/crowd/FeatureSettings.js';
 import { PAGES } from '../src/pages/index.js';
 import { screenRows, type FieldNow } from '../src/pages/allinone/console.js';
 
-const screen: CrowdScreenNow = { fieldId: null, kind: 'turns', base: false, match: null, locked: null, anyway: false, takes: null, freeSec: null };
-const seen = (kind: 'display' | 'pit', more: Partial<ScreenSeen> = {}): ScreenSeen => ({ kind, station: null, field: null, address: '', since: '', ...more });
+const screen: CrowdScreenNow = { fieldId: null, kind: 'turns', base: false, match: null, locked: null, anyway: false, takes: null, long: [], freeSec: null };
+const seen = (kind: 'display' | 'pit', more: Partial<ScreenSeen> = {}): ScreenSeen => ({ kind, station: null, field: null, address: '', since: '', showsAt: 0, ...more });
 const now = (more: Partial<CrowdNow> = {}): CrowdNow => ({
   now: 0, seq: 1, emergency: false, linked: false, hold: false, live: { item: null, match: null, running: null, off: [] }, settings: startingCrowd('offSeason'), fields: [{ fieldId: '1', label: 'Field 1' }], break: null,
   ready: { upNext: { sec: 14, why: null }, rankings: { sec: 45, why: null }, breakClock: { sec: null, why: 'NO BREAK IS ON' }, thanks: { sec: 12, why: null } }, running: [], loaded: [], screens: [screen], seen: [], ...more,
@@ -31,6 +31,28 @@ describe('the list', () => {
   it('names the screens that show it, each device once', () => {
     const n = now({ seen: [seen('pit', { id: 'pit-aaaaaaaa', name: 'Lobby TV', shows: 'pit' }), seen('pit', { id: 'pit-aaaaaaaa', name: 'Lobby TV', shows: 'pit' }), seen('display', { shows: 'thanks' })] });
     expect([screensWith(n, 'upNext'), screensWith(n, 'thanks'), screensWith(n, 'teamsNext')]).toEqual([['LOBBY TV'], ['MAIN SCREEN'], []]);
+  });
+});
+
+describe('ON NOW', () => {
+  const main = (more: Partial<ScreenSeen> = {}) => seen('display', { shows: 'thanks', turn: 'thanks', turnFrom: 400, ...more });
+  it('is what the main screen says it draws, and the picture follows the same report', () => {
+    const n = now({ seen: [main()] });
+    expect([onNow(n, screen), followOf(n, null)]).toEqual(['THANK-YOU SLIDES', { turn: 'thanks', from: 400 }]);
+    // The order knows of an item, and the screen does not draw it yet.
+    expect(onNow({ ...n, live: { ...n.live, item: { id: 'upNext', n: 1, from: 0, until: 9 } } }, { ...screen, kind: 'item' })).toBe('THANK-YOU SLIDES');
+    const q = { ...screen, kind: 'loaded', match: { matchKey: 'q1', name: 'Q1', fieldId: '1' } };
+    expect([onNow(now({ seen: [main({ shows: 'loaded' })] }), q), onNow(now({ seen: [main({ shows: 'idle' })] }), q)]).toEqual(['Q1', 'EVENT NAME']);
+  });
+  it('names no page when no screen answers', () => {
+    for (const [list, words] of [[[], 'NO SCREEN IS CONNECTED'], [[main({ shows: undefined })], 'THE SCREEN DOES NOT ANSWER'], [[main({ showsAt: -20_000 })], 'THE SCREEN DOES NOT ANSWER']] as const) {
+      const n = now({ seen: [...list] });
+      expect([onNow(n, screen), followOf(n, null)]).toEqual([words, null]);
+      expect(screensWith(n, 'thanks')).toEqual([]);
+    }
+  });
+  it('names each page when the main screens differ', () => {
+    expect(onNow(now({ seen: [main(), main({ shows: 'upNext' }), main()] }), screen)).toBe('THANK-YOU SLIDES AND UP NEXT');
   });
 });
 
@@ -68,7 +90,7 @@ describe('SHOW NOW', () => {
     expect(says(now())).toEqual({ upNext: '0:14, FITS', rankings: '0:45, FITS', breakClock: 'NO BREAK IS ON (shut)', thanks: '0:12, FITS' });
   });
   it('shuts what is not over before the match takes the screen', () => {
-    expect(says(now(), { ...screen, takes: { name: 'Q14', sec: 20 } }).rankings).toBe('0:45, TOO LONG (shut)');
+    expect(says(now(), { ...screen, takes: { name: 'Q14', sec: 20 }, long: ['rankings'] }).rankings).toBe('0:45, TOO LONG (shut)');
   });
   it('shuts all under a loaded match, and SHOW ANYWAY opens them; a running match stays shut', () => {
     const loaded = { ...screen, kind: 'loaded', locked: 'LOCKED: Q14 IS LOADED', anyway: true };
@@ -77,10 +99,9 @@ describe('SHOW NOW', () => {
   });
   it('counts the screens that draw the item, and asks to keep one with no length', () => {
     const item = { id: 'breakClock' as const, n: 5, from: 0, until: 200_000 };
-    const n = now({ live: { item, match: null, running: null, off: [] }, seen: [seen('display', { item: 5 }), seen('display', { item: 4 }), seen('display', { field: '1', item: 5 })] });
+    const n = now({ live: { item, match: null, running: null, off: [] }, seen: [seen('display', { shows: 'breakClock', item: 5 }), seen('display', { shows: 'breakClock', item: 4 }), seen('display', { field: '1', item: 5 })] });
     expect(itemOn(n, { ...screen, kind: 'item' })).toEqual({ on: 1, of: 2 });
     expect([179_000, 181_000, 200_000].map((t) => asksToKeep(n, t))).toEqual([null, 19, null]);
-    expect(onNow(n, { ...screen, kind: 'item' })).toBe('BREAK COUNTDOWN');
   });
 });
 

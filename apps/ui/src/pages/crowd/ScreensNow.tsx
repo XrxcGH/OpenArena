@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { crowdFeature } from '@openarena/domain';
 import { Icon } from '../../shell/icons.js';
 import { useSettling } from '../../shell/Settle.js';
 import type { CrowdOn } from './parts.js';
-import { KIND_NAME, asksToKeep, clock, itemOn, onNow, screenList, showTiles, showsWords } from './words.js';
+import { KIND_NAME, answers, asksToKeep, clock, followOf, itemOn, mainScreens, onNow, screenList, showTiles, showsWords } from './words.js';
 
 /** What the main screen shows, what may go on it, and what the other screens show. */
 export function ScreensNow({ on }: { on: CrowdOn }) {
@@ -28,6 +28,12 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
   const side = screenList(now.seen).filter((s) => s.kind === 'pit');
   const chosen = Boolean(item || now.live.match || now.live.running);
   const src = `/s/display/?${screen.fieldId === null ? '' : `field=${encodeURIComponent(screen.fieldId)}&`}preview=1`;
+  // The picture turns with the real screen, never by itself.
+  const frame = useRef<HTMLIFrameElement>(null);
+  const follow = JSON.stringify(followOf(now, screen.fieldId));
+  const tellFrame = () => frame.current?.contentWindow?.postMessage({ t: 'follow', follow: JSON.parse(follow) }, window.location.origin);
+  useEffect(tellFrame, [follow, src]);
+  const silent = !mainScreens(now, screen.fieldId).some((s) => answers(now, s));
 
   return (
     <div className="cr-now">
@@ -46,7 +52,8 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
           {seen ? <span data-less={seen.on < seen.of ? '' : undefined}>{seen.of === 0 ? 'NO SCREEN IS CONNECTED' : `ON ${seen.on} OF ${seen.of}`}</span> : null}
         </h2>
         <div className="cr-tv">
-          <iframe key={src} src={src} title="Main screen now" tabIndex={-1} />
+          <iframe key={src} ref={frame} src={src} title="Main screen now" tabIndex={-1} onLoad={tellFrame} />
+          {silent ? <span>WHAT A SCREEN WOULD SHOW</span> : null}
         </div>
         <dl>
           <div>
@@ -122,7 +129,7 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
           <p key={s.id ?? i} className="cr-other">
             <Icon name="displays" size={18} />
             <span>{KIND_NAME(s)}</span>
-            <b>{showsWords(s.shows)}</b>
+            <b>{showsWords(now, s)}</b>
           </p>
         ))}
       </div>

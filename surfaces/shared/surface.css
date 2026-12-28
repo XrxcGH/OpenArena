@@ -129,6 +129,13 @@ body {
 .fs-emergency[data-kind='custom'] .fs-emergency-kind { font-size: var(--a-plate-text); line-height: 1.1; text-transform: none; overflow-wrap: anywhere; }
 .fs-emergency-message { grid-row: 3; align-self: end; min-width: 0; overflow-wrap: anywhere; font-size: var(--d-primary); font-weight: 700; line-height: 1.2; text-wrap: balance; }
 
+/* FIND A SCREEN: the name of this screen, for a moment. */
+.fs-name {
+  position: fixed; left: 50%; bottom: calc(48 * var(--px)); z-index: 40; transform: translateX(-50%);
+  padding: calc(18 * var(--px)) calc(56 * var(--px)); border: calc(8 * var(--px)) solid #fff; background: #ffc21a; color: #120d2b;
+  font-family: var(--theme-font-display); font-weight: 900; font-size: calc(84 * var(--px)); line-height: 1.1; white-space: nowrap;
+}
+
 /* Shown while the socket is down; the last picture stays up behind it. */
 .fs-reconnect {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;

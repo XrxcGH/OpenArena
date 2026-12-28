@@ -117,7 +117,7 @@ export interface ServerDeps {
   /** The planned lunch or break that is on now, for the screens. */
   getBreak?: () => ScreenBreak | null;
   /** What the desk chose for the screens (crowd.ts). `changed` calls back at once, before the next beat. */
-  crowd?: { live(): CrowdLive; changed(call: () => void): () => void };
+  crowd?: { live(): CrowdLive; finding(seen: ScreenSeen): object; changed(call: () => void): () => void };
   now?: () => Date;
   /** How far the clock was set since a match started, by its start (clock-set.ts). */
   getMoved?: () => Record<string, number>;
@@ -146,6 +146,7 @@ const SCREEN_NAME = /^[\p{L}\p{N} _-]{1,24}$/u;
 
 /** The word a screen has for what it draws. */
 const SHOWS = /^[a-zA-Z]{1,20}$/;
+const TURN = /^[a-zA-Z]{1,20}(:\d{1,3})?$/;
 
 /** Which surface opened a live feed socket, from its ?surface=, ?station= and ?field= query. Anything unknown is 'other' or null. */
 export function screenFrom(url: URL, address: string | undefined, at: Date): ScreenSeen {
@@ -929,7 +930,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     ws.on('message', (raw) => {
       if (!counted()) return;
       missed = 0;
-      let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown; on?: unknown; what?: unknown; item?: unknown };
+      let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown; on?: unknown; what?: unknown; item?: unknown; turn?: unknown; from?: unknown };
       try {
         msg = JSON.parse(String(raw));
       } catch {
@@ -949,12 +950,16 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
         seen.shows = msg.what;
         if (typeof msg.item === 'number' && Number.isInteger(msg.item)) seen.item = msg.item;
         else delete seen.item;
+        delete seen.turn;
+        delete seen.turnFrom;
+        if (typeof msg.turn === 'string' && TURN.test(msg.turn) && typeof msg.from === 'number' && Number.isFinite(msg.from)) Object.assign(seen, { turn: msg.turn, turnFrom: msg.from });
+        seen.showsAt = now().getTime();
       }
     });
     // A link that still has something to send gets no beat: it would only come late.
     const beat = () => {
       if (ws.bufferedAmount !== 0) return;
-      send({ t: 'beat', n: (sentBeats += 1), now: now().getTime(), emergency: deps.getState().alerts.emergency, fields: fieldsNow(deps.getState()), break: breakNow(), ...(deps.crowd ? { crowd: deps.crowd.live() } : {}), });
+      send({ t: 'beat', n: (sentBeats += 1), now: now().getTime(), emergency: deps.getState().alerts.emergency, fields: fieldsNow(deps.getState()), break: breakNow(), ...(deps.crowd ? { crowd: deps.crowd.live() } : {}), ...(seen && deps.crowd ? deps.crowd.finding(seen) : {}) });
     };
     const crowdChanged = deps.crowd?.changed(beat);
     const ping = setInterval(() => {

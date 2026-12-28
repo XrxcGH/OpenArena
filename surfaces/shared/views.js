@@ -49,6 +49,14 @@ export class Rotator {
     }
     return this.list[this.index] ?? null;
   }
+
+  /** The panel another screen has up, and since when. False when this one has no such panel. @param {string[]} list @param {string} panel @param {number} from */
+  follow(list, panel, from) {
+    const at = list.indexOf(panel);
+    if (at < 0) return false;
+    Object.assign(this, { list, index: at, since: from });
+    return true;
+  }
 }
 
 /**

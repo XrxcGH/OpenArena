@@ -25,6 +25,7 @@ import { idlePlan, showReconnecting } from '../shared/model.js';
 import { crowdOn } from '../shared/screen-order.js';
 import { PIT_WORDS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
+import { teller } from '../shared/teller.js';
 import { Rotator } from '../shared/views.js';
 import { PIT_LIST_COLUMNS, PIT_LIST_ROWS, lateTag, pitAlliances, noneLeft, pitListPages, pitNext, pitStrip, pitTurns, rankingsPages } from './pit-view.js';
 
@@ -36,16 +37,12 @@ const LONG_LINE = 34;
 const onSide = matchMedia('(max-aspect-ratio: 3/4)');
 const rotator = new Rotator(DWELL_MS);
 
-/** What this screen last told the core that it draws. */
-let told = '';
+const tell = teller((msg) => link.tell(msg));
 
 /** @param {import('../shared/surface.js').SurfaceContext} ctx */
 function render(ctx) {
   const drawn = draw(ctx);
-  const what = ctx.state.alerts.emergency ? 'emergency' : drawn;
-  if (what === told) return;
-  told = what;
-  link.tell({ t: 'shows', what });
+  tell({ what: ctx.state.alerts.emergency ? 'emergency' : drawn });
 }
 
 /** @param {import('../shared/surface.js').SurfaceContext} ctx @returns {string} What it drew, in one word. */
@@ -228,6 +225,7 @@ function renderList(el, teams) {
 const link = startSurface({
   render,
   tick: render,
+  named: () => true,
   emergency: byId('emergency'),
   standby: byId('standby'),
   reconnectStrip: byId('reconnect'),
