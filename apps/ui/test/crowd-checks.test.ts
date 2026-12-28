@@ -58,8 +58,12 @@ describe.skipIf(!browser)('the crowd features beside an event', () => {
       await openDesk();
       const acts = "[...document.querySelectorAll('.cr-acts button')].map((x) => x.innerText.toUpperCase())";
       await until(desk, `${acts}.filter((w) => /^SHOW Q\\d+, FIELD [12]$/.test(w)).length === 2`);
+      // Filled means that it is on the screen: only one of the two is.
+      const filled = "(() => { const b = [...document.querySelectorAll('.cr-acts button')].filter((x) => /^SHOW Q/i.test(x.innerText)); const [p, q] = b.map((x) => getComputedStyle(x).backgroundColor); return p === q ? 'NOT ONE' : b.filter((x) => x.ariaPressed === 'true').map((x) => x.innerText.toUpperCase().slice(0, 7)).join(); })()";
+      await until(desk, `${filled} === 'SHOW Q1'`);
       await look('loaded');
       await press('SHOW Q2, FIELD');
+      await until(desk, `${filled} === 'SHOW Q2'`);
       await until(tv, "document.body.innerText.toUpperCase().includes('2')");
       expect((await view()).live.match).toBe(core.state().matches.order[1]);
       await start(a);

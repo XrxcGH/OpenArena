@@ -257,7 +257,7 @@
 .cr-acts button {
   flex: 1 1 auto;
 }
-.crowd :is(.cr-acts .go, .cr-ask button, [aria-pressed='true']) {
+.crowd :is(.cr-ask button, [aria-pressed='true']) {
   border-color: var(--btn-primary-border);
   background: var(--btn-primary-bg);
   color: var(--btn-primary-text);
