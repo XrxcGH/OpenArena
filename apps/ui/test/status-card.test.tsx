@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { blankEvent, initialState, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { EmergencyStrip, ShelterWhy, StatusCardDialog, statusCardRequest, stillDelayed } from '../src/shell/alerts.js';
+import { EmergencyDialog, EmergencyStrip, ShelterWhy, StatusCardDialog, statusCardRequest, stillDelayed } from '../src/shell/alerts.js';
 import { buildMenus } from '../src/shell/menus.js';
 import { LinkedNotice, offeredPrograms } from '../src/wizard/Wizard.js';
 
@@ -59,14 +59,21 @@ describe('status cards from the desk', () => {
   });
 
   it('says where a storm sends people, or that nobody typed it', () => {
-    const why = (place: string, known = true) => render(<ShelterWhy storm={null} place={place} known={known} onPick={() => {}} />);
-    expect(why('East hallway')).toContain('Every screen says Go to: East hallway');
+    const why = (place: string, known = true) => render(<ShelterWhy place={place} known={known} />);
+    expect(why('East hallway')).toContain('Go to shelter: East hallway');
     expect(why('')).toContain('No place typed, tell people by voice where to go.');
     expect(why('', false)).not.toContain('No place typed');
-    expect(why('')).not.toContain('checked');
     const s = withCard();
-    s.alerts = { statusCard: null, emergency: { kind: 'shelter', message: 'Go to: East hallway', place: 'East hallway', raisedBy: 'desk', raisedAt: '2027-01-16T12:00:00.000Z', eventId: 'e1' } };
+    s.alerts = { statusCard: null, emergency: { kind: 'shelter', message: 'East hallway', place: 'East hallway', raisedBy: 'desk', raisedAt: '2027-01-16T12:00:00.000Z', eventId: 'e1' } };
     expect(render(<EmergencyStrip state={s} onClear={() => {}} />)).toContain('Go to shelter');
+    // The change starts from the place typed now, and either answer raises it. Nothing raises it with no answer.
+    const change = () => render(<EmergencyDialog mode="raise" state={s} onClose={() => {}} onClear={() => {}} />);
+    expect(change()).toContain('Change: Storm');
+    expect(change()).toContain('Change: Other');
+    expect(change()).not.toContain('Change banner');
+    expect(change()).toMatch(/id="emergency-text"[^>]*value=""/);
+    s.alerts.emergency!.message = 'Walk, do not run.';
+    expect(change()).toMatch(/id="emergency-text"[^>]*value="Walk, do not run\."/);
   });
 
   it('names the field of a delay, and asks when it should be over', () => {
@@ -84,6 +91,12 @@ describe('status cards from the desk', () => {
     expect(stillDelayed(card, null, at + 600_000)).toBe(true);
     expect(stillDelayed({ ...card, returnAt: null }, null, at + 9e6)).toBe(false);
     expect(stillDelayed(card, pause, at - 30_000)).toBe(true);
+    // A match that started after it was put up: play goes on.
+    const open = { ...card, returnAt: null };
+    const started = (iso: string | null) => stillDelayed(open, null, at, [{ startedAt: null }, { startedAt: iso }]);
+    expect(started(null)).toBe(false);
+    expect(started('2027-01-16T11:59:00.000Z')).toBe(false);
+    expect(started('2027-01-16T12:10:00.000Z')).toBe(true);
     // One put up in the break is news of its own.
     expect(stillDelayed({ ...card, raisedAt: new Date(at).toISOString() }, pause, at)).toBe(false);
     expect(stillDelayed({ ...card, kind: 'lunch' }, pause, at + 9e6)).toBe(false);

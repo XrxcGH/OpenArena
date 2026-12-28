@@ -439,8 +439,10 @@ describe('emergency banner', () => {
     expect(await raise({ storm: true })).toMatchObject({ message: stay });
     expect((await call('/api/event/settings', { settings: { shelterPlace: 'x'.repeat(41) } })).status).toBe(400);
     expect((await call('/api/event/settings', { settings: { shelterPlace: 'East hallway' } })).status).toBe(200);
-    expect(await raise({ storm: true, message: stay })).toMatchObject({ message: 'Go to: East hallway', place: 'East hallway' });
-    expect(await raise({ storm: true, place: 'Gym' })).toMatchObject({ message: 'Go to: Gym', place: 'Gym' });
+    expect(await raise({ storm: true, message: stay })).toMatchObject({ message: 'East hallway', place: 'East hallway' });
+    // A page that still knows the place from before: the plate says the one typed now, and a text of the desk's own stays.
+    expect(await raise({ storm: true, place: 'Gym', message: 'Gym' })).toMatchObject({ message: 'East hallway', place: 'East hallway' });
+    expect(await raise({ storm: true, place: 'Gym', message: 'Walk to the hallway.' })).toMatchObject({ message: 'Walk to the hallway.', place: 'East hallway' });
     expect(await raise({})).toMatchObject({ message: stay });
     expect(await raise({})).not.toHaveProperty('place');
     expect(await raise({ kind: 'hold', storm: true })).not.toHaveProperty('place');
@@ -449,6 +451,12 @@ describe('emergency banner', () => {
     // Taking the newer one back brings the storm back with its place.
     await call('/api/emergency/raise', { takeBack: ['storm-2'] });
     expect(core.state().alerts.emergency).toMatchObject({ kind: 'shelter', place: 'East hallway' });
+    // The place was removed: no old place on the plate, and the desk hears that nobody typed one.
+    expect((await call('/api/event/settings', { settings: { shelterPlace: '' } })).status).toBe(200);
+    const bare = await call('/api/emergency/raise', { confirm: true, kind: 'shelter', storm: true, place: 'East hallway', message: 'East hallway' });
+    expect(bare.json).toMatchObject({ ok: true, noPlace: true });
+    expect(core.state().alerts.emergency).toMatchObject({ message: stay });
+    expect(core.state().alerts.emergency).not.toHaveProperty('place');
     expect((await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency!.eventId })).status).toBe(200);
   });
 

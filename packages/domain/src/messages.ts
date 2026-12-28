@@ -284,6 +284,7 @@ export const MESSAGES = {
 
   // Emergency banner and status cards.
   'emergency.confirmRaise': m('emergency.confirmRaise', 'The banner shows on the audience displays, field timers, pit displays, and tablets until it is cleared. The front page and the test card do not show it.', 'Press Raise banner to confirm.'),
+  'emergency.confirmShelter': m('emergency.confirmShelter', 'The banner shows on the audience displays, field timers, pit displays, and tablets until it is cleared. The front page and the test card do not show it.', 'Press Storm or Other to raise it.'),
   'emergency.confirmClear': m('emergency.confirmClear', 'Clearing takes the banner off every screen.', 'Every screen then shows its own page again.'),
   'emergency.raisedNotSaved': m('emergency.raisedNotSaved', 'The banner is up on the connected screens, but it is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),
   'emergency.clearedNotSaved': m('emergency.clearedNotSaved', 'The banner is off every screen, but that is not saved to the event log yet.', 'Free disk space or check the drive. OpenArena then saves it by itself.'),

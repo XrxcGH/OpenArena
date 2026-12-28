@@ -49,10 +49,11 @@ export function bannerReach(screens: ReadonlyArray<Pick<ScreenSeen, 'kind'>> | u
 /** A delay is asked about this long after the time it was to end. */
 const STILL_DELAYED_MS = 10 * 60_000;
 
-/** Whether the desk is asked if a delay still goes on: some time after it was to end, and when a planned break has begun since. */
-export function stillDelayed(card: StatusCardState, plannedBreak: ScreenBreak | null | undefined, nowMs: number): boolean {
+/** Whether the desk is asked if a delay still goes on: some time after it was to end, and when a planned break or a match has begun since. */
+export function stillDelayed(card: StatusCardState, plannedBreak: ScreenBreak | null | undefined, nowMs: number, matches: ReadonlyArray<{ startedAt: string | null }> = []): boolean {
   if (!DELAY_CARDS.includes(card.kind)) return false;
-  return nowMs - Date.parse(card.returnAt ?? '') >= STILL_DELAYED_MS || (plannedBreak != null && Date.parse(card.raisedAt) < plannedBreak.from);
+  const raised = Date.parse(card.raisedAt);
+  return nowMs - Date.parse(card.returnAt ?? '') >= STILL_DELAYED_MS || (plannedBreak != null && raised < plannedBreak.from) || matches.some((m) => Date.parse(m.startedAt ?? '') > raised);
 }
 
 export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
@@ -62,7 +63,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
   const tz = desk.event?.timeZone || undefined;
   const fields = state.event.settings?.fields ?? [];
   const on = card?.fieldId === undefined || fields.length < 2 ? '' : (fields.find((f) => f.fieldId === card.fieldId)?.label ?? 'All fields');
-  const ask = card ? stillDelayed(card, desk.plannedBreak, coreNow()) : false;
+  const ask = card ? stillDelayed(card, desk.plannedBreak, coreNow(), Object.values(state.matches.byKey)) : false;
   const clearCard = async () => {
     const r = await post('/api/status-card', { kind: 'cleared' });
     toast(r.ok ? says('card.cleared') : r.says, r.ok ? 'ok' : 'err');
@@ -110,6 +111,7 @@ function sayBanner(r: BannerAnswer | null, screens?: ReadonlyArray<Pick<ScreenSe
     return;
   }
   if (r.saved === false) notify(String(r.says), 'warn');
+  if (r.noPlace && !r.over) notify('No shelter place is typed. Tell people by voice where to go.', 'warn');
   if (r.back) notify(r.up ? 'That banner was taken back. Another one is up.' : 'The emergency banner was taken back.', r.up ? 'warn' : 'ok');
   else if (r.over) notify('The banner was up. Since then it was cleared or changed.', 'warn');
   else if (r.stillRunning) notify(String(r.stillRunning), 'warn');
@@ -158,18 +160,20 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
   // With no answer from the core the last banner here may be cleared since: never say that it is up.
   const up = onClear ? e : null;
   const [kind, setKind] = useState<EmergencyKind>(e?.kind ?? 'hold');
-  const [text, setText] = useState<string>(e?.message ?? EMERGENCY_DEFAULT_TEXT.hold);
   // Shelter asks what for: a storm sends people to the host's place, anything else keeps them where they are.
+  // Its box holds only a text of the desk's own, so a change always takes the place typed now.
   const place = desk?.event?.shelterPlace?.trim() ?? '';
-  const [storm, setStorm] = useState<boolean | null>(e?.kind === 'shelter' ? Boolean(e.place) : null);
+  const own = e?.kind !== 'shelter' || ![shelterText(e.place ?? ''), EMERGENCY_DEFAULT_TEXT.shelter].includes(e.message);
+  const [text, setText] = useState<string>(!e ? EMERGENCY_DEFAULT_TEXT.hold : own ? e.message : '');
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
-  const submit = async () => {
+  const submit = async (storm = false) => {
     setBusy(true);
     if (mode === 'raise') {
       let open = true;
+      const message = kind !== 'shelter' || text.trim() ? text : storm && place ? shelterText(place) : EMERGENCY_DEFAULT_TEXT.shelter;
       // With no answer yet the bar under the event bar takes over.
-      const r = await raiseBanner({ kind, message: text, ...(kind === 'shelter' && storm ? { storm, ...(place ? { place } : {}) } : {}) }, () => {
+      const r = await raiseBanner({ kind, message, ...(storm ? { storm, ...(place ? { place } : {}) } : {}) }, () => {
         if (open) onClose();
         open = false;
       });
@@ -236,9 +240,18 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
               Clear it…
             </button>
           ) : null}
-          <button type="button" className="btn warn" onClick={() => void submit()} disabled={busy}>
-            {up ? 'Change banner' : 'Raise banner'}
-          </button>
+          {kind === 'shelter' ? (
+            // No answer is picked beforehand: each of the two raises it.
+            ([[true, 'Storm'], [false, 'Other']] as const).map(([storm, label]) => (
+              <button key={label} type="button" className="btn warn" onClick={() => void submit(storm)} disabled={busy}>
+                {`${up ? 'Change' : 'Raise'}: ${label}`}
+              </button>
+            ))
+          ) : (
+            <button type="button" className="btn warn" onClick={() => void submit()} disabled={busy}>
+              {up ? 'Change banner' : 'Raise banner'}
+            </button>
+          )}
         </>
       }
     >
@@ -248,12 +261,12 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
           Up now: <strong>{emergencyWord(up)}</strong>. The new banner takes its place on every screen at once.
         </p>
       ) : (
-        <p>{says('emergency.confirmRaise')}</p>
+        <p>{says(kind === 'shelter' ? 'emergency.confirmShelter' : 'emergency.confirmRaise')}</p>
       )}
       <div className="choice-list" role="radiogroup" aria-label="Kind of emergency">
         {EMERGENCY_KINDS.map((k) => (
           <label key={k} className={`choice${kind === k ? ' selected' : ''}`}>
-            <input type="radio" name="emergency-kind" checked={kind === k} onChange={() => { setKind(k); setStorm(null); setText(k === 'custom' ? CUSTOM_EMERGENCY_START : EMERGENCY_DEFAULT_TEXT[k]); }} />
+            <input type="radio" name="emergency-kind" checked={kind === k} onChange={() => { setKind(k); setText(k === 'custom' ? CUSTOM_EMERGENCY_START : k === 'shelter' ? '' : EMERGENCY_DEFAULT_TEXT[k]); }} />
             <span>
               <strong>{EMERGENCY_LABELS[k]}</strong>
               <span className="why">{k === 'custom' ? `One line you type, at most ${CUSTOM_EMERGENCY_MAX} characters.` : EMERGENCY_DEFAULT_TEXT[k]}</span>
@@ -261,9 +274,9 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
           </label>
         ))}
       </div>
-      {kind === 'shelter' ? <ShelterWhy storm={storm} place={place} known={Boolean(desk)} onPick={(s) => { setStorm(s); setText(s && place ? shelterText(place) : EMERGENCY_DEFAULT_TEXT.shelter); }} /> : null}
+      {kind === 'shelter' ? <ShelterWhy place={place} known={Boolean(desk?.event)} /> : null}
       <div className="field-row" style={{ marginTop: 12 }}>
-        <label htmlFor="emergency-text">Text on the screens</label>
+        <label htmlFor="emergency-text">{kind === 'shelter' ? 'Other text (optional)' : 'Text on the screens'}</label>
         {/* A new kind brings a new box. The custom one opens with its text selected, so typing replaces it. */}
         <input key={kind} id="emergency-text" className="input" maxLength={CUSTOM_EMERGENCY_MAX} value={text} autoFocus={kind === 'custom'} onFocus={(e) => e.target.select()} onChange={(e) => setText(e.target.value)} />
       </div>
@@ -271,20 +284,17 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
   );
 }
 
-/** Shelter, for what: only a storm sends people somewhere. `known` is false on a page that knows nothing of the event. */
-export function ShelterWhy({ storm, place, known, onPick }: { storm: boolean | null; place: string; known: boolean; onPick: (storm: boolean) => void }) {
-  const why = place ? `Every screen says ${shelterText(place)}` : known ? 'No place typed, tell people by voice where to go.' : 'Every screen names the shelter place, if one is typed.';
+/** What the two buttons of Shelter say on every screen: only a storm sends people somewhere. `known` is false on a page that knows nothing of the event. */
+export function ShelterWhy({ place, known }: { place: string; known: boolean }) {
+  const why = place ? `Go to shelter: ${shelterText(place)}` : known ? 'No place typed, tell people by voice where to go.' : 'Every screen names the shelter place, if one is typed.';
   return (
-    <div className="choice-list" role="radiogroup" aria-label="Shelter from what" style={{ marginTop: 12 }}>
-      {([[true, 'Storm', why], [false, 'Other', EMERGENCY_DEFAULT_TEXT.shelter]] as const).map(([value, label, says]) => (
-        <label key={label} className={`choice${storm === value ? ' selected' : ''}`}>
-          <input type="radio" name="shelter-why" checked={storm === value} onChange={() => onPick(value)} />
-          <span>
-            <strong>{label}</strong>
-            <span className="why">{says}</span>
-          </span>
-        </label>
-      ))}
+    <div style={{ marginTop: 12 }}>
+      <p>
+        <strong>Storm:</strong> {why}
+      </p>
+      <p>
+        <strong>Other:</strong> {EMERGENCY_DEFAULT_TEXT.shelter}
+      </p>
     </div>
   );
 }

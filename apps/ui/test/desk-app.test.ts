@@ -640,6 +640,68 @@ describe.skipIf(!browser)('the desk window', () => {
     expect(await raises()).toHaveLength(1);
   });
 
+  it('raises Shelter with Storm or Other, never without an answer, and with the place typed now', { timeout: 90_000 }, async () => {
+    const at = (shelterPlace: string, up: object | null = null) => {
+      const g = given('running');
+      Object.assign(g.desk.event, { shelterPlace });
+      g.state.alerts.emergency = up as never;
+      return g;
+    };
+    const buttons = () => page.run<string[]>("[...document.querySelectorAll('[role=dialog] .modal-actions button')].map((b) => b.textContent)");
+    const last = async () => {
+      const { kind, message, storm, place } = (await raises()).at(-1);
+      return { kind, message, storm, place };
+    };
+    await open(at('East hallway'));
+    await press('Emergency');
+    await wait(700);
+    // A double tap on the kind answers nothing.
+    const p = await page.run<{ x: number; y: number }>("(() => { const r = [...document.querySelectorAll('[role=dialog] .choice')].find((c) => c.innerText.startsWith('Shelter')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+    await page.mouse(p.x, p.y, 2);
+    await wait(100);
+    expect(await buttons()).toEqual(['Cancel', 'Raise: Storm', 'Raise: Other']);
+    expect(await raises()).toEqual([]);
+    await shot('shelter');
+    await press('Raise: Storm');
+    await until("!document.querySelector('[role=dialog]')");
+    expect(await last()).toEqual({ kind: 'shelter', message: 'East hallway', storm: true, place: 'East hallway' });
+    await press('Emergency');
+    await wait(700);
+    await pick('Shelter');
+    await press('Raise: Other');
+    await until("!document.querySelector('[role=dialog]')");
+    expect(await last()).toEqual({ kind: 'shelter', message: 'Stay inside. Follow staff directions.', storm: undefined, place: undefined });
+
+    const up = { kind: 'shelter', message: 'East hallway', place: 'East hallway', raisedBy: 'desk', raisedAt: new Date().toISOString(), eventId: 'e1' };
+    await open(at('Gym', up));
+    await press('Emergency');
+    await wait(700);
+    expect(await buttons()).toEqual(['Cancel', 'Clear it…', 'Change: Storm', 'Change: Other']);
+    await shot('shelter-change');
+    await press('Change: Storm');
+    await until("!document.querySelector('[role=dialog]')");
+    expect(await last()).toEqual({ kind: 'shelter', message: 'Gym', storm: true, place: 'Gym' });
+
+    const g = at('', up);
+    await open({ ...g, replies: { ...g.replies, '/api/emergency/raise': { ok: true, noPlace: true } } });
+    await press('Emergency');
+    await wait(700);
+    expect(await page.run("document.querySelector('[role=dialog]').innerText")).toContain('No place typed, tell people by voice where to go.');
+    // The press that opens it stands where an answer comes up: the second half of a double tap is dropped here too.
+    const yes = await spot('Change: Storm');
+    await press('Cancel');
+    await until("!document.querySelector('[role=dialog]')");
+    await page.run(`(() => { document.head.insertAdjacentHTML('beforeend', '<style>.modal { translate: none !important; }</style>'); document.querySelector('.connbar-emergency').style.cssText = 'position:fixed;left:${yes.x - 60}px;top:${yes.y - 20}px;min-width:0;width:120px;'; document.querySelector('.connbar-stop-slot').style.zIndex = 50; })()`);
+    await page.mouse(yes.x, yes.y, 2);
+    await wait(700);
+    expect(await page.run("document.querySelectorAll('[role=dialog]').length")).toBe(1);
+    expect(await raises()).toEqual([]);
+    await press('Change: Storm');
+    await until("document.body.innerText.includes('No shelter place is typed. Tell people by voice where to go.')");
+    expect(await last()).toEqual({ kind: 'shelter', message: 'Stay inside. Follow staff directions.', storm: true, place: undefined });
+    await shot('shelter-no-place');
+  });
+
   it('a switch that the other desk just turned takes no press meant for what it showed', { timeout: 60_000 }, async () => {
     for (const [on, label, key, first] of [['Pits', 'Show the pit list', 'pitList', false], ['Displays', 'Software credit', 'groundworkCredit', true]] as const) {
       const g = given('loaded', { '/api/pits': { ok: true, pits: { areas: [], unplaced: [], withdrawn: [], counts: { teams: 4, pits: 0, free: 0, taken: 0, missing: 4 }, reasons: [], pitList: false } } });

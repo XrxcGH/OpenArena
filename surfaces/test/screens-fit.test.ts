@@ -382,14 +382,14 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
     // Older versions took 200 letters. Such a message can still be up after an update.
     const OLD = `${LONGEST} ${LONGEST.slice(0, 99)}`;
     expect([LONGEST.length, OLD.length]).toEqual([100, 200]);
-    const up = (kind: string, word: string, message: string) => ({ kind, message, ...(word === 'Go to shelter' ? { place: message.slice(7) } : {}) });
+    const up = (kind: string, word: string, message: string) => ({ kind, message, ...(word === 'Go to shelter' ? { place: message } : {}) });
     const found: string[] = [];
     for (const [kind, word, message] of [
       ['hold', 'Hold', 'Matches are on hold. Please stay where you are.'],
       ['evacuate', 'Evacuate', 'Leave the building now by the nearest safe exit. Follow staff directions.'],
       ['shelter', 'Shelter in place', 'Stay inside. Follow staff directions.'],
-      ['shelter', 'Go to shelter', 'Go to: East hallway'],
-      ['shelter', 'Go to shelter', `Go to: ${'WAREHOUSE '.repeat(4).trim()}`],
+      ['shelter', 'Go to shelter', 'East hallway'],
+      ['shelter', 'Go to shelter', 'WAREHOUSE '.repeat(4).trim()],
       ['shelter', 'Shelter in place', LONGEST],
       ['shelter', 'Shelter in place', OLD],
       ['medical', 'Medical', 'Medical response in progress. Keep the area clear.'],

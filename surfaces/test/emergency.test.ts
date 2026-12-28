@@ -28,7 +28,7 @@ class FakeSocket {
 const STREAM = 'openarena:demo';
 const EVACUATE = { kind: 'evacuate', message: 'Leave the building now.', raisedBy: 'desk' };
 const SHELTER = { kind: 'shelter', message: 'Go to the shelter.', raisedBy: 'desk' };
-const STORM = { kind: 'shelter', message: 'Go to: East hallway', place: 'East hallway', raisedBy: 'desk' };
+const STORM = { kind: 'shelter', message: 'East hallway', place: 'East hallway', raisedBy: 'desk' };
 const hello = (lastSeq: number, stream = STREAM) => ({ t: 'hello', stream, lastSeq, version: 'test' });
 const ev = (seq: number, type: string, data: object, stream = STREAM) => ({ stream, seq, type, data, at: iso(T0 + 30_000) });
 const live = (event: object) => FakeSocket.last.receive({ t: 'event', event });
@@ -141,12 +141,12 @@ describe.each(SHELLS)('the emergency plate on a %s page', (shell) => {
   it('sends people to the shelter place in a storm, also from the state', async () => {
     const p = await ready();
     live(raised(11, STORM));
-    expect(p.shown()).toBe('Go to shelterGo to: East hallway');
+    expect(p.shown()).toBe('Go to shelterEast hallway');
     live(raised(12, { ...SHELTER, message: 'Stay inside.' }));
     expect(p.shown()).toBe('Shelter in placeStay inside.');
     await p.ask();
     await p.land(13, STORM);
-    expect(p.shown()).toBe('Go to shelterGo to: East hallway');
+    expect(p.shown()).toBe('Go to shelterEast hallway');
   });
 
   it('shows before the first state has landed', async () => {

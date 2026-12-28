@@ -1,6 +1,6 @@
 /**
- * The pages of the screen order in a real browser: the clock of a break, PLAYED
- * AGAIN, a covered result, and a delay card beside each of them, for FRC and
+ * The pages of the screen order in a real browser: the clock of a break, WILL BE
+ * PLAYED AGAIN, a covered result, and a delay card beside each of them, for FRC and
  * FTC. Every line can be read, and nothing covers another part. Set
  * LAYOUT_SHOTS to a folder to keep a picture of each. Skipped only where no
  * Chrome or Edge is installed.
@@ -50,15 +50,15 @@ function pages(each: number): Record<string, () => { state: PublicState; has: Re
   return {
     'break clock': () => ({ state: make([next], lunch), has: /LUNCH[^]*3[12]:\d\d[^]*MATCHES START AT[^]*NEXT[^]*Q25/ }),
     'break clock, nothing next': () => ({ state: make([], { break: { ...lunch.break, to: now + 75 * MIN } }), has: /1:1[45]:\d\d[^]*LUNCH ENDS AT/ }),
-    'break clock, delay': () => ({ state: make([next], lunch, delay()), has: /LUNCH ENDS AT[^]*TECHNICAL DELAY BACK AT/ }),
-    'played again': () => ({ state: make([rec(15, 'replayPending')], { again: [{ matchKey: 'q15', until: now + MIN }] }), has: /Q15[^]*PLAYED AGAIN/ }),
+    'break clock, delay': () => ({ state: make([next], lunch, delay()), has: /LUNCH ENDS AT[^]*TECHNICAL DELAY\s*\u00b7\s*BACK AT/ }),
+    'played again': () => ({ state: make([rec(15, 'replayPending')], { again: [{ matchKey: 'q15', until: now + MIN }] }), has: /Q15[^]*WILL BE PLAYED AGAIN/ }),
     'live, result of the other field': () => ({ state: make([posted[0]!, live], { results: [full(13)] }, liveScore), has: /FIELD 1[^]*Q13[^]*RESULT[^]*173/ }),
     'live, result and delay': () => ({ state: make([posted[0]!, live], { results: [full(13)] }, { ...liveScore, ...long }), has: /Q13[^]*TECHNICAL DELAY/ }),
     'stopped, result of the other field': () => ({ state: make([posted[0]!, { ...live, state: 'aborted', stopped: { at: iso(now - 1000) } }], { results: [full(13)] }, liveScore), has: /Q13/ }),
     'two results': () => ({ state: make(posted, { results: [full(14), full(13)] }), has: /1102[^]*Q13[^]*RESULT/ }),
     'loaded, delay': () => ({ state: make([{ ...loaded, match: { ...loaded.match, scheduledStart: iso(now + MIN) } }], {}, delay({ returnAt: iso(now + MIN) })), has: /TECHNICAL DELAY/ }),
     'delay card with a field': () => ({ state: make([next], {}, delay({ fieldId: '1' })), has: /FIELD 1[^]*TECHNICAL DELAY[^]*NEXT/i }),
-    'emergency, storm': () => ({ state: make([next], {}, { alerts: { emergency: { kind: 'shelter', message: 'Go to: East hallway', place: 'East hallway' }, statusCard: null } } as never), has: /GO TO[^]*SHELTER[^]*Go to: East hallway/i }),
+    'emergency, storm': () => ({ state: make([next], {}, { alerts: { emergency: { kind: 'shelter', message: 'East hallway', place: 'East hallway' }, statusCard: null } } as never), has: /GO TO[^]*SHELTER\s*East hallway/i }),
     'selection, delay': () => ({ state: make([], {}, { ...selection, ...long }), has: /TECHNICAL DELAY/ }),
   };
 }
@@ -97,4 +97,23 @@ describe.skipIf(!browser)('the pages of the screen order', () => {
       expect(found).toEqual([]);
     });
   }
+
+  it('keeps long words under the clock as far from the slanted ends as SHIFT 1', { timeout: 60_000 }, async () => {
+    const pack = readPack('ftc-2026-27-biobuzz');
+    await page.open({ state: stateWith([]), season: publicSeason(pack.programId, 'ftc-2026-27-biobuzz', [pack]) }, SIZES[0]!);
+    // The space between the words and the white of the plate, at the foot of the letters, for each size of plate and each word.
+    const sides = await page.run<number[][]>(`import('/s/shared/board.js').then(({ renderPlate }) => [{ w: 490, h: 300, p: 36 }, { w: 580, h: 370, p: 40 }].map((o) => [['SHIFT 1', ':12'], ['FLOWERS IN', '1:12'], ['TELEOP IN', ':05']].map(([per, sec]) => {
+      const el = document.createElement('div');
+      document.getElementById('big').append(el);
+      renderPlate(el, { clock: '1:22', icon: 'tele', per, sec, dark: false, dead: false }, o);
+      const words = [...el.querySelector('.per').children].map((c) => c.getBoundingClientRect());
+      const box = el.getBoundingClientRect();
+      el.remove();
+      const edge = 0.028 * box.height;
+      const half = box.height / 2 - edge;
+      const low = Math.max(...words.map((r) => r.bottom)) - box.top - box.height / 2;
+      return words[0].left - box.left - edge - (low / half) * 0.288 * box.height;
+    })))`);
+    for (const [shift, ...long] of sides) for (const side of long) expect(side).toBeGreaterThan(shift! - 2);
+  });
 });

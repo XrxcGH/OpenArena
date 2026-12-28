@@ -70,9 +70,12 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     const kind = ctx.body.kind as EmergencyKind;
     if (!EMERGENCY_KINDS.includes(kind)) return refuse(ctx, 400, 'Choose evacuate, shelter, medical, hold, or a custom message.');
     let message = str(ctx.body.message, 200).trim();
-    // The place the desk showed when STORM was pressed, or the one of the event when that page did not know it.
-    const place = kind === 'shelter' && ctx.body.storm === true ? (str(ctx.body.place, SHELTER_PLACE_MAX) || str(deps.events.event?.shelterPlace, SHELTER_PLACE_MAX)).replace(/\s+/g, ' ').trim() : '';
-    if (place && (!message || message === EMERGENCY_DEFAULT_TEXT.shelter)) message = shelterText(place);
+    const storm = kind === 'shelter' && ctx.body.storm === true;
+    // The place as it is now, also when the page that sent this still knows an older one.
+    const known = str(ctx.body.place, SHELTER_PLACE_MAX).trim();
+    const place = storm ? (deps.events.event ? str(deps.events.event.shelterPlace, SHELTER_PLACE_MAX) : known).replace(/\s+/g, ' ').trim() : '';
+    if (storm && [EMERGENCY_DEFAULT_TEXT.shelter, shelterText(known)].includes(message)) message = '';
+    if (place && !message) message = shelterText(place);
     if (!message && kind !== 'custom') message = EMERGENCY_DEFAULT_TEXT[kind];
     const problem = emergencyMessageProblem(kind, message);
     if (problem) return refuse(ctx, 400, problem);
@@ -93,7 +96,7 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     const running = Object.values(matches.byKey).filter((m) => robotsMayRun(m.state)).map((m) => `${matchName(m.match)} on ${event.settings?.fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}`);
     await deps.safetySaved();
     // Only a copy can find it cleared or changed already.
-    json(ctx, 200, { ok: true, id, ...(press !== undefined && id !== deps.state().alerts.emergency?.eventId ? { over: true } : {}), ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
+    json(ctx, 200, { ok: true, id, ...(storm && !place ? { noPlace: true } : {}), ...(press !== undefined && id !== deps.state().alerts.emergency?.eventId ? { over: true } : {}), ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
   });
 
   on('POST', '/api/emergency/clear', async (ctx) => {

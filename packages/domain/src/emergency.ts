@@ -32,8 +32,8 @@ export const emergencyWord = (e: { kind: EmergencyKind; place?: string }): strin
 /** The longest shelter place, so the plate can be read from the seats. */
 export const SHELTER_PLACE_MAX = 40;
 
-/** The text of a shelter plate that sends people to a place. */
-export const shelterText = (place: string): string => `Go to: ${place}`;
+/** The text of a shelter plate that sends people to a place: only the place, under GO TO SHELTER. */
+export const shelterText = (place: string): string => place;
 
 /** Default plate text per kind. A host edits these as templates. */
 export const EMERGENCY_DEFAULT_TEXT: Record<Exclude<EmergencyKind, 'custom'>, string> = {
