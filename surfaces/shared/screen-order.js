@@ -77,13 +77,14 @@ function takenAt(r, state, nowMs) {
   const pause = breakNow(state, nowMs);
   const set = state.screens?.leadSec ?? null;
   const card = cardOn(state, r.match.fieldId);
-  const at = publicTimes(state, nowMs, r.match.fieldId).find((u) => u.record.match.matchKey === r.match.matchKey)?.atMs ?? nowMs;
+  // While the event is held the start stands still too: the start of a late match is always the time now.
+  const held = state.screens?.heldAt;
+  const clock = held === undefined ? nowMs : Math.min(nowMs, held);
+  const at = publicTimes(state, clock, r.match.fieldId).find((u) => u.record.match.matchKey === r.match.matchKey)?.atMs ?? clock;
   if (set === null && !pause && !card) return at;
   // Nobody knows when play goes on: the card stays.
   if (card && !card.returnAt) return null;
   const expected = Math.max(at, pause?.to ?? -Infinity);
-  const held = state.screens?.heldAt;
-  const clock = held === undefined ? nowMs : Math.min(nowMs, held);
   return clock >= expected - (set === null ? WAITS_MS : set * 1000) ? expected : null;
 }
 

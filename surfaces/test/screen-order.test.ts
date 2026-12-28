@@ -99,6 +99,20 @@ describe('when a loaded match takes the screen', () => {
     expect(shown(s, start)[0]).toBe('turns');
   });
 
+  it('keeps a lineup that has taken the screen, however long the hold is', () => {
+    // Two matches played before it give a pace, so its start moves on with the clock once it is late.
+    const T = T0 + 21 * MIN;
+    const played = [0, 1].map((i) => at(i + 1, 'posted', '1', { startedAt: iso(T - (2 - i) * 7 * MIN) }));
+    const all = (screens: Partial<Times>, patch = {}) => world([...played, at(4, 'loaded')], { heldAt: T + 120_000, ...screens }, patch);
+    const kinds = (s: PublicState) => [121, 200, 211, 300, 3600].map((sec) => shown(s, T + sec * 1000)[0]);
+    const loaded = Array.from({ length: 5 }, () => 'loaded');
+    expect(kinds(all({ leadSec: 90 }))).toEqual(loaded);
+    // The 90 seconds in a planned break, and behind a delay card that has a time.
+    expect(kinds(all({ break: { ...lunch, to: T + 180_000 } }))).toEqual(loaded);
+    expect(kinds(all({}, { alerts: card({ returnAt: iso(T + 180_000) }) }))).toEqual(loaded);
+    expect(kinds(all({}, { alerts: card({ returnAt: iso(T) }) }))).toEqual(loaded);
+  });
+
   it('waits for the end of a planned break', () => {
     const s = world([at(2, 'loaded')], { break: lunch });
     expect(shown(s, lunch.to - WAITS_MS - 1)[0]).toBe('break');
