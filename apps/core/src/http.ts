@@ -403,12 +403,16 @@ function feed(bus: EventBus, state: OpenArenaState, stream: string, afterSeq: nu
   return { ok: true, events: r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, state)).map((e) => forViewers(e, state.playoffs)) };
 }
 
-/** The result a post lets out, sent with it, so a screen shows the final score from the message. Undefined for any other event. */
+/** The result a post lets out, sent with it, so a screen shows the final score from the message. Undefined for any other event, and for one that cannot be worked out: the state has it. */
 function postedResult(e: AnyEnvelope, state: OpenArenaState, pack: SeasonPack | null): MatchResult | undefined {
   if (e.type !== 'match.posted') return undefined;
   const { matchKey } = e.data as { matchKey: string };
   const result = state.matches.byKey[matchKey]?.state === 'posted' ? state.scoring.results[matchKey] : undefined;
-  return result && publicResults({ [matchKey]: result }, pack, state.playoffs)[matchKey];
+  try {
+    return result && publicResults({ [matchKey]: result }, pack, state.playoffs)[matchKey];
+  } catch {
+    return undefined;
+  }
 }
 
 /** What each field has on it, for the beat. A screen that has something else missed a message, and loads the state again. */
@@ -538,14 +542,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   server.maxHeadersCount = MAX_HEADERS;
 
   const mark = deps.simulation ? { simulation: true } : {};
-  /** The planned break that is on. A plan that cannot be read must never stop a beat. */
-  const breakNow = (): ScreenBreak | null => {
-    try {
-      return deps.getBreak?.() ?? null;
-    } catch {
-      return null;
-    }
-  };
+  const breakNow = (): ScreenBreak | null => deps.getBreak?.() ?? null;
   /** Public state with what depends on the time now. */
   const publicNow = (unposted = false) => {
     const shown = publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, unposted);

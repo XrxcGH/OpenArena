@@ -438,7 +438,7 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
   const groups = new Map<string, { s: ScreenSeen; n: number; sound: boolean[] }>();
   for (const s of screens) {
     if (!KIND_LABEL[s.kind]) continue;
-    const key = `${s.kind}|${s.field ?? ''}|${s.station ?? ''}|${s.name ?? ''}`;
+    const key = `${s.kind}|${s.field ?? ''}|${s.station ?? ''}${s.name ? `|${s.name}` : ''}`;
     const g = groups.get(key);
     const sound = s.sound === undefined ? [] : [s.sound];
     if (g) {

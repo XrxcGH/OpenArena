@@ -376,6 +376,11 @@ describe('the screens card', () => {
     ]);
   });
 
+  it('lists a screen under the name the host gave it', () => {
+    const rows = screenRows([screen('display', { name: 'Gym left' }), screen('display', { name: 'Gym right' }), screen('display')], [field('running', 'TELEOP 1:12')]);
+    expect(rows.map((r) => r.label)).toEqual(['Gym left: Audience display', 'Gym right: Audience display', 'Audience display']);
+  });
+
   it("says whether a timer's sound is on, once the timer has said so", () => {
     const shows = (...s: Array<Partial<ScreenSeen>>) => screenRows(s.map((x) => screen('timer', x)), [field('running', 'TELEOP 1:12')]).map((r) => r.shows);
     expect(shows({ sound: true })).toEqual(['TELEOP 1:12, sound on']);
