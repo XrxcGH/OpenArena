@@ -38,6 +38,12 @@ export function useStopLabel(state?: Pick<OpenArenaState, 'robot'> | null): stri
   return useRobotUi(state) ? 'Stop All' : STOP_MATCH_LABEL;
 }
 
+/** The words on the stop button now: Stop 2 matches while two run. */
+export function useStopNow(state?: Pick<OpenArenaState, 'robot'> | null): string {
+  const running = useContext(DeskContext)?.running ?? null;
+  return useRobotUi(state) ? 'Stop All' : stopMatchWords(running).label;
+}
+
 /**
  * Stop All inside a dialog: the same call as the event bar's button, with no confirm. A dialog covers the event
  * bar, so every dialog carries its own: never gated, never confirmed, and never disabled while the dialog is busy.
@@ -60,7 +66,7 @@ export function DialogStopAll({ state }: { state?: Pick<OpenArenaState, 'robot'>
 
 /** The Stop All key line, from the desktop app. In a browser there is no key. */
 export function useStopKeyLine(open = true): string {
-  const label = useStopLabel();
+  const label = useStopNow();
   const [armed, setArmed] = useState<string | null>(null);
   useEffect(() => {
     const bridge = typeof window === 'undefined' ? undefined : window.openarena?.desktop?.stopKey;
