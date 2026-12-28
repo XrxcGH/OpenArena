@@ -177,9 +177,9 @@ export function startHand() {
   };
   const doneBtn = () => {
     if (!over()) return locked('DONE', 'AFTER MATCH');
-    if (ui.busy) return locked('SENDING');
+    if (ui.busy) return stays('done', locked('SENDING'));
     const left = toCheck().length;
-    return left ? btn('more2', () => { ui.box = { kind: 'left' }; redraw(); }, 'DONE', h('span', { class: 'at' }, `${left} TO CHECK`)) : btn('go', () => void done(), 'DONE');
+    return left ? stays('done asks', btn('more2', () => { ui.box = { kind: 'left' }; redraw(); }, 'DONE', h('span', { class: 'at' }, `${left} TO CHECK`))) : stays('done', btn('go', () => void done(), 'DONE'));
   };
   const trouble = () => (entry.offline ? 'link' : stateOf(match()) === 'aborted' ? 'stop' : '');
   const label = () => (entry.context?.station?.label ?? entry.station ?? 'SCORER').toUpperCase();
@@ -407,12 +407,12 @@ export function startHand() {
     }
     if (b?.kind === 'left') {
       const left = toCheck();
-      return ask(`${some(left.length, 'box', 'boxes')} not checked`, '', h('div', { class: 'nc2' }, ...left.map(([, name, v]) => h('div', {}, h('span', { class: 'lab' }, name), h('b', { class: 'num', style: v.length > 4 ? 'font-size:28px' : '' }, v)))), h('div', { class: 'da half2' }, btn('gh', () => { ui.box = null; redraw(); }, 'GO BACK'), btn('go', () => void done(), 'COUNT IS RIGHT')));
+      return ask(`${some(left.length, 'box', 'boxes')} not checked`, '', h('div', { class: 'nc2' }, ...left.map(([, name, v]) => h('div', {}, h('span', { class: 'lab' }, name), h('b', { class: 'num', style: v.length > 4 ? 'font-size:28px' : '' }, v)))), h('div', { class: 'da half2' }, btn('gh', () => { ui.box = null; redraw(); }, 'GO BACK'), stays(`right ${left}`, btn('go', () => void done(), 'COUNT IS RIGHT'))));
     }
     if (b?.kind === 'held') {
       const x = entry.held[0];
       if (!x) return [];
-      return ask('The desk did not take this', x.title, h('p', { style: 'font:600 26px/1.3 var(--body)' }, [x.says, ...x.problems].join(' ')), h('div', { class: 'lst' }, ...x.lines.map(([l, v]) => h('div', { class: 'vl' }, h('span', {}, l), h('b', {}, v)))), h('div', { class: 'da ed3' }, btn('gh', () => { ui.box = null; redraw(); }, 'CLOSE'), btn('rm', () => { ui.box = null; entry.discard(x); }, 'THROW AWAY'), entry.canRetry(x) ? btn('go', () => { ui.box = null; entry.retry(x); }, 'SEND AGAIN') : btn('lockd', null, icon('lock'), 'FROM AN EARLIER RUN')));
+      return ask('The desk did not take this', x.title, h('p', { style: 'font:600 26px/1.3 var(--body)' }, [x.says, ...x.problems].join(' ')), h('div', { class: 'lst' }, ...x.lines.map(([l, v]) => h('div', { class: 'vl' }, h('span', {}, l), h('b', {}, v)))), h('div', { class: 'da ed3' }, btn('gh', () => { ui.box = null; redraw(); }, 'CLOSE'), btn('rm', () => { ui.box = null; entry.discard(x); }, 'THROW AWAY'), entry.canRetry(x) ? stays(`again ${x.item.seq}`, btn('go', () => { ui.box = null; entry.retry(x); }, 'SEND AGAIN')) : btn('lockd', null, icon('lock'), 'FROM AN EARLIER RUN')));
     }
     return [];
   };

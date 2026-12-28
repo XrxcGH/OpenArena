@@ -562,6 +562,62 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     expect(await at()).toBe('BODY');
   }, 90_000);
 
+  it('leave the keyboard on READY, DONE, SAVE and SUBMIT, and never bring it to a button that does something else', async () => {
+    const at = () => b.run<string>(`(document.activeElement.closest('button')?.textContent ?? document.activeElement.tagName).trim()`);
+    const go = (words: string) => b.run(`[...(document.querySelector('.dlg') ?? document).querySelectorAll('button')].find((x) => !x.disabled && x.textContent.trim() === '${words}').focus({ focusVisible: true })`);
+    /** Something else on the page changes, so it is drawn again. */
+    const drawn = async (change: () => void) => {
+      await b.run(`document.querySelector('.stage main').dataset.old = ''`);
+      change();
+      await expect.poll(() => b.run(`Boolean(document.querySelector('.stage main:not([data-old])'))`), { timeout: 10_000 }).toBe(true);
+    };
+    const press = (words: string) => b.run(`[...(document.querySelector('.dlg') ?? document).querySelectorAll('button')].find((x) => x.textContent.trim() === '${words}').click()`);
+    const more = (d: Desk) => () => d.view.fouls.push({ ...d.view.fouls[0], foulId: `f-more-${d.view.fouls.length}` });
+
+    const own = await open('05-referee-thumbs');
+    await b.enter();
+    for (const words of ['READY', 'TALK FIRST']) {
+      await go(words);
+      await drawn(more(own));
+      expect(await at()).toBe(words);
+    }
+    // READY that cannot go out comes back with the keyboard on it.
+    await go('READY');
+    own.down = true;
+    await b.enter();
+    await expect.poll(() => b.run(`document.querySelector('.toast')?.textContent ?? ''`), { timeout: 20_000 }).not.toBe('');
+    await expect.poll(at, { timeout: 20_000 }).toBe('READY');
+
+    const foul = await open('07b-head-ready');
+    await b.enter();
+    await go('SUBMIT TO DESK');
+    await drawn(() => { foul.view.fouls[0].team = null; });
+    expect(await at()).toBe('SUBMIT TO DESK');
+    await press('CHANGE');
+    await wait(700);
+    await go('SAVE');
+    await drawn(more(foul));
+    expect(await at()).toBe('SAVE');
+    // Another foul's SAVE is another button.
+    await press('CANCEL');
+    await wait(700);
+    expect(await at()).toBe('BODY');
+    await press('CHANGE');
+    await wait(700);
+    expect(await at()).toBe('BODY');
+
+    // DONE that asks first is another button than DONE that sends.
+    const ftc = await open('02d-scorer-ftc-end');
+    await b.enter();
+    const done = await b.run<string>(`document.querySelector('.ft .more2').textContent.trim()`);
+    await go(done);
+    await b.run(`document.querySelector('.stage main').dataset.old = ''`);
+    await press('CHECK NOW');
+    await expect.poll(() => b.run(`Boolean(document.querySelector('.stage main:not([data-old])'))`), { timeout: 10_000 }).toBe(true);
+    expect(await at()).toMatch(/^DONE\d+ TO CHECK$/);
+    expect(ftc.posts.filter((p) => p.body?.final)).toEqual([]);
+  }, 120_000);
+
   it('count every Enter, though the page is drawn again after each', async () => {
     await open('01-scorer-frc');
     await b.run(`[...document.querySelectorAll('.cnt button')].find((x) => x.textContent === '+1').focus()`);

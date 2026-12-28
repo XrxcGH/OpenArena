@@ -569,7 +569,7 @@ export function startHead(app, o) {
           c.count && !c.count.agrees ? note('warn', 'COUNTS DIFFER', 'bad') : null,
           blocks.length > 2 ? null : redCards(),
         ],
-        [free && !busy && !taps.length ? btn('go', submit, icon('send'), 'SUBMIT TO DESK') : locked(busy === 'submit' ? 'SENDING' : 'SUBMIT TO DESK')],
+        [free && !busy && !taps.length ? stays('submit', btn('go', submit, icon('send'), 'SUBMIT TO DESK')) : busy === 'submit' ? stays('submit', locked('SENDING')) : locked('SUBMIT TO DESK')],
       ),
     ];
   };
@@ -734,7 +734,7 @@ export function startHead(app, o) {
           withPin('TAKE BACK THE CARD', '/api/card/take-back', body, () => calls.add('/api/card/take-back', body, `Take back the card of ${b.card.team ?? b.card.side.toUpperCase()}`));
         }, icon('undo'), 'TAKE BACK THE CARD')));
       case 'pin':
-        return ask('Type the head referee PIN', m().short, b.line ? h('p', { role: 'alert', style: 'font:600 24px/1.3 var(--body);text-align:center' }, b.line) : null, h('div', { class: 'pinb' }, b.input), two(cancel, btn('go', busy || offline ? null : () => void sendPin(), b.go)));
+        return ask('Type the head referee PIN', m().short, b.line ? h('p', { role: 'alert', style: 'font:600 24px/1.3 var(--body);text-align:center' }, b.line) : null, h('div', { class: 'pinb' }, b.input), two(cancel, stays(`pin ${b.go}`, btn('go', busy || offline ? null : () => void sendPin(), b.go))));
       case 'without': {
         const p = b.who;
         return ask(`Go without ${p.label}?`, '', h('div', { class: 'hv' }, p.scorer
@@ -756,7 +756,7 @@ export function startHead(app, o) {
       }
       case 'places': {
         const f = fieldOf() ?? { fieldId: m()?.fieldId ?? '1', now: crew().now, next: crew().next, rotation: crew().rotation, closed: 'Places change between matches.' };
-        return ask('Places', f.label ?? '', ...placesParts(f), h('div', { class: 'da' }, btn('go', close, 'DONE')));
+        return ask('Places', f.label ?? '', ...placesParts(f), h('div', { class: 'da' }, stays('places done', btn('go', close, 'DONE'))));
       }
       case 'all':
         // High enough that CLOSE never lies over MINOR and MAJOR.
@@ -818,7 +818,7 @@ export function startHead(app, o) {
         b.typed ? typed('The rule in a few words', b.text, 60, (t) => { b.text = t; }) : null,
         known?.cardNeedsMajor && !only() && b.side ? h('div', { class: 'mf' }, h('span', {}, icon('flag'), 'THIS RULE IS ALSO A MAJOR FOUL'), major ? h('span', { class: 'en' }, icon('check'), `${major.clock ? `${major.clock} ` : ''}ENTERED`) : btn('en ad', () => { addFoul(b.side, 'major', b.team, b.rule); redraw(); }, icon('plus'), `ADD IT, +${match.points.major} ${other(b.side).toUpperCase()}`)) : null,
         h('div', { class: 'eq num' }, ...(e ? [...[pic].flat(), h('div', {}, h('div', { class: 'num' }, e.head), h('p', {}, e.says))] : [h('div', {}, h('p', {}, lockd ? `${lockd[0]}${lockd.slice(1).toLowerCase()}.` : ''))])),
-        h('div', { class: 'da two2' }, cancel, lockd ? btn('lockd', null, icon('lock'), lockd) : btn('go', saveCard, e?.button ?? '')),
+        h('div', { class: 'da two2' }, cancel, lockd ? btn('lockd', null, icon('lock'), lockd) : stays(`give ${b.id} ${b.side} ${b.team} ${rule} ${e?.button}`, btn('go', saveCard, e?.button ?? ''))),
       ),
     ];
   };

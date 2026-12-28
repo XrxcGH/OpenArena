@@ -89,6 +89,8 @@ export function mountStage(app, view) {
   let drawn = '';
   let name = '';
   let box = '';
+  /** The button the keyboard was on when it was locked to send: it comes back there. @type {string | null | undefined} */
+  let waits;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let ready;
   /** A new page takes no taps for a moment, and looks so. @param {number} ms */
@@ -111,14 +113,16 @@ export function mountStage(app, view) {
       const on = el.querySelector('[data-repeat]:focus-visible')?.getAttribute('data-repeat');
       // Any other button that says what it does, on the same page and in the same question. Never one behind a question.
       const top = () => el.querySelector('.dlg') ?? el;
-      const stay = v.name === name && !asks ? top().querySelector('[data-stays]:focus-visible')?.getAttribute('data-stays') : null;
+      const stay = v.name === name && !asks ? top().querySelector('[data-stays]:focus-visible')?.getAttribute('data-stays') ?? (document.activeElement === document.body ? waits : null) : null;
       ticks = [];
       el.replaceChildren(h('main', { class: `tab c1 ${v.cls}` }, ...v.body()));
       restore(el, kept);
       if (on) /** @type {HTMLElement | null} */ (el.querySelector(`[data-repeat="${CSS.escape(on)}"]`))?.focus({ preventScroll: true });
-      else if (stay) {
-        const same = top().querySelectorAll(`[data-stays="${CSS.escape(stay)}"]`);
-        if (same.length === 1) /** @type {HTMLElement} */ (same[0]).focus({ preventScroll: true });
+      waits = null;
+      if (!on && stay) {
+        const same = /** @type {NodeListOf<HTMLButtonElement>} */ (top().querySelectorAll(`[data-stays="${CSS.escape(stay)}"]`));
+        if (same.length === 1 && same[0]?.disabled) waits = stay;
+        else if (same.length === 1) same[0]?.focus({ preventScroll: true });
       }
       drawn = key;
       if (v.name !== name) {
@@ -449,7 +453,7 @@ export function foulBox(o) {
         { class: `da ${o.remove ? 'ed3' : 'two2'}` },
         btn('gh', o.cancel, 'CANCEL'),
         o.remove ? btn('rm', o.remove, icon('x'), 'REMOVE') : null,
-        problem && problem !== 'TYPE THE RULE' ? btn('lockd', null, icon('lock'), problem) : btn('go', o.save, 'SAVE'),
+        problem && problem !== 'TYPE THE RULE' ? btn('lockd', null, icon('lock'), problem) : stays(`save ${o.title} ${o.says}`, btn('go', o.save, 'SAVE')),
       ),
     ),
   ];
@@ -512,7 +516,7 @@ export function numberBox(o) {
         repeats(named('Last number away', btn('', () => { p.text = p.fresh ? '' : p.text.slice(0, -1); p.fresh = false; o.change(); }, icon('back'))), 'key back'),
       ),
     ),
-    h('div', { class: 'da two2' }, btn('gh', o.cancel, 'CANCEL'), btn('go', () => o.save(n), `SET ${n}`)),
+    h('div', { class: 'da two2' }, btn('gh', o.cancel, 'CANCEL'), stays(`set ${o.title} ${o.says} ${n}`, btn('go', () => o.save(n), `SET ${n}`))),
   );
 }
 

@@ -336,7 +336,7 @@ export function startReferee(app, o) {
           ? h('section', { class: 'tl2', style: 'position:static;height:auto;flex:none' }, ...v.match.sides.map((/** @type {any} */ s) => h('div', { class: tone(s.id) }, h('h2', { class: 'num' }, h('span', {}, `FOULS BY ${s.id.toUpperCase()}`)), ...['minor', 'major'].map((k) => h('div', { class: 'k4' }, h('span', { class: 'lab' }, k.toUpperCase()), repeats(named('One less', btn('gh', () => { tap(s.id, k, -1); page.draw(); }, icon('minus'))), `${s.id} ${k} -1`), h('b', { class: 'num' }, String(c[s.id]?.[/** @type {'minor'} */ (k)] ?? 0)), repeats(named('One more', btn('act', () => { tap(s.id, k, 1); page.draw(); }, icon('plus'))), `${s.id} ${k} +1`))))))
           : box.el,
         ...own().map(climbLine),
-        v.submit === 'submitted' ? h('div', { class: 'th one' }, h('p', {}, 'The desk has this score. A change takes it back.'), btn('gh', () => { ui.late = false; page.draw(); }, icon('back'), 'GO BACK')) : h('div', { class: `th${list.length > 2 || own().length > 1 ? ' lo' : ''}` }, btn('upb', busy ? null : () => go('ready'), icon('up'), busy ? 'SENDING' : 'READY'), btn('dnb', busy ? null : () => go('talk'), icon('down'), 'TALK FIRST')),
+        v.submit === 'submitted' ? h('div', { class: 'th one' }, h('p', {}, 'The desk has this score. A change takes it back.'), btn('gh', () => { ui.late = false; page.draw(); }, icon('back'), 'GO BACK')) : h('div', { class: `th${list.length > 2 || own().length > 1 ? ' lo' : ''}` }, stays('ready', btn('upb', busy ? null : () => go('ready'), icon('up'), busy ? 'SENDING' : 'READY')), stays('talk', btn('dnb', busy ? null : () => go('talk'), icon('down'), 'TALK FIRST'))),
       ),
       foot([saved()], only() ? [] : [btn('ghost', () => openFoul(null), icon('plus'), 'ADD FOUL')]),
     ];
@@ -353,12 +353,13 @@ export function startReferee(app, o) {
     const mine = only() ? null : fouls().filter((f) => !f.removed).length;
     const done = [mine === null ? note('check', 'COUNT') : note('check', some(mine, 'foul').toUpperCase()), ...(own().length ? [note('check', 'CLIMB')] : [])];
     const change = btn('ghost', busy ? null : () => void answer('waiting'), icon('pen'), 'CHANGE MY CALLS');
+    const now = stays('ready now', btn('upb slot', busy ? null : () => void answer('ready'), icon('up'), 'READY NOW'));
     /** @type {Record<string, [string, import('../shared/crew-icons.js').CrewIcon, string, string, any[], any[]]>} */
     const say = {
       ready: ['', 'up', 'READY', 'Sent to the head referee.', done, [change, h('span', { class: 'slot' })]],
-      talk: ['dn', 'down', 'TALK FIRST', 'Go to the head referee.', done, [change, btn('upb slot', busy ? null : () => void answer('ready'), icon('up'), 'READY NOW')]],
+      talk: ['dn', 'down', 'TALK FIRST', 'Go to the head referee.', done, [change, now]],
       talked: ['', 'talk', 'YOU TALKED', 'The head referee has your calls.', done, [change, h('span', { class: 'slot' })]],
-      without: ['nt', 'clock', 'WENT ON WITHOUT YOU', 'The head referee has what you sent.', done, [change, btn('upb slot', busy ? null : () => void answer('ready'), icon('up'), 'READY NOW')]],
+      without: ['nt', 'clock', 'WENT ON WITHOUT YOU', 'The head referee has what you sent.', done, [change, now]],
       sent: ['', 'check', 'WITH THE DESK', 'The head referee sent this match to the desk.', done, [btn('ghost', () => { ui.late = true; page.draw(); }, icon('pen'), 'CHANGE MY CALLS'), locked('WAIT', 'FOR THE NEXT MATCH')]],
       replay: ['nt', 'redo', 'REPLAY', `${v.match?.short} starts again from zero. The head referee decides about cards.`, [note('check', 'CLEARED')], [btn('locked', null, icon('clock'), 'WAIT FOR THE FIELD')]],
     };
@@ -374,9 +375,9 @@ export function startReferee(app, o) {
       page.draw();
     };
     if (b.kind === 'unseen') {
-      return ask(`${some(ui.below, 'call')} not seen`, '', h('div', { class: 'da half2' }, btn('gh', () => { close(); app.querySelector?.('.mlist')?.scrollBy({ top: 240, behavior: 'smooth' }); }, icon('dnar'), 'SEE THEM'), btn('upb', () => void answer('ready'), icon('up'), 'READY ANYWAY')));
+      return ask(`${some(ui.below, 'call')} not seen`, '', h('div', { class: 'da half2' }, btn('gh', () => { close(); app.querySelector?.('.mlist')?.scrollBy({ top: 240, behavior: 'smooth' }); }, icon('dnar'), 'SEE THEM'), stays('ready anyway', btn('upb', () => void answer('ready'), icon('up'), 'READY ANYWAY'))));
     }
-    if (b.kind === 'climb') return ask('Change the climbs', b.side.toUpperCase(), h('div', { class: 'cbx' }, h('span', { class: 'lab' }, 'AUTO'), climbRow(b.side, true), h('span', { class: 'lab' }, 'TELEOP'), climbRow(b.side, false)), h('div', { class: 'da' }, btn('go', close, 'DONE')));
+    if (b.kind === 'climb') return ask('Change the climbs', b.side.toUpperCase(), h('div', { class: 'cbx' }, h('span', { class: 'lab' }, 'AUTO'), climbRow(b.side, true), h('span', { class: 'lab' }, 'TELEOP'), climbRow(b.side, false)), h('div', { class: 'da' }, stays(`climbs done ${b.side}`, btn('go', close, 'DONE'))));
     return foulBox({
       title: b.id === null ? 'Add a foul' : 'Change a foul',
       says: v.match.short,
