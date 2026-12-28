@@ -177,9 +177,14 @@ describe.skipIf(!browser)('the CROWD page on a real core', () => {
         await press('THANK-YOU SLIDES');
         await says(tv, 'THANK YOU');
 
-        // START takes it back, whatever the desk chose. Nothing opens the list then.
+        // START takes it back from the message alone, while the screen can fetch nothing. A SHOW from before it is refused.
+        await tv.run('(() => { window.fetch = () => new Promise(() => {}); })()');
+        const { seq } = await view();
+        const started = performance.now();
         await ok(admin.post('/api/match/start', { matchKey, anyway: true, override: true }));
+        expect((await admin.post('/api/crowd/show', { id: 'thanks', seq, anyway: true })).body.says).toBe('NOT SHOWN, Q1 STARTED');
         await until(tv, "!document.body.innerText.includes('THANK YOU')");
+        expect(performance.now() - started).toBeLessThan(3000);
         await says(desk, 'HAS THE SCREEN');
         expect(await desk.run("[...document.querySelectorAll('.cr-tile')].every((b) => b.disabled) && !document.querySelector('.cr-any')")).toBe(true);
         await look('now-running');
