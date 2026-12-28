@@ -634,9 +634,10 @@ describe.skipIf(!browser)('the desk window', () => {
     const at = await spot('Raise banner');
     await press('Cancel');
     await until("!document.querySelector('[role=dialog]')");
-    await page.run(`(() => { document.head.insertAdjacentHTML('beforeend', '<style>.modal { translate: none !important; }</style>'); document.querySelector('.connbar-emergency').style.cssText = 'position:fixed;left:${at.x - 60}px;top:${at.y - 20}px;min-width:0;width:120px;'; document.querySelector('.connbar-stop-slot').style.zIndex = 1; })()`);
+    await page.run(`(() => { document.head.insertAdjacentHTML('beforeend', '<style>.modal { translate: none !important; }</style>'); document.querySelector('.connbar-emergency').style.cssText = 'position:fixed;left:${at.x - 60}px;top:${at.y - 20}px;min-width:0;width:120px;'; document.querySelector('.connbar-stop-slot').style.zIndex = 50; })()`);
     await page.mouse(at.x, at.y, 2);
     await wait(500);
+    expect(await page.run("document.querySelectorAll('[role=dialog]').length")).toBe(1);
     expect(await raises()).toHaveLength(1);
   });
 
@@ -696,10 +697,40 @@ describe.skipIf(!browser)('the desk window', () => {
     await wait(700);
     expect(await page.run("document.querySelectorAll('[role=dialog]').length")).toBe(1);
     expect(await raises()).toEqual([]);
+    // The button goes back to its own place in the bar.
+    await page.run("document.querySelector('.connbar-emergency').style.cssText = ''; document.querySelector('.connbar-stop-slot').style.zIndex = ''; null");
+    // The core raises it without a place.
+    await page.run(`window.after = { '/api/emergency/raise': () => { window.given.state.alerts.emergency = ${JSON.stringify({ ...up, message: 'Stay inside. Follow staff directions.', place: undefined, eventId: 'e2' })}; } }; null`);
+    // From here the page asks for the state only when something tells it to, not at its next turn.
+    await page.run(`(() => { const { setTimeout: later } = window; window.setTimeout = (f, ms, ...a) => later(f, ms > 300 && ms <= 1000 ? 60000 : ms, ...a); })()`);
+    await page.run('new Promise((done) => setTimeout(done, 1200))');
     await press('Change: Storm');
     await until("document.body.innerText.includes('No shelter place is typed. Tell people by voice where to go.')");
     expect(await last()).toEqual({ kind: 'shelter', message: 'Stay inside. Follow staff directions.', storm: true, place: undefined });
+    await until("/SHELTER IN PLACE\\s+Stay inside\\. Follow staff directions\\./i.test(document.querySelector('.desk-emergency').innerText)");
+    expect(await page.run("document.querySelector('.desk-emergency').innerText")).not.toContain('East hallway');
     await shot('shelter-no-place');
+  });
+
+  it('keeps Emergency and Stop All in view with nothing over them, on every page, with a banner and messages up', { timeout: 120_000 }, async () => {
+    const g = given('running');
+    g.state.alerts.emergency = { kind: 'shelter', message: 'East hallway', place: 'East hallway', raisedBy: 'desk', raisedAt: new Date().toISOString(), eventId: 'e1' } as never;
+    await open({ ...g, replies: { ...g.replies, '/api/emergency/raise': { ok: true, noPlace: true } } });
+    const names = await page.run<string[]>("[...document.querySelectorAll('.nav-item')].map((e) => e.textContent.trim())");
+    const hidden = () => page.run<string[]>("['.connbar-emergency', '.connbar-stop-all'].filter((s) => { const e = [...document.querySelectorAll(s)].find((x) => x.checkVisibility()); if (!e) return true; const r = e.getBoundingClientRect(); return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight || [0.1, 0.5, 0.9].some((x) => [0.2, 0.5, 0.8].some((y) => { const t = document.elementFromPoint(r.left + x * r.width, r.top + y * r.height); return !(t === e || e.contains(t)); })); })");
+    for (const size of [{ width: 800, height: 600 }, { width: 1024, height: 680 }, SIZE, { width: 1920, height: 1080 }]) {
+      await page.resize(size);
+      await press('Emergency');
+      await wait(700);
+      await press('Change: Storm');
+      await until("!document.querySelector('[role=dialog]') && document.body.innerText.includes('No shelter place is typed.')");
+      for (let i = 0; i < names.length; i += 1) {
+        await page.run(`document.querySelectorAll('.nav-item')[${i}].click()`);
+        await wait(60);
+        expect(await hidden(), `${names[i]} at ${size.width}`).toEqual([]);
+      }
+    }
+    await page.resize(SIZE);
   });
 
   it('a switch that the other desk just turned takes no press meant for what it showed', { timeout: 60_000 }, async () => {

@@ -457,6 +457,15 @@ describe('emergency banner', () => {
     expect(bare.json).toMatchObject({ ok: true, noPlace: true });
     expect(core.state().alerts.emergency).toMatchObject({ message: stay });
     expect(core.state().alerts.emergency).not.toHaveProperty('place');
+    // A second copy of a press is answered with the place on the banner that is up, also when that was typed or removed since.
+    const storm = { confirm: true, kind: 'shelter', storm: true };
+    expect((await call('/api/emergency/raise', { ...storm, press: 'storm-3' })).json).toMatchObject({ noPlace: true });
+    expect((await call('/api/event/settings', { settings: { shelterPlace: 'Gym' } })).status).toBe(200);
+    expect((await call('/api/emergency/raise', { ...storm, press: 'storm-3' })).json).toMatchObject({ noPlace: true });
+    expect((await call('/api/emergency/raise', { ...storm, press: 'storm-4' })).json).not.toHaveProperty('noPlace');
+    expect((await call('/api/event/settings', { settings: { shelterPlace: '' } })).status).toBe(200);
+    expect((await call('/api/emergency/raise', { ...storm, press: 'storm-4' })).json).not.toHaveProperty('noPlace');
+    expect(core.state().alerts.emergency).toMatchObject({ place: 'Gym' });
     expect((await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency!.eventId })).status).toBe(200);
   });
 

@@ -95,8 +95,10 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     const { matches, event } = deps.state();
     const running = Object.values(matches.byKey).filter((m) => robotsMayRun(m.state)).map((m) => `${matchName(m.match)} on ${event.settings?.fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}`);
     await deps.safetySaved();
-    // Only a copy can find it cleared or changed already.
-    json(ctx, 200, { ok: true, id, ...(storm && !place ? { noPlace: true } : {}), ...(press !== undefined && id !== deps.state().alerts.emergency?.eventId ? { over: true } : {}), ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
+    // Only a copy can find it cleared or changed already. The place is the one on the banner that is up: it may be typed or removed since.
+    const now = deps.state().alerts.emergency;
+    const over = press !== undefined && id !== now?.eventId;
+    json(ctx, 200, { ok: true, id, ...(storm && !over && !now?.place ? { noPlace: true } : {}), ...(over ? { over: true } : {}), ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
   });
 
   on('POST', '/api/emergency/clear', async (ctx) => {
