@@ -134,7 +134,7 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
 
   it.skipIf(Boolean(only))('shows every word of an emergency, also the longest one of our own, and the page starts below it', async () => {
     await open(desk(SCENES[0]!.make()), SCENES[0]!.page);
-    for (const size of [BIG, SMALL, { width: 820, height: 1180 }]) {
+    for (const size of [BIG, SMALL, { width: 820, height: 1180 }, { width: 390, height: 780 }]) {
       await b.resize(size);
       for (const [kind, message] of [['custom', 'Everybody in the north stands: please walk to the main hall now and wait there for the event crew. Go.'.slice(0, 100)], ['custom', 'W'.repeat(100)], ['shelter', 'Go to the nearest inside room, away from windows. Follow staff directions.']]) {
         const [cut, page, band] = await b.run<[boolean, number, number]>(`import('/s/shared/client.js').then(async (m) => {

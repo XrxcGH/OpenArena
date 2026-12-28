@@ -854,6 +854,13 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 #emergency.crew[data-kind='custom'] .fs-emergency-kind { min-width: 0; font-size: 28px; line-height: 1.15; text-transform: none; white-space: normal; overflow-wrap: anywhere }
 #emergency.crew[data-kind='custom'] .fs-emergency-message { display: none }
 
+/* On a phone the word and the message stand under each other. */
+@media (max-width: 700px) {
+  #emergency.crew { flex-wrap: wrap; gap: 4px 20px }
+  #emergency.crew .fs-emergency-kind { font-size: 28px }
+  #emergency.crew .fs-emergency-message { flex-basis: 100%; font-size: 19px }
+}
+
 /* The sign-in form of act.js in this look. */
 #app .fs-signin { width: min(560px, 92vw); margin: 12vh auto 0; background: var(--paper); border-radius: 16px; padding: 28px; display: grid; gap: 16px; font: 600 20px var(--body) }
 #app .fs-signin h1 { font: 800 32px/1.1 var(--head) }
