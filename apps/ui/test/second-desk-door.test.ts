@@ -152,7 +152,7 @@ describe.skipIf(!browser)('the door of the second desk', () => {
     await until(button('Raise banner'));
     await shot('door-8-emergency');
     await press('Raise banner');
-    await until(`!${button('Raise banner')}`);
+    await until("!document.querySelector('[role=dialog]')");
     expect(core.state().alerts.emergency?.kind).toBe('hold');
     await good('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId });
     await signIn();
