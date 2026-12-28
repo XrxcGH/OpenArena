@@ -60,6 +60,8 @@ export interface DeskContextValue {
   go: (pageId: string) => void;
   /** A match clock is running: the restart controls wait until it ends, so Stop All keeps its path to the core. */
   matchRunning: boolean;
+  /** How many matches run now. Null or absent: not known. */
+  running?: number | null;
 }
 
 export const DeskContext = createContext<DeskContextValue | null>(null);

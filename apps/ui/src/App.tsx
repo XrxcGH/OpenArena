@@ -9,6 +9,7 @@ import { restartFromBrowser } from './events/eventsApi.js';
 import { windowTitle } from './lib/backupCompare.js';
 import { coreNow, followCore } from './lib/coreClock.js';
 import { LINK_MS, linkDown, setLinkDown } from './lib/link.js';
+import { runningMatches } from './lib/program.js';
 import { requestPractice } from './lib/practice.js';
 import { printPage } from './lib/printTab.js';
 import { signInAskStore } from './lib/signInAsk.js';
@@ -170,6 +171,7 @@ export function App() {
   // A match clock is running. A restart now would take the core away, and Stop All with it, until the core is back.
   const live = status.kind === 'up' ? status.state : null;
   const matchRunning = live ? Object.values(live.matches.onField).some((k) => k != null && robotsMayRun(live.matches.byKey[k]?.state ?? 'scheduled')) : false;
+  const running = live ? runningMatches(live) : null;
 
   const second = Boolean(desk?.secondDesk?.here);
   const restartCore = useCallback(async () => {
@@ -207,7 +209,7 @@ export function App() {
     [narrow],
   );
 
-  const ctx = useMemo<DeskContextValue | null>(() => (desk ? { desk, refresh, toast, restartCore, go, matchRunning } : null), [desk, refresh, toast, restartCore, go, matchRunning]);
+  const ctx = useMemo<DeskContextValue | null>(() => (desk ? { desk, refresh, toast, restartCore, go, matchRunning, running } : null), [desk, refresh, toast, restartCore, go, matchRunning, running]);
 
   // While the link is lost the page stays as it was, out of sight, so nothing typed in it is lost.
   const lost = status.kind === 'down';

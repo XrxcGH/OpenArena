@@ -157,6 +157,18 @@
   background: color-mix(in srgb, var(--alliance-red) 86%, black);
   color: var(--bar-ink);
 }
+/* Stop 2 matches: on two lines as wide as Stop match, so the button keeps its size. */
+.connbar-stop-many {
+  width: min-content;
+  white-space: normal;
+}
+.connbar-stop-many::before {
+  content: attr(data-one);
+  display: block;
+  height: 0;
+  visibility: hidden;
+  white-space: nowrap;
+}
 .connbar .connbar-emergency {
   border: 2px solid var(--gold);
   background: transparent;

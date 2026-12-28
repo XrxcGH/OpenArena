@@ -210,6 +210,35 @@ describe.skipIf(!browser)('the desk window', () => {
     expect((await posts()).map((x) => x.path)).toContain('/api/robot/stop-all');
   });
 
+  it('says that one press stops 2 matches while two run, in the same place and size, and presses once with no question', { timeout: 90_000 }, async () => {
+    const g = given('running');
+    Object.assign(g.desk.programs[0]!, { robotControl: { offered: false, notOffered: null } });
+    await open(g);
+    const button = () => page.run<{ words: string; box: number[]; cut: boolean }>(`(() => { const b = document.querySelector('.connbar-stop-all'); const r = b.getBoundingClientRect(); return { words: b.innerText.replace(/\\s+/g, ' ').trim(), box: [r.left, r.top, r.width, r.height].map(Math.round), cut: b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight }; })()`);
+    const run = async (state: string, words: string) => {
+      await page.run(`void (window.given.state.matches.byKey.qm2.state = '${state}')`);
+      await until(`document.querySelector('.connbar-stop-all').innerText.replace(/\\s+/g, ' ').trim() === '${words}'`);
+    };
+    for (const width of [1366, 1024, 800]) {
+      await page.resize({ width, height: 768 });
+      await run('scheduled', 'STOP MATCH');
+      await wait(300);
+      const one = await button();
+      await run('running', 'STOP 2 MATCHES');
+      await wait(300);
+      await shot(`stop-2-${width}`);
+      expect(await button(), String(width)).toEqual({ ...one, words: 'STOP 2 MATCHES', cut: false });
+    }
+    await page.resize(SIZE);
+    await wait(300);
+    await page.run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', code: 'KeyA', shiftKey: true, bubbles: true }))`);
+    await until("document.querySelector('[role=dialog] .btn.stop').textContent.trim() === 'Stop 2 matches'");
+    const p = await page.run<{ x: number; y: number }>(`(() => { const r = document.querySelector('.connbar-stop-all').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await page.mouse(p.x, p.y, 1);
+    await wait(50);
+    expect((await posts()).map((x) => x.path)).toEqual(['/api/robot/stop-all']);
+  });
+
   it('a double tap on an answer of Emergency never answers or closes the dialog under it, and the Stop All in that one never waits', { timeout: 60_000 }, async () => {
     await open(given('running'));
     await page.run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', code: 'KeyA', shiftKey: true, bubbles: true }))`);

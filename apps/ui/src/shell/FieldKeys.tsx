@@ -13,7 +13,7 @@ import type { OpenArenaState } from '@openarena/domain';
 import { STATE_NOW_EVENT } from '../api.js';
 import { DeskContext } from '../desk.js';
 import { KEY_ROWS, ROBOT_ON_ABORT, actionForKey, blocked, isTypingTarget, keyField, keySettingsStore, keysPausedStore, matchName, planAction, type KeyAction } from '../lib/fieldKeys.js';
-import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
+import { STOP_MATCH_LABEL, robotUiShown, stopMatchWords } from '../lib/program.js';
 import { useStore } from '../lib/store.js';
 import { post } from '../pages/allinone/client.js';
 import { OwnFault } from './Fault.js';
@@ -41,18 +41,19 @@ export function useStopLabel(state?: Pick<OpenArenaState, 'robot'> | null): stri
 /**
  * Stop All inside a dialog: the same call as the event bar's button, with no confirm. A dialog covers the event
  * bar, so every dialog carries its own: never gated, never confirmed, and never disabled while the dialog is busy.
- * A program with no robot control (FRC) labels it as the event bar does: Stop match, the same press.
+ * A program with no robot control (FRC) labels it as the event bar does: Stop match, or Stop 2 matches while two run, the same press.
  */
 export function DialogStopAll({ state }: { state?: Pick<OpenArenaState, 'robot'> | null } = {}) {
   const robotUi = useRobotUi(state);
+  const stop = stopMatchWords(useContext(DeskContext)?.running ?? null);
   return (
     <button
       type="button"
       className="btn stop"
-      {...(robotUi ? {} : { title: STOP_MATCH_SAYS })}
-      onClick={() => pressStopAll(robotUi ? undefined : STOP_MATCH_DONE)}
+      {...(robotUi ? {} : { title: stop.says })}
+      onClick={() => pressStopAll(robotUi ? undefined : (n) => stopMatchWords(n).done)}
     >
-      <Icon name="stop" size={18} /> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
+      <Icon name="stop" size={18} /> {robotUi ? 'Stop All' : stop.label}
     </button>
   );
 }

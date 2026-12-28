@@ -6,11 +6,15 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { blankEvent, initialState, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import frcProfile from '@openarena/schemas/data/profiles/frc.json';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
-import { SCORE_ORDER_NOTE, rankedByScoreOrder, robotControlOffered, robotNotOffered, robotUiShown, STOP_MATCH_SAYS } from '../src/lib/program.js';
+import { linkDown } from '../src/lib/link.js';
+import { SCORE_ORDER_NOTE, rankedByScoreOrder, robotControlOffered, robotNotOffered, robotUiShown, STOP_MATCH_SAYS, stopMatchWords } from '../src/lib/program.js';
 import { PAGES } from '../src/pages/index.js';
 import { PracticeDialog } from '../src/pages/allinone/Practice.js';
 import { RobotGatedPage } from '../src/pages/RobotGate.js';
 import { EventBar } from '../src/shell/EventBar.js';
+import { DialogStopAll } from '../src/shell/FieldKeys.js';
+import { pressStopAll } from '../src/shell/stopPress.js';
+import { ToastHost } from '../src/shell/toast.js';
 
 const FRC_TEXT = frcProfile.robotControl.notOffered;
 
@@ -165,8 +169,53 @@ describe('FRC: no robot control', () => {
     expect(ftc).not.toContain(FRC_TEXT.body[0]!);
   });
 
+  it('the stop slot and the dialogs say how many matches one press stops, and as for one when that is not known', () => {
+    const run = (n: number) => {
+      const s = stubState();
+      for (let i = 1; i <= n; i += 1) {
+        s.matches.byKey[`qm${i}`] = { match: { matchKey: `qm${i}`, level: 'qualification', number: i, fieldId: String(i), scheduledStart: '', sides: [] }, state: 'running' } as never;
+        s.matches.onField[String(i)] = `qm${i}`;
+      }
+      return s;
+    };
+    const dialog = (programId: string, running: number | null) => {
+      const value: DeskContextValue = { desk: stubDesk(programId), refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: true, running };
+      return renderToString(<DeskContext.Provider value={value}><DialogStopAll /></DeskContext.Provider>);
+    };
+    const two = text(eventBar(stubDesk('frc'), run(2)));
+    expect(two).toContain('Stop 2 matches');
+    expect(two).toContain(stopMatchWords(2).says);
+    expect(two).not.toContain('Stop match');
+    expect(text(dialog('frc', 2))).toContain('Stop 2 matches');
+    expect(dialog('frc', 2)).toContain(stopMatchWords(2).says);
+
+    for (const n of [0, 1]) expect(text(eventBar(stubDesk('frc'), run(n)))).toContain('Stop match');
+    for (const n of [null, 1]) expect(text(dialog('frc', n))).toContain('Stop match');
+    // With no link the last count may be wrong.
+    linkDown.set(true);
+    try {
+      const t = text(eventBar(stubDesk('frc'), run(2)));
+      expect(t).toContain('Stop match');
+      expect(t).toContain(STOP_MATCH_SAYS);
+    } finally {
+      linkDown.set(false);
+    }
+
+    // With robot control it stays Stop All.
+    expect(text(eventBar(stubDesk('ftc'), run(2)))).toContain('Stop All');
+    expect(text(dialog('ftc', 2))).toContain('Stop All');
+  });
+
+  it('says after the press how many matches the core stopped', async () => {
+    for (const [aborted, says] of [[['qm1', 'qm2'], 'The clocks of 2 matches are stopped.'], [['qm1'], 'The match clock is stopped.']] as const) {
+      vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ ok: true, stops: [], aborted, overrides: [] })));
+      pressStopAll((n) => stopMatchWords(n).done);
+      await expect.poll(() => text(renderToString(<ToastHost />))).toContain(says);
+    }
+  });
+
   it('copy has no em or en dashes', () => {
-    for (const s of [STOP_MATCH_SAYS, SCORE_ORDER_NOTE, robotNotOffered(stubDesk('tablePlay')).body[0]!]) expect(s).not.toMatch(/[\u2013\u2014]/);
+    for (const s of [STOP_MATCH_SAYS, ...Object.values(stopMatchWords(2)), SCORE_ORDER_NOTE, robotNotOffered(stubDesk('tablePlay')).body[0]!]) expect(s).not.toMatch(/[\u2013\u2014]/);
   });
 });
 
