@@ -20,6 +20,9 @@ export function setEventZone(timeZone) {
   }
 }
 
+/** Up to a whole minute, so a time on a screen is never over already. @param {number} ms */
+export const wholeMinute = (ms) => Math.ceil(ms / 60_000 - 1e-6) * 60_000;
+
 /** A formatter on the event's clock. @param {string | []} locale @param {Intl.DateTimeFormatOptions} options */
 export const eventFormat = (locale, options) => new Intl.DateTimeFormat(locale, { ...options, timeZone: zone });
 

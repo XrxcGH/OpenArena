@@ -101,16 +101,18 @@ export interface ScreenBreak {
   kind: 'lunch' | 'break';
   title: string;
   from: number;
-  /** When play goes on, rounded up to a whole minute, so the time on the screens is never over already. */
+  /** When play goes on, rounded up to a whole minute, so the time on the screens is never over already. A break of one press ends to the second. */
   to: number;
 }
 
 /** The lunch or break of the plan that is on at `nowMs`, by how the day really goes, or null. */
 export function screenBreak(run: Pick<DayRun, 'blocks' | 'playoffs'>, nowMs: number): ScreenBreak | null {
   const breaks = [
-    ...run.blocks.flatMap((b) => ((b.kind === 'lunch' || b.kind === 'break') && !b.inside ? [{ kind: b.kind, title: b.title, from: b.start, to: b.end }] : [])),
-    ...run.playoffs.flatMap((m) => (m.breakFrom === undefined ? [] : [{ kind: 'break' as const, title: 'Break', from: m.breakFrom, to: m.start }])),
+    ...run.blocks.flatMap((b) => ((b.kind === 'lunch' || b.kind === 'break') && !b.inside ? [{ kind: b.kind, title: b.title, from: b.start, to: b.end, exact: b.pressed === true }] : [])),
+    ...run.playoffs.flatMap((m) => (m.breakFrom === undefined ? [] : [{ kind: 'break' as const, title: 'Break', from: m.breakFrom, to: m.start, exact: false }])),
   ];
   const on = breaks.find((b) => nowMs >= b.from && nowMs < b.to);
-  return on ? { ...on, to: Math.ceil(on.to / 60_000 - 1e-6) * 60_000 } : null;
+  if (!on) return null;
+  const { exact, ...shown } = on;
+  return exact ? shown : { ...shown, to: Math.ceil(on.to / 60_000 - 1e-6) * 60_000 };
 }

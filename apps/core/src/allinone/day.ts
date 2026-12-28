@@ -175,7 +175,7 @@ export class Day {
       const time = new Intl.DateTimeFormat('en-GB', { timeZone: season.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
       let n = 1;
       while (plan.blocks.some((b) => b.id === `break${n}`)) n += 1;
-      blocks = [...plan.blocks, { id: `break${n}`, kind: 'break', title: 'Break', min, place: { at: 'time', day: run.today, time }, pressed: true }];
+      blocks = [...plan.blocks, { id: `break${n}`, kind: 'break', title: 'Break', min, place: { at: 'time', day: run.today, time }, pressed: now }];
       change = 'Break started';
     } else if (action === 'more' || action === 'end') {
       if (!on) return refuse('NO BREAK IS ON');

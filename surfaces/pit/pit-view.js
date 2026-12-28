@@ -11,7 +11,7 @@
  */
 
 import { afterMatch, barView, boardSides, cardFrame, codeOf, countsWins, finalWords, isAgain, numbersFinals, partOf, plateOf, AGAIN } from '../shared/board-view.js';
-import { laterDay } from '../shared/event-time.js';
+import { laterDay, wholeMinute } from '../shared/event-time.js';
 import { allianceTeams, deckRows, halfWord, isPlayoff, isPractice, lastResult, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
 import { LATE_FROM_MIN, nextRows } from '../shared/next-rows.js';
 
@@ -64,7 +64,7 @@ export function pitStrip(state, nowMs, opts) {
   }
 
   const pause = opts.breaks ? state.screens?.break : null;
-  if (pause && nowMs < pause.to) return { kind: 'card', word: pause.title.toUpperCase(), message: '', back: `ENDS AT ${opts.clockText(pause.to)}` };
+  if (pause && nowMs < pause.to) return { kind: 'card', word: pause.title.toUpperCase(), message: '', back: `ENDS AT ${opts.clockText(wholeMinute(pause.to))}` };
 
   const last = lastResult(state, null, labels).record;
   if (last) {

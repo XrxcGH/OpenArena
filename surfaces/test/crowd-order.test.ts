@@ -83,6 +83,13 @@ describe('an item on the screen', () => {
     expect(show(played(5, T0 - 20 * MIN)).kind).toBe('turns');
   });
 
+  it('waits, as a break does, for the full time of a result', () => {
+    const pause = { kind: 'break', title: 'Break', from: T0 - 20_000, to: T0 + 580_000 };
+    const state = world([at(1, 'posted', '1')], { break: pause, results: [{ matchKey: key(1), from: T0 - 10_000, until: T0 + 20_000 }] });
+    expect(show(state).kind).toBe('result');
+    expect(show(state, T0 + 20_000)).toMatchObject({ kind: 'break', break: pause });
+  });
+
   it('is for one field only when it says so', () => {
     const one = s([], { fieldId: '2' });
     expect([show(one, T0, '2').kind, show(one, T0, '1').kind, show(one, T0, null).kind]).toEqual(['item', 'turns', 'turns']);
