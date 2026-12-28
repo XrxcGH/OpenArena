@@ -37,6 +37,8 @@ export interface DayMatch {
 export interface DayFacts {
   matches: DayMatch[];
   live: AfterLive;
+  /** When a start ended a break of one press, by the id of its block. */
+  over?: Record<string, number>;
 }
 
 /** What has happened so far, from the shared state. */
@@ -57,7 +59,8 @@ export function dayFacts(state: OpenArenaState, now: number): DayFacts {
     if (r && !at) given[series.seriesId] = Date.parse(r.match.scheduledStart);
     if (at) played[series.seriesId] = Math.max(played[series.seriesId] ?? 0, Date.parse(at));
   }
-  return { matches, live: { now, selection: playoffs.selection.status, ...(playoffs.selection.finalEventId ? { selectionEnd: ulidTime(playoffs.selection.finalEventId) } : {}), played, given, decided: bracketView(state)?.champion != null } };
+  const over = Object.fromEntries(Object.entries(state.schedule.day?.over ?? {}).map(([id, at]) => [id, Math.min(now, Date.parse(at))]));
+  return { matches, over, live: { now, selection: playoffs.selection.status, ...(playoffs.selection.finalEventId ? { selectionEnd: ulidTime(playoffs.selection.finalEventId) } : {}), played, given, decided: bracketView(state)?.champion != null } };
 }
 
 /** The day of a published match by the time its teams were told, or null when there is no such match. */
@@ -101,17 +104,18 @@ function publishedLunches(c: DayContext, facts: DayFacts): ReturnType<typeof lun
 
 /** The published day from here on: played matches stay, the others start as soon as their given time, the field, the teams and the blocks allow. */
 export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | { problem: string } {
-  const asSaved = dayContext(saved, s);
+  const over = facts.over ?? {};
+  const asSaved = dayContext(saved, s, [], over);
   if ('problem' in asSaved) return asSaved;
   const { plan, moved } = publishedLunches(asSaved, facts);
-  const c = plan === saved ? asSaved : dayContext(plan, s);
+  const c = plan === saved ? asSaved : dayContext(plan, s, [], over);
   if ('problem' in c) return c;
   const { now } = facts.live;
   const cycleMs = plan.cycleSec * 1000;
   const spacingMs = cycleMs / s.fieldIds.length;
   const restMs = (s.matchSec + plan.restMin * 60) * 1000;
   /** The blocks that hold matches back and are still to come, in the order they stand in. */
-  const todo: Array<{ block: DayBlock; day: number; fixed: boolean } & Span> = c.fixed.flatMap((list, day) => list.map((f) => ({ ...f, day, fixed: true })));
+  const todo: Array<{ block: DayBlock; day: number; fixed: boolean } & Span> = c.fixed.flatMap((list, day) => list.filter((f) => over[f.block.id] === undefined).map((f) => ({ ...f, day, fixed: true })));
   const afterMatch = plan.blocks.filter((b) => b.place.at === 'match').sort((a, b) => (a.place.at === 'match' && b.place.at === 'match' ? a.place.number - b.place.number : 0));
   /** The match a block really follows: fields that start together end together, so it is the last of those. */
   const follows = new Map(afterMatch.map((b) => {
@@ -134,6 +138,13 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
   const behind = new Map<number, number>();
   /** Where the blocks went, by day. */
   const placed: Span[][] = plan.days.map(() => []);
+  // A start ended these for good: they stay where they were and hold nothing back.
+  for (const [day, list] of c.fixed.entries()) {
+    for (const { block, from, to } of list.filter((f) => over[f.block.id] !== undefined)) {
+      around.push({ id: block.id, kind: block.kind, title: block.title, day, start: from, end: to, fixed: true });
+      placed[day]!.push({ from, to });
+    }
+  }
   let prev: { start: number; given: number } | null = null;
   let late = 0;
   /** No waiting match seen yet. */

@@ -140,6 +140,8 @@ export interface SavedDay {
   previous?: DayPlan;
   /** The draft made from this very plan. */
   draftId?: string;
+  /** When a start ended a break of one press, by the id of its block. */
+  over?: Record<string, string>;
 }
 
 export interface BackupStatus {

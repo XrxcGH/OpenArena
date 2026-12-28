@@ -152,7 +152,7 @@ export class Day {
 
   /**
    * A break of one press: START writes one into the plan from now on, MORE makes the one that is on longer, and END
-   * ends it. No given time of a match moves with it. The clock of the screens follows the plan.
+   * ends it. A match that starts ends it too. No given time of a match moves with it. The clock of the screens follows the plan.
    */
   pressBreak(actor: Actor, input: Input): CommandResult {
     const season = this.#season();
@@ -175,7 +175,7 @@ export class Day {
       const time = new Intl.DateTimeFormat('en-GB', { timeZone: season.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
       let n = 1;
       while (plan.blocks.some((b) => b.id === `break${n}`)) n += 1;
-      blocks = [...plan.blocks, { id: `break${n}`, kind: 'break', title: 'Break', min, place: { at: 'time', day: run.today, time } }];
+      blocks = [...plan.blocks, { id: `break${n}`, kind: 'break', title: 'Break', min, place: { at: 'time', day: run.today, time }, pressed: true }];
       change = 'Break started';
     } else if (action === 'more' || action === 'end') {
       if (!on) return refuse('NO BREAK IS ON');

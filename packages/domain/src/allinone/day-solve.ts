@@ -104,8 +104,8 @@ const dateFrom = (clock: Clock, date: string): number => {
   return NaN;
 };
 
-/** `extraMin`: minutes added to a day's stop, for asking what more time would give. */
-export function dayContext(plan: DayPlan, s: DaySeason, extraMin: readonly number[] = []): DayContext | { problem: string } {
+/** `extraMin`: minutes added to a day's stop, for asking what more time would give. `over`: when a start ended a block, by its id. */
+export function dayContext(plan: DayPlan, s: DaySeason, extraMin: readonly number[] = [], over: Readonly<Record<string, number>> = {}): DayContext | { problem: string } {
   const clock = new Clock(s.timeZone);
   let problem: string | null = null;
   const at = (day: number, time: string): number => {
@@ -129,7 +129,7 @@ export function dayContext(plan: DayPlan, s: DaySeason, extraMin: readonly numbe
   for (const block of plan.blocks) {
     if (block.place.at !== 'time') continue;
     const from = at(block.place.day, block.place.time);
-    c.fixed[block.place.day]!.push({ block, from, to: from + blockSec(plan, block, s) * 1000 });
+    c.fixed[block.place.day]!.push({ block, from, to: Math.min(from + blockSec(plan, block, s) * 1000, Math.max(from, over[block.id] ?? Infinity)) });
   }
   for (const list of c.fixed) {
     list.sort((a, b) => a.from - b.from);

@@ -223,6 +223,35 @@ describe('the day as it goes', () => {
     expect(r.starts[n]!).toBeLessThan(t + 15 * MIN);
   });
 
+  it.each([['frc-2026-rebuilt', 3], ['ftc-2026-27-biobuzz', 2]])('a start ends a break of one press for good, and the times follow (%s)', (pack, teamsPerSide) => {
+    const s = daySeason(loadPack(pack), { sideIds: ['red', 'blue'], teamsPerSide }, { fields: [{ fieldId: '1' }], timeZone: TZ });
+    const base: DayPlan = { ...firstDayPlan(s, { startDate: '2026-11-14', endDate: '2026-11-14', teams: 24 }), blocks: [], awards: [] };
+    const { starts } = solveDay(base, s);
+    // Q1 to Q3 are over, and the desk starts a break when Q4 is due.
+    const from = starts[3]!;
+    const clock = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(from);
+    const plan: DayPlan = { ...base, blocks: [{ id: 'break1', kind: 'break', title: 'Break', min: 10, place: { at: 'time', day: 0, time: clock }, pressed: true }] };
+    const at = (min: number, more: Partial<DayFacts> = {}, played = 4): DayFacts => ({
+      matches: starts.map((given, i) => ({ key: `q${i + 1}`, number: i + 1, fieldId: '1', teams: [], given, started: i < 3 ? given : i < played ? from + min * MIN : null, over: i < 3, loaded: false })),
+      live: { now: from + min * MIN, selection: 'none', played: {}, decided: false },
+      ...more,
+    });
+    expect(good(runDay(plan, s, at(2, {}, 3))).expected.q4).toBe(from + 10 * MIN);
+    for (const min of [1, 3, 5, 8]) {
+      const over = { break1: from + min * MIN };
+      const r = good(runDay(plan, s, at(min, { over })));
+      expect(r.blocks.find((b) => b.id === 'break1'), `${min}`).toMatchObject({ start: from, end: from + min * MIN });
+      // The times are those of a day with no break in it.
+      expect(r.expected, `${min}`).toEqual(good(runDay(base, s, at(min))).expected);
+      // Stopped and loaded again: the match waits, and the break stays over.
+      const again = good(runDay(plan, s, at(min, { over }, 3)));
+      expect(again.expected.q4, `${min}`).toBe(from + min * MIN);
+    }
+    // The page sends the plan back with the mark.
+    const read = readDayPlan(JSON.parse(JSON.stringify(plan)), s);
+    expect(read.ok && read.plan.blocks).toEqual(plan.blocks);
+  });
+
   it('a photo and mentor matches at the end of a day stand after each other, as planned', () => {
     const plan = fern((p) => ({ ...p, blocks: [...p.blocks, { id: 'photo', kind: 'own', title: 'Group photo', min: 15, place: { at: 'time', day: 0, time: '16:50' } }] }));
     expect(good(runDay(plan, FRC, facts(plan, 0, 0))).blocks).toEqual(solveDay(plan, FRC).blocks);
