@@ -3,8 +3,9 @@
  * pit deck and audience show what is on the field (audit 19, 35, low 9, 15).
  */
 import { describe, expect, it } from 'vitest';
-import { deckRows, deckTimesNote, displayRecord, heldResult, idlePlan, matchStatusLine, nowPlaying, nowPlayingLine, plainSides, resultHoldMs, scoreView, RESULT_HOLD_SEC } from '../shared/model.js';
+import { deckRows, deckTimesNote, holdMs, idlePlan, matchStatusLine, nowPlaying, nowPlayingLine, plainSides, scoreView } from '../shared/model.js';
 import type { MatchRecord, MatchResult } from '../shared/model.js';
+import { screenOrder } from '../shared/screen-order.js';
 import { FIELD_NOW, PRACTICE_LINE, SAYS, TIMES_ESTIMATED, TIMES_SCHEDULED } from '../shared/says.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -22,36 +23,42 @@ const result = (key: string, red: number, blue: number, extra: Partial<MatchResu
 
 const onField = (r: MatchRecord, fieldId: string): MatchRecord => ({ ...r, match: { ...r.match, fieldId } });
 
-describe('heldResult', () => {
+/** The result on the screen of a core that sends no times. */
+const held = (state: Parameters<typeof screenOrder>[0], posted: Record<string, number>, now: number, fieldId: string | null = null) => {
+  const o = screenOrder(state, now, { posted, fieldId });
+  return o.kind === 'result' ? o.record : null;
+};
+const hold = 30_000;
+
+describe('a posted result', () => {
   const posted = record(4, 'posted', ['99901', '99902'], ['99903', '99904']);
   const key = posted.match.matchKey;
   const state = stateWith([posted], { results: { [key]: result(key, 48, 39) } });
-  const hold = RESULT_HOLD_SEC * 1000;
 
   it('keeps the posted result up inside the hold and lets it go at the hold', () => {
-    expect(heldResult(state, { [key]: T0 }, T0 + hold - 1, hold, null)).toBe(posted);
-    expect(heldResult(state, { [key]: T0 }, T0 + hold, hold, null)).toBeNull();
+    expect(held(state, { [key]: T0 }, T0 + hold - 1)).toBe(posted);
+    expect(held(state, { [key]: T0 }, T0 + hold)).toBeNull();
   });
 
   it('ignores a record that is not posted, has no result, was discarded, or is on another field', () => {
     const loaded = { ...posted, state: 'loaded' };
-    expect(heldResult(stateWith([loaded], { results: state.results }), { [key]: T0 }, T0 + 1000, hold, null)).toBeNull();
-    expect(heldResult(stateWith([posted]), { [key]: T0 }, T0 + 1000, hold, null)).toBeNull();
-    expect(heldResult(stateWith([], { results: state.results }), { [key]: T0 }, T0 + 1000, hold, null)).toBeNull();
-    expect(heldResult(state, { [key]: T0 }, T0 + 1000, hold, '2')).toBeNull();
-    expect(heldResult(state, { [key]: T0 }, T0 + 1000, hold, '1')).toBe(posted);
+    expect(held(stateWith([loaded], { results: state.results }), { [key]: T0 }, T0 + 1000)).toBeNull();
+    expect(held(stateWith([posted]), { [key]: T0 }, T0 + 1000)).toBeNull();
+    expect(held(stateWith([], { results: state.results }), { [key]: T0 }, T0 + 1000)).toBeNull();
+    expect(held(state, { [key]: T0 }, T0 + 1000, '2')).toBeNull();
+    expect(held(state, { [key]: T0 }, T0 + 1000, '1')).toBe(posted);
   });
 
   it('never holds a time far in the future', () => {
-    expect(heldResult(state, { [key]: T0 + 60_000 }, T0, hold, null)).toBeNull();
+    expect(held(state, { [key]: T0 + 60_000 }, T0)).toBeNull();
   });
 
   it('picks the latest of two posted results', () => {
     const other = record(5, 'posted', ['99905', '99906'], ['99907', '99908']);
     const k5 = other.match.matchKey;
     const s = stateWith([posted, other], { results: { [key]: result(key, 48, 39), [k5]: result(k5, 10, 20) } });
-    expect(heldResult(s, { [key]: T0, [k5]: T0 + 5000 }, T0 + 6000, hold, null)).toBe(other);
-    expect(heldResult(s, { [key]: T0 + 5000, [k5]: T0 }, T0 + 6000, hold, null)).toBe(posted);
+    expect(held(s, { [key]: T0, [k5]: T0 + 5000 }, T0 + 6000)).toBe(other);
+    expect(held(s, { [key]: T0 + 5000, [k5]: T0 }, T0 + 6000)).toBe(posted);
   });
 
   it('shows the official final with the result words, and says Final score', () => {
@@ -67,53 +74,42 @@ describe('heldResult', () => {
   it('shows a held practice final with the practice line', () => {
     const p = { ...posted, match: { ...posted.match, level: 'practice', number: 1 } };
     const s = stateWith([p], { results: state.results });
-    expect(heldResult(s, { [key]: T0 }, T0 + 1000, hold, null)).toBe(p);
+    expect(held(s, { [key]: T0 }, T0 + 1000)).toBe(p);
     expect(scoreView(s, p).label).toBe(PRACTICE_LINE);
     expect(matchStatusLine(p)).toBe(SAYS.practiceFinal);
   });
 });
 
-describe('displayRecord', () => {
+describe('a core that sends no times', () => {
   const posted = record(4, 'posted', ['99901', '99902'], ['99903', '99904']);
   const key = posted.match.matchKey;
-  const hold = RESULT_HOLD_SEC * 1000;
   const results = { [key]: result(key, 48, 39) };
+  const shown = (next: MatchRecord[], now: number, fieldId: string | null = null) => screenOrder(stateWith([posted, ...next], { results }), now, { posted: { [key]: T0 }, fieldId }).record;
 
   it('keeps the posted score up when the next match is loaded within the hold', () => {
     const next = record(5, 'loaded', ['99905', '99906'], ['99907', '99908']);
-    const s = stateWith([posted, next], { results });
-    expect(displayRecord(s, { [key]: T0 }, T0 + 5000, hold, null)).toBe(posted);
-    expect(displayRecord(s, { [key]: T0 }, T0 + 5000, hold, '1')).toBe(posted);
+    expect(shown([next], T0 + 5000)).toBe(posted);
+    expect(shown([next], T0 + 5000, '1')).toBe(posted);
     // After the hold, the loaded match takes the screen.
-    expect(displayRecord(s, { [key]: T0 }, T0 + hold, hold, null)).toBe(next);
+    expect(shown([next], T0 + hold)).toBe(next);
   });
 
   it('shows a running match over a held result', () => {
     const next = record(5, 'running', ['99905', '99906'], ['99907', '99908']);
-    const s = stateWith([posted, next], { results });
-    expect(displayRecord(s, { [key]: T0 }, T0 + 5000, hold, null)).toBe(next);
+    expect(shown([next], T0 + 5000)).toBe(next);
   });
 
   it('shows the held result with nothing on the field, and nothing after the hold', () => {
-    const s = stateWith([posted], { results });
-    expect(displayRecord(s, { [key]: T0 }, T0 + 5000, hold, null)).toBe(posted);
-    expect(displayRecord(s, { [key]: T0 }, T0 + hold, hold, null)).toBeNull();
+    expect(shown([], T0 + 5000)).toBe(posted);
+    expect(shown([], T0 + hold)).toBeNull();
   });
 });
 
-describe('resultHoldMs', () => {
-  const state = stateWith([]);
-  it('reads ?hold= in seconds, from 0 to 300', () => {
-    expect(resultHoldMs(state, new URLSearchParams('hold=0'))).toBe(0);
-    expect(resultHoldMs(state, new URLSearchParams('hold=12'))).toBe(12_000);
-    expect(resultHoldMs(state, new URLSearchParams('hold=999'))).toBe(300_000);
-    expect(resultHoldMs(state, new URLSearchParams('hold=-5'))).toBe(0);
-  });
-  it('falls back to the host setting, then 30 s', () => {
-    expect(resultHoldMs(stateWith([], { display: { credit: true, resultHoldSec: 45 } }), new URLSearchParams())).toBe(45_000);
-    expect(resultHoldMs(state, new URLSearchParams())).toBe(30_000);
-    expect(resultHoldMs(state, new URLSearchParams('hold=abc'))).toBe(30_000);
-    expect(resultHoldMs(state, new URLSearchParams('hold='))).toBe(30_000);
+describe('holdMs', () => {
+  it('reads ?hold= in seconds, from 0 to 300, and nothing else', () => {
+    const read = (q: string) => holdMs(new URLSearchParams(q));
+    expect(['hold=0', 'hold=12', 'hold=999', 'hold=-5'].map(read)).toEqual([0, 12_000, 300_000, 0]);
+    expect(['', 'hold=abc', 'hold='].map(read)).toEqual([null, null, null]);
   });
 });
 

@@ -49,8 +49,8 @@ export function pitStrip(state, nowMs, opts) {
   const labels = opts.labels ?? [];
   const card = state.alerts.statusCard;
   if (card) {
-    const c = cardFrame(card, nowMs);
-    return { kind: 'card', word: c.kind, message: c.message, back: c.back };
+    const c = cardFrame(card, nowMs, state);
+    return { kind: 'card', word: c.kind, message: [c.field, c.message].filter(Boolean).join('  \u00b7  '), back: c.back };
   }
 
   const code = (/** @type {import('../shared/model.js').Match} */ m) => finalWords(codeOf(m), numbersFinals(state));

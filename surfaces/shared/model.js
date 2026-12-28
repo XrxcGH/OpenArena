@@ -41,7 +41,7 @@ import {
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
  * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
- * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, stopped?: { at: string }, goalFirst?: { side: string, by: string } }} MatchRecord
+ * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, since?: string, savedAt?: string, stopped?: { at: string }, goalFirst?: { side: string, by: string } }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
  * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string, cards?: Array<{ side: string, team: string | null, card: 'yellow' | 'red' }> }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
@@ -51,10 +51,12 @@ import {
  *   matches: { byKey: Record<string, MatchRecord>, order: string[], onField: Record<string, string | null> },
  *   results: Record<string, MatchResult>,
  *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null, moves?: { matchKey: string, before: Record<string, number> } },
- *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null } | null },
+ *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null, fieldId?: string | null } | null },
+ *   screens?: { resultSec: number, leadSec: number | null, results: Array<{ matchKey: string, from: number | null, until: number | null, strip?: number }>, again: Array<{ matchKey: string, until: number }>, heldAt?: number, break?: { kind: string, title: string, from: number, to: number } | null },
+ *   simulation?: boolean,
  *   teams?: Record<string, string>,
  *   event?: { name: string, shortName?: string, timeZone?: string, fields?: unknown, rulesSeq?: number } | null,
- *   display?: { credit?: boolean, resultHoldSec?: number, theme?: 'iris' | 'graphite' },
+ *   display?: { credit?: boolean, theme?: 'iris' | 'graphite' },
  *   live?: LiveScores,
  *   playoffs?: any,
  *   cards?: { teams: Record<string, 'yellow'>, alliances: Record<string, 'yellow'> },
@@ -243,13 +245,16 @@ export function cycleSeconds(state, fieldId, only = () => true) {
  */
 export function upcomingWithTimes(state, nowMs, fieldId) {
   const list = plannedWithTimes(state, nowMs, fieldId);
-  const back = Date.parse(state.alerts?.statusCard?.returnAt ?? '');
+  const card = state.alerts?.statusCard;
+  const back = Date.parse(card?.returnAt ?? '');
   if (!(back > nowMs)) return list;
+  // A delay on one field moves only the matches there.
+  const there = (/** @type {typeof list[number]} */ u) => !card?.fieldId || u.record.match.fieldId === card.fieldId;
   // The first waits for the return, and the ones after it stay as far apart as they were.
   let least = back;
   return list.map((u, i) => {
-    if (u.atMs === null) return u;
-    const next = list[i + 1]?.atMs ?? u.atMs;
+    if (u.atMs === null || !there(u)) return u;
+    const next = list.slice(i + 1).find(there)?.atMs ?? u.atMs;
     const atMs = Math.max(u.atMs, least);
     least = atMs + Math.min(Math.max(0, next - u.atMs), PACE.maxCycleSec * 1000);
     return atMs === u.atMs ? u : { ...u, atMs, label: ESTIMATE };
@@ -621,67 +626,16 @@ export function timerPlate(record, clock, lostForMs) {
   return { state: 'over', word: 'Match over', line: matchStatusLine(record) };
 }
 
-/** Seconds a posted result stays on the audience display when nothing sets it. */
-export const RESULT_HOLD_SEC = 30;
-
 /**
- * How long a posted result stays up: `?hold=<seconds>` (0 to 300) on this
- * screen, else the host's setting, else 30 s.
- * @param {PublicState} state
+ * How long a result stays up on this screen, from `?hold=<seconds>` (0 to 300)
+ * in its address, or null when the address says nothing (screen-order.js).
  * @param {URLSearchParams} params
+ * @returns {number | null}
  */
-export function resultHoldMs(state, params) {
+export function holdMs(params) {
   const raw = params.get('hold');
-  const n = raw !== null && raw.trim() !== '' && Number.isFinite(Number(raw)) ? Number(raw) : state.display?.resultHoldSec ?? RESULT_HOLD_SEC;
-  return Math.min(Math.max(Number.isFinite(n) ? n : RESULT_HOLD_SEC, 0), 300) * 1000;
-}
-
-/**
- * The most recently posted result for this field, while it is inside its hold.
- * Posting takes a match off the field; this keeps its final score up. The log's
- * order says which is the latest, never the clock, which may be turned back.
- * @param {PublicState} state
- * @param {Record<string, number>} posted match key to the core time it was posted, in ms
- * @param {number} nowMs
- * @param {number} holdMs
- * @param {string | null} [fieldId]
- * @returns {MatchRecord | null}
- */
-export function heldResult(state, posted, nowMs, holdMs, fieldId) {
-  /** @type {MatchRecord | null} */
-  let best = null;
-  let bestAt = -Infinity;
-  let bestSeq = -1;
-  for (const [key, at] of Object.entries(posted)) {
-    const record = state.matches.byKey[key];
-    if (!record || record.state !== 'posted' || !state.results[key]) continue;
-    if (fieldId && record.match.fieldId !== fieldId) continue;
-    const seq = record.postedSeq ?? 0;
-    if (seq > bestSeq || (seq === bestSeq && at > bestAt)) {
-      best = record;
-      bestAt = at;
-      bestSeq = seq;
-    }
-  }
-  return nowMs - bestAt < holdMs && bestAt <= nowMs + 5000 ? best : null;
-}
-
-/**
- * The match the audience display shows: the one on its field, except that a
- * posted result inside its hold beats a match that is only loaded. Post, then
- * Load next right away, still keeps the final score up for the hold.
- * @param {PublicState} state
- * @param {Record<string, number>} posted match key to the core time it was posted, in ms
- * @param {number} nowMs
- * @param {number} holdMs
- * @param {string | null} [fieldId]
- * @returns {MatchRecord | null}
- */
-export function displayRecord(state, posted, nowMs, holdMs, fieldId) {
-  const record = matchOnField(state, fieldId);
-  const held = heldResult(state, posted, nowMs, holdMs, fieldId);
-  if (record && !(held && record.state === 'loaded')) return record;
-  return held;
+  if (raw === null || raw.trim() === '' || !Number.isFinite(Number(raw))) return null;
+  return Math.min(Math.max(Number(raw), 0), 300) * 1000;
 }
 
 /** States in which a match is being played or scored on a field. */

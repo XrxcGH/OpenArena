@@ -128,6 +128,10 @@ export function startSurface(options) {
 
   const link = connect({
     onClock: clock.hello,
+    onBeat: (beat) => {
+      // A planned break begins and ends with no event, so the core says it with each beat.
+      if (beat.break !== undefined && state?.screens) state = { ...state, screens: { ...state.screens, break: beat.break } };
+    },
     onState: (s) => {
       // A screen opened or reloaded mid-match shows the live score at once.
       if (s.live && typeof s.live === 'object') {

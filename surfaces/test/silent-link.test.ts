@@ -336,14 +336,14 @@ describe("surface.js and the core's clock that is set", () => {
     });
     const { startSurface } = await import('../shared/surface.js');
     const { startMs } = await import('../shared/clock.js');
-    const { displayRecord } = await import('../shared/model.js');
+    const { screenOrder } = await import('../shared/screen-order.js');
     let elapsed = NaN;
     let off = NaN;
     let shown: string | null = null;
     const draw = (c: any) => {
       elapsed = c.now() - startMs(startedAt);
       off = c.now() - core();
-      shown = displayRecord(c.state, c.posted, c.now(), 30_000, null)?.state ?? null;
+      shown = screenOrder(c.state, c.now(), { posted: c.posted }).record?.state ?? null;
     };
     startSurface({ render: draw, tick: draw });
     last().receive(hello({ beatMs: 1000, now: T0 }));
@@ -413,16 +413,16 @@ describe('surface.js after a reload', () => {
     vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', search: '' });
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.stubGlobal('window', { addEventListener: () => undefined });
-    vi.stubGlobal('document', { documentElement: new El('html') });
+    vi.stubGlobal('document', { documentElement: new El('html'), getElementById: () => null });
     vi.stubGlobal('fetch', async (url: string) => {
       // The clock and season answers never land: the first picture must still be right.
       if (url !== '/api/public-state') return new Promise(() => undefined);
       return { ok: true, json: async () => structuredClone(state) };
     });
     const { startSurface } = await import('../shared/surface.js');
-    const { displayRecord } = await import('../shared/model.js');
+    const { screenOrder } = await import('../shared/screen-order.js');
     const shown: Array<string | null> = [];
-    const draw = (c: any) => shown.push(displayRecord(c.state, c.posted, c.now(), 30_000, null)?.match.matchKey ?? null);
+    const draw = (c: any) => shown.push(screenOrder(c.state, c.now(), { posted: c.posted }).record?.match.matchKey ?? null);
     startSurface({ render: draw, tick: draw });
     last().receive(hello({ beatMs: 1000, now: T0 }));
     await vi.advanceTimersByTimeAsync(200);

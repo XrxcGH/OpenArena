@@ -1,0 +1,99 @@
+/**
+ * The pages of the screen order in a real browser: the clock of a break, PLAYED
+ * AGAIN, a covered result, and a delay card beside each of them, for FRC and
+ * FTC. Every line can be read, and nothing covers another part. Set
+ * LAYOUT_SHOTS to a folder to keep a picture of each. Skipped only where no
+ * Chrome or Edge is installed.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { publicSeason } from '../../apps/core/src/season.js';
+import type { MatchRecord, PublicState } from '../shared/model.js';
+import { findBrowser, startDisplay, type Display } from './browser.js';
+import { stateWith } from './fixtures.js';
+import { textProblems } from './text-fit.js';
+
+const MIN = 60_000;
+const SIZES = [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }];
+const readPack = (id: string) => JSON.parse(readFileSync(new URL(`../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8'));
+const team = (i: number) => String(25501 + i);
+
+type Times = NonNullable<PublicState['screens']>;
+
+/** The pages, each with a word that proves it is the one on the screen. Made when it is asked, so times are fresh. */
+function pages(each: number): Record<string, () => { state: PublicState; has: RegExp }> {
+  const now = Date.now();
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const rec = (n: number, state: string, fieldId = '1', extra: Partial<MatchRecord> = {}): MatchRecord => ({
+    match: { matchKey: `q${n}`, level: 'qualification', number: n, fieldId, scheduledStart: iso(now + (n - 24) * 7 * MIN), sides: ['red', 'blue'].map((id, s) => ({ id, teams: Array.from({ length: each }, (_, i) => team(((n % 5) * 2 + s) * each + i)) })) },
+    state, isReplay: false, period: null, startedAt: null, ...extra,
+  });
+  const score = (n: number, red: number, blue: number) => ({ [`q${n}`]: { matchKey: `q${n}`, official: true, source: 'openarena', sides: [{ id: 'red', teams: [], score: red }, { id: 'blue', teams: [], score: blue }], result: { winner: red > blue ? 'red' : 'blue', tie: false } } });
+  const make = (records: MatchRecord[], screens: Partial<Times> = {}, patch: Partial<PublicState> = {}) =>
+    stateWith(records, {
+      event: { name: 'Fern Hollow Scrimmage', fields: [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }] },
+      results: { ...score(13, 173, 93), ...score(14, 1088, 1102) },
+      screens: { resultSec: 30, leadSec: null, results: [], again: [], ...screens },
+      ...patch,
+    });
+  const delay = (extra = {}) => ({ alerts: { emergency: null, statusCard: { kind: 'technicalDelay', message: '', returnAt: iso(now + 42 * MIN), ...extra } } });
+  const long = delay({ message: 'Please stay in your seats. The field crew is fixing the net and will be done soon' });
+  const lunch = { break: { kind: 'lunch', title: 'Lunch', from: now - 28 * MIN, to: now + 32 * MIN } };
+  const posted = [rec(13, 'posted', '1', { postedAt: iso(now - 4000), postedSeq: 1 }), rec(14, 'posted', '2', { postedAt: iso(now - 2000), postedSeq: 2 })];
+  const full = (n: number) => ({ matchKey: `q${n}`, from: now - 4000 + n, until: now + 60_000 });
+  const live = rec(15, 'running', '2', { startedAt: iso(now - 40_000) });
+  const liveScore = { live: { q15: [{ id: 'red', score: 87 }, { id: 'blue', score: 64 }] } };
+  const next = rec(25, 'scheduled');
+  const loaded = rec(25, 'loaded');
+  const selection = { playoffs: { screen: { phase: 'pick', size: each === 2 ? 3 : 4, count: 8, down: [true, false, true], round: 1, now: 5, none: false, left: 26, alliances: [1, 2, 3, 4, 5, 6, 7, 8].map((a) => [team(a)]), wait: [], moved: {}, heirs: [team(9)], caps: [], list: Array.from({ length: 26 }, (_, i) => ({ team: team(i + 9), rank: i + 9, st: '' })), clock: { mode: 'pause', leftMs: 43_000, ofMs: 45_000, at: iso(now) }, invited: null, pickSec: 45, warnSec: 10, sound: false, backups: true, rollCall: null }, bracket: null, byMatch: {} } as never };
+  return {
+    'break clock': () => ({ state: make([next], lunch), has: /LUNCH[^]*3[12]:\d\d[^]*MATCHES START AT[^]*NEXT[^]*Q25/ }),
+    'break clock, nothing next': () => ({ state: make([], { break: { ...lunch.break, to: now + 75 * MIN } }), has: /1:1[45]:\d\d[^]*LUNCH ENDS AT/ }),
+    'break clock, delay': () => ({ state: make([next], lunch, delay()), has: /LUNCH ENDS AT[^]*TECHNICAL DELAY BACK AT/ }),
+    'played again': () => ({ state: make([rec(15, 'replayPending')], { again: [{ matchKey: 'q15', until: now + MIN }] }), has: /Q15[^]*PLAYED AGAIN/ }),
+    'live, result of the other field': () => ({ state: make([posted[0]!, live], { results: [full(13)] }, liveScore), has: /FIELD 1[^]*Q13[^]*RESULT[^]*173/ }),
+    'live, result and delay': () => ({ state: make([posted[0]!, live], { results: [full(13)] }, { ...liveScore, ...long }), has: /Q13[^]*TECHNICAL DELAY/ }),
+    'stopped, result of the other field': () => ({ state: make([posted[0]!, { ...live, state: 'aborted', stopped: { at: iso(now - 1000) } }], { results: [full(13)] }, liveScore), has: /Q13/ }),
+    'two results': () => ({ state: make(posted, { results: [full(14), full(13)] }), has: /1102[^]*Q13[^]*RESULT/ }),
+    'loaded, delay': () => ({ state: make([{ ...loaded, match: { ...loaded.match, scheduledStart: iso(now + MIN) } }], {}, delay({ returnAt: iso(now + MIN) })), has: /TECHNICAL DELAY/ }),
+    'delay card with a field': () => ({ state: make([next], {}, delay({ fieldId: '1' })), has: /FIELD 1[^]*TECHNICAL DELAY[^]*NEXT/i }),
+    'selection, delay': () => ({ state: make([], {}, { ...selection, ...long }), has: /TECHNICAL DELAY/ }),
+  };
+}
+
+const browser = findBrowser();
+
+describe.skipIf(!browser)('the pages of the screen order', () => {
+  let page: Display;
+  beforeAll(async () => {
+    page = await startDisplay(browser!);
+  }, 60_000);
+  afterAll(() => page?.close(), 120_000);
+
+  for (const [program, each, id] of [['frc', 3, 'frc-2026-rebuilt'], ['ftc', 2, 'ftc-2026-27-biobuzz']] as const) {
+    it(`can be read, ${program}`, { timeout: 240_000 }, async () => {
+      const pack = readPack(id);
+      const season = publicSeason(pack.programId, id, [pack]);
+      const found: string[] = [];
+      for (const name of Object.keys(pages(each))) {
+        const { state, has } = pages(each)[name]!();
+        await page.open({ state, season }, SIZES[0]!);
+        for (const size of SIZES) {
+          await page.resize(size);
+          await page.run('new Promise((done) => setTimeout(done, 300))');
+          expect(await page.run('document.body.innerText'), name).toMatch(has);
+          const dir = process.env.LAYOUT_SHOTS;
+          if (dir) {
+            mkdirSync(dir, { recursive: true });
+            writeFileSync(join(dir, `${program}-${name.replace(/[^a-z0-9]+/g, '-')}-${size.width}.png`), await page.screenshot());
+          }
+          // The selection page is one drawing scaled to the screen; its letters are measured at its own size.
+          if (name.startsWith('selection') && size !== SIZES[0]) continue;
+          found.push(...(await textProblems(page)).map((p) => `${name}, ${size.width}: ${p}`));
+        }
+      }
+      expect(found).toEqual([]);
+    });
+  }
+});

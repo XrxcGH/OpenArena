@@ -26,6 +26,9 @@ import { copyOfField } from '../shared/says.js';
  * @typedef {{ code: string, time: string, sides: Array<import('../shared/next-rows.js').RowSide & { word: string }> }} LaterRow
  * @typedef {{ kind: 'next', head: Head, code: string, when: string, sides: BoardSide[], later: LaterRow[], column: string }} NextFrame `column`: the heading over the times of the later matches.
  * @typedef {{ kind: 'result', head: Head, view: import('../shared/board-view.js').ResultView }} ResultFrame
+ * @typedef {{ field: string, code: string, sides: Array<{ id: string, word: string, score: number }> }} StripFrame
+ * @typedef {{ head: Head, code: string }} AgainFrame
+ * @typedef {{ title: string, clock: string, words: string, part: number, next: LaterRow | null }} BreakFrame `part`: how much of the break is over, 0 to 1.
  */
 
 /**
@@ -42,7 +45,8 @@ export function asPostedPreview(state, params) {
   const record = matchOnField(state, params.get('field'));
   if (!record || record.state !== 'committed' || !state.results[record.match.matchKey]) return state;
   const key = record.match.matchKey;
-  return { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [key]: { ...record, state: 'posted' } } } };
+  const posted = { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [key]: { ...record, state: 'posted' } } } };
+  return state.screens ? { ...posted, screens: { ...state.screens, results: [{ matchKey: key, from: 0, until: Infinity }] } } : posted;
 }
 
 /**
@@ -140,6 +144,42 @@ export function nextFrame(state, nowMs, opts = {}) {
 export function comingUp(state, nowMs, fieldId, labels) {
   const row = nextRows(state, nowMs, { fieldId }).rows.find((r) => r.record);
   return row ? laterRow(row, nowMs, labels, Boolean(state.playoffs?.bracket)) : null;
+}
+
+/** A result that something newer covers: its match and the two scores, with no card and no reason. @param {PublicState} state @param {MatchRecord} record @param {SideLabel[]} labels @returns {StripFrame} */
+export function stripFrame(state, record, labels) {
+  const sides = state.results[record.match.matchKey]?.sides ?? [];
+  return { field: fieldTag(state, record.match.fieldId).toUpperCase(), code: codeOf(record.match), sides: sides.map((s) => ({ id: s.id, word: sideLabel(s.id, labels).toUpperCase(), score: s.score })) };
+}
+
+/** A match that will be played again. @param {PublicState} state @param {MatchRecord} record @returns {AgainFrame} */
+export function againFrame(state, record) {
+  return { head: { title: boardTitle(state, record.match), round: roundOf(state, record).replace(/(, )?PLAYED AGAIN$/, ''), tag: null, field: fieldTag(state, record.match.fieldId) }, code: finalWords(codeOf(record.match), numbersFinals(state)) };
+}
+
+/** Time left, with hours when there are any: "32:10", "1:05:10". @param {number} ms */
+function leftText(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const two = (/** @type {number} */ n) => String(n).padStart(2, '0');
+  return sec < 3600 ? `${Math.floor(sec / 60)}:${two(sec % 60)}` : `${Math.floor(sec / 3600)}:${two(Math.floor(sec / 60) % 60)}:${two(sec % 60)}`;
+}
+
+/**
+ * The clock of a planned break. With a delay nobody can promise the match, so it says when the break ends.
+ * @param {import('../shared/screen-order.js').PlannedBreak} b
+ * @param {number} nowMs
+ * @param {{ next: LaterRow | null, delay: boolean }} opts
+ * @returns {BreakFrame}
+ */
+export function breakFrame(b, nowMs, { next, delay }) {
+  const at = dayTime(b.to, nowMs).toUpperCase();
+  return {
+    title: b.title.toUpperCase(),
+    clock: leftText(b.to - nowMs),
+    words: next && !delay ? `MATCHES START AT ${at}` : `${b.kind === 'lunch' ? 'LUNCH' : 'BREAK'} ENDS AT ${at}`,
+    part: Math.min(1, Math.max(0, (nowMs - b.from) / Math.max(1, b.to - b.from))),
+    next,
+  };
 }
 
 /** What the audience reads under the event's name before the first match. @param {PublicState} state @param {number} nowMs @param {string | null} fieldId */

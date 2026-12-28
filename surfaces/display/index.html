@@ -33,6 +33,7 @@
         <div class="stage">
           <main id="big" class="big"><div id="halves"></div><div id="plate"></div></main>
         </div>
+        <div id="match-strip" class="res fs-hidden"></div>
         <div id="note" class="note"></div>
         <div id="alarm"></div>
         <footer class="fb"><div id="bar"></div></footer>
@@ -49,13 +50,14 @@
           </main>
         </div>
       </section>
-      <section id="next-view" class="panel"><div class="stage"><main id="next" class="next"></main></div><footer id="later" class="lt n"></footer></section>
-      <section id="result-view" class="panel"><div class="stage"><main id="blocks" class="blocks"></main><section id="why" class="why"></section></div><div id="result-note" class="note"></div></section>
+      <section id="next-view" class="panel"><div id="next-note" class="note"></div><div class="stage"><main id="next" class="next"></main></div><footer id="later" class="lt n"></footer></section>
+      <section id="result-view" class="panel"><div class="stage"><main id="blocks" class="blocks"></main><section id="why" class="why"></section></div><div id="result-strip" class="res fs-hidden"></div><div id="result-note" class="note"></div></section>
       <section id="champion-view" class="panel"><div class="stage"><main id="champ" class="champ"></main></div></section>
       <section id="rank-view" class="panel"><main id="rank-board" class="rank-board n"></main><footer class="fb"><span id="rank-after"></span><span id="rank-page"></span></footer></section>
       <section id="alliance-view" class="panel"><div class="stage"><main id="alliances" class="sheet sel n"></main></div></section>
       <section id="bracket-view" class="panel"><div class="stage"><main id="bracket" class="bracket"></main></div></section>
       <section id="card-view" class="panel"><div class="stage"><main id="card" class="delay"></main></div><footer id="card-next" class="fb nextup"></footer></section>
+      <section id="pause-view" class="panel"><div class="stage"><main id="pause" class="pause"><div id="pause-plate"></div><div class="left"><i id="pause-bar"></i></div></main></div><footer id="pause-next" class="fb nextup"></footer></section>
       <section id="idle-view" class="panel"><div class="stage"><main id="idle" class="idle"></main></div></section>
     </div>
     <div id="reconnect" class="fs-reconnect fs-hidden" role="status"></div>

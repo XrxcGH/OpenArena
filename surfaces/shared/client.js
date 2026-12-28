@@ -22,6 +22,7 @@ export { SAYS };
  *   onUrgent?: (change: (state: any) => any) => void,
  *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting', silentMs?: number) => void,
  *   onClock?: (offsetMs: number) => void,
+ *   onBeat?: (beat: { now: number, break?: import('./screen-order.js').PlannedBreak | null }) => void,
  * }} ConnectOptions
  */
 
@@ -153,7 +154,7 @@ const HELLO_MS = 8000;
  *
  * `onClock` gets the core's clock minus this device's from each hello and each
  * of the core's regular messages, a rough reading beside what
- * measureClockOffset answers. `tell` sends the core a
+ * measureClockOffset answers. `onBeat` gets each of those messages whole. `tell` sends the core a
  * message about this screen, and says it again on every new connection.
  * @param {ConnectOptions} options
  * @returns {{ tell: (msg: { t: string, [key: string]: unknown }) => void }}
@@ -372,7 +373,10 @@ export function connect(options) {
         drawUrgent();
       } else if (msg.t === 'reload') {
         reloadState();
-      } else if (msg.t === 'beat' && Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
+      } else if (msg.t === 'beat' && Number.isFinite(msg.now)) {
+        options.onClock?.(msg.now - Date.now());
+        options.onBeat?.(msg);
+      }
     });
     ws.addEventListener('close', () => end());
   };
