@@ -431,6 +431,20 @@ export function showStandby(el, line, credit = false) {
   if (credit) el.append(groundworkCredit());
 }
 
+/** Says that a made-up event of the simulator is not real, over any page (simulation.css). The core says it is one, whatever the event's name. @param {any} state @param {boolean} [venue] A screen for the crowd, not a tablet. */
+export function markSimulation(state, venue = false) {
+  const on = state.simulation === true;
+  document.documentElement.classList.toggle('simulation', on);
+  const mark = document.getElementById('sim-mark');
+  if (on && !mark) {
+    const el = document.createElement('div');
+    el.id = 'sim-mark';
+    el.className = venue ? 'sim-mark venue' : 'sim-mark';
+    el.textContent = 'SIMULATION';
+    document.body.append(el);
+  } else if (!on) mark?.remove();
+}
+
 /**
  * Shows or hides the latched emergency plate: who raised it, the kind word,
  * and the message. It covers the whole screen and never flashes.
@@ -469,8 +483,8 @@ export function showEmergency(el, emergency) {
   el.replaceChildren(kind, message);
 }
 
-/** Says that a script this page asked for did not arrive, so the page is loaded again (load-again.js). */
-export const scriptLost = () => void window.dispatchEvent(new Event('openarena:lost'));
+/** Says that a script this page asked for did not arrive, or failed while it was first read, so the page is loaded again (load-again.js). @param {unknown} why */
+export const scriptLost = (why) => void window.dispatchEvent(new CustomEvent('openarena:lost', { detail: why }));
 
 /** Waits before a crashed screen reloads: 3 s, then 10 s, 30 s, and 60 s for back-to-back crashes. */
 export const RESTART_STEPS_MS = [3000, 10000, 30000, 60000];

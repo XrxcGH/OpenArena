@@ -7,7 +7,7 @@
  * scoring pages that use these builders.
  */
 
-import { connect, fetchSeason, showEmergency } from './client.js';
+import { connect, fetchSeason, markSimulation, showEmergency } from './client.js';
 import { coreClock } from './core-clock.js';
 import { h } from './dom.js';
 import { TWICE_MS, guardPresses, shut } from './guard.js';
@@ -168,14 +168,6 @@ export function yesNoControl(onPick, label) {
       yes.disabled = !open;
     },
   };
-}
-
-/** Says that a made-up event of the simulator is not real, over any page. Its name starts with this word. @param {any} state */
-function markSimulation(state) {
-  const on = typeof state.event?.name === 'string' && state.event.name.startsWith('SIMULATION');
-  const mark = document.getElementById('tb-simulation');
-  if (on && !mark) document.body.append(h('div', { id: 'tb-simulation', class: 'tb-simulation' }, 'SIMULATION'));
-  else if (!on) mark?.remove();
 }
 
 /** @type {any} The last public state the tablet shell saw, or null before the first. */

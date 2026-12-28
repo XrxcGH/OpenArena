@@ -24,6 +24,11 @@ contextBridge.exposeInMainWorld('openarena', {
     },
     // A page may not read the clipboard by itself, so Edit, Paste asks the app.
     paste: () => ipcRenderer.invoke('openarena:paste') as Promise<void>,
+    // A made-up event in windows of its own. The main process checks who asks, and that no real event is open.
+    simulation: {
+      programs: () => ipcRenderer.invoke('openarena:simulation:programs') as Promise<unknown>,
+      start: (program: string, speed: number) => ipcRenderer.invoke('openarena:simulation:start', program, speed) as Promise<{ ok: boolean; says?: string }>,
+    },
     openCsv: () => ipcRenderer.invoke('openarena:open-csv') as Promise<unknown>,
     // Updates of OpenArena. The main process checks who asks, and an install needs the admin's sign-in at the core.
     updates: {

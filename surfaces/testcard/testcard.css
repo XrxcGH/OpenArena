@@ -86,3 +86,5 @@ body {
 #sweep-label { bottom: calc(8% + 2.8vmin); }
 #sweep { position: absolute; bottom: 8%; left: 8%; width: 4vmin; height: 2vmin; background: var(--theme-accent); }
 @media (prefers-reduced-motion: reduce) { #sweep, #sweep-label { display: none; } }
+/* Inside the border, which must show on all four edges. */
+body .sim-mark { top: calc(50 * var(--px)); font-size: calc(22 * var(--px)); }

@@ -85,6 +85,7 @@ function lanOf(desk: DeskInfo): ReadinessInput['lan'] {
 export function readinessInput(desk: DeskInfo, state: OpenArenaState, live: ReadinessLive | null): ReadinessInput {
   return {
     linked: (state.mode.fieldMode ?? desk.event?.fieldSystemMode) === 'linked',
+    simulation: desk.simulation === true,
     teams: desk.teams.length,
     qualMatches: state.matches.order.filter((k) => state.matches.byKey[k]?.match.level === 'qualification').length,
     published: state.schedule.publishedLevels.some((l) => l !== 'practice'),

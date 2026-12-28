@@ -30,6 +30,7 @@ import { buildMenus } from './shell/menus.js';
 import { setNavCollapsed, useNarrowWindow, useNavCollapsed } from './shell/navCollapse.js';
 import { SecondDoor } from './shell/SecondDoor.js';
 import { SideNav } from './shell/SideNav.js';
+import { SimulationBand } from './shell/SimulationBand.js';
 import { restartNoticeText, restartWaits } from './shell/status.js';
 import { StatusBar } from './shell/StatusBar.js';
 import { pressStopAll } from './shell/stopPress.js';
@@ -426,6 +427,7 @@ export function App() {
 
   return (
     <div className="shell">
+      <SimulationBand on={desk?.simulation === true} />
       <TitleBar menus={menus} segments={segments} onSettings={() => go('settings')} settingsCurrent={inShell && page.id === 'settings'} modal={emergencyOpen !== null || cardOpen || eventRequest !== null || signInAsked} />
       <StopWaiting />
       {ctx ? (

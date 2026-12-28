@@ -280,3 +280,25 @@
     background: Highlight;
   }
 }
+
+/* ---------------------------------------------------------------- a made-up event: the yellow of the simulator's own pages */
+:root.simulation {
+  --sim-band-h: 36px;
+  --titlebar-offset: calc(var(--titlebar-h) + var(--sim-band-h));
+}
+.sim-band {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: var(--sim-band-h);
+  padding: 0 16px;
+  overflow: hidden;
+  background: var(--gold);
+  color: var(--graphite);
+  font: 700 14px/1.1 var(--font-ui);
+}
+.sim-band b {
+  font: 900 20px/1 var(--font-head);
+  letter-spacing: 0.04em;
+}

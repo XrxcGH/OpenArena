@@ -5,6 +5,7 @@ import { blankEvent, initialState, type BackupCompare, type DeskInfo, type Event
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { confirmNotes, ConfirmSwitch, deletedSays, DeleteEvent, deleteNotes, DeleteSummary, UnconfirmedStop, BeforeRestart, waitsForPerson } from '../src/events/EventDialogs.js';
 import { cannotOpen, DeleteButton, EventsHome, EventTable, rowBadges } from '../src/events/EventsHome.js';
+import { SimulateDialog } from '../src/events/SimulateDialog.js';
 import { deleteEvent, restartForSwitch, restartFromBrowser } from '../src/events/eventsApi.js';
 import { eventMenuItems } from '../src/events/menu.js';
 import { dateRange } from '../src/lib/labels.js';
@@ -97,6 +98,29 @@ describe('dateRange', () => {
     expect(dateRange('2027-01-16', '')).toBe('Jan 16, 2027');
     expect(dateRange('', '')).toBe('');
     for (const [a, b] of [['2027-01-16', '2027-03-02'], ['2027-01-01', '2028-01-01']]) expect(dateRange(a, b)).not.toMatch(/[-\u2013\u2014]/);
+  });
+});
+
+describe('the simulator button', () => {
+  const home = (session: DeskInfo['session']) => {
+    const desk = stubDesk({ session, library: library({ home: true, currentId: null }) });
+    return text(render(desk, <EventsHome onRequest={() => {}} />));
+  };
+  const w = window as { openarena?: unknown };
+  afterEach(() => void delete w.openarena);
+
+  it('is in the desktop app only, and there for everyone, with no sign-in', () => {
+    expect(home(null)).not.toContain('Simulate an event');
+    w.openarena = { desktop: { simulation: {} } };
+    expect(home(null)).toContain('Simulate an event');
+    expect(home({ role: 'admin', expiresAt: '2026-12-21T00:00:00Z' })).toContain('Simulate an event');
+  });
+
+  it('asks for the program and the speed, and says when the simulator is missing', () => {
+    const html = renderToString(<SimulateDialog programs={[{ programId: 'a', displayName: 'Program A' }]} onClose={() => {}} />);
+    expect(text(html)).toMatch(/Program A.*Real time.*Waiting 4 times as short.*No waiting.*Start simulation/);
+    expect(text(html)).not.toMatch(DASH);
+    expect(text(renderToString(<SimulateDialog programs={[]} onClose={() => {}} />))).toContain('The simulator is missing');
   });
 });
 

@@ -34,6 +34,8 @@ export interface Shown {
   api?(path: string, body: any): { status: number; body: unknown } | null;
   /** Files that do not arrive now. */
   loses?(path: string): boolean;
+  /** Scripts that arrive and fail while they are first read. */
+  breaks?(path: string): boolean;
 }
 
 /** The pages by their folder: three with no operator, and the tablets. */
@@ -95,6 +97,7 @@ export async function startDisplay(browser: string): Promise<Display> {
     }
     if (path === '/html') return void res.writeHead(200, { 'Content-Type': TYPES.html! }).end(html);
     if (shown.loses?.(path)) return void req.socket.destroy();
+    if (shown.breaks?.(path)) return void res.writeHead(200, { 'Content-Type': TYPES.js! }).end("throw new TypeError('This script is broken')");
     const file = join(SURFACES, path.replace(/^\/s\//, '').replace(/\/$/, '/index.html'));
     if (!path.startsWith('/s/') || path.includes('..') || !existsSync(file)) return void res.writeHead(404).end();
     res.writeHead(200, { 'Content-Type': TYPES[file.split('.').pop()!] ?? 'application/octet-stream' }).end(readFileSync(file));

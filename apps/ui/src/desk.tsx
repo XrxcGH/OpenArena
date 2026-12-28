@@ -6,7 +6,7 @@
 
 import { createContext, useContext } from 'react';
 import type { DeskInfo } from '@openarena/domain';
-import { deskShut, linkDown, pollSignal, saveSignal } from './lib/link.js';
+import { deskShut, endAfter, isLate, linkDown, pollSignal, saveLimit, saveSignal, unsure } from './lib/link.js';
 import { withSignIn } from './lib/signInAsk.js';
 
 export async function fetchDesk(): Promise<DeskInfo> {
@@ -21,15 +21,20 @@ export type PostResult<T = Record<string, unknown>> = ({ ok: true } & T) | { ok:
 export async function post<T = Record<string, unknown>>(path: string, body: unknown): Promise<PostResult<T>> {
   try {
     if (linkDown.get() && !deskShut.get()) throw new Error('no link');
+    const limitMs = saveLimit(path, body);
     const send = async () => {
       const res = await fetch(path, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body ?? {}),
-        signal: saveSignal(),
+        signal: limitMs ? endAfter(limitMs, saveSignal()) : saveSignal(),
       });
-      const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const data = (await res.json().catch((err) => {
+        // The answer broke off: it says nothing.
+        if (isLate(err)) throw err;
+        return {};
+      })) as Record<string, unknown>;
       return { res, data, status: res.status, signIn: data.signIn };
     };
     // Behind the door of a second desk (shell/SecondDoor.tsx) no dialog could ask.
@@ -38,7 +43,8 @@ export async function post<T = Record<string, unknown>>(path: string, body: unkn
       return { ok: false, status: res.status, body: data, says: typeof data.says === 'string' ? data.says : `OpenArena refused that (${res.status}).`, ...(Array.isArray(data.problems) ? { problems: data.problems as string[] } : {}), ...(typeof data.code === 'string' ? { code: data.code } : {}) };
     }
     return { ...(data as T), ok: true } as PostResult<T>;
-  } catch {
+  } catch (err) {
+    if (isLate(err)) return { ok: false, status: 0, says: unsure(path) };
     return { ok: false, status: 0, says: 'OpenArena cannot reach its core right now. Try again in a moment.' };
   }
 }

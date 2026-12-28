@@ -1,17 +1,20 @@
 // The event simulator: its clock, its scores, that it stays away from real
 // events, the doors to the core, and one small event from start to end.
 
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { allPaths, bracketView, defaultStations, entryProblems } from '@openarena/domain';
 import { startCore } from '../../apps/core/src/core.ts';
 import { ROUTES } from '../../apps/core/src/routes.ts';
-import { MARK, makeFolder, openEventProblem } from '../simulator/guard.mjs';
+import { drive } from '../simulator/app.mjs';
+import { MARK, makeFolder, openEventProblem, removeFolder, removeOldFolders, usedBy, writeNote } from '../simulator/guard.mjs';
 import { INCIDENTS } from '../simulator/incidents.mjs';
 import { Pace } from '../simulator/pace.mjs';
+import { USUAL } from '../simulator/programs.mjs';
 import { has, routesIn } from '../simulator/routes.mjs';
 import { planMatch, stationValues, strengths } from '../simulator/scores.mjs';
 import { createControl } from '../simulator/server.mjs';
@@ -44,6 +47,18 @@ const ask = (port, path, { headers = {}, method = 'GET', body } = {}) =>
     req.on('error', fail);
     req.end(body);
   });
+
+/** A folder that a simulation left behind, with these lines in its note. */
+const left = (lines) => {
+  const dir = makeFolder();
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'event'));
+  writeFileSync(join(dir, 'event', 'log'), 'x');
+  writeNote(dir, lines);
+  return dir;
+};
+/** The id of a process that is gone. */
+const ended = () => spawnSync(process.execPath, ['-e', '']).pid;
 
 describe('the pace', () => {
   it('waits a quarter of the time at 4x, and lets a match run in real time', () => {
@@ -119,13 +134,85 @@ describe('staying away from real events', () => {
     expect(() => makeFolder(dir)).toThrow(/not empty/);
   });
 
+  it('deletes only a folder it made itself, in the temporary folder, with its note', () => {
+    const made = () => {
+      const dir = makeFolder();
+      cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+      writeNote(dir, []);
+      return dir;
+    };
+    const own = made();
+    mkdirSync(join(own, 'event'));
+    writeFileSync(join(own, 'event', 'log'), 'x');
+    expect(removeFolder(own)).toBe(true);
+    expect(existsSync(own)).toBe(false);
+    expect(removeFolder(own)).toBe(false);
+
+    const noNote = makeFolder();
+    cleanup.push(() => rmSync(noNote, { recursive: true, force: true }));
+    const otherNote = made();
+    writeFileSync(join(otherNote, 'SIMULATION.txt'), 'A real event.');
+    const elsewhere = join(folder(), basename(made()));
+    mkdirSync(elsewhere);
+    writeNote(elsewhere, []);
+    const otherName = folder();
+    writeNote(otherName, []);
+    for (const dir of [noNote, otherNote, elsewhere, otherName]) {
+      expect(removeFolder(dir), dir).toBe(false);
+      expect(existsSync(dir), dir).toBe(true);
+    }
+  });
+
+  it('deletes what an earlier simulation left, and leaves every folder in doubt', () => {
+    const gone = left(['Admin code of this test event: x', usedBy([ended(), ended()])]);
+    const stays = {
+      'a process still runs': left([usedBy([ended(), process.pid])]),
+      'no process named, as the command leaves it': left([]),
+      'not a number': left([usedBy(['x'])]),
+      'an empty list': left([usedBy([])]),
+      'process 0': left([usedBy([0])]),
+      'another note': left([usedBy([ended()])]),
+      'no note': left([usedBy([ended()])]),
+    };
+    writeFileSync(join(stays['another note'], 'SIMULATION.txt'), `A real event.\n${usedBy([ended()])}\n`);
+    rmSync(join(stays['no note'], 'SIMULATION.txt'));
+    const otherName = folder();
+    writeNote(otherName, [usedBy([ended()])]);
+    stays['another name'] = otherName;
+    removeOldFolders();
+    expect(existsSync(gone)).toBe(false);
+    expect(readdirSync(tmpdir()).filter((n) => n.startsWith(basename(gone)))).toEqual([]);
+    for (const [why, dir] of Object.entries(stays)) expect(existsSync(join(dir, why === 'another name' ? 'SIMULATION.txt' : 'event')), why).toBe(true);
+  });
+
+  // Windows only: elsewhere an open file does not hold its folder.
+  it.runIf(process.platform === 'win32')('leaves a folder whole while a file in it is open, and does not fail', () => {
+    const dir = left([usedBy([ended()])]);
+    const fd = openSync(join(dir, 'event', 'log'), 'r');
+    removeOldFolders();
+    closeSync(fd);
+    expect(readFileSync(join(dir, 'event', 'log'), 'utf8')).toBe('x');
+    removeOldFolders();
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('says on the control page in plain words that a part is not built yet', () => {
+    const page = readFileSync(new URL('../simulator/page/control.js', import.meta.url), 'utf8');
+    expect(page).toContain("missing: 'NOT BUILT YET'");
+    expect(page).not.toMatch(/IN THIS CORE|IN THE SIMULATOR'/);
+  });
+
   it('refuses while another event is open here, and not for a simulation, an empty OpenArena, or another program', async () => {
     let event = { name: 'A real event' };
-    const openarena = await listen(createServer((req, res) => res.end(JSON.stringify(req.url === '/api/health' ? { ok: true, stream: 's' } : { event }))));
+    let simulation;
+    const openarena = await listen(createServer((req, res) => res.end(JSON.stringify(req.url === '/api/health' ? { ok: true, stream: 's' } : { event, simulation }))));
     const other = await listen(createServer((_req, res) => res.end('hello')));
     expect(await openEventProblem([openarena])).toMatch(/A real event/);
-    event = { name: `${MARK} FRC test event` };
+    event = { name: `${MARK} day of a real event` };
+    expect(await openEventProblem([openarena])).toMatch(/An event is open/);
+    simulation = true;
     expect(await openEventProblem([openarena])).toBeNull();
+    simulation = undefined;
     event = null;
     expect(await openEventProblem([openarena, other])).toBeNull();
   });
@@ -146,6 +233,44 @@ describe('staying away from real events', () => {
     const sim = new Simulation({ base: 'http://127.0.0.1:9', code: 'x', profile: data('profiles/ftc'), routes: [], teamCount: 8, matchesPerTeam: 4, speed: 0, steps: [step], onFail: true });
     await expect(sim.play()).rejects.toThrow('no');
     expect([tries, sim.errors.length]).toEqual([2, 2]);
+  });
+});
+
+describe('inside the desktop app', () => {
+  it('gives its core a new folder, a free port and no network, and deletes the folder once the core is gone', async () => {
+    const said = [];
+    let gone = false;
+    const app = drive({ send: (m) => said.push(m), quit: () => (gone = true) });
+    await app({ t: 'start', program: 'nothing' });
+    expect(said.pop()).toMatchObject({ t: 'fatal' });
+    const [program] = Object.keys(USUAL);
+    const old = left([usedBy([ended()])]);
+    await app({ t: 'start', program, speed: 0, surfacesDir: 's', uiDir: 'u' });
+    const { env } = said.pop();
+    const dir = dirname(env.OPENARENA_DATA_DIR);
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    expect(env).toMatchObject({ OPENARENA_SIMULATION: '1', OPENARENA_LAN: '0', OPENARENA_SETTINGS_DIR: join(dir, 'machine'), OPENARENA_PROGRAM: program });
+    // Pinned to its own folder, so the simulated desk can open no other event.
+    expect(env).not.toHaveProperty('OPENARENA_EVENTS_DIR');
+    expect(Number(env.OPENARENA_PORT)).toBeGreaterThan(1023);
+    expect(readdirSync(dir)).toEqual(['SIMULATION.txt']);
+    expect(readFileSync(join(dir, 'SIMULATION.txt'), 'utf8')).toContain(usedBy([process.pid, process.ppid]));
+    expect(existsSync(old)).toBe(false);
+    await app({ t: 'stop' });
+    expect(existsSync(dir)).toBe(true);
+    await app({ t: 'remove' });
+    expect([existsSync(dir), gone]).toEqual([false, true]);
+  });
+
+  it('has a profile with enough test team numbers for each program it plays', () => {
+    for (const [id, usual] of Object.entries(USUAL)) {
+      const { fixtureTeamRange: range } = data(`profiles/${id}`);
+      expect(range.max - range.min, id).toBeGreaterThanOrEqual(usual.teams);
+    }
+  });
+
+  it.each(['control.html', 'wall.html'])('%s names its stop button after the simulation', (page) => {
+    expect(readFileSync(new URL(`../simulator/page/${page}`, import.meta.url), 'utf8')).toContain('data-action="stop">STOP SIMULATED MATCH<');
   });
 });
 
@@ -224,4 +349,46 @@ describe('one small event', () => {
     expect(s.crew.setup.headReferee).toBe('tablet');
     expect(readdirSync(join(dir, 'event', 'exports')).length).toBeGreaterThan(0);
   }, 120_000);
+
+  it.each(['ftc', 'frc'])('%s: goes on after the first answer to each kind of press is lost, and does nothing twice', async (program) => {
+    const dir = folder();
+    const profile = data(`profiles/${program}`);
+    const core = await startCore(
+      { dataDir: join(dir, 'event'), settingsDir: join(dir, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: eventKeyOf(program), program, version: 'test' },
+      {},
+    );
+    cleanup.push(() => core.close());
+    const real = globalThis.fetch;
+    cleanup.push(() => (globalThis.fetch = real));
+    const lost = [];
+    globalThis.fetch = async (url, options) => {
+      const res = await real(url, options);
+      const { pathname } = new URL(url);
+      if (options?.method !== 'POST' || !res.ok || lost.includes(pathname)) return res;
+      if ((await res.clone().json()).ok === false) return res;
+      lost.push(pathname);
+      throw new TypeError('lost');
+    };
+    const sim = new Simulation({ base: `http://127.0.0.1:${core.port}`, code: 'sim-test-k7q4', profile, routes: ROUTES.map((r) => r.path.replace(/\/\*$/, '')), seed: 'test', teamCount: program === 'frc' ? 24 : 8, matchesPerTeam: program === 'frc' ? 2 : 4, speed: 0 });
+    sim.pace.jump('awards');
+    const stuck = new Promise((_, fail) => {
+      const look = setInterval(() => {
+        const other = sim.errors.find((e) => !/: lost$/.test(e.text));
+        if (other) fail(new Error(`${other.text} (after a lost ${lost.at(-1)})`));
+        // Next step, each time it asks for one.
+        else if (sim.pace.paused) (sim.pace.jump('awards'), sim.pace.next());
+      }, 20);
+      cleanup.push(() => clearInterval(look));
+    });
+    await Promise.race([sim.play(), stuck]);
+    const s = core.state();
+    expect(bracketView(s).champion).toBe(sim.champion.alliance);
+    expect(s.alerts.emergency).toBeNull();
+    expect(sim.incidents.sort()).toEqual(INCIDENTS.map((x) => x.id).sort());
+    expect(sim.counts).toMatchObject({ stops: 1, replays: 1 });
+    expect(core.log.events.filter((e) => e.type === 'card.issued').map((e) => e.data.card)).toEqual(['yellow', 'red']);
+    expect(core.log.events.filter((e) => e.type === 'desk.practice.opened')).toHaveLength(1);
+    expect(core.log.events.filter((e) => e.type === 'alliances.final' && e.data.backup)).toHaveLength(program === 'frc' ? 1 : 0);
+    expect(lost.length).toBeGreaterThan(40);
+  }, 400_000);
 });

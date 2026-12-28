@@ -132,6 +132,47 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
     }, 30_000);
   }
 
+  it.skipIf(Boolean(only))('shows every word of an emergency, also the longest one of our own, and the page starts below it', async () => {
+    await open(desk(SCENES[0]!.make()), SCENES[0]!.page);
+    for (const size of [BIG, SMALL, { width: 820, height: 1180 }, { width: 390, height: 780 }]) {
+      await b.resize(size);
+      for (const [kind, message] of [['custom', 'Everybody in the north stands: please walk to the main hall now and wait there for the event crew. Go.'.slice(0, 100)], ['custom', 'W'.repeat(100)], ['shelter', 'Go to the nearest inside room, away from windows. Follow staff directions.']]) {
+        const [cut, page, band] = await b.run<[boolean, number, number]>(`import('/s/shared/client.js').then(async (m) => {
+          const el = document.getElementById('emergency');
+          m.showEmergency(el, ${JSON.stringify({ kind, message })});
+          await new Promise((r) => setTimeout(r, 550));
+          m.showEmergency(el, ${JSON.stringify({ kind, message })});
+          const box = el.getBoundingClientRect();
+          const out = [...el.querySelectorAll('p')].some((p) => { const r = document.createRange(); r.selectNodeContents(p); return [...r.getClientRects()].some((x) => x.width && (x.left < 0 || x.right > innerWidth || x.top < box.top || x.bottom > box.bottom + 1)); });
+          return [out, document.querySelector('.stage').getBoundingClientRect().top, box.bottom];
+        })`);
+        expect(cut, `${kind} at ${size.width}`).toBe(false);
+        expect(page, `${kind} at ${size.width}`).toBeGreaterThanOrEqual(band - 1);
+      }
+    }
+  }, 30_000);
+
+  it.skipIf(Boolean(only))('keeps CLOSE in the list of all fouls clear of MINOR, MAJOR and CARD', async () => {
+    const out: string[] = [];
+    for (const n of [0, 1, 3, 4, 12]) {
+      const setup = SCENES.find((x) => x.name === '07s2-head-all-fouls-rules')!.make();
+      setup.head!.fouls = Array.from({ length: n }, (_, i) => ({ ...setup.head!.fouls[0], foulId: `f-list000${i}` }));
+      await open(desk(setup), 'ref');
+      await tap('SEE ALL');
+      for (const size of [BIG, SMALL, { width: 768, height: 1024 }, { width: 820, height: 1180 }]) {
+        await b.resize(size);
+        await wait(600);
+        const at = `${n} fouls at ${size.width} x ${size.height}`;
+        const got = await b.run<{ rows: number; under: string[] }>(`(() => { const c = [...document.querySelectorAll('.dlg button')].find((x) => x.textContent === 'CLOSE').getBoundingClientRect(); return { rows: document.querySelectorAll('.dlg .lst .r').length, under: [...document.querySelectorAll('.hh .fl button')].filter((x) => { const r = x.getBoundingClientRect(); return r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top; }).map((x) => x.textContent) }; })()`);
+        expect(got.rows, at).toBe(n);
+        // On an upright tablet every button is smaller.
+        out.push(...got.under.map((w) => `${at}: ${w}`), ...(await b.run<string[]>(PROBLEMS.replace('window.CALLS !==', 'false !=='))).filter((w) => !w.startsWith('small: ')).map((w) => `${at}: ${w}`));
+        if (shots) writeFileSync(join(shots, `all-fouls-${n}-${size.width}.png`), await b.screenshot());
+      }
+    }
+    expect(out).toEqual([]);
+  }, 120_000);
+
   it.skipIf(Boolean(only))('says what happened to a match that a scorer cannot score now', async () => {
     for (const [name, words] of [['01j-scorer-stopped', 'MATCH STOPPED'], ['01k-scorer-replay', 'REPLAY'], ['01l-scorer-no-match', 'NO MATCH YET']] as const) {
       await open(desk(SCENES.find((x) => x.name === name)!.make()), 'score');

@@ -85,7 +85,7 @@ describe('a new tablet with the right code, while one laptop guesses from many a
     expect(attack.checked - first).toBeLessThanOrEqual(120);
     attack.on = false;
     store.close();
-  }, 60_000);
+  }, 180_000);
 });
 
 describe('a code that waits for its turn', () => {

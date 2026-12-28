@@ -23,6 +23,7 @@ import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import type { DeskRobotSetting, EnvelopeInput, StopVia } from '@openarena/event-log';
 import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, says as line, type BenchGate, type MatchRecord, type OpenArenaState, type Role } from '@openarena/domain';
 import {
+  BenchRun,
   MODE_D_TEST2_NOTE,
   ModeDController,
   ModeDWorld,
@@ -30,7 +31,7 @@ import {
   robotLogSentence,
   sdkWords,
   systemClock,
-  type BenchRun,
+  type BenchMark,
   type HubStatusView,
   type MatchTiming,
   type RobotLogEvent,
@@ -228,6 +229,8 @@ const PRESSES_KEPT = 100;
 const WIFI_STALE_MS = 15_000;
 const STOPPED_WHILE_CHECKING = 'Robot control was turned off or Stop All was pressed while this was being checked. Turn it on again if you still want it.';
 const PRACTICE_ACTIONS = new Set(['new-match', 'on-field', 'init-auto', 'set-teleop', 'team-init', 'go']);
+/** The robot page gives a press up after 10 s. One that got stuck on its way must not start a robot when nobody expects it any more. The two clocks may differ by a second or two. */
+const PRESS_OLD_MS = 5000;
 
 const STATION_ID = 'S1';
 const LOOP_MS = 10;
@@ -540,6 +543,8 @@ export class RobotService {
     // Pressed before a stop that got here first. Turning robot control off is a stop itself.
     const late = PRACTICE_ACTIONS.has(action) || action === 'bench-start' || (action === 'setting' && body.value !== 'off') ? this.deps.stops?.late(body.stops) : null;
     if (late) return this.no(late);
+    const canStart = PRACTICE_ACTIONS.has(action) || action === 'bench-start' || (action === 'bench-mark' && !BenchRun.isUngated(body.mark as BenchMark)) || (action === 'setting' && body.value !== 'off');
+    if (canStart && typeof body.pressedAt === 'number' && !(Math.abs(Date.now() - body.pressedAt) <= PRESS_OLD_MS)) return this.no(line('late.old'));
     if (action === 'setting') return this.setSetting(body, actor);
     if (action.startsWith('bench-')) {
       // bench-abort and the stop presses are never gated; BenchService checks the field lead for the rest.

@@ -26,6 +26,8 @@ export interface ReadyItem {
 export interface ReadinessInput {
   /** The event runs linked to a field system, which this beta cannot read. */
   linked?: boolean;
+  /** A made-up event of the simulator: it never opens a network and has no backup. */
+  simulation?: boolean;
   teams: number;
   qualMatches: number;
   published: boolean;
@@ -79,6 +81,7 @@ function scheduleItem(i: ReadinessInput): ReadyItem {
 
 function networkItem(i: ReadinessInput): ReadyItem {
   const base = { id: 'network', label: 'Network', page: 'displays' } as const;
+  if (i.simulation) return { ...base, tone: 'ok', says: 'This computer only. A simulation never opens a network.' };
   if (i.lan.problem) return { ...base, tone: 'err', says: i.lan.problem };
   if (i.lan.listening.length > 0) return { ...base, tone: 'ok', says: `Serving ${andList(i.lan.listening)}.` };
   if (i.lan.pending.length > 0) return { ...base, tone: 'wait', says: `Serves ${andList(i.lan.pending)} after Finish.` };
@@ -122,6 +125,7 @@ function screensItem(i: ReadinessInput): ReadyItem {
 
 function backupItem(i: ReadinessInput): ReadyItem {
   const base = { id: 'backup', label: 'Backup', page: 'reports' } as const;
+  if (i.simulation) return { ...base, tone: 'note', says: 'None. A simulation is deleted when it ends.' };
   const b = i.backup;
   if (b === null) return { ...base, tone: 'wait', says: 'Starts after setup, to a folder on this computer.' };
   if (b.lastOk === false) return { ...base, tone: 'err', says: 'The last backup failed. Open Reports and backup to see why.' };

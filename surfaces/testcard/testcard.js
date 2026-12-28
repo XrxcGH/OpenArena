@@ -3,8 +3,11 @@
  * Test card readouts: the real pixel size of the display and the time of
  * day, a live clock at the match clock's size that shows the picture is live,
  * a gray ramp, and the theme's colors. Needs no event and no feed, so it
- * works on a display before anything else is set up.
+ * works on a display before anything else is set up. It asks the core once
+ * whether this is a simulation, and again only while no answer came.
  */
+
+import { fetchPublicState, markSimulation } from '../shared/client.js';
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -72,3 +75,6 @@ size();
 tick();
 addEventListener('resize', size);
 setInterval(tick, 250);
+
+const askCore = () => void fetchPublicState().then((state) => markSimulation(state), () => setTimeout(askCore, 5000));
+askCore();

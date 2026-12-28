@@ -31,6 +31,13 @@ interface OpenArenaDesktopBridge {
   updates?: OpenArenaUpdateBridge;
   /** Pastes into the field that has the focus. */
   paste?(): Promise<void>;
+  /** The event simulator: a made-up event in windows of its own. */
+  simulation?: {
+    /** What it can play. Null: one runs already, and its control page came to the front. */
+    programs(): Promise<Array<{ programId: string; displayName: string }> | null>;
+    /** `speed`: 1 or 4 times as fast between matches, or 0 for no waiting. */
+    start(program: string, speed: number): Promise<{ ok: boolean; says?: string }>;
+  };
   /** Opens a CSV through a window that leaves the main one working. */
   openCsv?(): Promise<{ ok: true; text: string } | { ok: false; says?: string }>;
 }

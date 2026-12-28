@@ -6,7 +6,7 @@
  * whenever state changes and four times a second while a clock may move.
  */
 
-import { SAYS, connect, fetchSeason, restartOnError, showEmergency, showStandby } from './client.js';
+import { SAYS, connect, fetchSeason, markSimulation, restartOnError, showEmergency, showStandby } from './client.js';
 import { startMs } from './clock.js';
 import { coreClock } from './core-clock.js';
 import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
@@ -107,6 +107,7 @@ export function startSurface(options) {
     if (!c) return;
     // The safety plate first, before anything below can throw.
     if (options.emergency) showEmergency(options.emergency, c.state.alerts.emergency);
+    markSimulation(c.state, true);
     applyEventTheme(eventThemeOf(c.state.display, c.params), toEventTheme(c.state.display?.theme));
     // How this program marks a carried yellow card (board.js, teamNumber).
     document.documentElement.dataset.cardOn = c.season.profile?.cardOn ?? '';

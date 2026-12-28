@@ -95,7 +95,11 @@ export function OverviewPage({ state }: PageProps) {
         <section className="card">
           <div className="card-head">Tablets and screens</div>
           <div className="card-body">
-            {desk.lan.endpoints.length === 0 ? (
+            {desk.simulation ? (
+              <EmptyState compact icon="displays" title="This computer only">
+                A simulation never opens a network. Open its screens here or from the control page.
+              </EmptyState>
+            ) : desk.lan.endpoints.length === 0 ? (
               <EmptyState compact icon="displays" title="Serving this computer only" actions={toDisplays}>
                 Pick the event network on the Displays page to open OpenArena on tablets and screens.
               </EmptyState>

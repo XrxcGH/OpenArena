@@ -7,13 +7,14 @@
 
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { BrowserWindow, Menu, Notification, app, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess, type IpcMainInvokeEvent } from 'electron';
+import { BrowserWindow, Menu, Notification, app, dialog, globalShortcut, ipcMain, nativeTheme, powerMonitor, powerSaveBlocker, screen, session, shell, utilityProcess, type IpcMainInvokeEvent, type Session } from 'electron';
 import { PageGuard, pageStoppedWords } from './pageGuard.js';
 import { limitPermissions } from './permissions.js';
 import { freePath, paperFor, saveFolder } from './saves.js';
+import { SIM_SAYS, SIM_SPEEDS, SimulationRunner, realEventProblem, simulationUrl } from './simulation.js';
 import { CoreSupervisor, type CoreProcess, type SupervisorEvent } from './supervisor.js';
 import { stopQuestion } from './stopQuestion.js';
 import { StopKeyMachine, mergeUiJson, savedStopKey, type KeyInput, type StopKeyPress } from './stopKey.js';
@@ -33,6 +34,7 @@ const resources = isPackaged ? process.resourcesPath : join(__dirname, '..', '..
 const corePath = isPackaged ? join(resources, 'core', 'core.cjs') : join(resources, 'core', 'dist', 'core.cjs');
 const uiDir = isPackaged ? join(resources, 'ui') : join(resources, 'ui', 'dist');
 const surfacesDir = isPackaged ? join(resources, 'surfaces') : join(resources, '..', 'surfaces');
+const simulatorDir = isPackaged ? join(resources, 'simulator') : join(__dirname, 'simulator');
 const devUiUrl = devPage(isPackaged, process.env);
 
 let win: BrowserWindow | null = null;
@@ -95,6 +97,8 @@ function launchCore(): CoreProcess {
     stdio: 'inherit',
     env: {
       ...process.env,
+      // The real core is never marked as a made-up event.
+      OPENARENA_SIMULATION: '',
       // One folder per event under Documents/OpenArena/events; the core's event library picks which one opens.
       // OPENARENA_DATA_DIR still pins one folder, and only when it is set in the environment (in ...process.env above).
       OPENARENA_EVENTS_DIR: process.env.OPENARENA_EVENTS_DIR ?? join(app.getPath('documents'), 'OpenArena', 'events'),
@@ -106,6 +110,10 @@ function launchCore(): CoreProcess {
       ...(portOverride ? { OPENARENA_PORT: String(portOverride), OPENARENA_PORT_SAVE: '1' } : {}),
     },
   });
+  return asProcess(child);
+}
+
+function asProcess(child: Electron.UtilityProcess): CoreProcess {
   return {
     onMessage: (listener) => child.on('message', listener),
     onExit: (listener) => child.on('exit', (code) => listener(code)),
@@ -192,6 +200,7 @@ let waitsFor: string | null = null;
 const RESTORE_WAIT = 'This can take several minutes with a slow drive. Leave the drive plugged in and this window open. The event as it was is kept.';
 
 function onSupervisor(event: SupervisorEvent): void {
+  if (event.t !== 'ready') simulationMakesRoom(event);
   coreGone = event.t === 'gaveUp' || event.t === 'stopped' || (event.t === 'fatal' && !event.retry);
   // A port that is in use is not the fault of this version.
   coreBroken = event.t === 'gaveUp' || (event.t === 'fatal' && !event.retry && !event.suggestedPort);
@@ -204,6 +213,7 @@ function onSupervisor(event: SupervisorEvent): void {
     onStandby = false;
     stopButton.pageLoaded();
     pageGuard.again();
+    simulationMakesRoom(event);
   } else if (event.t === 'restarting') {
     showStandby('The OpenArena core stopped and is restarting.', restartWords(event.running));
   } else if (event.t === 'gaveUp') {
@@ -225,6 +235,87 @@ function onSupervisor(event: SupervisorEvent): void {
 }
 
 const supervisor = new CoreSupervisor(launchCore, onSupervisor);
+
+/** The keys of the simulation's windows in surfaceWins start with this. */
+const SIM_KEY = 'simulation ';
+/** Its cookies and storage, in memory only. */
+const SIM_PARTITION = 'simulation';
+
+/** A made-up event next to the list of events (simulation.ts). Nothing here sets coreOrigin, so Stop All, Emergency and the Stop All key only ever reach the real core. */
+const simulation = new SimulationRunner({
+  forkCore: (env) => asProcess(utilityProcess.fork(corePath, [], { serviceName: 'OpenArena simulation core', stdio: 'inherit', env })),
+  forkSimulator: (env) => asProcess(utilityProcess.fork(join(simulatorDir, 'app.mjs'), [], { serviceName: 'OpenArena simulator', stdio: 'inherit', env })),
+  env: process.env,
+  paths: { profiles: join(simulatorDir, 'profiles'), coreFile: corePath, surfacesDir, uiDir },
+  realProblem: () => (supervisor.restoring || coreGone ? Promise.resolve(SIM_SAYS.noAnswer) : realEventProblem(coreOrigin)),
+  open: (port) => openSimulationWindow(`http://127.0.0.1:${port}/`),
+  over: (says) => {
+    endQuestion?.abort();
+    for (const [key, w] of surfaceWins) if (key.startsWith(SIM_KEY) && !w.isDestroyed()) w.destroy();
+    if (says !== null && Notification.isSupported()) new Notification({ title: 'OpenArena: the simulation ended', body: says }).show();
+  },
+  timers: { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout) },
+});
+
+/** A real event that opens ends the simulation. */
+function simulationMakesRoom(event: SupervisorEvent): void {
+  if (!simulation.running) return;
+  if (event.t === 'planned' || event.t === 'restoring') void simulation.end(SIM_SAYS.eventOpens);
+  // A core that came back by itself may have an event open.
+  if (event.t === 'ready') void realEventProblem(coreOrigin).then((says) => (says === null ? undefined : simulation.end(SIM_SAYS.eventOpens)));
+}
+
+/** The open question whether to end the simulation. Not tied to a window, so Stop All keeps working. */
+let endQuestion: AbortController | null = null;
+
+async function askEndSimulation(): Promise<void> {
+  endQuestion?.abort();
+  const question = (endQuestion = new AbortController());
+  const r = await dialog.showMessageBox({
+    signal: question.signal,
+    type: 'question',
+    buttons: ['Keep it running', 'End the simulation'],
+    defaultId: 0,
+    cancelId: 0,
+    title: 'End the simulation?',
+    message: 'End the simulation?',
+    detail: 'Its windows close, and the made-up event is deleted. Your real events stay as they are.',
+  });
+  if (question.signal.aborted) return;
+  endQuestion = null;
+  if (r.response === 1) await simulation.end();
+}
+
+/** The programs the simulator has, as the page offers them. */
+function simulationPrograms(): Array<{ programId: string; displayName: string }> {
+  try {
+    return readdirSync(join(simulatorDir, 'profiles')).map((f) => JSON.parse(readFileSync(join(simulatorDir, 'profiles', f), 'utf8')) as { programId: string; displayName: string }).map(({ programId, displayName }) => ({ programId, displayName }));
+  } catch {
+    return [];
+  }
+}
+
+function setUpSimulation(): void {
+  const own = session.fromPartition(SIM_PARTITION);
+  limitPermissions(own);
+  // A file saved on a simulated page goes to Downloads, with no window that asks. The simulation's own folder is deleted.
+  // Its pages have no bridge, so Windows says where the file is.
+  saveInto(own, () => app.getPath('downloads'), (path, ok) => {
+    if (Notification.isSupported()) new Notification(ok ? { title: 'OpenArena: a file of the simulation is saved', body: `${basename(path)} is in Downloads.` } : { title: 'OpenArena: a file of the simulation was not saved', body: `${basename(path)} did not get to Downloads. Try again.` }).show();
+  });
+  // The page asks before its dialog opens. Null: a simulation runs, and its control page came to the front.
+  ipcMain.handle('openarena:simulation:programs', (e) => {
+    if (!fromPage(e)) return [];
+    if (simulation.port === null) return simulationPrograms();
+    openSimulationWindow(`http://127.0.0.1:${simulation.port}/`);
+    return null;
+  });
+  ipcMain.handle('openarena:simulation:start', (e, program: unknown, speed: unknown) => {
+    const known = simulationPrograms().some((p) => p.programId === program) && SIM_SPEEDS.some((s) => s === speed);
+    if (!fromPage(e) || !known || quitting || updating) return { ok: false, says: 'OpenArena cannot start a simulation now.' };
+    return simulation.start(program as string, speed as number);
+  });
+}
 
 /** The open stop question. Asking again takes it down and puts up a new one, so it is never lost behind the main window. */
 let openQuestion: AbortController | null = null;
@@ -267,21 +358,28 @@ function tellSaved(path: string, ok: boolean): void {
   tellPage('openarena:saved', { ok, path, name: basename(path), folder: dirname(path) });
 }
 
+/** The paths of downloads on their way, so two of one name never share one. */
+const saving = new Set<string>();
+
+/** Every download of these pages goes straight to a free name in the folder. */
+function saveInto(pages: Session, folder: () => string, done: (path: string, ok: boolean) => void): void {
+  pages.on('will-download', (_e, item) => {
+    const path = freePath(folder(), item.getFilename(), (p) => existsSync(p) || saving.has(p));
+    saving.add(path);
+    item.setSavePath(path);
+    item.once('done', (_done, state) => {
+      saving.delete(path);
+      done(path, state === 'completed');
+    });
+  });
+}
+
 /**
  * Files in and out with nothing that turns the main window off. A download goes straight to the exports folder, the
  * Join codes print to a PDF there, and the window to open a file is not tied to the main window.
  */
 function setUpFiles(): void {
-  const saving = new Set<string>();
-  session.defaultSession.on('will-download', (_e, item) => {
-    const path = freePath(exportsDir(), item.getFilename(), (p) => existsSync(p) || saving.has(p));
-    saving.add(path);
-    item.setSavePath(path);
-    item.once('done', (_done, state) => {
-      saving.delete(path);
-      tellSaved(path, state === 'completed');
-    });
-  });
+  saveInto(session.defaultSession, exportsDir, tellSaved);
   ipcMain.handle('openarena:show-saved', (_e, path: unknown) => {
     if (typeof path === 'string' && saved.has(path)) shell.showItemInFolder(path);
     else void shell.openPath(exportsDir());
@@ -335,7 +433,7 @@ async function stopAndQuit(agreed: Agreed = { running: [], update: null }): Prom
     if (!sessionOver() && supervisor.running.some((name) => !agreed.running.includes(name))) return askAndStop();
   }
   quitting = true;
-  await supervisor.stop();
+  await Promise.all([supervisor.stop(), simulation.end()]);
   app.quit();
 }
 
@@ -350,6 +448,8 @@ async function runUpdate(version: string, byPerson: boolean, stop: () => Promise
       if (says === null) {
         quitting = true;
         showStandby(`Updating OpenArena to ${version}.`, UPDATE_WAIT);
+        // Its processes run from the files the installer replaces.
+        await simulation.end();
       }
       return says;
     }, byPerson);
@@ -551,34 +651,74 @@ function unfullOverMain(): void {
 /** Opens one of OpenArena's own screens in an app window, full screen on a picked display that is not the main window's. */
 function openSurfaceWindow(path: string, displayId: number | null): { ok: boolean; says?: string } {
   if (!coreOrigin) return { ok: false, says: 'The core is not running yet.' };
-  const key = `${path}@${displayId ?? 'here'}`;
+  openAppWindow(`${path}@${displayId ?? 'here'}`, { url: () => `${coreOrigin}${path}`, title: surfaceTitle(path), own: (url) => surfacePathFrom(url, [coreOrigin]) !== null, displayId });
+  return { ok: true };
+}
+
+/** Opens a page of the simulation. Its windows share no sign-in with the real event, and say SIMULATION in their title. */
+function openSimulationWindow(url: string): void {
+  const page = simulationUrl(url, simulation.port);
+  if (page === null) return;
+  const control = new URL(page).pathname === '/' && new URL(page).hostname === '127.0.0.1';
+  const w = openAppWindow(`${SIM_KEY}${page}`, { url: () => page, title: 'SIMULATION', own: (to) => simulationUrl(to, simulation.port) !== null, displayId: null, partition: SIM_PARTITION });
+  if (!w) return;
+  w.on('page-title-updated', (e, title) => {
+    e.preventDefault();
+    w.setTitle(title.startsWith('SIMULATION') ? title : `SIMULATION: ${title}`);
+  });
+  w.webContents.setWindowOpenHandler(({ url: to }) => {
+    openSimulationWindow(to);
+    return { action: 'deny' };
+  });
+  if (!control) return;
+  w.on('close', (e) => {
+    if (quitting || sessionOver() || ending() || !simulation.running) return;
+    e.preventDefault();
+    void askEndSimulation();
+  });
+  // Gone without the question, such as closed by its own page. Nothing runs without its control window.
+  w.on('closed', () => void simulation.end());
+}
+
+interface AppWindow {
+  url: () => string;
+  title: string;
+  /** Whether the window may go to this address. */
+  own: (url: string) => boolean;
+  displayId: number | null;
+  /** The name of its own cookies and storage, kept in memory only. */
+  partition?: string;
+}
+
+/** The new window, or null when it was open already and came to the front. */
+function openAppWindow(key: string, { url, title, own, displayId, partition }: AppWindow): BrowserWindow | null {
   const open = surfaceWins.get(key);
   if (open && !open.isDestroyed()) {
     if (open.isMinimized()) open.restore();
     open.focus();
     if (open.webContents.isCrashed()) surfaceGuards.get(open)?.again();
-    return { ok: true };
+    return null;
   }
   const display = displayId === null ? null : (screen.getAllDisplays().find((d) => d.id === displayId) ?? null);
   const fullScreen = display !== null && display.id !== mainDisplayId();
   const surface = new BrowserWindow({
     ...(display ? { x: display.bounds.x, y: display.bounds.y, width: display.bounds.width, height: display.bounds.height } : { width: 1280, height: 720 }),
-    title: surfaceTitle(path),
+    title,
     backgroundColor: WINDOW_BACKGROUND[colors].dark,
     autoHideMenuBar: true,
     // No preload: a screen never gets the desktop bridge.
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required', ...(partition ? { partition } : {}) },
   });
   surfaceWins.set(key, surface);
   surface.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  surface.webContents.on('will-navigate', (e, url) => {
-    if (!surfacePathFrom(url, [coreOrigin])) e.preventDefault();
+  surface.webContents.on('will-navigate', (e, to) => {
+    if (!own(to)) e.preventDefault();
   });
   const guard = new PageGuard(
     () => {
-      if (!surface.isDestroyed()) void surface.loadURL(`${coreOrigin}${path}`);
+      if (!surface.isDestroyed()) void surface.loadURL(url());
     },
-    () => void pageStopped(surfaceTitle(path), guard),
+    () => void pageStopped(title, guard),
   );
   surfaceGuards.set(surface, guard);
   surface.webContents.on('render-process-gone', () => {
@@ -606,14 +746,14 @@ function openSurfaceWindow(path: string, displayId: number | null): { ok: boolea
     if (surfaceWins.get(key) === surface) surfaceWins.delete(key);
   });
   surface
-    .loadURL(`${coreOrigin}${path}`)
+    .loadURL(url())
     .then(() => {
       if (fullScreen && !surface.isDestroyed()) surface.setFullScreen(true);
     })
     .catch(() => {
       // The screen shows its own reconnecting state once the core is back.
     });
-  return { ok: true };
+  return surface;
 }
 
 /** The origins the operator UI loads from: the core, and the Vite dev server when developing. */
@@ -671,6 +811,7 @@ function createWindow(): void {
   win.on('session-end', () => {
     endingAt = Infinity;
     quitting = true;
+    simulation.kill();
     void supervisor.stop().then(() => app.quit());
   });
   win.on('move', unfullOverMain);
@@ -821,10 +962,13 @@ if (!app.requestSingleInstanceLock()) {
       console.error(`OpenArena caught an unexpected error and kept running: ${err instanceof Error ? err.message : String(err)}`);
     });
     void start(last === 'failed');
+    // Last, so a fault in it never keeps the core from starting.
+    setUpSimulation();
   });
   app.on('before-quit', (e) => {
     if (updating && !sessionOver()) e.preventDefault();
   });
+  app.on('will-quit', () => simulation.kill());
   app.on('window-all-closed', () => {
     if (quitting) app.quit();
   });

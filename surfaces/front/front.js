@@ -3,7 +3,7 @@
  * The front page: the event this computer has open, and a link to every
  * screen and tablet. The links and the status line come from front-view.js.
  */
-import { connect, fetchSeason, restartOnError } from '../shared/client.js';
+import { connect, fetchSeason, markSimulation, restartOnError } from '../shared/client.js';
 import { h } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
 import { FRONT_WORDS, frontLinks, frontStatus } from './front-view.js';
@@ -56,6 +56,7 @@ showStatus();
 connect({
   onState: (state) => {
     last = state;
+    markSimulation(state);
     showStatus();
   },
   onStatus: (s) => {

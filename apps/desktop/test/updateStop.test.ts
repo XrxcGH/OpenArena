@@ -73,7 +73,7 @@ vi.mock('electron', async () => {
     powerMonitor: { on: nothing },
     powerSaveBlocker: { start: nothing },
     screen: { on: nothing, getAllDisplays: () => [display], getPrimaryDisplay: () => display, getDisplayMatching: () => display },
-    session: { defaultSession: { on: nothing, setPermissionCheckHandler: nothing, setPermissionRequestHandler: nothing } },
+    session: { defaultSession: { on: nothing, setPermissionCheckHandler: nothing, setPermissionRequestHandler: nothing }, fromPartition: () => ({ on: nothing, setPermissionCheckHandler: nothing, setPermissionRequestHandler: nothing }) },
     shell: {},
     utilityProcess: {
       fork: () => {

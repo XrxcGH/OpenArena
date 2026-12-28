@@ -39,6 +39,10 @@ export class Simulation {
   errors = [];
   counts = { matches: 0, stops: 0, replays: 0 };
   incidents = [];
+  /** The match that is being played, so a step that is tried again goes on with it. */
+  playing = null;
+  /** What other steps keep, for when they are tried again. */
+  kept = {};
   live = null;
   champion = null;
   part = null;
@@ -95,7 +99,8 @@ export class Simulation {
 
   async setUpEvent() {
     const range = this.profile.fixtureTeamRange;
-    await this.admin.must('/api/wizard/admin-code', { code: this.code, confirm: this.code });
+    // Refused when it is set already, by a try whose answer was lost. Then the code signs in.
+    if (!(await this.admin.post('/api/wizard/admin-code', { code: this.code, confirm: this.code })).ok) await this.admin.signIn();
     this.timeZone = eventZone(Date.now());
     const today = dayAndTime(Date.now(), this.timeZone).date;
     await this.admin.must('/api/event/settings', {
@@ -149,13 +154,15 @@ export class Simulation {
     await this.admin.must('/api/crew/setup', { setup, names });
     this.crew = field;
     const seat = async (seatId, name) => {
+      // A tablet that joined and never heard so still has the seat.
+      await this.admin.must('/api/crew/free', { seatId });
       const { path } = await this.admin.must('/api/crew/link', { seatId });
       const tablet = new Device(name, { base: this.base, roles: [], code: this.code });
       await tablet.must('/api/crew/join', { token: decodeURIComponent(path.split('#join=')[1]) });
       return tablet;
     };
-    for (const r of field.referees) this.referees[r.refereeId] = await seat(r.refereeId, names[r.refereeId]);
-    for (const s of field.scorers) this.tablets[s.stationId] = await seat(s.stationId, s.label);
+    for (const r of field.referees) this.referees[r.refereeId] ??= await seat(r.refereeId, names[r.refereeId]);
+    for (const s of field.scorers) this.tablets[s.stationId] ??= await seat(s.stationId, s.label);
     // A PIN of this event only, five digits from its code.
     const pin = String(10_000 + ([...this.code].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) % 90_000, 7)));
     await this.admin.must('/api/crew/pin', { pin, confirm: pin, code: this.code });
@@ -163,7 +170,7 @@ export class Simulation {
     const { pack, stations, practiceShape } = await this.viewer.get('/api/pack');
     Object.assign(this, { pack, stations, shape: practiceShape });
     await this.checkIn();
-    this.#here = setInterval(() => void this.checkIn().catch(() => undefined), HERE_MS);
+    this.#here ??= setInterval(() => void this.checkIn().catch(() => undefined), HERE_MS);
     this.#here.unref();
     this.say('Desk', `The desk, the head referee, ${field.referees.length} referees and ${field.scorers.length} scorers are signed in.`);
   }
@@ -206,7 +213,15 @@ export class Simulation {
 
   /** The desk plans the day; the plan makes the schedule. */
   async makeSchedule() {
-    const { event } = await this.state();
+    if (!(await this.state()).schedule.publishedLevels.includes('qualification')) await this.#publishPlan();
+    const { matches } = await this.state();
+    const starts = matches.order.map((k) => matches.byKey[k].match).filter((m) => m.level === 'qualification').map((m) => Date.parse(m.scheduledStart));
+    this.lunchAfter = starts.filter((t) => t < this.kept.lunch).length;
+    this.say('Admin', `The schedule has ${starts.length} matches.`);
+  }
+
+  async #publishPlan() {
+    const { event, schedule } = await this.state();
     const season = daySeason(this.pack, shapeFromProfile(this.profile, []), event.settings);
     const { date } = dayAndTime(this.pace.now(), this.timeZone);
     // Check-in and practice come first.
@@ -223,15 +238,12 @@ export class Simulation {
     });
     const solved = solveDay(plan, season);
     if (solved.each !== this.matchesPerTeam) this.say('Desk', `The day has room for ${solved.each} matches for each team.`);
-    await this.desk.must('/api/day/save', { plan, rev: 0, change: 'The first plan' });
-    this.say('Desk', `The day plan is saved: first match ${at(first)}, lunch ${at(lunch)}.`);
+    this.kept.lunch = lunch;
+    await this.desk.must('/api/day/save', { plan, rev: schedule.day?.rev ?? 0, change: 'The first plan' });
+    this.say('Desk', `The day plan is saved: first match ${at(first)}, lunch ${at(lunch)}, one match every ${plan.cycleSec / 60} minutes.`);
     const made = await this.admin.must('/api/day/schedule');
     this.say('Admin', made.says);
     await this.admin.must('/api/day/publish', { rev: made.day.rev, acceptFailedChecks: true });
-    const { matches } = await this.state();
-    const starts = matches.order.map((k) => matches.byKey[k].match).filter((m) => m.level === 'qualification').map((m) => Date.parse(m.scheduledStart));
-    this.lunchAfter = starts.filter((t) => t < lunch).length;
-    this.say('Admin', `The schedule has ${starts.length} matches, one every ${plan.cycleSec / 60} minutes.`);
   }
 
   // ---- During the day ----
@@ -313,6 +325,7 @@ export class Simulation {
       program: this.program,
       seed: this.seed,
       pace: this.pace.view(),
+      timeZone: this.timeZone,
       part: this.part,
       step: this.step ? { id: this.step.id, title: this.step.title } : null,
       parts: PARTS,

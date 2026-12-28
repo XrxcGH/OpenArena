@@ -56,6 +56,14 @@ describe('readinessItems', () => {
     noDashes(items);
   });
 
+  it('asks for no network and no backup in a simulation, which can have neither', () => {
+    const items = readinessItems(happy({ simulation: true, lan: { listening: [], pending: [], problem: null }, backup: null }));
+    expect(item(items, 'network')).toMatchObject({ tone: 'ok', says: 'This computer only. A simulation never opens a network.' });
+    expect(item(items, 'backup')).toMatchObject({ tone: 'note', says: 'None. A simulation is deleted when it ends.' });
+    expect(readinessHeadline(items)).toBe('Ready for the first match.');
+    noDashes(items);
+  });
+
   it('warns about the default admin code while a network is served, and only notes it on this computer alone', () => {
     expect(item(readinessItems(happy()), 'adminCode')).toBeUndefined();
     const items = readinessItems(happy({ defaultCode: true }));

@@ -50,6 +50,8 @@ export interface DeskDeps {
   bootPort: () => number;
   /** False when LAN serving is turned off for this run (OPENARENA_LAN=0). */
   lanEnabled: boolean;
+  /** A made-up event of the simulator (simulation.ts). */
+  simulation: boolean;
   /** The networks on this computer now; interfaceInfo() when absent. Tests stand in for them. */
   interfaces?: () => InterfaceInfo[];
   /** False while the event log cannot write (a disk error on the last append). */

@@ -413,7 +413,7 @@ describe('surface.js after a reload', () => {
     vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test', search: '' });
     vi.stubGlobal('WebSocket', FakeSocket);
     vi.stubGlobal('window', { addEventListener: () => undefined });
-    vi.stubGlobal('document', { documentElement: new El('html') });
+    vi.stubGlobal('document', { documentElement: new El('html'), getElementById: () => null });
     vi.stubGlobal('fetch', async (url: string) => {
       // The clock and season answers never land: the first picture must still be right.
       if (url !== '/api/public-state') return new Promise(() => undefined);

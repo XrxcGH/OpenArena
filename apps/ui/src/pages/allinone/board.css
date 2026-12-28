@@ -11,7 +11,7 @@
   display: flex;
   flex-direction: column;
   /* A message at the bottom of the window takes its room from the board (--toast-clear, see ToastHost). */
-  min-height: calc(100dvh - var(--titlebar-h) - 56px - max(var(--status-h), var(--toast-clear, 0px)));
+  min-height: calc(100dvh - var(--titlebar-offset) - 56px - max(var(--status-h), var(--toast-clear, 0px)));
   font-family: var(--font-head);
   word-spacing: 0.1em;
 }
@@ -44,7 +44,7 @@
   background: var(--mb-bar);
 }
 .mb-fields + .mb {
-  min-height: calc(100dvh - var(--titlebar-h) - 56px - var(--status-h) - 60px);
+  min-height: calc(100dvh - var(--titlebar-offset) - 56px - var(--status-h) - 60px);
 }
 .mb-fields button {
   flex: 1;

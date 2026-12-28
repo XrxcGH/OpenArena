@@ -18,6 +18,9 @@ export async function act(action, value) {
   }
 }
 
+/** A time as the event's own screens show it. The event has a time zone of its own. */
+export const timeAt = (ms, timeZone, length) => new Date(ms).toLocaleTimeString('en-GB', { timeZone }).slice(0, length);
+
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 /** What happens now, in one line. */

@@ -52,8 +52,16 @@ export function named(label, b) {
   return b;
 }
 
-export { h, icon };
+/**
+ * Marks a button that keeps the keyboard when the page is drawn again. `id` says all that the button does, so on one page
+ * no other button has it, and one that does something else has another. @param {string} id @param {HTMLButtonElement} b
+ */
+export function stays(id, b) {
+  b.setAttribute('data-stays', id);
+  return b;
+}
 
+export { h, icon };
 /** @type {Array<() => void>} What changes by the clock alone, painted four times a second. */
 let ticks = [];
 /** Text that follows the clock. @param {() => string} text @param {string} [cls] */
@@ -101,10 +109,17 @@ export function mountStage(app, view) {
       const could = el.querySelectorAll('button:not(:disabled)').length > 0;
       // The counter that the keyboard is on.
       const on = el.querySelector('[data-repeat]:focus-visible')?.getAttribute('data-repeat');
+      // Any other button that says what it does, on the same page and in the same question. Never one behind a question.
+      const top = () => el.querySelector('.dlg') ?? el;
+      const stay = v.name === name && !asks ? top().querySelector('[data-stays]:focus-visible')?.getAttribute('data-stays') : null;
       ticks = [];
       el.replaceChildren(h('main', { class: `tab c1 ${v.cls}` }, ...v.body()));
       restore(el, kept);
       if (on) /** @type {HTMLElement | null} */ (el.querySelector(`[data-repeat="${CSS.escape(on)}"]`))?.focus({ preventScroll: true });
+      else if (stay) {
+        const same = top().querySelectorAll(`[data-stays="${CSS.escape(stay)}"]`);
+        if (same.length === 1) /** @type {HTMLElement} */ (same[0]).focus({ preventScroll: true });
+      }
       drawn = key;
       if (v.name !== name) {
         // Nobody was on the way to a page with nothing to tap.
@@ -281,7 +296,7 @@ export const note = (name, text, tone = 'ok') => (tone === 'bad' ? h('span', { c
 /** @param {Array<[string, string]>} tabs id and word @param {string} on @param {(id: string) => void} pick */
 export function tabs(tabs, on, pick) {
   return h('div', { class: 'seg', role: 'group' }, ...tabs.map(([id, word]) => {
-    const b = btn(id === on ? 'on' : '', () => pick(id), word);
+    const b = stays(`tab ${id}`, btn(id === on ? 'on' : '', () => pick(id), word));
     b.setAttribute('aria-pressed', String(id === on));
     return b;
   }));
@@ -305,8 +320,8 @@ export const some = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
 /**
  * One box for each robot with its climb levels.
- * @param {{ side: string, teams: Array<{ team: string, level: number | null, wait?: boolean }>, cap?: number, full?: boolean, off?: boolean, pick: (i: number, level: number) => void }} o
- *   `cap`: the highest level that can be tapped. `full`: as many robots as the season allows have one, so the others are locked.
+ * @param {{ side: string, teams: Array<{ team: string, level: number | null, wait?: boolean }>, cap?: number, full?: boolean, off?: boolean, what: string, pick: (i: number, level: number) => void }} o
+ *   `what`: which climb the levels are for. `cap`: the highest level that can be tapped. `full`: as many robots as the season allows have one, so the others are locked.
  */
 export function climbs(o) {
   const cap = o.cap ?? 3;
@@ -318,7 +333,7 @@ export function climbs(o) {
       h('div', { class: 'h num' }, t.team, h('span', { class: 'hi' }, t.wait ? waits() : null, icon('climb'))),
       h('div', { class: 'b', role: 'group', 'aria-label': `Climb of ${t.team}` }, ...[0, 1, 2, 3].map((j) => {
         const no = o.off || j > cap || (o.full && j > 0 && on === 0);
-        const b = btn(on === j ? 'act' : no ? 'na' : '', no && on !== j ? null : () => o.pick(i, j), o.full && j === 1 && on === 0 ? icon('lock') : null, j === 0 ? icon('dash') : `L${j}`);
+        const b = stays(`climb ${o.what} ${t.team} ${j}`, btn(on === j ? 'act' : no ? 'na' : '', no && on !== j ? null : () => o.pick(i, j), o.full && j === 1 && on === 0 ? icon('lock') : null, j === 0 ? icon('dash') : `L${j}`));
         b.setAttribute('aria-pressed', String(on === j));
         if (j === 0) named('No climb', b);
         return b;
@@ -331,7 +346,7 @@ export function climbs(o) {
 export function teams(teams, look, pick) {
   return h('div', { class: `tms${teams.length > 3 ? ' t4' : ''}` }, ...teams.map((t) => {
     const l = look(t);
-    const b = btn(l.on ? 'pick' : '', () => pick(t), l.card === 'wait' ? cardMark('red', ' wait') : l.card ? cardMark(l.card) : null, t);
+    const b = stays(`team ${t}`, btn(l.on ? 'pick' : '', () => pick(t), l.card === 'wait' ? cardMark('red', ' wait') : l.card ? cardMark(l.card) : null, t));
     b.setAttribute('aria-pressed', String(Boolean(l.on)));
     return b;
   }));
@@ -366,7 +381,7 @@ export function foulRow(f, o) {
     o.mine ? null : h('span', { class: 'who' }, f.place),
     h('span', { class: 'at' }, when(f)),
     h('span', { class: 'to' }, f.removed ? 'REMOVED' : pointsWord(f), f.wait ? waits() : null, f.rule && !f.removed ? h('span', { class: 'rule' }, f.rule.code) : null),
-    f.removed ? btn('un', o.undo, icon('undo'), 'UNDO') : btn('', o.change, icon('pen'), 'CHANGE'),
+    f.removed ? stays(`undo ${f.foulId}`, btn('un', o.undo, icon('undo'), 'UNDO')) : stays(`change ${f.foulId}`, btn('', o.change, icon('pen'), 'CHANGE')),
   );
 }
 
@@ -403,7 +418,8 @@ export function foulBox(o) {
   const rules = o.rules.filter((r) => (d.kind ? r.fouls.includes(d.kind) : r.fouls.length > 0));
   /** @param {string} l @param {Array<[Kid | Kid[], boolean, () => void]>} list */
   const line = (l, list) => h('div', { class: `ln3${list.length > 5 ? ' wrap' : ''}` }, h('span', { class: 'lab' }, l), ...list.map(([word, on, act]) => {
-    const b = btn(on ? 'on' : '', act, ...(Array.isArray(word) ? word : [word]));
+    const words = Array.isArray(word) ? word : [word];
+    const b = stays(`${l} ${words[0]}`, btn(on ? 'on' : '', act, ...words));
     b.setAttribute('aria-pressed', String(on));
     return b;
   }));
@@ -456,7 +472,7 @@ export function ask(title, right, ...kids) {
  */
 export function whys(list, on, pick) {
   return h('div', { class: 'wy' }, ...list.map(([a, b], i) => {
-    const x = btn(i === on ? 'on' : '', () => pick(i), a, h('small', {}, b));
+    const x = stays(`why ${a}`, btn(i === on ? 'on' : '', () => pick(i), a, h('small', {}, b)));
     x.setAttribute('aria-pressed', String(i === on));
     return x;
   }));
@@ -504,7 +520,7 @@ export function toast(o) {
 export function crewLook() {
   for (const l of document.querySelectorAll?.('link[rel="stylesheet"]') ?? []) {
     const link = /** @type {HTMLLinkElement} */ (l);
-    const own = link.href.includes('/shared/brand/') || link.href.endsWith('/shared/crew.css') || link.href.endsWith('/shared/call-strip.css');
+    const own = link.href.includes('/shared/brand/') || link.href.endsWith('/shared/crew.css') || link.href.endsWith('/shared/call-strip.css') || link.href.endsWith('/shared/simulation.css');
     link.disabled = !own;
     if (own) link.media = 'all';
   }
