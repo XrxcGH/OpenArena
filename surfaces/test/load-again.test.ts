@@ -73,6 +73,27 @@ const browser = findBrowser();describe.skipIf(!browser)('a page whose script did
     expect(await words()).not.toMatch(/^$|Connecting to OpenArena/);
   }, 60_000);
 
+  it.each<[string, Page, any]>([
+    ['/s/shared/model.js', 'timer', {}],
+    ['/s/ref/crew.js', 'ref', { cards: {} }],
+    ['/s/score/hand.js', 'score', season('frc-2026-rebuilt')],
+  ])('loads again when the request for %s gets no answer', async (file, at, patch) => {
+    let asked = 0;
+    const from = Date.now();
+    const shown = { state: stateWith([], patch), season: { pack: null, profile: null }, holds: (path: string) => path === file && (asked += 1) === 1 };
+    await page.open(shown, { width: 1280, height: 720 }, '', at).catch(() => undefined);
+    const words = () => page.run<string>("document.body?.innerText ?? ''").catch(() => '');
+    // Half a page, just loaded again, has not said it yet: the second request comes first.
+    await expect.poll(() => asked, { timeout: 50_000, interval: 250 }).toBe(2);
+    await expect.poll(async () => (await words()) || 'Connecting', { timeout: 15_000 }).not.toContain('Connecting to OpenArena');
+    // A slow network had its time.
+    expect(Date.now() - from).toBeGreaterThan(20_000);
+    // It is open, so nothing loads it again.
+    await page.run('window.stays = true');
+    await new Promise((done) => setTimeout(done, 5000));
+    expect(await page.run('window.stays')).toBe(true);
+  }, 80_000);
+
   it('waits longer when the script arrives and fails, and is right once it works', async () => {
     let broken = true;
     const asked: number[] = [];

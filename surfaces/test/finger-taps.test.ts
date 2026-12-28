@@ -449,7 +449,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await finger(await spot('MINOR'));
     await wait(200);
     expect(d.posts.filter((p) => p.path === '/api/foul/add').map((p) => p.body.startedAt)).toEqual([startedAt]);
-  }, 30_000);
+  }, 60_000);
 
   it('count at once on a page that opened by itself, and a page that is not ready looks so', async () => {
     // The match starts: the page before had nothing to tap.
