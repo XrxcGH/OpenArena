@@ -96,7 +96,7 @@
 .brd .plate .pic { --i: calc(var(--h) * 0.15); font-size: calc(var(--i) * var(--px)); bottom: calc(50% + (var(--f) * 0.36 + var(--h) * 0.045 - var(--dy)) * var(--px)); color: var(--b-vio); }
 .brd .plate .per { display: flex; align-items: center; gap: 0.5em; font-size: calc(var(--p) * var(--px)); top: calc(50% + (var(--f) * 0.36 + var(--h) * var(--g) + var(--dy)) * var(--px)); }
 .brd .plate .per span { max-width: calc(var(--w) * 0.76 * var(--px)); overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
-.brd .plate .per b { background: var(--b-vio); color: var(--b-paper); padding: 0.14em 0.32em; font-weight: 800; }
+.brd .plate .per b { font-size: calc(var(--s) * var(--px)); background: var(--b-vio); color: var(--b-paper); padding: 0.14em 0.32em; font-weight: 800; }
 .brd .plate[data-dark] { color: var(--b-gold); }
 .brd .plate[data-dark]::before { background: var(--b-gold); }
 .brd .plate[data-dark]::after { background: var(--b-ink); }
