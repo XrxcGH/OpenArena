@@ -6,9 +6,11 @@
  * 2. A match that needs the screen: running, then stopped, then being scored or checked, then a result for its full time.
  * 3. A loaded match that has taken the screen, then PLAYED AGAIN.
  * 4. Alliance selection.
- * 5. The delay card. Under anything above it, and in a planned break, it is a strip.
- * 6. The clock of a planned break.
- * 7. Up next and the rankings in turn.
+ * 5. An item the desk chose. With SHOW ANYWAY it covers 3 too, and never 2.
+ * 6. The delay card. Under anything above it, and in a planned break, it is a strip.
+ * 7. The clock of a planned break.
+ * 8. The last result, when the event keeps it until the next match.
+ * 9. Up next, the rankings, and the slides in turn.
  *
  * A screen with a field follows only that field. Any other takes the highest
  * of all fields. Pure: the display draws it, and the desk's words come from it.
@@ -23,9 +25,10 @@ import { publicTimes } from './next-rows.js';
  * @typedef {NonNullable<PublicState['alerts']['statusCard']>} StatusCard
  * @typedef {{ matchKey: string, from: number | null, until: number | null, strip?: number }} ResultTime
  * @typedef {{ kind: string, title: string, from: number, to: number }} PlannedBreak
- * @typedef {'match' | 'result' | 'loaded' | 'again' | 'selection' | 'card' | 'break' | 'turns'} ShownKind
- * @typedef {{ kind: ShownKind, record: MatchRecord | null, strips: MatchRecord[], card: StatusCard | null, break: PlannedBreak | null }} Shown
- *   `strips`: results that something newer covers. `card`: a delay card that is only a strip here.
+ * @typedef {{ id: string, n: number, from: number, until: number, any?: true, fieldId?: string, card?: string }} CrowdItem
+ * @typedef {'match' | 'result' | 'loaded' | 'again' | 'selection' | 'item' | 'card' | 'break' | 'turns'} ShownKind
+ * @typedef {{ kind: ShownKind, record: MatchRecord | null, strips: MatchRecord[], card: StatusCard | null, break: PlannedBreak | null, item: CrowdItem | null, base: boolean }} Shown
+ *   `strips`: results that something newer covers. `card`: a delay card that is only a strip here. `base`: a result that had its time and stays until the next match.
  */
 
 /** A practice match that was stopped, or that nobody saved a score for, lets go of the screen after this. */
@@ -72,8 +75,22 @@ function needsScreen(r, state, nowMs) {
   return over !== undefined && nowMs - over < PRACTICE_LEAVES_MS;
 }
 
-/** When a loaded match may take the screen, and its expected start, or null while it has to wait. @param {MatchRecord} r @param {PublicState} state @param {number} nowMs @returns {number | null} */
-function takenAt(r, state, nowMs) {
+/** What the screens showed before there were switches. */
+const TODAY = new Set(['upNext', 'rankings', 'breakClock']);
+
+/** Whether a crowd feature is on. @param {PublicState} state @param {string} id */
+export const crowdOn = (state, id) => state.screens?.crowd?.on?.[id] ?? TODAY.has(id);
+
+/** The item the desk chose for this screen, or null. One from before a match that started here is over, however late the word of its end comes. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {CrowdItem | null} */
+export function itemNow(state, nowMs, fieldId) {
+  const item = state.screens?.crowd?.item;
+  if (!item || nowMs >= item.until || !crowdOn(state, item.id) || (item.fieldId && item.fieldId !== fieldId)) return null;
+  const over = Object.values(state.matches.byKey).some((r) => (!fieldId || r.match.fieldId === fieldId) && ms(r.startedAt) >= item.from);
+  return over ? null : item;
+}
+
+/** When a loaded match is expected to start, and from when it may have the screen. Null while nobody knows. @param {MatchRecord} r @param {PublicState} state @param {number} nowMs @returns {{ clock: number, start: number, takes: number } | null} */
+function due(r, state, nowMs) {
   const pause = breakNow(state, nowMs);
   const set = state.screens?.leadSec ?? null;
   const card = cardOn(state, r.match.fieldId);
@@ -81,11 +98,23 @@ function takenAt(r, state, nowMs) {
   const held = state.screens?.heldAt;
   const clock = held === undefined ? nowMs : Math.min(nowMs, held);
   const at = publicTimes(state, clock, r.match.fieldId).find((u) => u.record.match.matchKey === r.match.matchKey)?.atMs ?? clock;
-  if (set === null && !pause && !card) return at;
+  if (state.screens?.crowd?.match === r.match.matchKey) return { clock, start: at, takes: -Infinity };
+  if (set === null && !pause && !card) return { clock, start: at, takes: -Infinity };
   // Nobody knows when play goes on: the card stays.
   if (card && !card.returnAt) return null;
-  const expected = Math.max(at, pause?.to ?? -Infinity);
-  return clock >= expected - (set === null ? WAITS_MS : set * 1000) ? expected : null;
+  const start = Math.max(at, pause?.to ?? -Infinity);
+  return { clock, start, takes: start - (set === null ? WAITS_MS : set * 1000) };
+}
+
+/** The matches that are loaded and do not have the screen yet. `takesMs`: how long until they do, or null while a hold or a delay leaves that open. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {Array<{ record: MatchRecord, takesMs: number | null }>} */
+export function waitingLoaded(state, nowMs, fieldId) {
+  return Object.entries(state.matches.onField).flatMap(([f, k]) => {
+    const record = state.matches.byKey[k ?? ''];
+    if (record?.state !== 'loaded' || (fieldId && f !== fieldId)) return [];
+    const d = due(record, state, nowMs);
+    if (d && d.clock >= d.takes) return [];
+    return [{ record, takesMs: d && state.screens?.heldAt === undefined ? d.takes - d.clock : null }];
+  });
 }
 
 /**
@@ -126,37 +155,50 @@ export function screenOrder(state, nowMs, opts = {}) {
     const full = t.from !== null && t.until !== null && nowMs >= t.from - AHEAD_MS && nowMs < t.until;
     return [{ r, full, strip: full || nowMs < (t.strip ?? -Infinity) }];
   });
-  const out = (/** @type {ShownKind} */ kind, /** @type {MatchRecord | null} */ record = null) => ({
+  const item = itemNow(state, nowMs, fieldId);
+  const out = (/** @type {ShownKind} */ kind, /** @type {MatchRecord | null} */ record = null, base = false) => ({
     kind,
     record,
     strips: kind === 'match' || kind === 'result' ? times.filter((t) => t.strip && t.r !== record).map((t) => t.r) : [],
     card: kind === 'card' || kind === 'turns' || (kind === 'break' && card && BREAK_CARDS.has(card.kind)) ? null : card,
     break: kind === 'break' ? pause : null,
+    item: kind === 'item' ? item : null,
+    base,
   });
 
   const onField = Object.keys(state.matches.onField).filter((f) => !fieldId || f === fieldId).flatMap((f) => {
     const r = byKey[state.matches.onField[f] ?? ''];
     return r ? [r] : [];
   });
-  // Of two that run, the one that started last. Of two that are stopped or checked, the one that got there last.
+  // Of two that run, the one the desk picked, else the one that started last. Of two that are stopped or checked, the one that got there last.
   const came = (/** @type {MatchRecord} */ r) => [r.state === 'aborted' ? ms(r.stopped?.at) : NaN, r.state === 'running' ? ms(r.startedAt) : ms(r.since), ms(r.startedAt)].find(Number.isFinite) ?? 0;
-  const match = onField.filter((r) => needsScreen(r, state, nowMs)).sort((a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9) || came(b) - came(a))[0];
+  const picked = (/** @type {MatchRecord} */ r) => r.state === 'running' && state.screens?.crowd?.running === r.match.matchKey;
+  const match = onField.filter((r) => needsScreen(r, state, nowMs)).sort((a, b) => (RANK[a.state] ?? 9) - (RANK[b.state] ?? 9) || Number(picked(b)) - Number(picked(a)) || came(b) - came(a))[0];
   if (match) return out('match', match);
 
   const result = times.find((t) => t.full);
   if (result) return out('result', result.r);
 
-  // Of two that are loaded, the one that is expected to start first.
+  const selection = Boolean(/** @type {any} */ (state.playoffs)?.screen);
+  if (item?.any && !selection) return out('item');
+
+  // Of two that are loaded, the one the desk chose with SHOW MATCH, else the one that is expected to start first.
+  const chosen = (/** @type {MatchRecord} */ r) => state.screens?.crowd?.match === r.match.matchKey;
   const loaded = onField.filter((r) => r.state === 'loaded').flatMap((r) => {
-    const at = takenAt(r, state, nowMs);
-    return at === null ? [] : [{ r, at }];
-  }).sort((a, b) => a.at - b.at)[0];
+    const d = due(r, state, nowMs);
+    return d && d.clock >= d.takes ? [{ r, at: d.start }] : [];
+  }).sort((a, b) => Number(chosen(b.r)) - Number(chosen(a.r)) || a.at - b.at)[0];
   if (loaded) return out('loaded', loaded.r);
 
   const again = (state.screens?.again ?? []).find((a) => nowMs < a.until && byKey[a.matchKey]?.state === 'replayPending' && here(byKey[a.matchKey]));
   if (again) return out('again', byKey[again.matchKey]);
 
-  if (/** @type {any} */ (state.playoffs)?.screen) return out('selection');
-  if (pause) return out('break');
-  return out(card ? 'card' : 'turns');
+  if (selection) return out('selection');
+  if (item) return out('item');
+  if (pause && crowdOn(state, 'breakClock')) return out('break');
+  if (card) return out('card');
+  const last = state.screens?.untilNext && typeof (/** @type {any} */ (state.playoffs)?.bracket?.champion) !== 'number' ? times[0]?.r : undefined;
+  const since = last ? ms(isPractice(last.match) ? last.savedAt ?? last.postedAt : last.postedAt) : NaN;
+  if (last && !Object.values(byKey).some((r) => here(r) && ms(r.startedAt) > since)) return out('result', last, true);
+  return out('turns');
 }
