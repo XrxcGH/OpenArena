@@ -163,6 +163,10 @@ describe('from the plan to the schedule and through a late day', () => {
     expect((await press({ action: 'more', min: 7 })).status).toBe(400);
     expect((await press({ action: 'end' })).status).toBe(200);
     expect(await shown()).toBeUndefined();
+    // One that ends in its first minute is gone at once too.
+    expect((await press({ action: 'start', min: 10 })).status).toBe(200);
+    expect((await press({ action: 'end' })).status).toBe(200);
+    expect(await shown()).toBeUndefined();
     expect(matches().map((m) => m.match.scheduledStart)).toEqual(given);
     same(core);
   });

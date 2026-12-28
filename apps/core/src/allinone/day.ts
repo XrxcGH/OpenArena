@@ -183,7 +183,9 @@ export class Day {
       if (!block || !plan.blocks.some((b) => b.id === block.id)) return refuse('CHANGE A BREAK BETWEEN PLAYOFF MATCHES ON THE DAY PLAN PAGE');
       if (action === 'more' && min !== 2 && min !== 5) return refuse('CHOOSE +2 OR +5', 400);
       const length = action === 'more' ? Math.round((block.end - block.start) / 60_000) + (min as number) : Math.max(1, Math.floor((now - block.start) / 60_000));
-      blocks = plan.blocks.map((b) => (b.id === block.id ? { ...b, min: length } : b));
+      // The plan counts in whole minutes, so a break that ends in its first one goes.
+      const gone = action === 'end' && block.kind === 'break' && now - block.start < 60_000;
+      blocks = gone ? plan.blocks.filter((b) => b.id !== block.id) : plan.blocks.map((b) => (b.id === block.id ? { ...b, min: length } : b));
       change = action === 'more' ? `${on.title} ${min as number} minutes longer` : `${on.title} ended`;
     } else return refuse('Choose start, more, or end.', 400);
     const byRole = byOf(actor, ['admin', 'desk']);
