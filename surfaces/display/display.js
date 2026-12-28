@@ -188,6 +188,11 @@ function draw(live) {
     renderIdle(event || 'OpenArena', event ? (beforeFirstMatch(state) ? firstMatchWords(state, now, fieldId) : plan.standby.what) : [plan.standby.what, plan.standby.todo].filter(Boolean).join(' '), credit ? STARTUP_CREDIT : '');
     renderNote(byId('idle-note'), card, now, state);
   };
+  /** The start of the pass that is on, where one follows the other. */
+  const pass = (/** @type {number} */ from) => {
+    const ms = crowdMs(state, 'rankings', 45);
+    return from + Math.max(0, Math.floor((now - from) / ms)) * ms;
+  };
   const roll = (/** @type {number} */ from, /** @type {import('./frame.js').Tag | null} */ tag = null) => {
     const rows = rankingsView(state)?.rows ?? [];
     const ms = crowdMs(state, 'rankings', 45);
@@ -210,7 +215,7 @@ function draw(live) {
   // A delay card stays in view under whatever the desk or the autopilot chose.
   const { item } = order;
   if (item) {
-    if (item.id === 'rankings') roll(item.from);
+    if (item.id === 'rankings') roll(item.pin ? pass(item.from) : item.from);
     else if (item.id === 'thanks') thanks(item.from, item.card);
     else if (item.id === 'bestOfDay' && best) {
       show('best', 'field', { title: 'BEST OF THE DAY' }, event);
@@ -250,9 +255,7 @@ function draw(live) {
       renderFirst(byId('first'), firstWords(state, now));
       note();
     } else if (base === 'rankings' && ranks) {
-      // One pass after the other.
-      const ms = crowdMs(state, 'rankings', 45);
-      roll(since + Math.max(0, Math.floor((now - since) / ms)) * ms, at === null ? null : { word: at > now ? `SELECTION IN ${leftText(at - now)}` : 'SELECTION STARTS SOON', tone: 'late', icon: 'clock' });
+      roll(pass(since), at === null ? null : { word: at > now ? `SELECTION IN ${leftText(at - now)}` : 'SELECTION STARTS SOON', tone: 'late', icon: 'clock' });
     }
     else if (base === 'bracket' && extra.includes('bracket')) bracket();
     else if (base === 'champion' && champion) champions(champion);

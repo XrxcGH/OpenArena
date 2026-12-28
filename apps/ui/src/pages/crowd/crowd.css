@@ -183,24 +183,31 @@
 .cr-now h2 [data-less] {
   color: var(--warn);
 }
-/* The real page at its full size, made small. */
+/* The real page at its full size, made small, with its words beside it. */
+.cr-pic {
+  display: flex;
+  align-items: start;
+  gap: var(--space-4);
+}
 .cr-tv {
   position: relative;
-  width: min(100%, calc(27vh * 16 / 9));
+  flex: none;
+  width: min(66%, calc(27vh * 16 / 9));
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--bg);
 }
-/* With more buttons on the page the picture is smaller, so they stay above the foot. */
-/* PIN, HOLD and the ceremony are always there: a fifth place is a loaded or a running match. */
-.cr-main:has(:where(.cr-picks, .cr-ask, .cr-break, .cr-acts > button:nth-child(5), .cr-acts .settle button)) .cr-tv {
-  width: min(100%, calc(20vh * 16 / 9));
+/* Each row that comes takes its room from the picture, so the buttons stay in view. */
+.cr-main:has(.cr-picks, .cr-ask, .cr-break) .cr-tv {
+  width: calc(17vh * 16 / 9);
 }
-/* The question takes its room from the picture, so no button moves under a finger. */
-.cr-main:has(.cr-ask ~ .cr-break) .cr-tv {
-  width: min(100%, calc(17vh * 16 / 9));
+.cr-main:has(.cr-picks ~ .cr-break, .cr-ask ~ .cr-break, .cr-picks ~ .cr-ask) .cr-tv {
+  width: calc(9vh * 16 / 9);
+}
+.cr-main:has(.cr-picks ~ .cr-ask ~ .cr-break) .cr-tv {
+  display: none;
 }
 .cr-tv iframe {
   position: absolute;
@@ -297,8 +304,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 60px;
-  padding: 6px 16px;
+  min-height: 52px;
+  padding: 4px 16px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);

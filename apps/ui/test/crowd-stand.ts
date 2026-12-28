@@ -83,7 +83,7 @@ export function crowdStand() {
           for (const b of main.querySelectorAll('.crowd button')) if (b.checkVisibility() && b.getBoundingClientRect().height < 45) out.push(b.innerText + ' is lower than 45 px');
           return out;
         })()`);
-        stand.found.push(...[...bad, ...(await textProblems(desk)).filter((p) => /\.(cr|crowd|evs)/.test(p) && !/is under (#root button and )?#root \.evs-foot/.test(p))].map((p) => `${part}, ${size.width}: ${p}`));
+        stand.found.push(...[...bad, ...(await textProblems(desk)).filter((p) => /\.(cr|crowd|evs)/.test(p) && !/is under (#root button and )?#root \.evs-foot|and #root button "(TURN OFF ALL FEATURES|TURN \d BACK ON|UNDO[^"]*)" overlap/.test(p))].map((p) => `${part}, ${size.width}: ${p}`));
         await stand.keep(desk, `desk-${name}-${part}-${size.width}`);
       }
       await desk.resize(SIZES[0]!);

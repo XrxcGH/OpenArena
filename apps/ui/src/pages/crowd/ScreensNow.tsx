@@ -62,31 +62,33 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
           MAIN SCREEN
           {seen ? <span data-less={seen.on < seen.of ? '' : undefined}>{seen.of === 0 ? 'NO SCREEN IS CONNECTED' : `ON ${seen.on} OF ${seen.of}`}</span> : null}
         </h2>
-        <div className="cr-tv">
-          <iframe key={src} ref={frame} src={src} title="Main screen now" tabIndex={-1} onLoad={tellFrame} />
-          {silent ? <span>WHAT A SCREEN WOULD SHOW</span> : null}
-        </div>
-        <dl>
-          <div>
-            <dt>ON NOW</dt>
-            <dd>{onNow(now, screen)}</dd>
+        <div className="cr-pic">
+          <div className="cr-tv">
+            <iframe key={src} ref={frame} src={src} title="Main screen now" tabIndex={-1} onLoad={tellFrame} />
+            {silent ? <span>WHAT A SCREEN WOULD SHOW</span> : null}
           </div>
-          {up && !up.pin && crowdFeature(up.id)!.lengthSec !== null ? (
+          <dl>
             <div>
-              <dt>TIME LEFT</dt>
-              <dd>{clock(Math.ceil((up.until - at) / 1000))}</dd>
+              <dt>ON NOW</dt>
+              <dd>{onNow(now, screen)}</dd>
             </div>
-          ) : null}
-          {screen.takes ? (
-            <div>
-              <dt>{screen.takes.sec === null ? 'WAITS' : 'TAKES THE SCREEN'}</dt>
-              <dd>
-                {screen.takes.name}
-                {screen.takes.sec === null ? '' : ` IN ${clock(screen.takes.sec)}`}
-              </dd>
-            </div>
-          ) : null}
-        </dl>
+            {up && !up.pin && crowdFeature(up.id)!.lengthSec !== null ? (
+              <div>
+                <dt>TIME LEFT</dt>
+                <dd>{clock(Math.ceil((up.until - at) / 1000))}</dd>
+              </div>
+            ) : null}
+            {screen.takes ? (
+              <div>
+                <dt>{screen.takes.sec === null ? 'WAITS' : 'TAKES THE SCREEN'}</dt>
+                <dd>
+                  {screen.takes.name}
+                  {screen.takes.sec === null ? '' : ` IN ${clock(screen.takes.sec)}`}
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+        </div>
         {keep !== null ? (
           <div className="cr-ask" role="alert" onClickCapture={(e) => fresh(e) && e.stopPropagation()}>
             <b>

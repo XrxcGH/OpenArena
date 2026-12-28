@@ -349,7 +349,7 @@ describe('a clock that is set back', () => {
 });
 
 describe('a delay', () => {
-  const card = { kind: 'delay', headline: 'Delay', body: '', returnAt: null };
+  const card = { kind: 'technicalDelay', message: '', returnAt: null };
   it('is a strip in lunch and overnight, and the whole screen between matches', () => {
     const x = playing();
     x.play(x.keys[0]!);
