@@ -15,14 +15,16 @@ export { SAYS };
 
 /**
  * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, rewrites?: number, now?: number, beatMs?: number }} Hello
- * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string }} FeedEvent
+ * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string, result?: object }} FeedEvent
+ * @typedef {{ now: number, n?: number, emergency?: { kind: string, message: string } | null, fields?: Array<{ fieldId: string, matchKey: string | null, state: string | null, startedAt: string | null }>, break?: import('./screen-order.js').PlannedBreak | null }} Beat
  * @typedef {{
  *   onState: (state: any) => void,
  *   onEvent?: (event: FeedEvent) => void,
  *   onUrgent?: (change: (state: any) => any) => void,
  *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting', silentMs?: number) => void,
  *   onClock?: (offsetMs: number) => void,
- *   onBeat?: (beat: { now: number, break?: import('./screen-order.js').PlannedBreak | null }) => void,
+ *   onBeat?: (beat: Beat) => void,
+ *   followsMatch?: boolean,
  * }} ConnectOptions
  */
 
@@ -103,6 +105,9 @@ export async function measureClockOffset() {
 /** The events a screen draws at once, without waiting for the state that has them. */
 const URGENT = new Set(['emergency.raised', 'emergency.cleared', 'match.aborted']);
 
+/** The ones a screen for the crowd draws from the message too: ollowsMatch. */
+const URGENT_THERE = new Set(['match.loaded', 'match.started', 'match.posted']);
+
 /** The public events that move a stopped match on. The state that has them draws what it became. */
 const PAST_STOP = new Set(['match.unloaded', 'match.loaded', 'match.started', 'score.review.started', 'score.review.decided']);
 
@@ -114,9 +119,42 @@ function withUrgent(state, ev) {
     if (record?.state !== 'running' && record?.state !== 'loaded') return state;
     return { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [data.matchKey]: { ...record, state: 'aborted', period: null } } } };
   }
+  if (URGENT_THERE.has(ev.type)) return withMatch(state, ev);
   const up = state.alerts?.emergency ?? null;
   if (ev.type === 'emergency.cleared' && up && up.kind !== data.kind) return state;
   return { ...state, alerts: { ...state.alerts, emergency: ev.type === 'emergency.raised' ? { kind: data.kind, message: data.message } : null } };
+}
+
+/** `state` with a match loaded, started, or posted. The state that comes after it has the rest, such as the new rankings. @param {any} state @param {FeedEvent} ev */
+function withMatch(state, ev) {
+  const data = /** @type {any} */ (ev.data);
+  const k = data.matchKey;
+  const record = state.matches?.byKey?.[k];
+  if (!record) return state;
+  /** @param {object} next @param {object} onField */
+  const put = (next, onField) => ({ ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [k]: next }, onField } });
+  const { onField = {} } = state.matches;
+  if (ev.type === 'match.loaded') {
+    const { stopped: _stopped, goalFirst: _goalFirst, savedAt: _savedAt, ...rest } = record;
+    return put({ ...rest, state: 'loaded', isReplay: data.isReplay, period: null, startedAt: null, since: ev.at, match: { ...record.match, fieldId: data.fieldId, sides: data.sides } }, { ...onField, [data.fieldId]: k });
+  }
+  if (ev.type === 'match.started') {
+    if (record.state !== 'loaded') return state;
+    const next = put({ ...record, state: 'running', startedAt: ev.at, since: ev.at }, onField);
+    const card = state.alerts?.statusCard;
+    return card?.fieldId && card.fieldId === data.fieldId ? { ...next, alerts: { ...state.alerts, statusCard: null } } : next;
+  }
+  // An older core sends no result with the post.
+  if (!ev.result || record.state === 'posted') return state;
+  const from = Date.parse(ev.at ?? '');
+  const postedSeq = Math.max(0, ...Object.values(state.matches.byKey).map((r) => r.postedSeq ?? 0)) + 1;
+  const next = put({ ...record, state: 'posted', postedAt: ev.at, since: ev.at, postedSeq }, Object.fromEntries(Object.entries(onField).map(([f, m]) => [f, m === k ? null : m])));
+  const { screens } = state;
+  return {
+    ...next,
+    results: { ...state.results, [k]: ev.result },
+    ...(screens?.results ? { screens: { ...screens, results: [{ matchKey: k, from, until: from + screens.resultSec * 1000 }, ...screens.results.filter((/** @type {{ matchKey: string }} */ r) => r.matchKey !== k)] } } : {}),
+  };
 }
 
 /** A wait with jitter, between half of it and all of it, so many screens do not all ask at once. @param {number} ms */
@@ -151,13 +189,14 @@ const HELLO_MS = 8000;
  * An emergency raised or cleared, and a stopped match, never wait for a fetch:
  * `onUrgent` gets the change to make to the state on screen, at once. A state
  * fetched before such an event has it added, so an older answer undoes nothing.
+ * With `followsMatch` a match that is loaded, started, or posted does the same.
  *
  * `onClock` gets the core's clock minus this device's from each hello and each
  * of the core's regular messages, a rough reading beside what
  * measureClockOffset answers. `onBeat` gets each of those messages whole. `tell` sends the core a
  * message about this screen, and says it again on every new connection.
  * @param {ConnectOptions} options
- * @returns {{ tell: (msg: { t: string, [key: string]: unknown }) => void }}
+ * @returns {{ tell: (msg: { t: string, [key: string]: unknown }) => void, reload: () => void }} `reload` loads the state again.
  */
 export function connect(options) {
   let stream = '';
@@ -288,6 +327,9 @@ export function connect(options) {
       const v = q.get(k);
       if (v) id.set(k, v);
     }
+    // The host's own name for this screen, for the list on the desk.
+    const name = q.get('name')?.trim();
+    if (name) id.set('name', name.slice(0, 24));
     // The desk's projector preview says so, and the core leaves it out of the screen count.
     if (q.get('preview') === '1') id.set('preview', '1');
     const ws = new WebSocket(`${proto}//${location.host}/ws?${id}`);
@@ -374,8 +416,9 @@ export function connect(options) {
       } else if (msg.t === 'reload') {
         reloadState();
       } else if (msg.t === 'beat' && Number.isFinite(msg.now)) {
-        options.onClock?.(msg.now - Date.now());
+        // Before the clock follows it, so a message that came late is seen as old.
         options.onBeat?.(msg);
+        options.onClock?.(msg.now - Date.now());
       }
     });
     ws.addEventListener('close', () => end());
@@ -385,7 +428,7 @@ export function connect(options) {
   const handle = (ev) => {
     if (ev.stream !== stream || ev.seq <= lastSeq) return;
     lastSeq = ev.seq;
-    if (URGENT.has(ev.type)) unsettled.push(ev);
+    if (URGENT.has(ev.type) || (options.followsMatch && URGENT_THERE.has(ev.type))) unsettled.push(ev);
     if (PAST_STOP.has(ev.type)) {
       /** @param {FeedEvent} e */
       const past = (e) => e.type === 'match.aborted' && e.data.matchKey === ev.data.matchKey;
@@ -400,6 +443,7 @@ export function connect(options) {
 
   open();
   return {
+    reload: reloadState,
     tell: (msg) => {
       told = JSON.stringify(msg);
       try {

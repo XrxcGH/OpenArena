@@ -6,10 +6,12 @@
  * whenever state changes and four times a second while a clock may move.
  */
 
+import { OLD_BEAT_MS, behind, isLate, missedEmergency } from './beat.js';
 import { SAYS, connect, fetchSeason, markSimulation, restartOnError, showEmergency, showStandby } from './client.js';
 import { startMs } from './clock.js';
 import { coreClock } from './core-clock.js';
 import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
+import { timeText } from './event-time.js';
 import { showReconnecting } from './model.js';
 
 /**
@@ -58,7 +60,8 @@ export function applyDisplayParams(params) {
  *   emergency?: HTMLElement,
  *   standby?: HTMLElement,
  *   reconnectStrip?: HTMLElement,
- * }} options
+ *   lastUpdated?: (ctx: SurfaceContext) => boolean,
+ * }} options `lastUpdated`: whether the band says how old the page is, for a page with no match on it.
  * @returns {ReturnType<typeof connect>} The link, so a screen can tell the core about itself.
  */
 export function startSurface(options) {
@@ -84,14 +87,26 @@ export function startSurface(options) {
   /** @type {'connecting' | 'live' | 'reconnecting'} */
   let status = 'connecting';
   let lostAt = 0;
+  /** When a beat that was not late last came, on this device's steady clock. Null until the first of this link, and with a core that numbers none. @type {number | null} */
+  let goodBeat = null;
+  /** What the last beat had that this screen did not, and what the state was last loaded again for. */
+  let differs = '';
+  let askedFor = '';
 
   const { now } = clock;
 
+  /** How long the last good beat is ago, once that is too long; else 0. */
+  const beatLostMs = () => {
+    const ago = goodBeat === null ? 0 : performance.now() - goodBeat;
+    return ago > OLD_BEAT_MS ? ago : 0;
+  };
+
   /** @returns {SurfaceContext | null} */
-  const ctx = () =>
-    state
-      ? { state, season, live, posted, stopped, now, status, lostForMs: status === 'live' ? 0 : Date.now() - lostAt, params }
-      : null;
+  const ctx = () => {
+    if (!state) return null;
+    const late = status === 'live' ? beatLostMs() : 0;
+    return { state, season, live, posted, stopped, now, status: late ? 'reconnecting' : status, lostForMs: status === 'live' ? late : Date.now() - lostAt, params };
+  };
 
   /** The one writer of the Reconnecting band, on every screen: only after the feed has been down past the threshold. */
   const syncReconnect = () => {
@@ -99,7 +114,8 @@ export function startSurface(options) {
     if (!strip) return;
     const c = ctx();
     strip.classList.toggle('fs-hidden', !c || !showReconnecting(c));
-    if (strip.textContent !== SAYS.reconnectingScores.what) strip.textContent = SAYS.reconnectingScores.what;
+    const words = c && options.lastUpdated?.(c) ? `LAST UPDATED ${timeText(now() - c.lostForMs)}` : SAYS.reconnectingScores.what;
+    if (strip.textContent !== words) strip.textContent = words;
   };
 
   const draw = () => {
@@ -127,8 +143,25 @@ export function startSurface(options) {
   };
 
   const link = connect({
+    followsMatch: true,
     onClock: clock.hello,
     onBeat: (beat) => {
+      if (beat.n !== undefined) {
+        if (isLate(beat, now())) return;
+        goodBeat = performance.now();
+      }
+      const missed = state && missedEmergency(state, beat);
+      if (state && missed) {
+        state = { ...state, alerts: { ...state.alerts, emergency: missed } };
+        draw();
+      }
+      // The state that has a change comes a moment after its message, so only a difference that stays is loaded again, once.
+      const was = differs;
+      differs = missed ? was : state ? behind(state, beat) : '';
+      if ((missed || (differs && differs === was)) && askedFor !== JSON.stringify([beat.emergency, beat.fields])) {
+        askedFor = JSON.stringify([beat.emergency, beat.fields]);
+        link.reload();
+      }
       // A planned break begins and ends with no event, so the core says it with each beat.
       if (beat.break !== undefined && state?.screens) state = { ...state, screens: { ...state.screens, break: beat.break } };
     },
@@ -189,6 +222,7 @@ export function startSurface(options) {
       if (s !== 'live' && status === 'live') lostAt = Date.now() - silentMs;
       if (s === 'connecting') lostAt = Date.now();
       status = s;
+      goodBeat = null;
       if (s === 'live') void sync();
       syncReconnect();
       if (!state && options.standby) showStandby(options.standby, SAYS.connecting);

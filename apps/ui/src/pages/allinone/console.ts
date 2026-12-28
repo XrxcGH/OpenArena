@@ -430,7 +430,7 @@ function soundWords(sound: boolean[]): string {
 }
 
 /**
- * Each connected screen, once per kind, field, and station, with what it
+ * Each connected screen, once per name, kind, field, and station, with what it
  * shows now. `any` is what a screen opened without a field follows. `card` is the status card that is up.
  * `emergency` is the message that covers every screen but the test card. Tablets are left out: the stations table names them.
  */
@@ -438,7 +438,7 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
   const groups = new Map<string, { s: ScreenSeen; n: number; sound: boolean[] }>();
   for (const s of screens) {
     if (!KIND_LABEL[s.kind]) continue;
-    const key = `${s.kind}|${s.field ?? ''}|${s.station ?? ''}`;
+    const key = `${s.kind}|${s.field ?? ''}|${s.station ?? ''}|${s.name ?? ''}`;
     const g = groups.get(key);
     const sound = s.sound === undefined ? [] : [s.sound];
     if (g) {
@@ -452,7 +452,7 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
     .map(([key, { s, n, sound }]) => {
       const f = fields.find((x) => x.fieldId === s.field) ?? any;
       const where = s.station ? stationWord(s.station) : s.field && f ? f.fieldLabel : '';
-      const label = `${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
+      const label = `${s.name ? `${s.name}: ` : ''}${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
       let shows = 'Test card';
       if (emergency && s.kind !== 'testcard') shows = `Emergency message: ${EMERGENCY_LABELS[emergency]}${soundWords(sound)}`;
       else if (s.kind === 'display') shows = f ? displayWords(f, card) : card ? cardWords(card) : 'Standby';

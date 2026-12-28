@@ -57,6 +57,15 @@ describe('core server', () => {
     expect(Math.abs(beat.now - Date.now())).toBeLessThan(1000);
   });
 
+  it('numbers each beat, and says what the fields and the emergency are', async () => {
+    const ws = new WebSocket(`ws://127.0.0.1:${core.port}/ws`);
+    const beats: Array<{ n: number; emergency: unknown; fields: unknown }> = [];
+    await new Promise<void>((done) => ws.on('message', (m) => { const msg = JSON.parse(String(m)); if (msg.t === 'beat' && beats.push(msg) === 2) done(); }));
+    ws.close();
+    expect(beats[0]).toMatchObject({ n: 1, emergency: null, fields: [] });
+    expect(beats[1]!.n).toBe(2);
+  });
+
   it('serves the front page with a strict CSP', async () => {
     const res = await get('/');
     expect(res.status).toBe(200);

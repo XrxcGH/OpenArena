@@ -148,6 +148,11 @@ describe('screens on the live feed', () => {
     expect(await until(async () => !(await screensNow()).some((s) => s.kind === 'display'))).toBe(true);
   });
 
+  it('screenFrom takes the name of a screen, and nothing that is not one', () => {
+    const name = (q: string) => screenFrom(new URL(`http://h/ws?surface=display&name=${q}`), undefined, new Date('2027-02-06T17:00:00Z')).name;
+    expect([name('Gym%202'), name(''), name('%3Cb%3E'), name('x'.repeat(25))]).toEqual(['Gym 2', undefined, undefined, undefined]);
+  });
+
   it('screenFrom strips the IPv4-mapped prefix', () => {
     const s = screenFrom(new URL('http://h/ws?surface=display&field=1'), '::ffff:10.0.0.9', new Date('2027-02-06T17:00:00Z'));
     expect(s).toMatchObject({ kind: 'display', field: '1', station: null, address: '10.0.0.9' });

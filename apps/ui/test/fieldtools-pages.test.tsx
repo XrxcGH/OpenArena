@@ -77,8 +77,8 @@ describe('field tools pages', () => {
     const page = () => render(<JoinPage state={oneField()} />, desk(LISTENING));
     expect(page()).toContain('>Open a tab to print<');
     expect(page()).not.toContain('>Print<');
-    const url = printTabUrl('10.0.0.2', '1');
-    expect(printRequest(url.slice(url.indexOf('?')))).toEqual({ address: '10.0.0.2', fieldId: '1' });
+    const url = printTabUrl('10.0.0.2', '1', 'Gym 2');
+    expect(printRequest(url.slice(url.indexOf('?')))).toEqual({ address: '10.0.0.2', fieldId: '1', name: 'Gym 2' });
     expect(printRequest('')).toBeNull();
     w.window!.location = { search: '?print=join' };
     expect(page()).toContain('>Print<');

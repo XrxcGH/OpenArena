@@ -60,4 +60,11 @@ describe('join codes', () => {
     expect(stationWords('blue3')).toBe('Blue 3');
     expect(stationWords('field')).toBe('Field');
   });
+
+  it('puts the name of a screen in the addresses of the crowd screens only', () => {
+    const t = joinTargets('/', ['red1'], '2', ['red'], ' Gym 2 ');
+    const path = (id: string) => t.find((x) => x.id === id)?.path;
+    expect([path('display'), path('timer'), path('pit')]).toEqual(['/s/display/?field=2&name=Gym%202', '/s/timer/?field=2&name=Gym%202', '/s/pit/?name=Gym%202']);
+    expect([path('score-red'), path('ref'), path('timer-red1')].join()).not.toContain('name');
+  });
 });

@@ -139,6 +139,8 @@ export interface ServerDeps {
 
 const SCREEN_KINDS: readonly ScreenKind[] = ['display', 'timer', 'pit', 'testcard', 'score', 'ref', 'front'];
 const SCREEN_PARAM = /^[A-Za-z0-9_-]{1,24}$/;
+/** A name such as "Stage left" or "Gym 2". */
+const SCREEN_NAME = /^[\p{L}\p{N} _-]{1,24}$/u;
 
 /** Which surface opened a live feed socket, from its ?surface=, ?station= and ?field= query. Anything unknown is 'other' or null. */
 export function screenFrom(url: URL, address: string | undefined, at: Date): ScreenSeen {
@@ -147,10 +149,12 @@ export function screenFrom(url: URL, address: string | undefined, at: Date): Scr
     const v = url.searchParams.get(k);
     return v !== null && SCREEN_PARAM.test(v) ? v : null;
   };
+  const name = url.searchParams.get('name')?.trim();
   return {
     kind: (SCREEN_KINDS as readonly string[]).includes(surface) ? (surface as ScreenKind) : 'other',
     station: param('station'),
     field: param('field'),
+    ...(name && SCREEN_NAME.test(name) ? { name } : {}),
     address: (address ?? '').replace(/^::ffff:/, ''),
     since: formatAt(at),
   };
@@ -399,12 +403,29 @@ function feed(bus: EventBus, state: OpenArenaState, stream: string, afterSeq: nu
   return { ok: true, events: r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, state)).map((e) => forViewers(e, state.playoffs)) };
 }
 
+/** The result a post lets out, sent with it, so a screen shows the final score from the message. Undefined for any other event. */
+function postedResult(e: AnyEnvelope, state: OpenArenaState, pack: SeasonPack | null): MatchResult | undefined {
+  if (e.type !== 'match.posted') return undefined;
+  const { matchKey } = e.data as { matchKey: string };
+  const result = state.matches.byKey[matchKey]?.state === 'posted' ? state.scoring.results[matchKey] : undefined;
+  return result && publicResults({ [matchKey]: result }, pack, state.playoffs)[matchKey];
+}
+
+/** What each field has on it, for the beat. A screen that has something else missed a message, and loads the state again. */
+export function fieldsNow(state: OpenArenaState): Array<{ fieldId: string; matchKey: string | null; state: string | null; startedAt: string | null }> {
+  return Object.entries(state.matches.onField).map(([fieldId, matchKey]) => {
+    const r = matchKey === null ? undefined : state.matches.byKey[matchKey];
+    return { fieldId, matchKey, state: r?.state ?? null, startedAt: r?.startedAt ?? null };
+  });
+}
+
 /** Each event's text as viewers get it, made once and shared by every link. */
 const viewerTexts = new WeakMap<AnyEnvelope, string>();
-function viewerText(e: AnyEnvelope, state: OpenArenaState): string {
+function viewerText(e: AnyEnvelope, state: OpenArenaState, pack: SeasonPack | null): string {
   let text = viewerTexts.get(e);
   if (text === undefined) {
-    text = JSON.stringify(forViewers(e, state.playoffs));
+    const result = postedResult(e, state, pack);
+    text = JSON.stringify({ ...forViewers(e, state.playoffs), ...(result ? { result } : {}) });
     viewerTexts.set(e, text);
   }
   return text;
@@ -852,7 +873,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
         const next = () => {
           if (!last) resend(stream, r.events.at(-1)!.seq, false, owes);
         };
-        const texts = sent.map((e) => viewerText(e, deps.getState()));
+        const texts = sent.map((e) => viewerText(e, deps.getState(), deps.getPack?.() ?? null));
         // The last lot goes out even when empty: a screen waits for it to know where the missed events end.
         if (texts.length === 0 && !first && !last) return next();
         sendText(`{"t":"events","stream":${JSON.stringify(stream)},${last ? '' : '"more":true,'}"events":[${texts.join(',')}]}`, next);
@@ -879,11 +900,12 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       if ((live || resending) && event.visibility === 'public' && heldFromViewers(event, deps.getState())) {
         // The desk's preview of the screen after the post shows the held result, so it loads again. A reload tells nothing of the result.
         if (preview) send({ t: 'reload', reason: 'unposted' });
-      } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event, deps.getState())}}`);
+      } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event, deps.getState(), deps.getPack?.() ?? null)}}`);
       // Setup changes and some of the desk's are private, but screens show some of what they set: ask them to reload public state. While missed events go out, the last lot does.
       else if (live && event.visibility !== 'public' && needsReload(event)) send({ t: 'reload', reason: 'setup' });
     });
     let missed = 0;
+    let sentBeats = 0;
     // A message that is too large or malformed ends the link.
     ws.on('error', () => ws.terminate());
     ws.on('pong', () => {
@@ -920,7 +942,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       bytes = read;
       answered = false;
       answer();
-      send({ t: 'beat', now: now().getTime(), break: breakNow() });
+      // A link that still has something to send gets no beat: it would only come late.
+      if (ws.bufferedAmount === 0) send({ t: 'beat', n: (sentBeats += 1), now: now().getTime(), emergency: deps.getState().alerts.emergency, fields: fieldsNow(deps.getState()), break: breakNow() });
       if (ws.readyState === ws.OPEN) ws.ping();
     }, BEAT_MS);
     ws.on('close', () => {

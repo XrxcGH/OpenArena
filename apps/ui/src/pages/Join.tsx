@@ -22,6 +22,7 @@ export function JoinPage({ state }: PageProps) {
   const [address, setAddress] = useState<string | null>(printing?.address ?? null);
   const fields = state.event.settings?.fields ?? [];
   const [fieldId, setFieldId] = useState<string>(printing?.fieldId ?? '');
+  const [screenName, setScreenName] = useState(printing?.name ?? '');
   const [stations, setStations] = useState<string[]>([]);
   const [fieldScorer, setFieldScorer] = useState(false);
   const [shown, setShown] = useState<number | null>(null);
@@ -57,7 +58,7 @@ export function JoinPage({ state }: PageProps) {
   const field = fields.length > 1 ? fieldId || fields[0]!.fieldId : null;
   const custom = (state.event.settings?.scorerStations ?? []).map((s) => s.stationId);
   const scorers = custom.length > 0 ? custom : [...stationSides(stations), ...(fieldScorer ? [FIELD_STATION_SIDE] : [])];
-  const targets = endpoint ? joinTargets(endpoint.url, stations, field, scorers) : [];
+  const targets = endpoint ? joinTargets(endpoint.url, stations, field, scorers, screenName) : [];
   const picked = choices.find((c) => c.id === displayId) ?? null;
   const openLabel = picked ? `Open on ${picked.label}` : 'Open here';
   const openHere = (t: JoinTarget) =>
@@ -78,6 +79,13 @@ export function JoinPage({ state }: PageProps) {
         </select>
       </label>
     ) : null;
+  // The desk lists a screen under its name. Only what the core takes as a name can be typed.
+  const nameBox = (
+    <label className="join-control">
+      <span className="label">Screen name (optional)</span>
+      <input className="input" value={screenName} maxLength={24} placeholder="Gym left" onChange={(e) => setScreenName(e.target.value.replace(/[^\p{L}\p{N} _-]/gu, ''))} />
+    </label>
+  );
 
   return (
     <div className="join">
@@ -96,9 +104,12 @@ export function JoinPage({ state }: PageProps) {
         <>
           <h2 className="join-section">On this computer</h2>
           <p className="hint">Open a screen here for a TV on this computer. Tablets need the event network.</p>
-          {screenPicker ? <div className="join-controls">{screenPicker}</div> : null}
+          <div className="join-controls">
+            {nameBox}
+            {screenPicker}
+          </div>
           <div className="join-grid">
-            {joinTargets(desk.lan.loopbackUrl ?? '/', stations, field, scorers).map((t) => (
+            {joinTargets(desk.lan.loopbackUrl ?? '/', stations, field, scorers, screenName).map((t) => (
               <JoinCard key={t.id} target={t} qr={false} openLabel={openLabel} onOpen={() => openHere(t)} />
             ))}
           </div>
@@ -130,6 +141,7 @@ export function JoinPage({ state }: PageProps) {
                 </select>
               </label>
             ) : null}
+            {nameBox}
             {screenPicker}
             <span className="spacer" />
             {/* A print window blocks the page, and Stop All with it, so the desktop app saves a PDF and a browser prints from another tab. */}
@@ -138,7 +150,7 @@ export function JoinPage({ state }: PageProps) {
                 Save a PDF to print
               </button>
             ) : !printing ? (
-              <button type="button" className="btn" title="Opens these codes in another tab to print, so Stop All keeps working here." onClick={() => window.open(printTabUrl(endpoint.address, field), '_blank', 'noopener')}>
+              <button type="button" className="btn" title="Opens these codes in another tab to print, so Stop All keeps working here." onClick={() => window.open(printTabUrl(endpoint.address, field, screenName.trim()), '_blank', 'noopener')}>
                 Open a tab to print
               </button>
             ) : (

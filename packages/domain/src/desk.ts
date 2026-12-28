@@ -262,6 +262,8 @@ export interface ScreenSeen {
   kind: ScreenKind;
   station: string | null;
   field: string | null;
+  /** What the host calls this screen, from its own address. */
+  name?: string;
   address: string;
   since: string;
   /** A field timer only: whether its sound can be heard. Absent until it says, and from an older page. */

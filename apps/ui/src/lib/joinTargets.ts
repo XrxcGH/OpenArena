@@ -44,16 +44,18 @@ export function stationSides(stations: readonly string[]): string[] {
 
 /**
  * Every join code for one network address, the pack's stations, and (with more
- * than one field) the field. Scorer join codes name the event's scorer stations
+ * than one field) the field. `screenName` is what the host calls a screen for
+ * the crowd, for the list on the desk. Scorer join codes name the event's scorer stations
  * (red, blue, and field when the pack has field-wide entries), never driver
  * stations; without a list they name one scorer per side.
  */
-export function joinTargets(baseUrl: string, stations: readonly string[], fieldId: string | null, scorers?: readonly string[]): JoinTarget[] {
+export function joinTargets(baseUrl: string, stations: readonly string[], fieldId: string | null, scorers?: readonly string[], screenName = ''): JoinTarget[] {
+  const name: [string, string] = ['name', screenName.trim()];
   const field: [string, string | null] = ['field', fieldId];
   const out: JoinTarget[] = [
-    { id: 'display', group: 'screens', title: 'Audience display', purpose: 'The match on a field, then rankings and the next match.', ...address(baseUrl, 's/display/', [field]) },
-    { id: 'timer', group: 'screens', title: 'Field timer', purpose: 'The match clock for drive teams and referees.', ...address(baseUrl, 's/timer/', [field]) },
-    { id: 'pit', group: 'screens', title: 'Pit display', purpose: 'The next matches, the rankings, and each team\'s next match.', ...address(baseUrl, 's/pit/', []) },
+    { id: 'display', group: 'screens', title: 'Audience display', purpose: 'The match on a field, then rankings and the next match.', ...address(baseUrl, 's/display/', [field, name]) },
+    { id: 'timer', group: 'screens', title: 'Field timer', purpose: 'The match clock for drive teams and referees.', ...address(baseUrl, 's/timer/', [field, name]) },
+    { id: 'pit', group: 'screens', title: 'Pit display', purpose: 'The next matches, the rankings, and each team\'s next match.', ...address(baseUrl, 's/pit/', [name]) },
     { id: 'testcard', group: 'screens', title: 'Test card', purpose: 'Checks a display for cropping, stretching, color, and type size.', ...address(baseUrl, 's/testcard/', []) },
   ];
   for (const s of stations) {
