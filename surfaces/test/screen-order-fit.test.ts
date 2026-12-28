@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { publicSeason } from '../../apps/core/src/season.js';
 import type { MatchRecord, PublicState } from '../shared/model.js';
-import { findBrowser, startDisplay, type Display } from './browser.js';
+import { findBrowser, startDisplay, type Display, type Page } from './browser.js';
 import { stateWith } from './fixtures.js';
 import { textProblems } from './text-fit.js';
 
@@ -105,7 +105,7 @@ describe.skipIf(!browser)('the pages of the screen order', () => {
       const now = Date.now();
       const coming = (n: number, state: string): MatchRecord => ({ match: { matchKey: `q${n}`, level: 'qualification', number: n, fieldId: '1', scheduledStart: new Date(now + (n - 24) * 7 * MIN).toISOString(), sides: ['red', 'blue'].map((side, s) => ({ id: side, teams: Array.from({ length: each }, (_, i) => team(((n % 5) * 2 + s) * each + i)) })) }, state, isReplay: false, period: null, startedAt: null });
       const loaded = [coming(25, 'loaded'), coming(26, 'scheduled'), coming(27, 'scheduled')];
-      const shown: Array<[string, string, PublicState, RegExp]> = [
+      const shown: Array<[string, Page, PublicState, RegExp]> = [
         ['opening', 'display', stateWith([]), /OpenArena by/],
         ['loaded', 'display', stateWith(loaded), /Q26[^]*Q27/],
         ['delay', 'display', pages(each)['delay card with a field']!().state, /TECHNICAL DELAY[^]*NEXT/],
