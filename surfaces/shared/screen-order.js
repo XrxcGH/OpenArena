@@ -25,7 +25,7 @@ import { publicTimes } from './next-rows.js';
  * @typedef {NonNullable<PublicState['alerts']['statusCard']>} StatusCard
  * @typedef {{ matchKey: string, from: number | null, until: number | null, strip?: number }} ResultTime
  * @typedef {{ kind: string, title: string, from: number, to: number }} PlannedBreak
- * @typedef {{ id: string, n: number, from: number, until: number, any?: true, fieldId?: string, card?: string }} CrowdItem
+ * @typedef {{ id: string, n: number, starts: number, from: number, until: number, any?: true, fieldId?: string, card?: string }} CrowdItem
  * @typedef {'match' | 'result' | 'loaded' | 'again' | 'selection' | 'item' | 'card' | 'break' | 'turns'} ShownKind
  * @typedef {{ kind: ShownKind, record: MatchRecord | null, strips: MatchRecord[], card: StatusCard | null, break: PlannedBreak | null, item: CrowdItem | null, base: boolean }} Shown
  *   `strips`: results that something newer covers. `card`: a delay card that is only a strip here. `base`: a result that had its time and stays until the next match.
@@ -81,11 +81,11 @@ const TODAY = new Set(['upNext', 'rankings', 'breakClock']);
 /** Whether a crowd feature is on. @param {PublicState} state @param {string} id */
 export const crowdOn = (state, id) => state.screens?.crowd?.on?.[id] ?? TODAY.has(id);
 
-/** The item the desk chose for this screen, or null. One from before a match that started here is over, however late the word of its end comes. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {CrowdItem | null} */
+/** The item the desk chose for this screen, or null. One from before a match that started here is over, by the order of the log and not by a clock, however late the word of its end comes. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {CrowdItem | null} */
 export function itemNow(state, nowMs, fieldId) {
   const item = state.screens?.crowd?.item;
   if (!item || nowMs >= item.until || !crowdOn(state, item.id) || (item.fieldId && item.fieldId !== fieldId)) return null;
-  const over = Object.values(state.matches.byKey).some((r) => (!fieldId || r.match.fieldId === fieldId) && ms(r.startedAt) >= item.from);
+  const over = Object.values(state.matches.byKey).some((r) => (!fieldId || r.match.fieldId === fieldId) && (r.startedSeq ?? 0) > item.starts);
   return over ? null : item;
 }
 

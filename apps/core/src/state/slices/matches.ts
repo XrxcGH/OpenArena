@@ -35,8 +35,8 @@ function schedule(slice: MatchesSlice, m: MatchScheduled, inBracket = false, for
   };
 }
 
-/** The number of the newest post. An event's own seq starts again at 1 in the file that follows a damaged log, so posts are counted instead. */
-const lastPost = (slice: MatchesSlice): number => Math.max(0, ...Object.values(slice.byKey).map((r) => r.postedSeq ?? 0));
+/** The number of the newest post or start. An event's own seq starts again at 1 in the file that follows a damaged log, so they are counted instead. */
+const last = (slice: MatchesSlice, seq: 'postedSeq' | 'startedSeq'): number => Math.max(0, ...Object.values(slice.byKey).map((r) => r[seq] ?? 0));
 
 function move(slice: MatchesSlice, matchKey: string, action: MatchAction, at: string, patch: Partial<MatchRecord> = {}): MatchesSlice {
   const record = slice.byKey[matchKey];
@@ -126,7 +126,7 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       if (!action) return slice;
       const matchKey = (ev.data as { matchKey?: unknown }).matchKey;
       if (typeof matchKey !== 'string') return slice;
-      const patch: Partial<MatchRecord> = action === 'start' ? { startedAt: ev.at } : action === 'post' ? { postedAt: ev.at, postedSeq: lastPost(slice) + 1 } : action === 'end' || action === 'abort' ? { period: null } : {};
+      const patch: Partial<MatchRecord> = action === 'start' ? { startedAt: ev.at, startedSeq: last(slice, 'startedSeq') + 1 } : action === 'post' ? { postedAt: ev.at, postedSeq: last(slice, 'postedSeq') + 1 } : action === 'end' || action === 'abort' ? { period: null } : {};
       const by = action === 'abort' ? (ev.data as unknown as MatchAborted).stoppedBy : undefined;
       if (by) patch.stopped = { ...by, at: ev.at };
       return move(slice, matchKey, action, ev.at, patch);

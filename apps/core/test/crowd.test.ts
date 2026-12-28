@@ -201,6 +201,15 @@ describe('next to matches', () => {
     expect(w.world.made).toBe(2);
   });
 
+  it('shows an item after the clock was set back, and ends it at the next start', () => {
+    const w = make();
+    w.put(w.rec(14, 'posted', '1', { startedAt: new Date(T + 1_200_000).toISOString(), startedSeq: 1 }));
+    expect(w.press().ok).toBe(true);
+    expect(w.crowd.view().screens[0]!.kind).toBe('item');
+    w.begin(15);
+    expect(w.crowd.live().item).toBeNull();
+  });
+
   it('counts to the match that takes a shared screen first', () => {
     const w = make(60);
     w.put(w.rec(5, 'loaded', '1'));

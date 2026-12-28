@@ -16,7 +16,7 @@ const everyOn = Object.fromEntries(CROWD_FEATURES.map((f) => [f.id, true]));
 const world = (records: MatchRecord[], screens: object = {}, patch: Partial<PublicState> = {}) =>
   stateWith(records, { results: Object.fromEntries(records.filter((r) => ['posted', 'committed'].includes(r.state)).map((r) => [r.match.matchKey, { matchKey: r.match.matchKey, official: true, source: 'openarena', sides: [] }])), screens: { resultSec: 30, leadSec: null, results: [], again: [], ...screens }, ...patch });
 const show = (s: PublicState, now = T0, fieldId: string | null = null) => screenOrder(s, now, { fieldId });
-const item = (id: CrowdId, more = {}) => ({ id, n: 1, from: T0 - 1000, until: T0 + 12_000, ...more });
+const item = (id: CrowdId, more = {}) => ({ id, n: 1, starts: 4, from: T0 - 1000, until: T0 + 12_000, ...more });
 const card = { emergency: null, statusCard: { kind: 'technicalDelay', message: '', returnAt: null } };
 const lunch = { kind: 'lunch', title: 'Lunch', from: T0 - MIN, to: T0 + 40 * MIN };
 
@@ -72,7 +72,15 @@ describe('an item on the screen', () => {
     expect(show(s([], {}), T0 + 11_999).kind).toBe('item');
     expect(show(s([], {}), T0 + 12_000).kind).toBe('turns');
     // The message of its end is late: the match that started after it says enough, also when that match is over already.
-    for (const state of ['running', 'scoring', 'replayPending', 'posted']) expect(show(s([at(1, state, '1', { startedAt: iso(T0) })], {})).kind, state).not.toBe('item');
+    for (const state of ['running', 'scoring', 'replayPending', 'posted']) expect(show(s([at(1, state, '1', { startedAt: iso(T0), startedSeq: 5 })], {})).kind, state).not.toBe('item');
+  });
+
+  it('goes by the order of the starts, also after the clock of the computer was set back', () => {
+    const played = (startedSeq: number, ms: number) => s([at(1, 'posted', '1', { startedAt: iso(ms), startedSeq })], {});
+    // A match before the item, with a time that is still to come.
+    expect(show(played(4, T0 + 20 * MIN)).kind).toBe('item');
+    // One after it, with a time from before.
+    expect(show(played(5, T0 - 20 * MIN)).kind).toBe('turns');
   });
 
   it('is for one field only when it says so', () => {

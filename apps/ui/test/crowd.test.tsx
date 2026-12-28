@@ -40,7 +40,7 @@ describe('ON NOW', () => {
     const n = now({ seen: [main()] });
     expect([onNow(n, screen), followOf(n, null)]).toEqual(['THANK-YOU SLIDES', { turn: 'thanks', from: 400 }]);
     // The order knows of an item, and the screen does not draw it yet.
-    expect(onNow({ ...n, live: { ...n.live, item: { id: 'upNext', n: 1, from: 0, until: 9 } } }, { ...screen, kind: 'item' })).toBe('THANK-YOU SLIDES');
+    expect(onNow({ ...n, live: { ...n.live, item: { id: 'upNext', n: 1, starts: 0, from: 0, until: 9 } } }, { ...screen, kind: 'item' })).toBe('THANK-YOU SLIDES');
     const q = { ...screen, kind: 'loaded', match: { matchKey: 'q1', name: 'Q1', fieldId: '1' } };
     expect([onNow(now({ seen: [main({ shows: 'loaded' })] }), q), onNow(now({ seen: [main({ shows: 'idle' })] }), q)]).toEqual(['Q1', 'EVENT NAME']);
   });
@@ -98,7 +98,7 @@ describe('SHOW NOW', () => {
     expect(says(now(), { ...loaded, kind: 'match', anyway: false }, true).upNext).toBe('0:14, FITS (shut)');
   });
   it('counts the screens that draw the item, and asks to keep one with no length', () => {
-    const item = { id: 'breakClock' as const, n: 5, from: 0, until: 200_000 };
+    const item = { id: 'breakClock' as const, n: 5, starts: 0, from: 0, until: 200_000 };
     const n = now({ live: { item, match: null, running: null, off: [] }, seen: [seen('display', { shows: 'breakClock', item: 5 }), seen('display', { shows: 'breakClock', item: 4 }), seen('display', { field: '1', item: 5 })] });
     expect(itemOn(n, { ...screen, kind: 'item' })).toEqual({ on: 1, of: 2 });
     expect([179_000, 181_000, 200_000].map((t) => asksToKeep(n, t))).toEqual([null, 19, null]);

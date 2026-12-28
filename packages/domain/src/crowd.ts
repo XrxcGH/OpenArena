@@ -175,6 +175,8 @@ export interface CrowdItem {
   id: CrowdId;
   /** Goes up with each item, so a screen can say which one it draws. */
   n: number;
+  /** The newest start in the log when it was put up (`startedSeq`). A later one ends it, whatever the clock says. */
+  starts: number;
   from: number;
   until: number;
   /** SHOW ANYWAY: it covers a loaded match, or one that will be played again. */

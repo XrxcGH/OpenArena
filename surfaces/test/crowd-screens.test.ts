@@ -38,7 +38,7 @@ describe('turns with a length and a rest', () => {
 });
 
 describe('what the desk chose, with each beat', () => {
-  const item = { id: 'thanks', n: 1, from: T0, until: T0 + 12_000 };
+  const item = { id: 'thanks', n: 1, starts: 0, from: T0, until: T0 + 12_000 };
   it('turns a feature off until the state is loaded again', () => {
     const s = withCrowd(world([]), { ...live, off: ['thanks'] });
     expect(crowdOn(s, 'thanks')).toBe(false);

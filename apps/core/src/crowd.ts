@@ -139,6 +139,7 @@ export class Crowd {
     const item: CrowdItem = {
       id: f.id,
       n: (this.#n = Math.max(this.#n + 1, now)),
+      starts: Math.max(0, ...Object.values(this.d.state().matches.byKey).map((r) => r.startedSeq ?? 0)),
       from: now,
       until: now + (this.#lengthSec(f.id) === null ? ASK_MS + ANSWER_MS : this.#lengthSec(f.id)! * 1000),
       ...(anyway ? { any: true as const } : {}),
