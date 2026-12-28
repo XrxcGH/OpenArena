@@ -1,18 +1,19 @@
 /**
- * Every state of the crew tablets in a real browser at the two sizes they are
- * used at: nothing is cut off, buttons are big enough for a finger and never
+ * Every state of the crew tablets in a real browser at the sizes they are
+ * used at, sideways and upright: nothing is cut off, buttons are big enough for a finger and never
  * lie under each other. `OPENARENA_SHOTS=<folder>` also saves the pictures.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findBrowser, startDisplay, type Display } from './browser.js';
-import { desk, SCENES, type Desk } from './tablets.js';
+import { CLIMB_SCENES, desk, SCENES, type Desk } from './tablets.js';
 
 const browser = findBrowser();
 const { OPENARENA_SHOTS: shots, OPENARENA_SCENE: only } = process.env;
 const BIG = { width: 1180, height: 820 };
 const SMALL = { width: 1024, height: 768 };
+const UPRIGHT = { width: 768, height: 1024 };
 
 /** What does not fit, in words. Text in a list that scrolls may be below its edge. */
 const PROBLEMS = `(() => {
@@ -34,7 +35,7 @@ const PROBLEMS = `(() => {
   }
   for (const el of [...document.querySelectorAll('.stage button')].filter(shown)) {
     const r = el.getBoundingClientRect();
-    if (!el.disabled && (r.width < 43.5 || r.height < 43.5)) out.push('small: ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + name(el));
+    if (!el.disabled && (r.width < 44 || r.height < 44)) out.push('small: ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + name(el));
     if (el.disabled || (box && !box.contains(el) && !el.classList.contains('beside'))) continue;
     const list = inList(el)?.getBoundingClientRect();
     // The middle, and a point just inside each edge.
@@ -112,7 +113,7 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
     await wait(400);
   };
 
-  for (const s of SCENES.filter((x) => !only || x.name.startsWith(only))) {
+  for (const s of [...SCENES, ...CLIMB_SCENES].filter((x) => !only || x.name.startsWith(only))) {
     it(s.name, async () => {
       const d = desk(s.make());
       await open(d, s.page);
@@ -125,10 +126,12 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
       if (s.tap) await wait(300);
       if (shots) writeFileSync(join(shots, `${s.name}.png`), await b.screenshot());
       expect(await b.run(PROBLEMS)).toEqual([]);
-      await b.resize(SMALL);
-      await wait(600);
-      if (shots) writeFileSync(join(shots, `${s.name}-1024.png`), await b.screenshot());
-      expect(await b.run(PROBLEMS)).toEqual([]);
+      for (const size of [SMALL, UPRIGHT]) {
+        await b.resize(size);
+        await wait(600);
+        if (shots) writeFileSync(join(shots, `${s.name}-${size.width}.png`), await b.screenshot());
+        expect(await b.run(PROBLEMS), String(size.width)).toEqual([]);
+      }
     }, 30_000);
   }
 
@@ -165,9 +168,30 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
         const at = `${n} fouls at ${size.width} x ${size.height}`;
         const got = await b.run<{ rows: number; under: string[] }>(`(() => { const c = [...document.querySelectorAll('.dlg button')].find((x) => x.textContent === 'CLOSE').getBoundingClientRect(); return { rows: document.querySelectorAll('.dlg .lst .r').length, under: [...document.querySelectorAll('.hh .fl button')].filter((x) => { const r = x.getBoundingClientRect(); return r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top; }).map((x) => x.textContent) }; })()`);
         expect(got.rows, at).toBe(n);
-        // On an upright tablet every button is smaller.
-        out.push(...got.under.map((w) => `${at}: ${w}`), ...(await b.run<string[]>(PROBLEMS.replace('window.CALLS !==', 'false !=='))).filter((w) => !w.startsWith('small: ')).map((w) => `${at}: ${w}`));
+        out.push(...got.under.map((w) => `${at}: ${w}`), ...(await b.run<string[]>(PROBLEMS.replace('window.CALLS !==', 'false !=='))).map((w) => `${at}: ${w}`));
         if (shots) writeFileSync(join(shots, `all-fouls-${n}-${size.width}.png`), await b.screenshot());
+      }
+    }
+    expect(out).toEqual([]);
+  }, 120_000);
+
+  it.skipIf(Boolean(only))('has no button of the foul box where the button of the foul was, so a late second tap does nothing', async () => {
+    const rows = `[...(document.querySelector('.dlg') ?? document).querySelectorAll(':is(.r:not(.cd, .ask, .od, .df), .last) button:not(.un, .dk)')]`;
+    const out: string[] = [];
+    for (const [name, first] of [['04-referee-teleop', null], ['05d-referee-thumbs-many', null], ['06-head-match', null], ['07b-head-ready', null], ['07s-head-all-fouls', 'SEE ALL']] as const) {
+      await open(desk(SCENES.find((x) => x.name === name)!.make()), 'ref');
+      for (const size of [BIG, SMALL, UPRIGHT]) {
+        await b.resize(size);
+        await wait(600);
+        if (first) await tap(first);
+        // The box has the same width for each foul, so one opened box stands for all of them.
+        const spots = await b.run<Array<{ l: number; t: number; r: number; b: number }>>(`${rows}.map((x) => { const r = x.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; })`);
+        expect(spots.length, name).toBeGreaterThan(0);
+        await b.run(`${rows}[0].click()`);
+        await wait(650);
+        const hit = await b.run<string[]>(`(() => { const box = [...document.querySelectorAll('.dlg.ed button:enabled')].map((x) => [x.textContent, x.getBoundingClientRect()]); return box.length ? ${JSON.stringify(spots)}.flatMap((s) => box.filter(([, r]) => r.left < s.r && r.right > s.l && r.top < s.b && r.bottom > s.t).map(([w]) => w)) : ['no box']; })()`);
+        out.push(...hit.map((w) => `${name} at ${size.width}: ${w}`));
+        await tap('CANCEL');
       }
     }
     expect(out).toEqual([]);

@@ -165,7 +165,12 @@ function fitStage(el) {
     el.style.width = `${window.innerWidth / by}px`;
     el.style.height = `${height / by}px`;
     el.style.transform = `scale(${by})`;
-    el.style.setProperty('--xh', `${height / by - DRAWN.height}px`);
+    const more = height / by - DRAWN.height;
+    el.style.setProperty('--xh', `${more}px`);
+    // On an upright tablet the drawing is so small that a button for a finger needs more of it, and there is room for that.
+    const tap = Math.ceil(44.2 / by);
+    el.classList.toggle('up', tap > 52 && more >= 100);
+    el.style.setProperty('--tap', `${Math.min(tap, 72)}px`);
   };
   window.addEventListener('resize', fit);
   setInterval(fit, 500);
