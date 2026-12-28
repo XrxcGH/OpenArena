@@ -193,6 +193,14 @@
   border-radius: var(--radius-sm);
   background: var(--bg);
 }
+/* With more buttons on the page the picture is smaller, so they stay above the foot. */
+.cr-main:has(:where(.cr-picks, .cr-ask, .cr-break, .cr-acts button:nth-child(3))) .cr-tv {
+  width: min(100%, calc(27vh * 16 / 9));
+}
+/* The question takes its room from the picture, so no button moves under a finger. */
+.cr-main:has(.cr-ask ~ .cr-break) .cr-tv {
+  width: min(100%, calc(17vh * 16 / 9));
+}
 .cr-tv iframe {
   position: absolute;
   left: 0;
@@ -307,7 +315,7 @@
 .cr-side h2 + .cr-none {
   padding: 0;
 }
-.cr-side .cr-tile + h2 {
+.cr-side .settle + h2 {
   margin-top: 8px;
 }
 .cr-other {

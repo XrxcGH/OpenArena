@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { CrowdChange, CrowdNow } from '@openarena/domain';
 import { Icon } from '../../shell/icons.js';
+import { Settle } from '../../shell/Settle.js';
 import type { Undo } from './words.js';
 
 /** What every part of the CROWD page gets. */
@@ -41,13 +42,16 @@ export function CrowdFoot({ said, undo, note, busy, onUndo, children }: { said: 
         </b>
         {note ? <small>{note}</small> : null}
       </div>
-      {children}
-      {undo ? (
-        <button type="button" disabled={busy} onClick={onUndo}>
-          <Icon name="undo" size={16} />
-          UNDO: {undo.words}
-        </button>
-      ) : null}
+      {/* UNDO comes and goes, and the button beside it moves to its place. */}
+      <Settle on={undo?.words}>
+        {children}
+        {undo ? (
+          <button type="button" disabled={busy} onClick={onUndo}>
+            <Icon name="undo" size={16} />
+            UNDO: {undo.words}
+          </button>
+        ) : null}
+      </Settle>
     </footer>
   );
 }

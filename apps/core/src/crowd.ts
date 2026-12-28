@@ -212,7 +212,7 @@ export class Crowd {
     const { matches, event, alerts, meta } = this.d.state();
     const fields = event.settings?.fields ?? [];
     const mains = this.d.screens().filter((s) => s.kind === 'display');
-    const asked = [...new Set(mains.map((s) => s.field))].filter((f): f is string => fields.some((x) => x.fieldId === f));
+    const asked = fields.map((f) => f.fieldId).filter((f) => mains.some((s) => s.field === f));
     const shared = asked.length === 0 || mains.some((s) => s.field === null);
     const named = (r: MatchRecord) => ({ matchKey: r.match.matchKey, name: matchShort(r.match), fieldId: r.match.fieldId });
     return {

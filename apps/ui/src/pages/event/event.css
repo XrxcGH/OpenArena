@@ -346,7 +346,7 @@
   /* Rows that scroll under it do not show again below it. */
   box-shadow: 0 var(--page-pad) 0 0 var(--bg);
 }
-.evs-foot > div {
+.evs-foot > div:not(.settle) {
   display: grid;
   flex: 1;
   gap: 6px;

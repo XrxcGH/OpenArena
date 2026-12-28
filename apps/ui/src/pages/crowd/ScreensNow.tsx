@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { crowdFeature } from '@openarena/domain';
 import { Icon } from '../../shell/icons.js';
-import { useSettling } from '../../shell/Settle.js';
+import { Settle, useSettling } from '../../shell/Settle.js';
 import type { CrowdOn } from './parts.js';
 import { KIND_NAME, answers, asksToKeep, clock, followOf, itemOn, mainScreens, onNow, screenList, showTiles, showsWords } from './words.js';
 
@@ -111,18 +111,21 @@ export function ScreensNow({ on }: { on: CrowdOn }) {
       </div>
       <div className="cr-side">
         <h2>{screen.locked && !open ? screen.locked : screen.freeSec === null ? 'SHOW NOW' : `SHOW NOW: ${clock(screen.freeSec)} FREE`}</h2>
-        {screen.anyway && !open ? (
-          <button type="button" className="cr-any" onClick={() => setAnyway(over)}>
-            SHOW ANYWAY
-            {waited ? <small>LOADED {Math.max(0, Math.floor((at - waited) / 60_000))} MIN AGO</small> : null}
-          </button>
-        ) : null}
-        {showTiles(now, screen, open).map((t) => (
-          <button key={t.id} type="button" className="cr-tile" aria-pressed={up?.id === t.id} disabled={!t.open} onClick={() => (setAnyway(''), void on.press('/api/crowd/show', { id: t.id, seq: now.seq, ...(screen.fieldId === null ? {} : { fieldId: screen.fieldId }), ...(open ? { anyway: true } : {}) }))}>
-            <b>{t.name}</b>
-            <span>{up?.id === t.id ? 'ON NOW' : t.says}</span>
-          </button>
-        ))}
+        {/* Without SHOW ANYWAY the picks move up to its place, and they are open. */}
+        <Settle on={`${over} ${open}`}>
+          {screen.anyway && !open ? (
+            <button type="button" className="cr-any" onClick={() => setAnyway(over)}>
+              SHOW ANYWAY
+              {waited ? <small>LOADED {Math.max(0, Math.floor((at - waited) / 60_000))} MIN AGO</small> : null}
+            </button>
+          ) : null}
+          {showTiles(now, screen, open).map((t) => (
+            <button key={t.id} type="button" className="cr-tile" aria-pressed={up?.id === t.id} disabled={!t.open} onClick={() => (setAnyway(''), void on.press('/api/crowd/show', { id: t.id, seq: now.seq, ...(screen.fieldId === null ? {} : { fieldId: screen.fieldId }), ...(open ? { anyway: true } : {}) }))}>
+              <b>{t.name}</b>
+              <span>{up?.id === t.id ? 'ON NOW' : t.says}</span>
+            </button>
+          ))}
+        </Settle>
         <h2>OTHER SCREENS</h2>
         {side.length === 0 ? <p className="cr-none">NO PIT OR LOBBY SCREEN IS CONNECTED</p> : null}
         {side.map((s, i) => (

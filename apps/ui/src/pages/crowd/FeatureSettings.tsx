@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { READY_THANKS, SCREEN_NAME, THANKS_LINE_MAX, THANKS_MOST, THANKS_TITLE_MAX, crowdFeature, crowdOn, thanksCards, type CrowdId, type ScreenGroup, type ScreenSeen, type ThanksCard } from '@openarena/domain';
 import { Icon } from '../../shell/icons.js';
 import { Modal } from '../../shell/Modal.js';
+import { Settle } from '../../shell/Settle.js';
 import { BigSwitch, type CrowdOn } from './parts.js';
 import { BreakButtons } from './ScreensNow.js';
 import { KIND_NAME, clock, screenList } from './words.js';
@@ -34,18 +35,20 @@ export function FeatureSettings({ on, id }: { on: CrowdOn; id: Exclude<CrowdId, 
         </Line>
       ) : null}
       {id === 'breakClock' ? (
-        on.now.break ? (
-          <BreakButtons on={on} />
-        ) : (
-          <div className="cr-break">
-            <b>START A BREAK NOW</b>
-            {[5, 10, 15, 30].map((min) => (
-              <button key={min} type="button" disabled={on.busy} onClick={() => void on.press('/api/day/break', { action: 'start', min })}>
-                {min} MIN
-              </button>
-            ))}
-          </div>
-        )
+        <Settle on={on.now.break !== null}>
+          {on.now.break ? (
+            <BreakButtons on={on} />
+          ) : (
+            <div className="cr-break">
+              <b>START A BREAK NOW</b>
+              {[5, 10, 15, 30].map((min) => (
+                <button key={min} type="button" disabled={on.busy} onClick={() => void on.press('/api/day/break', { action: 'start', min })}>
+                  {min} MIN
+                </button>
+              ))}
+            </div>
+          )}
+        </Settle>
       ) : null}
     </div>
   );
