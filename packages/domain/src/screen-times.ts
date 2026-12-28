@@ -29,6 +29,8 @@ export interface ScreenTimes {
   results: ResultTime[];
   /** The matches set to be played again, while the screens say so. */
   again: Array<{ matchKey: string; until: number }>;
+  /** A result stays the picture between two matches until the next one. */
+  untilNext?: true;
   /** Since when HOLD EVENT is on: the lead time stands still. */
   heldAt?: number;
 }
@@ -89,6 +91,7 @@ export function screenTimes(state: Pick<OpenArenaState, 'matches' | 'scoring' | 
     results,
     // Only the newest few, so the list never grows with the event.
     again: again.sort((a, b) => b.until - a.until).slice(0, KEPT),
+    ...(settings?.resultUntilNext === true ? { untilNext: true as const } : {}),
     ...(state.hold ? { heldAt: Date.parse(state.hold.at) } : {}),
   };
 }

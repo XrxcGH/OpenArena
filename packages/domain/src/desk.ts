@@ -1,6 +1,7 @@
 /** What the operator UI reads from GET /api/desk (DeskInfo). */
 
 import type { FieldMode } from '@openarena/event-log';
+import type { ScreenGroup } from './crowd.js';
 import type { EventSettings, NetworkBinding, NetworkCategory } from './event.js';
 import type { Role } from './roles.js';
 import type { ScreenBreak } from './screen-times.js';
@@ -268,6 +269,12 @@ export interface ScreenSeen {
   since: string;
   /** A field timer only: whether its sound can be heard. Absent until it says, and from an older page. */
   sound?: boolean;
+  /** What the page keeps on its own device, so the event can give this screen a name and a group. */
+  id?: string;
+  group?: ScreenGroup;
+  /** What it draws, by its own word, and the number of the crowd item in it. Absent from an older page. */
+  shows?: string;
+  item?: number;
 }
 
 /** One event folder on this computer, as the Events home lists it. Never another event's log. */

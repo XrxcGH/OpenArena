@@ -11,6 +11,7 @@ export * from './bench.js';
 export * from './messages.js';
 export * from './state.js';
 export * from './screen-times.js';
+export * from './crowd.js';
 export * from './demo.js';
 export * from './allinone/index.js';
 export * from './names.js';
