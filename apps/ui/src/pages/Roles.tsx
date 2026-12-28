@@ -114,7 +114,8 @@ function RolesBody() {
                     <td className="actions">
                       <button type="button" className="btn small" onClick={async (e) => {
                         if (settling(e)) return;
-                        await post('/api/codes/sign-out', { ref: s.ref });
+                        const r = await post('/api/codes/sign-out', { ref: s.ref });
+                        if (!r.ok) toast(r.says, 'err');
                         await refresh();
                       }}>
                         Sign out

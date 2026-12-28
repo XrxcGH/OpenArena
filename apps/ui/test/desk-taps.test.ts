@@ -104,6 +104,19 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     expect(await devices()).toBe(before - 1);
   });
 
+  it('says so when a device was not signed out, or when nobody knows', async () => {
+    await ok(device().post('/api/session/sign-in', { role: 'scorer', code: CODE }));
+    await open('Roles and access');
+    // The core gets the press for a device that is gone, or its answer never comes.
+    const said = async (send: string) => {
+      await page.run(`(() => { window.asked ??= window.fetch; window.fetch = (to, init) => (String(to) === '/api/codes/sign-out' ? ${send} : window.asked(to, init)); [...document.querySelectorAll('button')].filter((e) => e.textContent.trim() === 'Sign out')[1].click(); })()`);
+      await wait(1500);
+      return page.run<string>('document.body.innerText');
+    };
+    expect(await said(`window.asked(to, { ...init, body: JSON.stringify({ ref: 'gone' }) })`)).toContain('That device is not signed in any more.');
+    expect(await said(`Promise.reject(new DOMException('Ended', 'AbortError'))`)).toContain('It is not known whether this worked.');
+  });
+
   it('records the outcome of one request for review, never of the next one too', async () => {
     const [matchKey] = core.state().matches.order as [string];
     const [red] = core.state().matches.byKey[matchKey]!.match.sides;
