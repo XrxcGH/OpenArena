@@ -4,6 +4,8 @@
  * An event that saved nothing here shows the screens it always had.
  */
 
+import type { ScreenBreak } from './screen-times.js';
+
 export type CrowdId = 'upNext' | 'rankings' | 'teamsNext' | 'breakClock' | 'thanks';
 export type CrowdGroup = 'matches' | 'messages';
 export type CrowdPreset = 'offSeason' | 'scrimmage' | 'practice';
@@ -269,4 +271,40 @@ export function changeCrowd(saved: unknown, change: unknown): Changed {
     return yes({ ...s, screens: [...others, { id, name: typed, group: want }] });
   }
   return no('OpenArena does not know that change.');
+}
+
+/** One kind of main screen: those opened for a field, or (null) those that follow every field. */
+export interface CrowdScreenNow {
+  fieldId: string | null;
+  /** What has the screen (surfaces/shared/screen-order.js). */
+  kind: string;
+  base: boolean;
+  match: { matchKey: string; name: string; fieldId: string } | null;
+  /** Why SHOW NOW is refused. */
+  locked: string | null;
+  /** SHOW ANYWAY may cover what is there. */
+  anyway: boolean;
+  /** The loaded match that waits for this screen. No seconds while a hold or a delay leaves them open. */
+  takes: { name: string; sec: number | null } | null;
+  /** How long until a match may need the screen. */
+  freeSec: number | null;
+}
+
+/** What the CROWD page reads each second. */
+export interface CrowdNow {
+  now: number;
+  /** The end of the log this is from: a press sends it along, so a late one is known. */
+  seq: number;
+  emergency: boolean;
+  linked: boolean;
+  hold: boolean;
+  live: CrowdLive;
+  settings: CrowdSettings;
+  fields: Array<{ fieldId: string; label: string }>;
+  break: ScreenBreak | null;
+  /** The SHOW NOW tiles: seconds each takes, and why it cannot be shown. */
+  ready: Partial<Record<CrowdId, { sec: number | null; why: string | null }>>;
+  running: Array<{ matchKey: string; name: string; fieldId: string }>;
+  loaded: Array<{ matchKey: string; name: string; fieldId: string; since: number | null }>;
+  screens: CrowdScreenNow[];
 }

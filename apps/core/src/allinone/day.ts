@@ -150,6 +150,46 @@ export class Day {
     return null;
   }
 
+  /**
+   * A break of one press: START writes one into the plan from now on, MORE makes the one that is on longer, and END
+   * ends it. No given time of a match moves with it. The clock of the screens follows the plan.
+   */
+  pressBreak(actor: Actor, input: Input): CommandResult {
+    const season = this.#season();
+    if ('ok' in season) return season;
+    const saved = this.d.state().schedule.day;
+    if (!saved || !this.#published()) return refuse('MAKE THE DAY PLAN AND PUBLISH THE SCHEDULE FIRST');
+    const plan = followSettings(saved.plan, season);
+    const facts = this.#facts();
+    const run = runDay(plan, season, facts);
+    if ('problem' in run) return refuse(run.problem);
+    const { now } = facts.live;
+    const on = screenBreak(run, now);
+    const { action, min } = input;
+    let blocks: DayPlan['blocks'];
+    let change: string;
+    if (action === 'start') {
+      if (on) return refuse(`${on.title.toUpperCase()} IS ON ALREADY`);
+      if (typeof min !== 'number' || !Number.isInteger(min) || min < 1 || min > 120) return refuse('A BREAK IS 1 TO 120 MINUTES', 400);
+      if (Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running')) return refuse('A MATCH IS RUNNING. START THE BREAK AFTER IT');
+      const time = new Intl.DateTimeFormat('en-GB', { timeZone: season.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+      let n = 1;
+      while (plan.blocks.some((b) => b.id === `break${n}`)) n += 1;
+      blocks = [...plan.blocks, { id: `break${n}`, kind: 'break', title: 'Break', min, place: { at: 'time', day: run.today, time } }];
+      change = 'Break started';
+    } else if (action === 'more' || action === 'end') {
+      if (!on) return refuse('NO BREAK IS ON');
+      const block = run.blocks.find((b) => !b.inside && b.kind === on.kind && b.start === on.from);
+      if (!block || !plan.blocks.some((b) => b.id === block.id)) return refuse('CHANGE A BREAK BETWEEN PLAYOFF MATCHES ON THE DAY PLAN PAGE');
+      if (action === 'more' && min !== 2 && min !== 5) return refuse('CHOOSE +2 OR +5', 400);
+      const length = action === 'more' ? Math.round((block.end - block.start) / 60_000) + (min as number) : Math.max(1, Math.floor((now - block.start) / 60_000));
+      blocks = plan.blocks.map((b) => (b.id === block.id ? { ...b, min: length } : b));
+      change = action === 'more' ? `${on.title} ${min as number} minutes longer` : `${on.title} ended`;
+    } else return refuse('Choose start, more, or end.', 400);
+    const byRole = byOf(actor, ['admin', 'desk']);
+    return { ok: true, events: [this.#write('desk.day.saved', { rev: saved.rev + 1, plan: { ...plan, blocks }, change, byRole }, byRole)] };
+  }
+
   /** Called before settings are saved. The answer is called after, and gives the saved plan what changed: playoff breaks, matches for each team, rest, and dates. */
   watchSettings(): (actor: Actor) => void {
     const read = () => {

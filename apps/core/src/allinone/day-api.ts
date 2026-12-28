@@ -27,4 +27,5 @@ export const DAY_API_ROUTES: readonly ApiRoute[] = [
   route('schedule', ['admin'], 'Drafts the qualification schedule of the day plan.', (day, c) => day.schedule(c.actor, () => c.req.socket.destroyed)),
   route('publish', ['admin'], 'Publishes the schedule made from the day plan.', (day, c) => day.publish(c.actor, c.body)),
   route('times', ['desk', 'admin'], 'Publishes new match times on a late day. No match is dropped and none gets an earlier time.', (day, c) => day.times(c.actor, c.body)),
+  route('break', ['desk', 'admin'], 'Starts a break now, makes the one that is on longer, or ends it.', (day, c) => day.pressBreak(c.actor, c.body)),
 ];

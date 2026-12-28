@@ -1,7 +1,7 @@
 /** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
 
 import { canonicalize, type FieldMode } from '@openarena/event-log';
-import { LEAD_SECS, RESULT_SECS, SHELTER_PLACE_MAX, blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
+import { LEAD_SECS, RESULT_SECS, SHELTER_PLACE_MAX, blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, presetForHost, startingCrowd, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
 import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
@@ -54,7 +54,7 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     const missing = wizardMissing(event, deps.access.hasCode());
     if (missing.length > 0 || !event) return refuse(ctx, 400, missing[0] ?? 'Finish every step first.', { problems: missing });
     if (!event.wizardCompletedAt) {
-      const since = await deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
+      const since = await deps.events.saveEvent({ ...event, crowd: event.crowd ?? startingCrowd(presetForHost(event.hostKind)), wizardCompletedAt: deps.now().toISOString() });
       if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
     }
     configChanged('wizard', 'admin');

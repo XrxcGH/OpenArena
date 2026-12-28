@@ -9,6 +9,7 @@ import { asking } from '../answers.js';
 import { Line } from '../folder.js';
 import { LogWriteError } from '../log.js';
 import { alertRoutes } from './alertRoutes.js';
+import { CROWD_SETTINGS, crowdRoutes } from './crowdRoutes.js';
 import { eventRoutes } from './eventRoutes.js';
 import { SetupWriteError } from './eventStore.js';
 import { createDeskInfo } from './info.js';
@@ -42,6 +43,7 @@ export function createDeskApi(deps: DeskDeps) {
   ruleRoutes(kit);
   settingsRoutes(kit);
   alertRoutes(kit);
+  const crowdFirst = crowdRoutes(kit);
 
   return {
     handles(method: string, path: string): boolean {
@@ -66,6 +68,7 @@ export function createDeskApi(deps: DeskDeps) {
       try {
         const line = method === 'POST' ? lineFor(url.pathname, ctx.body) : null;
         // Asked again once it is this one's turn: from here on it is saved whole. The banner never waits for a sign-in.
+        if (url.pathname === CROWD_SETTINGS && (kit.secondEnded(ctx) || !crowdFirst(ctx))) return;
         const run = async () => (method === 'POST' && url.pathname !== RAISE && kit.secondEnded(ctx) ? undefined : handler(ctx));
         await (line ? line.add(run) : run());
       } catch (err) {

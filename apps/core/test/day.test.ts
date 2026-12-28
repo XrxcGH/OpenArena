@@ -141,6 +141,31 @@ describe('from the plan to the schedule and through a late day', () => {
     expect(day().plan.playoffs!.breaks).toEqual(breaks);
     same(core);
   });
+
+  it('starts a break with one press, makes it longer, and ends it, with every given time as it was', async () => {
+    const given = matches().map((m) => m.match.scheduledStart);
+    const press = (body: object) => desk.post('/api/day/break', body);
+    const shown = async () => (await desk.get('/api/public-state')).body.screens.break;
+    expect(await shown()).toBeUndefined();
+    expect((await press({ action: 'end' })).body.says).toBe('NO BREAK IS ON');
+    expect((await press({ action: 'start', min: 0 })).status).toBe(400);
+    const { rev } = day();
+    const r = await press({ action: 'start', min: 10 });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(day().rev).toBe(rev + 1);
+    const on = await shown();
+    expect(on).toMatchObject({ kind: 'break', title: 'Break' });
+    expect(on.to - on.from).toBe(10 * 60_000);
+    expect((await press({ action: 'start', min: 10 })).body.says).toBe('BREAK IS ON ALREADY');
+    clock = new Date(clock.getTime() + 5 * 60_000);
+    expect((await press({ action: 'more', min: 5 })).status).toBe(200);
+    expect((await shown()).to).toBe(on.to + 5 * 60_000);
+    expect((await press({ action: 'more', min: 7 })).status).toBe(400);
+    expect((await press({ action: 'end' })).status).toBe(200);
+    expect(await shown()).toBeUndefined();
+    expect(matches().map((m) => m.match.scheduledStart)).toEqual(given);
+    same(core);
+  });
 });
 
 describe('playoffs of an event with a day plan', () => {

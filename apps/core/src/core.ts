@@ -17,7 +17,8 @@ import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
 import { EventFolder, Line, atomicWriteLater, jsonText } from './folder.js';
 import { holdFolder, type FolderHold } from './folder-lock.js';
-import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
+import { Crowd } from './crowd.js';
+import { createOpenArenaServer, publicState, withNow, type RequestActor, type RobotApi } from './http.js';
 import { asking, holdAnswer, savedOf, type Asking } from './answers.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
@@ -1013,6 +1014,16 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   let servingPort = 0;
   // The machine port after start, which may save the live port (OPENARENA_PORT_SAVE) below.
   let bootMachinePort = machine.settings.port;
+  const crowd: Crowd = new Crowd({
+    state: () => (live ? inView : state),
+    shown: (now) => withNow(publicState(live ? inView : state, feed.snapshot(), engine.pack()), breakNow(), now),
+    settings: () => events.event?.crowd,
+    plannedBreak: () => breakNow(),
+    screens: () => [...screens.values()],
+    recent: () => log.events,
+    now: nowFn,
+  });
+  undo.push(bus.subscribe(crowd.onEvent));
   const desk = createDeskApi({
     version: config.version,
     dataDir: config.dataDir,
@@ -1033,6 +1044,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     clients,
     screens: () => [...screens.values()],
     plannedBreak: () => breakNow(),
+    crowd,
     loop: () => ({ lagMs: monitor.lagMs, maxLagMs: monitor.maxLagMs }),
     startedAt,
     restarts: config.restarts ?? null,
@@ -1152,6 +1164,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     // The pack the event scores with, so public results carry points by period.
     getPack: () => engine.pack(),
     getBreak: () => breakNow(),
+    crowd,
     getMoved: () => clockSet.moved(),
     ...(options.now ? { now: options.now } : {}),
   };
