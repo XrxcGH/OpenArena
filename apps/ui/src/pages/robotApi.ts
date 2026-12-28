@@ -188,8 +188,7 @@ const isStop = (action: string, body: Record<string, unknown>): boolean => actio
 async function send(action: string, body: Record<string, unknown>): Promise<unknown> {
   const path = `/api/robot/${action}`;
   const stop = isStop(action, body);
-  const limitMs = saveLimit(path, body);
-  const signal = stop || !limitMs ? saveSignal() : endAfter(limitMs, saveSignal());
+  const signal = stop ? saveSignal() : endAfter(saveLimit(path, body), saveSignal());
   const answer = fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(stop ? body : { ...body, pressedAt: coreNow() }), signal }).then((res) => res.json());
   if (!stop) return answer;
   let timer: ReturnType<typeof setTimeout> | undefined;

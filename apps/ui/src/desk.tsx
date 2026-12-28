@@ -28,7 +28,7 @@ export async function post<T = Record<string, unknown>>(path: string, body: unkn
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body ?? {}),
-        signal: limitMs ? endAfter(limitMs, saveSignal()) : saveSignal(),
+        signal: endAfter(limitMs, saveSignal()),
       });
       const data = (await res.json().catch((err) => {
         // The answer broke off: it says nothing.

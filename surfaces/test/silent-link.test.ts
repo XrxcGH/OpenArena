@@ -249,7 +249,7 @@ describe('act.js and a silent link', () => {
   const hang = (seen: string[] = []) =>
     vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
       seen.push(url);
-      return new Promise((_ok, no) => init.signal?.addEventListener('abort', () => no(new Error('aborted'))));
+      return new Promise((_ok, no) => init.signal?.addEventListener('abort', () => no(new DOMException('Ended', 'AbortError'))));
     });
 
   it('a read that gets no answer says so within 5 s, so the tablet shows it is offline', async () => {
@@ -268,8 +268,30 @@ describe('act.js and a silent link', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(await Promise.race([r, Promise.resolve('waiting')])).toBe('waiting');
     await vi.advanceTimersByTimeAsync(5000);
-    expect(await r).toMatchObject({ status: 0, ok: false, says: 'OpenArena did not answer.' });
+    expect(await r).toMatchObject({ status: 0, ok: false, says: 'OpenArena did not answer. It is not known whether this worked. Look at the page before you press again.' });
     expect(seen).toHaveLength(1);
+  });
+
+  it('waits while a code or a PIN waits for its turn in the core, then says so', async () => {
+    vi.useFakeTimers();
+    const seen: string[] = [];
+    hang(seen);
+    for (const [path, body] of [['session/sign-in', { role: 'scorer', code: 'x' }], ['head-referee/claim', { fieldId: '1', pin: '4711' }]] as const) {
+      const r = post(`/api/${path}`, body);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await Promise.race([r, Promise.resolve('waiting')]), path).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(5000);
+      expect((await r).says, path).toContain('It is not known whether this worked.');
+    }
+    expect(seen).toHaveLength(2);
+  });
+
+  it('takes an answer that broke off for no answer', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => ({ ok: true, status: 200, json: () => new Promise((_ok, no) => init.signal?.addEventListener('abort', () => no(new DOMException('Ended', 'AbortError')))) }));
+    const r = post('/api/review/commit', {});
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(await r).toMatchObject({ status: 0, ok: false });
   });
 });
 

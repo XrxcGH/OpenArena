@@ -48,7 +48,7 @@ for (const [name, post] of [['the event desk', deskPost], ['the field desk', act
 
   it(`${name} waits while a PIN or a code waits for its turn`, async () => {
     // The core keeps it up to 50 s, and then writes a backup.
-    for (const [path, typed] of [['head-referee/claim', { pin: '4711' }], ['correction', { pin: '4711' }], ['agree/yes', { adminCode: 'x' }], ['crew/pin', { code: 'x' }]] as const) {
+    for (const [path, typed] of [['head-referee/claim', { pin: '4711' }], ['correction', { pin: '4711' }], ['agree/yes', { adminCode: 'x' }], ['crew/pin', { code: 'x' }], ['session', { role: 'admin', code: 'x' }]] as const) {
       const press = post(`/api/${path}`, typed);
       expect(await after(press, 61_000), path).toBeNull();
       expect(await after(press, 5000), path).toMatchObject({ ok: false, status: 0 });
@@ -56,7 +56,16 @@ for (const [name, post] of [['the event desk', deskPost], ['the field desk', act
   });
 
   it(`${name} waits for what may take long`, async () => {
-    for (const path of ['schedule/generate', 'schedule/fit', 'schedule/edit', 'day/schedule', 'backup/now', 'backup/restore', 'export/write', 'events/open', 'update/check', 'core/restart', 'session']) expect(await after(post(`/api/${path}`, {}), 60_000), path).toBeNull();
+    for (const path of ['schedule/generate', 'schedule/fit', 'schedule/edit', 'day/schedule', 'backup/now', 'backup/restore', 'export/write', 'events/open']) {
+      const press = post(`/api/${path}`, {});
+      expect(await after(press, 290_000), path).toBeNull();
+      const r = await after(press, 11_000);
+      expect(r, path).toMatchObject({ ok: false, status: 0 });
+      expect(r!.says, path).toContain('It is not known whether this worked.');
+    }
+    // The core answers these at once.
+    for (const path of ['update/check', 'core/restart']) expect(await after(post(`/api/${path}`, {}), 10_500), path).toMatchObject({ ok: false, status: 0 });
+    expect(sent).toHaveLength(10);
     // The core itself gives the backup of a result 10 s.
     const commit = post('/api/review/commit', {});
     expect(await after(commit, 14_000)).toBeNull();

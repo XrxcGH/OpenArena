@@ -38,7 +38,7 @@ const NO_ANSWER = (): Reply => ({ status: 0, ok: false, says: 'OpenArena did not
 export async function post(path: string, body: unknown = {}, limitMs = saveLimit(path, body)): Promise<Reply> {
   try {
     if (linkDown.get()) return NO_ANSWER();
-    const send = (to: string, what: unknown) => withSignIn(async () => read(await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what), signal: limitMs ? endAfter(limitMs, saveSignal()) : saveSignal() })));
+    const send = (to: string, what: unknown) => withSignIn(async () => read(await fetch(to, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(what), signal: endAfter(limitMs, saveSignal()) })));
     return await withLossAsk(() => send(path, body), () => send('/api/log/loss', { action: 'goOn' }));
   } catch (err) {
     return isLate(err) ? { status: 0, ok: false, says: unsure(path) } : NO_ANSWER();
