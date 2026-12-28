@@ -200,10 +200,13 @@ function renderCard(card, next, part, event, now, state) {
   renderComing(byId('card-next'), next);
 }
 
+/** Between the parts of a strip. */
+const DOT = '  \u00b7  ';
+
 /** The status card in one line. @param {StatusCard} card @param {number} now @param {import('../shared/model.js').PublicState} state */
 function noteWords(card, now, state) {
   const c = cardFrame(card, now, state);
-  return [c.field, c.kind, c.message, c.back].filter(Boolean).join('  \u00b7  ');
+  return [c.field, c.kind, c.message, c.back].filter(Boolean).join(DOT);
 }
 
 /** The status card as one gold line, beside a match or a result that keeps the screen. @param {HTMLElement} el @param {StatusCard | null} card @param {number} now @param {import('../shared/model.js').PublicState} state */
@@ -225,7 +228,7 @@ function renderAgain(f, event) {
   show('card', 'field', f.head, event);
   const el = byId('card');
   el.toggleAttribute('data-again', true);
-  if (!same(el, f.code)) el.replaceChildren(h('span', {}, f.code), h('b', {}, icon('redo'), AGAIN));
+  if (!same(el, f.code)) el.replaceChildren(h('span', {}, f.code), h('b', {}, icon('redo'), 'WILL BE PLAYED AGAIN'));
   renderComing(byId('card-next'), null);
 }
 
@@ -245,7 +248,7 @@ function renderBreak(f, card, event, now, state) {
   plate.style.setProperty('--dy', '-82');
   byId('pause-bar').style.width = `${(f.part * 100).toFixed(2)}%`;
   const c = card ? cardFrame(card, now, state) : null;
-  renderComing(byId('pause-next'), f.next, c ? [c.field, c.kind, c.back].filter(Boolean).join(' ') : '');
+  renderComing(byId('pause-next'), f.next, c ? [c.field, c.kind, c.back].filter(Boolean).join(DOT) : '');
 }
 
 /**

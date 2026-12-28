@@ -125,7 +125,9 @@ export function renderPlate(el, v, o) {
   const chars = v.dead ? 4 : Math.max(v.clock.length, o.chars ?? 0);
   const room = o.w - o.h * 0.5;
   f = Math.min(f, Math.floor(room / Math.max(1, chars * 0.62)));
-  const p = Math.min(o.p, Math.floor(room / Math.max(1, (v.per.length + (v.sec ? v.sec.length + 1.6 : 0)) * 0.62)));
+  // A long word beside a time gets smaller, so it keeps the space to the slanted ends that a short one like SHIFT 1 has. Never under 26: that is read from the seats.
+  const size = v.sec ? Math.min(o.p, Math.max(26, Math.floor((o.p * 7.4) / v.per.length))) : o.p;
+  const p = Math.min(size, Math.floor(room / Math.max(1, (v.per.length + (v.sec ? v.sec.length + 1.6 : 0)) * 0.62)));
   const top = o.bare ? -0.353 * f : -(0.36 * f + 0.195 * o.h);
   const bottom = !v.per || v.dead ? 0.353 * f : 0.36 * f + gap * o.h + p * (v.sec ? 1.14 : 0.853);
   const dy = !o.bare && !v.dead ? 0 : -(top + bottom) / 2;

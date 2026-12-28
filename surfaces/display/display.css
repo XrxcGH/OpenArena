@@ -229,9 +229,9 @@
 /* The number is smaller here, so its card stands further out. */
 .brd .nextup .an .cd { right: calc(-21 * var(--px)); }
 
-/* PLAYED AGAIN stands in the same band, under the match's code. */
+/* WILL BE PLAYED AGAIN stands in the same band, under the match's code. */
 .delay[data-again] { gap: calc(46 * var(--px)); }
-.delay[data-again] b { gap: calc(44 * var(--px)); font-size: calc(168 * var(--px)); }
+.delay[data-again] b { gap: calc(32 * var(--px)); font-size: calc(118 * var(--px)); }
 
 /* A planned break: its clock, the time play goes on, and how much is over. */
 .pause .plate { left: calc(960 * var(--px)); top: calc(534 * var(--px)); }
