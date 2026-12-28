@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -15,8 +16,9 @@ const BSSID = 'aa:bb:cc:dd:ee:01';
 const VERSION = 'test+robot.abc';
 const dirs: string[] = [];
 
-afterEach(() => {
-  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 5 });
+afterEach(async () => {
+  // The last file of a run may still be on its way to the disk.
+  for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 type Appended = { type: string; data: Record<string, unknown> };

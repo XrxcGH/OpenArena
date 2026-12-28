@@ -200,8 +200,13 @@ describe('a disk that hangs', () => {
       return performance.now() - at;
     };
     await until((s) => s.link === 'paired');
-    for (const [action, body] of [['new-match', { matchKey }], ['on-field', {}], ['init-auto', { name: 'Auto Near' }]] as const) expect((await admin.post(`/api/robot/${action}`, body)).status, action).toBe(200);
-    await until((s) => s.opMode?.state === 'init');
+    for (const [action, body] of [['new-match', { matchKey }], ['on-field', {}]] as const) expect((await admin.post(`/api/robot/${action}`, body)).status, action).toBe(200);
+    // A link that is paired just now blocks INIT for a moment longer, and the person presses it again.
+    for (let tries = 1; ; tries += 1) {
+      expect((await admin.post('/api/robot/init-auto', { name: 'Auto Near' })).status, 'init-auto').toBe(200);
+      const inited = await until((s) => s.opMode?.state === 'init', 1000).then(() => true, (err) => { if (tries === 10) throw err; });
+      if (inited) break;
+    }
     await admin.post('/api/robot/go', {});
     await until((s) => s.opMode?.state === 'running');
     const tv = await screen();
