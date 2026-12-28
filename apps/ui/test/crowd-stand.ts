@@ -57,6 +57,8 @@ export function crowdStand() {
       const { desk } = stand;
       const find = `[...document.querySelectorAll('${within} button')].filter((e) => e.checkVisibility() && !e.disabled).find((e) => (e.getAttribute('aria-label') ?? e.innerText).replace(/\\s+/g, ' ').trim().toUpperCase()${whole ? ' === ' : '.startsWith'}(${JSON.stringify(label)}))`;
       await stand.until(desk, find);
+      // A button that just came up drops a press (shell/Settle.tsx). A person is slower than that.
+      if (await desk.run<boolean>(`${find}.closest('.settle') !== null`)) await wait(700);
       const p = await desk.run<{ x: number; y: number }>(`(() => { const el = ${find}; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
       await desk.mouse(p.x, p.y, times);
     },
