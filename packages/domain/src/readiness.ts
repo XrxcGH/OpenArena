@@ -6,13 +6,13 @@
  */
 
 import type { FieldMode } from '@openarena/event-log';
-import type { ScreenSeen } from './desk.js';
+import { WRONG_CODES_ALARM, wrongCodesSays, type ScreenSeen, type WrongCodesInfo } from './desk.js';
 import { isPracticeMatch } from './match.js';
 import { says } from './messages.js';
 import type { MatchRecord, OpenArenaState } from './state.js';
 
 export type ReadyTone = 'ok' | 'warn' | 'err' | 'wait' | 'note';
-export type ReadyId = 'teams' | 'schedule' | 'network' | 'adminCode' | 'scorers' | 'screens' | 'backup' | 'robot' | 'fieldSystem' | 'eventLog';
+export type ReadyId = 'teams' | 'schedule' | 'network' | 'adminCode' | 'scorers' | 'screens' | 'backup' | 'robot' | 'fieldSystem' | 'eventLog' | 'wrongCodes';
 
 export interface ReadyItem {
   id: ReadyId;
@@ -34,6 +34,8 @@ export interface ReadinessInput {
   lan: { listening: string[]; pending: string[]; problem: string | null };
   /** The admin code is still the default. A note only: it never counts as something to check. */
   defaultCode: boolean;
+  /** Wrong codes of the last 10 minutes; a row only from WRONG_CODES_ALARM on. */
+  wrongCodes?: WrongCodesInfo | null;
   /** Scorer stations and whether a tablet is here; null before the core serves the network. */
   scorers: Array<{ label: string; here: boolean }> | null;
   /** Open live feed sockets; null from an older core or before the network is served. */
@@ -145,6 +147,7 @@ export function readinessItems(i: ReadinessInput): ReadyItem[] {
   const items = [teamsItem(i), scheduleItem(i), networkItem(i), scorersItem(i), screensItem(i), backupItem(i)];
   if (i.robot.offered) items.push(robotItem(i));
   if (i.defaultCode) items.push(defaultCodeItem(i));
+  if (i.wrongCodes && i.wrongCodes.count >= WRONG_CODES_ALARM) items.push({ id: 'wrongCodes', label: 'Wrong codes', page: 'roles', tone: 'warn', says: wrongCodesSays(i.wrongCodes) });
   if (i.linked) items.unshift({ id: 'fieldSystem', label: 'Field system', page: 'event', tone: 'warn', says: says('mode.noAdapter') });
   if (i.logLoss) items.unshift({ id: 'eventLog', label: 'Event log', page: 'reports', ...i.logLoss });
   return items;

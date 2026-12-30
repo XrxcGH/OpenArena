@@ -268,4 +268,22 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     expect(says).not.toContain('Saving works');
     expect(says).toContain('Saving is not confirmed');
   });
+
+  it('warns at the desk of wrong codes while the Overview is open', async () => {
+    const shot = async (name: string) => {
+      await page.run(`[...document.querySelectorAll('.ready-item, .cd-callout')].find((e) => e.textContent.includes('wrong codes'))?.scrollIntoView({ block: 'center' })`);
+      if (!process.env.LAYOUT_SHOTS) return;
+      mkdirSync(process.env.LAYOUT_SHOTS, { recursive: true });
+      writeFileSync(join(process.env.LAYOUT_SHOTS, `${name}.png`), await page.screenshot());
+    };
+    await open('Overview');
+    const guesser = device();
+    for (let i = 0; i < 30; i += 1) await guesser.post('/api/session/sign-in', { role: 'scorer', code: `wrong-${i}` });
+    await wait(5000);
+    expect(await page.run<string>('document.body.innerText')).toContain('Someone may be guessing. Use a longer code.');
+    await shot('ready-check-wrong-codes');
+    await open('Roles and access');
+    expect(await page.run<string>('document.body.innerText')).toContain('wrong codes in the last 10 minutes');
+    await shot('roles-wrong-codes');
+  });
 });

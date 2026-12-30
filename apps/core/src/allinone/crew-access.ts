@@ -7,7 +7,7 @@
 
 import { createHash, randomBytes } from 'node:crypto';
 import { cleanCode, crewRefusal } from '@openarena/domain';
-import { AccessStore, type CodeSource } from '../desk/access.js';
+import { AccessStore, type CodeSource, type WrongCodes } from '../desk/access.js';
 import { MachineStore } from '../desk/machine.js';
 
 const JOIN_FILE = 'crew-join.json';
@@ -29,6 +29,8 @@ export interface CrewAccessDeps {
   machineDir: string;
   eventKey: () => string;
   now: () => Date;
+  /** Wrong PINs are counted with the wrong admin codes. */
+  wrong?: WrongCodes;
 }
 
 interface Open {
@@ -51,7 +53,7 @@ export class CrewAccess {
       this.#open?.pin.close();
       const store = new MachineStore(`${this.d.machineDir}/crew-${hash(event).slice(0, 12)}`);
       if (this.#later) store.runLater();
-      this.#open = { event, store, pin: new AccessStore(store, this.d.now), joins: store.readJson(JOIN_FILE) ?? {} };
+      this.#open = { event, store, pin: new AccessStore(store, this.d.now, undefined, { wrong: this.d.wrong }), joins: store.readJson(JOIN_FILE) ?? {} };
     }
     return this.#open;
   }

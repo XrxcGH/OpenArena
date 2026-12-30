@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { ADULT_ONLY_ROLES, NO_QR_SIGN_IN, MIN_CODE_LENGTH, ROLE_LABELS, cleanCode, codeProblems, says, type Role } from '@openarena/domain';
+import { ADULT_ONLY_ROLES, NO_QR_SIGN_IN, MIN_CODE_LENGTH, ROLE_LABELS, WRONG_CODES_ALARM, cleanCode, codeProblems, says, wrongCodesSays, type Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { timeOf } from '../lib/time.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { MainOnly, useSecondDesk } from '../shell/MainOnly.js';
 import { Modal, Problems } from '../shell/Modal.js';
-import { Card, TableBox } from '../shell/pageKit.js';
+import { Callout, Card, TableBox } from '../shell/pageKit.js';
 import { useSettling } from '../shell/Settle.js';
 import type { PageProps } from './index.js';
 
@@ -36,6 +36,7 @@ function RolesBody() {
   const settling = useSettling(devices.map((s) => s.ref).join(' '));
   return (
     <>
+      {desk.wrongCodes ? <Callout kind={desk.wrongCodes.count >= WRONG_CODES_ALARM ? 'warn' : 'info'}>{wrongCodesSays(desk.wrongCodes)}</Callout> : null}
       <Card
         title="Admin code"
         actions={

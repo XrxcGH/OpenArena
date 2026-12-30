@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { ACCESS_SAYS, AccessStore, DOOR_CONCURRENT_CHECKS, SESSION_HOLD_MS } from '../src/desk/access.js';
+import { ACCESS_SAYS, AccessStore, DOOR_CONCURRENT_CHECKS, SESSION_HOLD_MS, WrongCodes } from '../src/desk/access.js';
 import { MachineStore } from '../src/desk/machine.js';
 import { nextLocalMidnight, sessionExpiry } from '../src/desk/sessionEnd.js';
 
@@ -70,6 +70,37 @@ describe('sessions', () => {
 });
 
 const CODE = 'Kestrel-Harbor-42';
+
+describe('the count of wrong codes', () => {
+  it('counts two stores and every address, forgets after 10 minutes, and tells once each time it reaches 30', async () => {
+    const saved = t;
+    const told: unknown[] = [];
+    const wrong = new WrongCodes(now, (seen) => told.push(seen));
+    const make = async (name: string) => {
+      const s = new AccessStore(new MachineStore(join(dir, name)), now, async () => {}, { wrong });
+      expect(await s.setCode(CODE)).toEqual({ ok: true });
+      return s;
+    };
+    const admin = await make('count-admin');
+    const pin = await make('count-pin');
+    const miss = (s: AccessStore, address: string) => s.check('deviceWWWWWWWWWWWWWW', 'wrong', { address, loopback: false });
+    expect(admin.wrongCodes()).toBeNull();
+    expect((await admin.check('deviceWWWWWWWWWWWWWW', CODE)).ok).toBe(true);
+    expect(admin.wrongCodes()).toBeNull();
+    for (let i = 0; i < 29; i += 1) await miss(i % 2 ? admin : pin, i % 3 ? '192.0.2.1' : '::ffff:192.0.2.2');
+    expect(told).toEqual([]);
+    await pin.check('deviceWWWWWWWWWWWWWW', 'wrong');
+    expect(told).toEqual([{ count: 30, addresses: 3 }]);
+    await miss(admin, '192.0.2.1');
+    expect(admin.wrongCodes()).toEqual({ count: 31, addresses: 3 });
+    expect(told).toHaveLength(1);
+    t += 10 * 60_000;
+    expect(admin.wrongCodes()).toBeNull();
+    for (let i = 0; i < 30; i += 1) await miss(admin, '192.0.2.1');
+    expect(told).toEqual([{ count: 30, addresses: 3 }, { count: 30, addresses: 1 }]);
+    t = saved;
+  }, 30_000);
+});
 async function withCode(name: string, opts: ConstructorParameters<typeof AccessStore>[3] = {}): Promise<AccessStore> {
   const a = new AccessStore(new MachineStore(join(dir, name)), now, async () => {}, opts);
   expect(await a.setCode(CODE)).toEqual({ ok: true });

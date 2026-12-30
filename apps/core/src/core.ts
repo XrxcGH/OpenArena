@@ -31,7 +31,7 @@ import { noRobotSocket } from './simulation.js';
 import { StopCount } from './stop-count.js';
 import { UnsavedFile } from './unsaved.js';
 import { updateHold, updateRefusal, type OtherEvent, type UpdateHold } from './update-hold.js';
-import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
+import { AccessStore, codeDevice, rolesOf, WrongCodes } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
 import { eventMidnight } from './desk/sessionEnd.js';
 import { PROFILES, offersFtcRobotControl, profileFor } from './desk/catalog.js';
@@ -302,7 +302,16 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     throw new CoreStartError(err instanceof DamagedEventError ? 'boot.eventDamaged' : 'boot.folderNotWritable', err, { name: 'this event', folder: config.dataDir });
   }
   // state is read lazily, after it is set below.
+  // One line in the log each time the count reaches the alarm. A log that cannot be written never fails a sign-in.
+  const wrong = new WrongCodes(options.now, (seen) => {
+    try {
+      engine.writeDesk('desk.config.changed', { section: 'wrongCodes', byRole: 'core', action: 'many', ...seen }, 'core');
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : err);
+    }
+  });
   const access = new AccessStore(machine, options.now, undefined, {
+    wrong,
     timeZone: () => events.event?.timeZone || null,
     holdOpen: () => Object.values(state.matches.onField).some((k) => k != null && ['loaded', 'running', 'scoring'].includes(state.matches.byKey[k]?.state ?? '')),
   });
@@ -564,7 +573,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     },
   });
   playoffs = new Playoffs({ append, state: readable, now: nowFn, saved: () => log.settled() }, engine);
-  const crewAccess = new CrewAccess({ machineDir: machine.dir, eventKey: () => engine.eventKey(), now: nowFn });
+  const crewAccess = new CrewAccess({ machineDir: machine.dir, eventKey: () => engine.eventKey(), now: nowFn, wrong });
   undo.push(() => crewAccess.close());
   /** Every entry, also those that still wait for the disk. A page is shown what is saved. */
   const entries = (): readonly AnyEnvelope[] => (asking.getStore()?.reads ? log.all() : [...log.all(), ...log.waiting]);

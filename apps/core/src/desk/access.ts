@@ -18,16 +18,19 @@
  *   for the wrong ones before it. A wrong code is answered a little late, and
  *   only a few codes are checked at a time, so that the slow hash cannot be
  *   used to flood the computer. Then the answer is to try again in a moment.
- * - Codes that wait go first come, first served, and one address has at most two
- *   in line, so a script cannot keep a person out, also one who mistyped.
+ * - The next code is taken at random among those that wait, and one address has
+ *   at most two in line, so a script cannot keep a person out, also one who
+ *   mistyped, however long the line is.
+ * - The wrong codes of the last 10 minutes are counted for the desk, in memory.
+ *   The count slows and locks nobody.
  * - A code is the same with or without spaces at its ends (cleanCode). A code
  *   that beta 7 or older saved with them still signs in, and is saved again
  *   without them the first time it does.
  */
 
-import { createHash, randomBytes, scrypt as scryptCb, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, scrypt as scryptCb, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
-import { CODED_ROLES, DEFAULT_ADMIN_CODE, ROLE_LABELS, cleanCode, codeProblems, isEasyCode, type Role, type RoleStatus, type SessionInfo } from '@openarena/domain';
+import { CODED_ROLES, DEFAULT_ADMIN_CODE, ROLE_LABELS, WRONG_CODES_ALARM, WRONG_CODES_MS, cleanCode, codeProblems, isEasyCode, type Role, type RoleStatus, type SessionInfo, type WrongCodesInfo } from '@openarena/domain';
 import type { MachineStore } from './machine.js';
 import { sessionExpiry } from './sessionEnd.js';
 
@@ -145,6 +148,8 @@ export interface AccessOptions {
   timeZone?: () => string | null;
   /** True while a match is on a field, so a session that ends then is held. */
   holdOpen?: () => boolean;
+  /** Where wrong codes are counted, to count them with another store's. */
+  wrong?: WrongCodes;
 }
 
 /** codes.json. An older version also kept a code for each role here; those are dropped. */
@@ -155,6 +160,40 @@ interface Waiting {
   address: string;
   /** Refused, or with null its turn. */
   go: (refused: CheckResult | null) => void;
+}
+
+/** The wrong codes of the last WRONG_CODES_MS. The admin code and the head referee PIN share one. */
+export class WrongCodes {
+  #list: Array<{ at: number; address: string }> = [];
+  /** `onMany` ran, and the count has not been below WRONG_CODES_ALARM since. */
+  #many = false;
+
+  constructor(
+    private readonly now: () => Date = () => new Date(),
+    private readonly onMany: (seen: WrongCodesInfo) => void = () => {},
+  ) {}
+
+  add(address: string): void {
+    const at = this.#dropOld();
+    this.#list.push({ at, address });
+    if (this.#many || this.#list.length < WRONG_CODES_ALARM) return;
+    this.#many = true;
+    this.onMany(this.recent()!);
+  }
+
+  recent(): WrongCodesInfo | null {
+    this.#dropOld();
+    if (this.#list.length === 0) return null;
+    return { count: this.#list.length, addresses: new Set(this.#list.map((w) => w.address)).size };
+  }
+
+  #dropOld(): number {
+    const t = this.now().getTime();
+    const keep = this.#list.findIndex((w) => w.at > t - WRONG_CODES_MS);
+    this.#list.splice(0, keep < 0 ? this.#list.length : keep);
+    if (this.#list.length < WRONG_CODES_ALARM) this.#many = false;
+    return t;
+  }
 }
 
 export class AccessStore {
@@ -180,6 +219,7 @@ export class AccessStore {
   #unsaved = false;
   /** New codes on their way to the disk. The clean form of the old one never goes over them. */
   #setting = 0;
+  #wrong: WrongCodes;
 
   constructor(
     private readonly machine: MachineStore,
@@ -187,6 +227,7 @@ export class AccessStore {
     private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
     private readonly opts: AccessOptions = {},
   ) {
+    this.#wrong = opts.wrong ?? new WrongCodes(now);
     this.#code = this.#loadCode();
     this.#isDefault = this.#code !== null && this.#loadDefault(this.#code);
     const stored = machine.readJson<Record<string, StoredSession>>('sessions.json') ?? {};
@@ -328,7 +369,7 @@ export class AccessStore {
     if (checking >= DOOR_CONCURRENT_CHECKS) return BUSY;
     this.#checking.set(slotKey, checking + 1);
     try {
-      return await this.#checkOne(device, code);
+      return await this.#checkOne(device, code, source.loopback ? 'loopback' : source.address.replace(/^::ffff:/, ''));
     } finally {
       const left = (this.#checking.get(slotKey) ?? 1) - 1;
       if (left > 0) this.#checking.set(slotKey, left);
@@ -361,7 +402,7 @@ export class AccessStore {
     });
     if (refused) return refused;
     try {
-      return await this.#checkOne(device, code);
+      return await this.#checkOne(device, code, address);
     } finally {
       this.#running.splice(this.#running.indexOf(address), 1);
       this.#next();
@@ -372,12 +413,13 @@ export class AccessStore {
     return this.#running.filter((a) => a === address).length;
   }
 
-  /** Starts as many waiting checks as the limits allow, the longest waiting first. */
+  /** Starts as many waiting checks as the limits allow, each taken at random among those whose address has a free slot. */
   #next(): void {
     while (this.#waiting.length > 0 && this.#running.length < DOOR_CONCURRENT_CHECKS && !this.#closed) {
-      const at = this.#waiting.findIndex((w) => this.#runningFrom(w.address) < ADDRESS_CONCURRENT_CHECKS);
-      if (at < 0) return;
-      const [pick] = this.#waiting.splice(at, 1) as [Waiting];
+      const free = this.#waiting.filter((w) => this.#runningFrom(w.address) < ADDRESS_CONCURRENT_CHECKS);
+      if (free.length === 0) return;
+      const pick = free[randomInt(free.length)]!;
+      this.#waiting.splice(this.#waiting.indexOf(pick), 1);
       this.#running.push(pick.address);
       pick.go(null);
     }
@@ -389,7 +431,7 @@ export class AccessStore {
     for (const w of this.#waiting.splice(0)) w.go(BUSY);
   }
 
-  async #checkOne(device: string, code: string): Promise<CheckResult> {
+  async #checkOne(device: string, code: string, from: string): Promise<CheckResult> {
     const setting = this.#codeSets;
     // A code that was changed while this one was being checked is not the code anymore.
     if (typeof code === 'string' && code.length > 0 && code.length <= 256 && (await this.#matches(code)) && setting === this.#codeSets) {
@@ -397,7 +439,13 @@ export class AccessStore {
       return { ok: true };
     }
     await this.sleep(MISS_DELAY_MS);
+    this.#wrong.add(from);
     return { ok: false, says: 'That code is not right. Check the code and try again.' };
+  }
+
+  /** The wrong codes of the last 10 minutes, or null when there are none. */
+  wrongCodes(): WrongCodesInfo | null {
+    return this.#wrong.recent();
   }
 
   /** `joined`: with a join link and no code, so the device does not count as one that knows the code. */

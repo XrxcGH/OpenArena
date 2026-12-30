@@ -182,6 +182,17 @@ describe('wizard steps', () => {
     expect(html).toMatch(/>6:30\sPM</);
   });
 
+  it('Roles and access and the ready check say how many wrong codes came in', () => {
+    const roles = (wrongCodes: DeskInfo['wrongCodes']) => text(render(<RolesPage {...({} as Parameters<typeof RolesPage>[0])} />, stubDesk({ wrongCodes }))).replace(/\s+/g, ' ');
+    expect(roles(null)).not.toContain('wrong code');
+    expect(roles({ count: 3, addresses: 1 })).toContain('3 wrong codes in the last 10 minutes, from 1 address.');
+    expect(roles({ count: 3, addresses: 1 })).not.toContain('Someone may be guessing');
+    expect(roles({ count: 212, addresses: 3 })).toContain('212 wrong codes in the last 10 minutes, from 3 addresses. Someone may be guessing. Use a longer code.');
+    const overview = (count: number) => text(render(<OverviewPage state={allInOne()} />, stubDesk({ wrongCodes: { count, addresses: 3 } })));
+    expect(overview(29)).not.toContain('wrong codes');
+    expect(overview(30)).toContain('30 wrong codes in the last 10 minutes');
+  });
+
   it('the ready check step finishes setup with no Go to buttons', () => {
     const html = render(<ReadyStep onBack={() => {}} onFinish={() => {}} busy={false} />, stubDesk());
     const t = text(html);

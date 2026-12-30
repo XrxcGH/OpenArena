@@ -69,6 +69,7 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
       roles: deps.access.roleStatus(),
       session: ctx.session,
       sessions: deps.access.sessions(),
+      wrongCodes: deps.access.wrongCodes(),
       lan: {
         port,
         loopbackUrl: `http://127.0.0.1:${port}/`,

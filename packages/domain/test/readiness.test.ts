@@ -45,6 +45,13 @@ describe('readinessItems', () => {
     noDashes(items);
   });
 
+  it('warns about wrong codes from 30 on, and not at 29', () => {
+    expect(readinessItems(happy({ wrongCodes: { count: 29, addresses: 3 } })).map((x) => x.id)).not.toContain('wrongCodes');
+    const items = readinessItems(happy({ wrongCodes: { count: 30, addresses: 1 } }));
+    expect(item(items, 'wrongCodes')).toMatchObject({ tone: 'warn', page: 'roles', says: '30 wrong codes in the last 10 minutes, from 1 address. Someone may be guessing. Use a longer code.' });
+    noDashes(items);
+  });
+
   it('counts warnings in the headline', () => {
     const items = readinessItems(happy({ teams: 0, qualMatches: 0, published: false, lan: { listening: [], pending: [], problem: null } }));
     expect(items.filter((x) => x.tone === 'warn').map((x) => x.id)).toEqual(['teams', 'schedule', 'network']);

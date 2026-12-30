@@ -205,6 +205,20 @@ describe('a crew with a head referee tablet', () => {
     no(await e.on('head').post('/api/crew/rotation', { fieldId: '1', qualification: 2, playoff: 2 }), 'headElsewhere');
     ok(await late.post('/api/head-referee/release', { fieldId: '1' }));
   });
+
+  it('counts wrong PINs and admin codes together for the desk, and nowhere public', async () => {
+    const admin = e.on('admin');
+    const count = async () => (ok(await admin.get('/api/desk')).wrongCodes as { count: number } | null)?.count ?? 0;
+    const lines = () => e.core.log.events.filter((x) => x.type === 'desk.config.changed' && (x.data as { section?: string }).section === 'wrongCodes');
+    const before = await count();
+    no(await claim(e, 'late', { pin: '11111', takeOver: true }), 'pinWrong');
+    expect((await e.on('late').post('/api/session/sign-in', { role: 'scorer', code: 'wrong-code' })).status).toBe(403);
+    expect(await count()).toBe(before + 2);
+    for (let n = before + 2; n < 31; n += 1) await e.on('late').post('/api/session/sign-in', { role: 'scorer', code: 'wrong-code' });
+    expect(lines().map((x) => [x.visibility, (x.data as { count: number }).count])).toEqual([['private', 30]]);
+    expect(JSON.stringify(ok(await admin.get('/api/public-state')))).not.toMatch(/wrongCodes|wrong-code|11111/);
+    expect(JSON.stringify(e.state)).not.toContain('wrongCodes');
+  }, 120_000);
 });
 
 describe('a crew with two fields', () => {

@@ -91,6 +91,7 @@ export function readinessInput(desk: DeskInfo, state: OpenArenaState, live: Read
     published: state.schedule.publishedLevels.some((l) => l !== 'practice'),
     lan: lanOf(desk),
     defaultCode: desk.adminCode.isDefault,
+    wrongCodes: desk.wrongCodes,
     scorers: live ? live.stations.map((s) => ({ label: s.label, here: s.here })) : null,
     screens: desk.screens ? desk.screens.map((s) => ({ kind: s.kind, station: s.station, ...(s.sound === undefined ? {} : { sound: s.sound }) })) : null,
     logLoss: logLossSays(desk),

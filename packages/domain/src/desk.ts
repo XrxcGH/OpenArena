@@ -56,6 +56,21 @@ export interface SecondDeskInfo {
   here: string | null;
 }
 
+export const WRONG_CODES_MS = 10 * 60_000;
+/** From this many wrong codes in WRONG_CODES_MS the desk warns. Below it, a person who mistypes is no alarm. */
+export const WRONG_CODES_ALARM = 30;
+
+export interface WrongCodesInfo {
+  count: number;
+  addresses: number;
+}
+
+/** What the desk says about wrong codes: the admin code and the head referee PIN together. */
+export function wrongCodesSays({ count, addresses }: WrongCodesInfo): string {
+  const seen = `${count} wrong ${count === 1 ? 'code' : 'codes'} in the last 10 minutes, from ${addresses} ${addresses === 1 ? 'address' : 'addresses'}.`;
+  return count < WRONG_CODES_ALARM ? seen : `${seen} Someone may be guessing. Use a longer code.`;
+}
+
 export interface LanEndpoint {
   address: string;
   category: NetworkCategory;
@@ -226,6 +241,8 @@ export interface DeskInfo {
   /** The role this browser is signed in as, if any. */
   session: { role: Role; expiresAt: string } | null;
   sessions: SessionInfo[];
+  /** The wrong codes of the last 10 minutes, or null for none. Absent from an older core. */
+  wrongCodes?: WrongCodesInfo | null;
   lan: LanInfo;
   sources: SourceHealthRow[];
   health: CoreHealth;

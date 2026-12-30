@@ -47,13 +47,11 @@ describe('wrong codes from a few addresses', () => {
     const attack = fill(store, addresses);
     const tablet = store.check('new-tablet-xxxxxxxxxxxx', CODE, lan('192.0.2.99'));
     await slotsFull(gate.waiting);
-    // Two guesses came before it and take the first two free slots. Guesses that come later wait behind it.
-    const later = fill(store, ['192.0.2.23', '192.0.2.24']);
-    for (let i = 0; i < 3; i += 1) gate.waiting.shift()!();
-    expect(await tablet).toEqual({ ok: true });
+    // Whatever the draw, the tablet is in once the line it stands in has moved.
     hold = false;
     for (const go of gate.waiting.splice(0)) go();
-    await Promise.all([...attack, ...later]);
+    expect(await tablet).toEqual({ ok: true });
+    await Promise.all(attack);
   }, 30_000);
 
   it('never make a device that is signed in wait, or this computer, and a device cannot claim to be one', async () => {
