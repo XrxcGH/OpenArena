@@ -1906,7 +1906,8 @@ export class Engine {
   #funTooLate(fieldId: string, what: 'load' | 'start'): string | null {
     const latest = this.funLatest(fieldId);
     if (!latest || this.d.now().getTime() <= latest[what]) return null;
-    if (this.d.now().getTime() > latest.at) return `${latest.name} is due now, and a fun match has to wait for it.${latest.selection ? ' If there is none today, take it out of the day plan.' : ''}`;
+    // The plan moves a selection that nobody started along with the clock.
+    if (this.d.now().getTime() > latest.at - 60_000) return `${latest.name} is due now, and a fun match has to wait for it.${latest.selection ? ' If there is none today, take it out of the day plan.' : ''}`;
     return `It is too late for a fun match on ${this.fieldLabel(fieldId)}. ${latest.name} is next, and a fun match could ${what} until ${this.#clock(latest[what])}.`;
   }
 
