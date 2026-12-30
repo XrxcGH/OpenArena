@@ -7,5 +7,6 @@ export function holdSlice(slice: HoldState | null | undefined, ev: AnyEnvelope):
   if (ev.type !== 'desk.hold.set') return slice;
   const d = ev.data as unknown as DeskHoldSet;
   const heldBy = d.heldBy === 'headReferee' ? 'headReferee' : 'desk';
-  return { heldBy, reason: d.reason, at: slice?.heldBy === heldBy ? slice.at : ev.at };
+  // The next person takes over with a new time, and the event has stood still since the first one.
+  return { heldBy, reason: d.reason, at: slice?.heldBy === heldBy ? slice.at : ev.at, from: slice?.from ?? slice?.at ?? ev.at };
 }

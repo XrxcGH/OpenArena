@@ -12,6 +12,8 @@ export interface HoldState {
   reason: HoldReason | null;
   /** When it began. Saying why does not start it again. */
   at: string;
+  /** When the event stood still, also when the other job took the hold over later. Absent in a hold from an earlier version: `at`. */
+  from?: string;
 }
 
 export const HOLD_REASONS: readonly HoldReason[] = ['safety', 'question', 'other'];

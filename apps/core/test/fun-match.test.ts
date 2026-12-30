@@ -215,6 +215,60 @@ describe('a fun match with robots', () => {
     await post('/api/practice/discard', { matchKey: practice.key });
   });
 
+  it('counts a side that has only robot values, and says so when a side has none', async () => {
+    const tablet = new Device(() => `http://127.0.0.1:${core.port}`);
+    expect((await tablet.post('/api/session/sign-in', { role: 'scorer', code: CODE })).status).toBe(200);
+    const score = async (blue: object) => {
+      const key = await played();
+      for (const [stationId, values] of [['red', { 's.red.autoGears': 1 }], ['blue', blue]] as const) {
+        const r = await tablet.post('/api/score/entry', { matchKey: key, stationId, device: 'tablet-fun', seq: ++seq, values });
+        expect(r.status, r.body.says).toBe(200);
+      }
+      const { says } = await post('/api/fun/score', { matchKey: key });
+      const { result } = core.state().scoring.results[key]!;
+      await post('/api/practice/discard', { matchKey: key });
+      return { says, winner: result?.winner };
+    };
+    let seq = 0;
+    const robots = await score({ 'r.blue.blue1.autoLeave': true, 'r.blue.blue2.autoLeave': true });
+    expect(robots.winner, robots.says).toBe('blue');
+    const none = await score({});
+    expect(none.winner).toBeUndefined();
+    expect(none.says).toContain('A side has no numbers, so no winner is shown.');
+    expect(none.says).not.toContain('wins');
+  });
+
+  it('keeps the whole hold when the head referee takes it over', async () => {
+    const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    core.engine.writeDesk('desk.hold.set', { heldBy: 'desk', reason: null }, 'desk');
+    aheadMs += 20 * 60_000;
+    core.engine.writeDesk('desk.hold.set', { heldBy: 'headReferee', reason: null }, 'desk');
+    core.engine.tickFun();
+    expect(record(key)).toBeDefined();
+    core.engine.writeDesk('desk.hold.ended', { byRole: 'desk' }, 'desk');
+    expect(record(key)!.heldMs).toBeGreaterThanOrEqual(20 * 60_000);
+    core.engine.tickFun();
+    expect(record(key)).toBeDefined();
+    await post('/api/practice/discard', { matchKey: key });
+  });
+
+  it('keeps robot control off until its robots are off the field', async () => {
+    await core.machine.update({ experimental: { ...core.machine.settings.experimental, ftcRobotControlUnverified: true } });
+    const on = () => post('/api/robot/setting', { value: 'test', transport: 'sim', reason: 'Bench run', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true });
+    expect((await on()).says).toBe('The robots of the last fun match (Mentor match) may still be on Field 1. Press Robots are off the field first.');
+    expect((await post('/api/fun/cleared', { fieldId: '1' })).status).toBe(200);
+    expect((await post('/api/fun/cleared', { fieldId: '1' })).status).toBe(409);
+    expect(await on()).toMatchObject({ status: 200 });
+    expect((await post('/api/fun/open', { format: 'mentor', sides: lineup })).says).toContain('Turn robot control off first.');
+    expect((await post('/api/robot/setting', { value: 'off' })).status).toBe(200);
+    let key = '';
+    await expect.poll(async () => (key = (await post('/api/fun/open', { format: 'mentor', sides: lineup })).key), { timeout: 5000 }).toBeTruthy();
+    expect((await post('/api/fun/cleared', { fieldId: '1' })).says).toBe('Mentor match is still on Field 1. End it first.');
+    expect((await on()).says).toContain('is on a field');
+    await post('/api/practice/discard', { matchKey: key });
+    expect((await on()).status).toBe(409);
+  });
+
   it('asks for the drivers again after a restart of the core', async () => {
     const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
     await drivers(key);
@@ -225,6 +279,27 @@ describe('a fun match with robots', () => {
     core.engine.funDriver({ roles: ['desk'] } as never, { matchKey: key, team: '99901', there: true });
     core.engine.tickFun();
     expect(record(key)!.drivers).toEqual(['99901']);
+  });
+
+  it('takes no team that plays again before it had its rest', async () => {
+    aheadMs = Date.parse('2027-02-06T14:00:00.000Z') - Date.now();
+    expect((await desk.post('/api/session/sign-in', { role: 'admin', code: CODE })).status).toBe(200);
+    const gen = await desk.post('/api/schedule/generate', { matchesPerTeam: 1, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
+    expect((await desk.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true })).status).toBe(200);
+    expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
+    const [first, second] = core.state().matches.order.map((k) => record(k)!.match).filter((m) => m.level === 'qualification');
+    const teams = (m: typeof first) => m!.sides.map((x) => ({ id: x.id, teams: [...x.teams] }));
+    const open = () => post('/api/fun/open', { format: 'mentor', sides: teams(first) });
+    for (const { matchKey } of Object.values(core.state().matches.byKey).map((r) => r.match).filter((m) => m.fun)) await post('/api/practice/discard', { matchKey });
+    const early = await open();
+    expect(early.status, String(early.problems)).toBe(200);
+    await post('/api/practice/discard', { matchKey: early.key });
+    aheadMs += (3 * 60 - 4) * 60_000;
+    const late = await open();
+    expect(late.status).toBe(422);
+    expect(late.problems).toContain(`Team ${first!.sides[0]!.teams[0]} plays in Q1 before it had its rest.`);
+    expect(late.problems).toHaveLength(4);
+    expect(second).toBeDefined();
   });
 });
 

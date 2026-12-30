@@ -691,6 +691,16 @@ export class RobotService {
     return { ok: true, view: this.view(), stops, ...(aborts ? aborts : {}), ...(later ? { later } : {}) };
   }
 
+  /** In a fun match only the drivers start the robots, and they may still stand on the field after it. */
+  private funRefusal(): RobotResult | null {
+    const state = this.deps.getState();
+    const fun = openFunMatch(state);
+    if (fun) return this.no(`${matchName(fun)} is on a field. Robot control stays off until it is over and its robots are off the field.`);
+    const [fieldId, title] = Object.entries(state.robot.left ?? {})[0] ?? [];
+    const label = state.event.settings?.fields.find((f) => f.fieldId === fieldId)?.label ?? fieldId;
+    return fieldId === undefined ? null : this.no(`The robots of the last fun match (${title}) may still be on ${label}. Press Robots are off the field first.`);
+  }
+
   private async setSetting(body: Record<string, unknown>, actor: RobotActor): Promise<RobotResult> {
     const value = body.value;
     if (value !== 'off' && value !== 'test' && value !== 'on') return this.no('The setting is off, test, or on.', 400);
@@ -728,8 +738,8 @@ export class RobotService {
       ftcEnrollmentComplete: true,
     });
     if (refusals.length > 0) return this.no(refusals.join(' '));
-    const fun = openFunMatch(state);
-    if (fun) return this.no(`${matchName(fun)} is on a field. Robot control stays off until it is discarded.`);
+    const fun = this.funRefusal();
+    if (fun) return fun;
     if (!this.deps.verifyAdminCode || !this.adminCodeReady()) return this.no('No admin code is set on this computer, so the experimental switch cannot be turned on.');
     if (this.deps.adminCodeIsDefault?.()) return this.no(line('robot.defaultCode'));
     // The admin code typed here is what makes this the admin's action in the log.
@@ -762,6 +772,9 @@ export class RobotService {
     const purposeData = purpose ? { purpose, ...(benchHubKey ? { benchHubKey } : {}) } : {};
     /** On only once the log has it on the disk: a refusal changes nothing. */
     const onRecord = async (): Promise<RobotResult | null> => {
+      // One may have been loaded while the code was checked.
+      const opened = this.funRefusal();
+      if (opened) return opened;
       const notSaved = this.no('OpenArena could not save this to the event log, so robot control did not change. Free some disk space, then try again.', 500);
       if (!this.log({ type: 'desk.robot.setting', data: { value, transport, byRole, reason, acknowledgedUnverified: true, fieldLeadConfirmed, ...purposeData } })) return notSaved;
       try {

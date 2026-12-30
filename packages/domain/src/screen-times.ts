@@ -92,7 +92,7 @@ export function screenTimes(state: Pick<OpenArenaState, 'matches' | 'scoring' | 
     // Only the newest few, so the list never grows with the event.
     again: again.sort((a, b) => b.until - a.until).slice(0, KEPT),
     ...(settings?.resultUntilNext === true ? { untilNext: true as const } : {}),
-    ...(state.hold ? { heldAt: Date.parse(state.hold.at) } : {}),
+    ...(state.hold ? { heldAt: Date.parse(state.hold.from ?? state.hold.at) } : {}),
   };
 }
 

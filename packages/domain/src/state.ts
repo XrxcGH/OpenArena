@@ -201,6 +201,8 @@ export interface RobotSlice {
   stations: Record<string, RobotStationState>;
   lastStopAllAt: string | null;
   setting: RobotControlSettingState;
+  /** The fields where the robots of a fun match may still stand, with the name of the match. Robot control stays off until the desk says they are gone. */
+  left?: Record<string, string>;
 }
 
 /** Practice matches: numbers handed out so far, and how many were discarded. */

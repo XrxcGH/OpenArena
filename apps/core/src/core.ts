@@ -59,6 +59,8 @@ import { ClockSet } from './clock-set.js';
 import { LiveScoreFeed } from './allinone/live-score.js';
 import { PackRegistry } from './allinone/packs.js';
 import { publicSeason } from './season.js';
+// @ts-ignore The start times of the matches to come, as on the screens.
+import { publicTimes } from '../../../surfaces/shared/next-rows.js';
 
 /** How often a Stop All or banner change the disk refused is tried again. */
 const SAVE_RETRY_MS = 5000;
@@ -551,6 +553,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     simulation: config.simulation === true,
     closing: () => switching(),
     late: (value, matchKey) => stopCount.late(value, matchKey),
+    robotsActive: (): boolean => robot.active(),
+    comingStarts: (): Array<{ record: MatchRecord; atMs: number | null }> => (publicTimes as (s: object, now: number, field: null) => Array<{ record: MatchRecord; atMs: number | null }>)(publicState(readable(), {}, engine.pack()), nowFn().getTime(), null),
     stoppedNone: () => stopCount.stopped('match'),
     resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null,
     beforeCommit: (k) => liveScores?.flush(k),

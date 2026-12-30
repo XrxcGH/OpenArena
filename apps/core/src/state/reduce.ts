@@ -68,7 +68,7 @@ export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
   for (const key of Object.keys(SLICES) as Key[]) {
     (next as Record<string, unknown>)[key] = (SLICES[key] as (s: unknown, e: AnyEnvelope, f: PlayoffFormat | null) => unknown)(state[key], ev, format);
   }
-  if (ev.type === 'desk.hold.ended' && state.hold) next.matches = { ...next.matches, byKey: afterHold(next.matches.byKey, state.hold.at, ev.at) };
+  if (ev.type === 'desk.hold.ended' && state.hold) next.matches = { ...next.matches, byKey: afterHold(next.matches.byKey, state.hold.from ?? state.hold.at, ev.at) };
   const crew = crewSlice(state.crew, ev, state.matches);
   if (crew) next.crew = crew;
   // A bracket an earlier version published names no finals rule; it is worked out here.
