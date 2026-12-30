@@ -224,6 +224,34 @@ describe('a chooser that fails', () => {
     told.mockRestore();
   });
 
+  it('stays on when the computer is slow but every look ends, and still looks only once in a match', () => {
+    const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // 0: the limits of the real app.
+    const x = playing({ lookMs: 0 });
+    let looks = 0;
+    const slow = () => {
+      looks += 1;
+      for (const from = performance.now(); performance.now() - from < LOOK_MS * 2; );
+    };
+    x.w.inLook = slow;
+    x.step(6);
+    expect(looks).toBeGreaterThanOrEqual(6);
+    expect(x.crowd.auto.failed).toBe(false);
+    x.load(x.keys[0]!);
+    x.start(x.keys[0]!);
+    looks = 0;
+    x.step(30);
+    expect(looks).toBe(1);
+    x.set(x.keys[0]!, 'scoring');
+    x.step(4);
+    expect(looks).toBeGreaterThan(4);
+    expect(x.crowd.auto.failed).toBe(false);
+    expect(told).not.toHaveBeenCalled();
+    x.w.inLook = null;
+    expect(x.crowd.live().auto).toBeDefined();
+    told.mockRestore();
+  });
+
   it('stays off after an error, which would only come again', () => {
     const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const x = playing();

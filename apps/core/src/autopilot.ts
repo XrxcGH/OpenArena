@@ -16,8 +16,10 @@ import { cycleSeconds, upcomingMatches } from '../../../surfaces/shared/model.js
 import { autoFacts, type PlanParts, type ShownState } from './auto-facts.js';
 import type { EventDay, Marks } from './auto-marks.js';
 
-/** One look may take this long. */
+/** One look may take this long while a match runs. */
 export const LOOK_MS = 100;
+/** And this long between matches, so that a slow computer keeps the autopilot. Stop All waits no longer than this, even for a look that hangs. */
+export const LOOK_FREE_MS = 500;
 const LOOKS = 3;
 /** After it stopped because looks took too long, it tries again after this long. */
 export const AGAIN_MS = 60_000;
@@ -96,8 +98,9 @@ export class Autopilot {
     try {
       if (this.d.state().mode.fieldMode === 'linked' || !(this.d.settings().autopilot || this.d.marks().held !== null)) return this.#stop();
       // One look that took too long is enough while a match runs.
-      if (this.#over > 0 && Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running')) return;
-      within(this.#look, this.d.lookMs ?? LOOK_MS);
+      const running = Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running');
+      if (this.#over > 0 && running) return;
+      within(this.#look, this.d.lookMs ?? (running ? LOOK_MS : LOOK_FREE_MS));
       this.#over = 0;
       if (!this.failed) return;
       this.failed = false;

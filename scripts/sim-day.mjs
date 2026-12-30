@@ -150,7 +150,7 @@ if (count.looks === 0) fault('The autopilot was never watched.');
 if (extra === '--slow' && (count.slow !== 2 || count.stops < 2 || count.back !== count.stops)) fault('The two slow spells did not each stop the autopilot and let it come back.');
 const looks = readdirSync(box).filter((f) => /^looks-\d+\.json$/.test(f)).flatMap((f) => JSON.parse(readFileSync(join(box, f), 'utf8'))).sort((a, b) => a - b);
 if (looks.length === 0) fault('No look was timed.');
-say('LOOKS', looks.length, 'middle', looks[looks.length >> 1], 'ms, slowest', looks.slice(-5).reverse().join(', '), 'ms, over 100 ms:', looks.filter((ms) => ms > 100).length);
+say('LOOKS', looks.length, 'middle', looks[looks.length >> 1], 'ms, slowest', looks.slice(-5).reverse().join(', '), 'ms, over 100 ms:', looks.filter((ms) => ms > 100).length, 'over 500 ms:', looks.filter((ms) => ms > 500).length);
 say('COUNTS', JSON.stringify(count));
 say(wrong.length === 0 ? 'NO FAULT' : `${wrong.length} FAULTS: ${wrong.join(' | ')}`);
 log.end(() => process.exit(wrong.length === 0 ? 0 : 1));

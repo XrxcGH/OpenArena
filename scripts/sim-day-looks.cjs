@@ -12,7 +12,7 @@ vm.runInThisContext = (code, options) => {
   const slowed = existsSync(slow);
   if (slowed)
     globalThis[at] = () => {
-      for (const from = performance.now(); performance.now() - from < 150; );
+      for (const from = performance.now(); performance.now() - from < 700; );
       look();
     };
   const from = performance.now();
