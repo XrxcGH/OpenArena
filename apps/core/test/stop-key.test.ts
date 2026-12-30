@@ -14,6 +14,7 @@ import type { EnvelopeInput } from '@openarena/event-log';
 import type { RunningCore } from '../src/core.js';
 import { openCore } from '../src/open.js';
 import { stopWords } from '../src/stop-words.js';
+import { logged } from './logged.js';
 
 const KEY = 'shop-a';
 // One free port for the whole file: a restarted core must come back on the same one.
@@ -196,7 +197,7 @@ describe('the desktop Stop All key', () => {
     start(2);
     expect(await page({ id: 'p', at, copy: 2 })).toMatchObject({ aborted: ['Q1'] });
     expect(stateOf(2)).toBe('running');
-    const stop = core!.log.events.filter((e) => e.type === 'desk.robot.stopAll');
+    const stop = logged(core!).filter((e) => e.type === 'desk.robot.stopAll');
     expect(stop).toHaveLength(1);
     expect(stop[0]!.data).not.toHaveProperty('via');
   });

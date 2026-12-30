@@ -38,7 +38,6 @@ import {
   commitWords,
   committedLine,
   foulsLine,
-  heldOnField,
   idleWords,
   consoleClock,
   lostWords,
@@ -48,6 +47,7 @@ import {
   refereeRows,
   reviewHeading,
   screenRows,
+  shownOn,
   sideTeams,
   startWhy as consoleStartWhy,
   stationTeams,
@@ -181,7 +181,7 @@ export function MatchesPage({ state }: PageProps) {
       record,
       clock: clock && record?.state === 'running' ? `${clock.word} ${clock.time}`.trim() : '',
       next: nextOnField(state, fieldId, key),
-      held: heldOnField(state.matches.byKey, state.scoring.results, fieldId, now),
+      shown: shownOn(state, fieldId, now, desk?.plannedBreak ?? null),
       idle: idleWords(publicPlayoffs(state), (state.rankings.standings?.rows.length ?? 0) > 0),
       allPlayed: publicPlayoffs(state)?.bracket?.champion != null && !nextOnField(state, null, null),
     };
@@ -236,9 +236,9 @@ export function MatchesPage({ state }: PageProps) {
               packStations={packStations}
               state={state}
               now={now}
-              onAir={screenRows([{ kind: 'display', station: null, field: shown.fieldId, address: '', since: '' }], fieldsNow, card, fieldNow(null), emergency)[0]?.shows ?? ''}
+              onAir={screenRows([{ ...desk?.screens?.find((s) => s.kind === 'display' && s.field === shown.fieldId), name: undefined, kind: 'display', station: null, field: shown.fieldId, address: '', since: '' }], fieldsNow, card, fieldNow(null), emergency)[0]?.shows ?? ''}
             >
-              <ProjectorCard field={shown} />
+              <ProjectorCard field={shown} resultSec={state.event.settings?.resultSec} />
               <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} any={fieldNow(null)} card={card} emergency={emergency} />
               <UpNextCard field={shown} timeZone={state.event.settings?.timeZone} matches={state.matches} card={state.alerts.statusCard} now={now} />
             </FieldConsole>
@@ -1082,9 +1082,9 @@ function FieldConsole({
 }
 
 /** The audience display for this field, live at one sixth, with what comes next on it. Never focusable, never clickable. */
-function ProjectorCard({ field }: { field: FieldNow }) {
+function ProjectorCard({ field, resultSec }: { field: FieldNow; resultSec: number | undefined }) {
   const practice = field.record ? isPracticeMatch(field.record.match) : false;
-  const then = projectorThen(field.record?.state ?? null, practice);
+  const then = projectorThen(field.record?.state ?? null, practice, resultSec);
   const src = `/s/display/?field=${encodeURIComponent(field.fieldId)}&preview=1`;
   // Committed, not posted: on air holds Under review; a second thumb shows the final screen Post puts up.
   const held = field.record?.state === 'committed' && !practice;

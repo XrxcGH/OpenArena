@@ -107,7 +107,7 @@ export function sessionRoutes({ deps, on, needAdmin, stepUp, codeBlocked, config
 
   on('POST', '/api/codes/sign-out', (ctx) => {
     if (!needAdmin(ctx)) return;
-    if (typeof ctx.body.ref === 'string') return json(ctx, 200, { ok: deps.access.endSessionByRef(ctx.body.ref) });
+    if (typeof ctx.body.ref === 'string') return deps.access.endSessionByRef(ctx.body.ref) ? json(ctx, 200, { ok: true }) : refuse(ctx, 409, 'That device is not signed in any more.');
     const role = ctx.body.role;
     if (typeof role !== 'string' || !ROLES.includes(role as Role)) return refuse(ctx, 400, 'Choose a session or a role.');
     json(ctx, 200, { ok: true, ended: deps.access.endSessionsOf(role as Role) });

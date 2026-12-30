@@ -15,15 +15,33 @@ export { SAYS };
 
 /**
  * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, rewrites?: number, now?: number, beatMs?: number }} Hello
- * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string }} FeedEvent
+ * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string, result?: object }} FeedEvent
+ * @typedef {{ now: number, n?: number, emergency?: { kind: string, message: string } | null, fields?: Array<{ fieldId: string, matchKey: string | null, state: string | null, startedAt: string | null }>, break?: import('./screen-order.js').PlannedBreak | null, crowd?: import('./model.js').CrowdLive, find?: { name: string, until: number }, group?: string }} Beat
  * @typedef {{
  *   onState: (state: any) => void,
  *   onEvent?: (event: FeedEvent) => void,
  *   onUrgent?: (change: (state: any) => any) => void,
  *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting', silentMs?: number) => void,
  *   onClock?: (offsetMs: number) => void,
+ *   onBeat?: (beat: Beat) => void,
+ *   onRead?: () => void,
+ *   followsMatch?: boolean,
  * }} ConnectOptions
  */
+
+const DEVICE = 'fs-screen-id';
+/** A word this browser made up and keeps, so the desk can give the screen a name. New each time where nothing can be kept. */
+function deviceId() {
+  const made = Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => (n % 36).toString(36)).join('');
+  try {
+    const kept = localStorage.getItem(DEVICE) ?? '';
+    if (/^[a-z0-9]{8}$/.test(kept)) return kept;
+    localStorage.setItem(DEVICE, made);
+  } catch {
+    // The name then lasts until the page is loaded again.
+  }
+  return made;
+}
 
 /**
  * Reads one of the core's public answers. After a link died, a browser may send the
@@ -102,6 +120,9 @@ export async function measureClockOffset() {
 /** The events a screen draws at once, without waiting for the state that has them. */
 const URGENT = new Set(['emergency.raised', 'emergency.cleared', 'match.aborted']);
 
+/** The ones a screen for the crowd draws from the message too, with `followsMatch`. */
+const URGENT_THERE = new Set(['match.loaded', 'match.started', 'match.posted']);
+
 /** The public events that move a stopped match on. The state that has them draws what it became. */
 const PAST_STOP = new Set(['match.unloaded', 'match.loaded', 'match.started', 'score.review.started', 'score.review.decided']);
 
@@ -113,9 +134,43 @@ function withUrgent(state, ev) {
     if (record?.state !== 'running' && record?.state !== 'loaded') return state;
     return { ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [data.matchKey]: { ...record, state: 'aborted', period: null } } } };
   }
+  if (URGENT_THERE.has(ev.type)) return withMatch(state, ev);
   const up = state.alerts?.emergency ?? null;
   if (ev.type === 'emergency.cleared' && up && up.kind !== data.kind) return state;
-  return { ...state, alerts: { ...state.alerts, emergency: ev.type === 'emergency.raised' ? { kind: data.kind, message: data.message } : null } };
+  return { ...state, alerts: { ...state.alerts, emergency: ev.type === 'emergency.raised' ? { kind: data.kind, message: data.message, ...(data.place ? { place: data.place } : {}) } : null } };
+}
+
+/** `state` with a match loaded, started, or posted. The state that comes after it has the rest, such as the new rankings. @param {any} state @param {FeedEvent} ev */
+function withMatch(state, ev) {
+  const data = /** @type {any} */ (ev.data);
+  const k = data.matchKey;
+  const record = state.matches?.byKey?.[k];
+  if (!record) return state;
+  /** @param {object} next @param {object} onField */
+  const put = (next, onField) => ({ ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [k]: next }, onField } });
+  const { onField = {} } = state.matches;
+  if (ev.type === 'match.loaded') {
+    const { stopped: _stopped, goalFirst: _goalFirst, savedAt: _savedAt, ...rest } = record;
+    return put({ ...rest, state: 'loaded', isReplay: data.isReplay, period: null, startedAt: null, since: ev.at, match: { ...record.match, fieldId: data.fieldId, sides: data.sides } }, { ...onField, [data.fieldId]: k });
+  }
+  if (ev.type === 'match.started') {
+    if (record.state !== 'loaded') return state;
+    const startedSeq = Math.max(0, ...Object.values(state.matches.byKey).map((r) => r.startedSeq ?? 0)) + 1;
+    const next = put({ ...record, state: 'running', startedAt: ev.at, startedSeq, since: ev.at }, onField);
+    const card = state.alerts?.statusCard;
+    return card?.fieldId && card.fieldId === data.fieldId ? { ...next, alerts: { ...state.alerts, statusCard: null } } : next;
+  }
+  // An older core sends no result with the post.
+  if (!ev.result || record.state === 'posted') return state;
+  const from = Date.parse(ev.at ?? '');
+  const postedSeq = Math.max(0, ...Object.values(state.matches.byKey).map((r) => r.postedSeq ?? 0)) + 1;
+  const next = put({ ...record, state: 'posted', postedAt: ev.at, since: ev.at, postedSeq }, Object.fromEntries(Object.entries(onField).map(([f, m]) => [f, m === k ? null : m])));
+  const { screens } = state;
+  return {
+    ...next,
+    results: { ...state.results, [k]: ev.result },
+    ...(screens?.results ? { screens: { ...screens, results: [{ matchKey: k, from, until: from + screens.resultSec * 1000 }, ...screens.results.filter((/** @type {{ matchKey: string }} */ r) => r.matchKey !== k)] } } : {}),
+  };
 }
 
 /** A wait with jitter, between half of it and all of it, so many screens do not all ask at once. @param {number} ms */
@@ -136,6 +191,16 @@ const LONGEST_WAIT_MS = 2000;
 /** How long a new connection may take to say hello before the page tries another. */
 const HELLO_MS = 8000;
 
+/** This many links in a row that end with no hello, or one that got no answer at all, and the page reads the state itself. */
+const MISSES = 3;
+
+/** A page that opens reads the state itself when no link said hello by then. */
+const FIRST_READ_MS = 3000;
+
+/** How often it reads then, and the longest wait after reads that failed. */
+const READ_EVERY_MS = 4000;
+const READ_LONGEST_MS = 20_000;
+
 /**
  * Connects to the live feed with backoff (0.5 s doubling to 2 s). A state
  * fetch that fails is tried again with backoff too, up to 10 s.
@@ -150,13 +215,19 @@ const HELLO_MS = 8000;
  * An emergency raised or cleared, and a stopped match, never wait for a fetch:
  * `onUrgent` gets the change to make to the state on screen, at once. A state
  * fetched before such an event has it added, so an older answer undoes nothing.
+ * With `followsMatch` a match that is loaded, started, or posted does the same.
+ *
+ * A browser can stop opening links to the core for good while its requests still
+ * work: Chrome does when a page goes away in the middle of connecting. So a page
+ * that gets no link reads the state every few seconds, and `onRead` says that one
+ * landed. It is never `live` then, and goes on trying for a link.
  *
  * `onClock` gets the core's clock minus this device's from each hello and each
  * of the core's regular messages, a rough reading beside what
- * measureClockOffset answers. `tell` sends the core a
+ * measureClockOffset answers. `onBeat` gets each of those messages whole. `tell` sends the core a
  * message about this screen, and says it again on every new connection.
  * @param {ConnectOptions} options
- * @returns {{ tell: (msg: { t: string, [key: string]: unknown }) => void }}
+ * @returns {{ tell: (msg: { t: string, [key: string]: unknown }) => void, reload: () => void }} `reload` loads the state again.
  */
 export function connect(options) {
   let stream = '';
@@ -194,6 +265,13 @@ export function connect(options) {
   let behind = null;
   /** @type {WebSocket | null} The link that is up. */
   let socket = null;
+  /** Links in a row that ended with no hello. */
+  let misses = 0;
+  /** @type {ReturnType<typeof setTimeout> | null} The next read of a page that gets no link. */
+  let reading = null;
+  let readWait = READ_EVERY_MS;
+  /** Counts these reads, so one that a link overtook asks for no more. */
+  let reads = 0;
   /** The last thing this screen told the core about itself. */
   let told = '';
 
@@ -276,6 +354,25 @@ export function connect(options) {
     }, 50);
   };
 
+  /** Reads the state with no link, and again until there is one. */
+  const readAlone = async () => {
+    const mine = ++reads;
+    // The newest answer is the right one, also from a log that went backwards.
+    log += 1;
+    loadedSeq = -1;
+    ahead = [];
+    unsettled = [];
+    movedOnSeq = 0;
+    owed = true;
+    const was = loadedBy;
+    await load();
+    if (up || mine !== reads) return;
+    const landed = loadedBy !== was;
+    readWait = landed ? READ_EVERY_MS : Math.min(readWait * 2, READ_LONGEST_MS);
+    reading = setTimeout(readAlone, jittered(readWait));
+    if (landed) options.onRead?.();
+  };
+
   const open = () => {
     options.onStatus?.(stream ? 'reconnecting' : 'connecting');
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -287,13 +384,18 @@ export function connect(options) {
       const v = q.get(k);
       if (v) id.set(k, v);
     }
+    // The host's own name for this screen, for the list on the desk.
+    const name = q.get('name')?.trim();
+    if (name) id.set('name', name.slice(0, 24));
     // The desk's projector preview says so, and the core leaves it out of the screen count.
     if (q.get('preview') === '1') id.set('preview', '1');
+    else if (id.get('surface') === 'display' || id.get('surface') === 'pit') id.set('id', deviceId());
     const ws = new WebSocket(`${proto}//${location.host}/ws?${id}`);
     let over = false;
     let heard = performance.now();
     let checked = heard;
     let limit = HELLO_MS;
+    let greeted = false;
     /** Ends this link once, however it ended. @param {number} [silentMs] */
     const end = (silentMs) => {
       if (over) return;
@@ -304,6 +406,8 @@ export function connect(options) {
       behind = null;
       stopRetry();
       options.onStatus?.('reconnecting', silentMs);
+      if (!greeted) misses += silentMs === undefined ? 1 : MISSES;
+      if (misses >= MISSES && !reading) reading = setTimeout(readAlone, 0);
       setTimeout(open, jittered(delay));
       delay = Math.min(delay * 2, LONGEST_WAIT_MS);
     };
@@ -335,6 +439,11 @@ export function connect(options) {
         delay = 500;
         retryDelay = 500;
         up = true;
+        greeted = true;
+        misses = 0;
+        readWait = READ_EVERY_MS;
+        if (reading) clearTimeout(reading);
+        reading = null;
         socket = ws;
         limit = msg.beatMs > 0 ? Math.max(SILENT_MS, msg.beatMs * 4) : Infinity;
         if (Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
@@ -372,7 +481,11 @@ export function connect(options) {
         drawUrgent();
       } else if (msg.t === 'reload') {
         reloadState();
-      } else if (msg.t === 'beat' && Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
+      } else if (msg.t === 'beat' && Number.isFinite(msg.now)) {
+        // Before the clock follows it, so a message that came late is seen as old.
+        options.onBeat?.(msg);
+        options.onClock?.(msg.now - Date.now());
+      }
     });
     ws.addEventListener('close', () => end());
   };
@@ -381,7 +494,7 @@ export function connect(options) {
   const handle = (ev) => {
     if (ev.stream !== stream || ev.seq <= lastSeq) return;
     lastSeq = ev.seq;
-    if (URGENT.has(ev.type)) unsettled.push(ev);
+    if (URGENT.has(ev.type) || (options.followsMatch && URGENT_THERE.has(ev.type))) unsettled.push(ev);
     if (PAST_STOP.has(ev.type)) {
       /** @param {FeedEvent} e */
       const past = (e) => e.type === 'match.aborted' && e.data.matchKey === ev.data.matchKey;
@@ -395,7 +508,9 @@ export function connect(options) {
   };
 
   open();
+  reading = setTimeout(readAlone, FIRST_READ_MS);
   return {
+    reload: reloadState,
     tell: (msg) => {
       told = JSON.stringify(msg);
       try {
@@ -447,9 +562,10 @@ export function markSimulation(state, venue = false) {
 
 /**
  * Shows or hides the latched emergency plate: who raised it, the kind word,
- * and the message. It covers the whole screen and never flashes.
+ * and the message. It covers the whole screen and never flashes. A shelter
+ * plate with a place sends people there instead of telling them to stay.
  * @param {HTMLElement} el
- * @param {{ kind: string, message: string } | null} emergency
+ * @param {{ kind: string, message: string, place?: string } | null} emergency
  */
 export function showEmergency(el, emergency) {
   if (!emergency) {
@@ -458,16 +574,17 @@ export function showEmergency(el, emergency) {
     delete el.dataset.key;
     return;
   }
-  const key = `${emergency.kind}|${emergency.message}`;
+  const key = `${emergency.kind}|${emergency.place ?? ''}|${emergency.message}`;
   el.classList.remove('fs-hidden');
   if (el.dataset.key === key) return;
   el.dataset.key = key;
   const kind = document.createElement('p');
   kind.className = 'fs-emergency-kind';
   const word = emergency.kind === 'custom' ? undefined : EMERGENCY_LABELS[emergency.kind];
-  el.dataset.kind = word ? emergency.kind : 'custom';
+  const storm = emergency.kind === 'shelter' && Boolean(emergency.place);
+  el.dataset.kind = storm ? 'storm' : word ? emergency.kind : 'custom';
   // Each line of the word is its own box, so its letters can be centered by eye (surface.css).
-  const lines = emergency.kind === 'shelter' && word ? ['Shelter ', 'in place'] : [word ?? emergency.message];
+  const lines = storm ? ['Go to ', 'shelter'] : emergency.kind === 'shelter' && word ? ['Shelter ', 'in place'] : [word ?? emergency.message];
   kind.append(
     ...lines.map((text) => {
       const line = document.createElement('span');

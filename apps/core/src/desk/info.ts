@@ -104,7 +104,9 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
       library: second ? { ...library, enabled: false, pinnedSays: MAIN_ONLY_SAYS, root: null, backupFolder: null } : library,
       accessFault: deps.access.codesFault() ?? deps.access.codesNote(),
       deskAccess: { trusted: ctx.deskTrusted, window: ctx.deskWindow, trustBrowsers: ms.trustBrowsersOnThisComputer, windowRequired: deps.deskTrust.windowRequired },
-      screens: deps.screens(),
+      // The name and the group that the event gave a screen go before the ones in its own address.
+      screens: deps.screens().map((s) => ({ ...s, ...(s.id ? deps.crowd.screen(s.id) : null) })),
+      plannedBreak: deps.plannedBreak(),
       secondDesk: { on: deps.secondDesk.isOpen(), here: second?.name ?? null },
       ...(deps.simulation ? { simulation: true as const } : {}),
     };

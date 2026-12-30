@@ -25,6 +25,8 @@ function schedule(slice: MatchesSlice, m: MatchScheduled, inBracket = false, for
     startedAt: existing?.startedAt ?? null,
     ...(existing?.stopped ? { stopped: existing.stopped } : {}),
     ...(existing?.goalFirst ? { goalFirst: existing.goalFirst } : {}),
+    ...(existing?.since ? { since: existing.since } : {}),
+    ...(existing?.savedAt ? { savedAt: existing.savedAt } : {}),
   };
   return {
     ...slice,
@@ -33,16 +35,16 @@ function schedule(slice: MatchesSlice, m: MatchScheduled, inBracket = false, for
   };
 }
 
-/** The number of the newest post. An event's own seq starts again at 1 in the file that follows a damaged log, so posts are counted instead. */
-const lastPost = (slice: MatchesSlice): number => Math.max(0, ...Object.values(slice.byKey).map((r) => r.postedSeq ?? 0));
+/** The number of the newest post or start. An event's own seq starts again at 1 in the file that follows a damaged log, so they are counted instead. */
+const last = (slice: MatchesSlice, seq: 'postedSeq' | 'startedSeq'): number => Math.max(0, ...Object.values(slice.byKey).map((r) => r[seq] ?? 0));
 
-function move(slice: MatchesSlice, matchKey: string, action: MatchAction, patch: Partial<MatchRecord> = {}): MatchesSlice {
+function move(slice: MatchesSlice, matchKey: string, action: MatchAction, at: string, patch: Partial<MatchRecord> = {}): MatchesSlice {
   const record = slice.byKey[matchKey];
   if (!record) return slice;
   const r = nextMatchState(record.state, action);
   // An event the machine refuses changes nothing; the writer refuses it before logging.
   if (!r.ok) return slice;
-  const next: MatchRecord = { ...record, ...patch, state: r.to };
+  const next: MatchRecord = { ...record, ...patch, state: r.to, since: at, ...(action === 'approve' ? { savedAt: at } : {}) };
   let onField = slice.onField;
   if (r.to === 'scheduled' || r.to === 'posted') {
     onField = Object.fromEntries(Object.entries(slice.onField).map(([f, k]) => [f, k === matchKey ? null : k]));
@@ -73,9 +75,9 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
     }
     case 'match.loaded': {
       const data = ev.data as unknown as MatchLoaded;
-      const moved = move(slice, data.matchKey, 'load', { isReplay: data.isReplay, period: null, startedAt: null });
+      const moved = move(slice, data.matchKey, 'load', ev.at, { isReplay: data.isReplay, period: null, startedAt: null });
       if (moved === slice) return slice;
-      const { stopped: _stopped, goalFirst: _goalFirst, ...record } = moved.byKey[data.matchKey]!;
+      const { stopped: _stopped, goalFirst: _goalFirst, savedAt: _savedAt, ...record } = moved.byKey[data.matchKey]!;
       const updated = { ...record, match: { ...record.match, fieldId: data.fieldId, sides: data.sides } };
       return { ...moved, byKey: { ...moved.byKey, [data.matchKey]: updated }, onField: { ...moved.onField, [data.fieldId]: data.matchKey } };
     }
@@ -117,17 +119,17 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
     }
     case 'score.review.decided': {
       const data = ev.data as unknown as ScoreReviewDecided;
-      return move(slice, data.matchKey, REVIEW[data.decision]);
+      return move(slice, data.matchKey, REVIEW[data.decision], ev.at);
     }
     default: {
       const action = LIFECYCLE[ev.type];
       if (!action) return slice;
       const matchKey = (ev.data as { matchKey?: unknown }).matchKey;
       if (typeof matchKey !== 'string') return slice;
-      const patch: Partial<MatchRecord> = action === 'start' ? { startedAt: ev.at } : action === 'post' ? { postedAt: ev.at, postedSeq: lastPost(slice) + 1 } : action === 'end' || action === 'abort' ? { period: null } : {};
+      const patch: Partial<MatchRecord> = action === 'start' ? { startedAt: ev.at, startedSeq: last(slice, 'startedSeq') + 1 } : action === 'post' ? { postedAt: ev.at, postedSeq: last(slice, 'postedSeq') + 1 } : action === 'end' || action === 'abort' ? { period: null } : {};
       const by = action === 'abort' ? (ev.data as unknown as MatchAborted).stoppedBy : undefined;
       if (by) patch.stopped = { ...by, at: ev.at };
-      return move(slice, matchKey, action, patch);
+      return move(slice, matchKey, action, ev.at, patch);
     }
   }
 }

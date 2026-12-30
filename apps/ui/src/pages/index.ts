@@ -8,6 +8,7 @@
 import type { ComponentType } from 'react';
 import type { DeskInfo, OpenArenaState } from '@openarena/domain';
 import { AboutPage } from './About.js';
+import { CrowdPage } from './Crowd.js';
 import { DisplaysPage } from './Displays.js';
 import { EventPage } from './Event.js';
 import { OverviewPage } from './Overview.js';
@@ -60,6 +61,7 @@ export const PAGES: readonly PageEntry[] = [
   { id: 'settings', label: 'Settings', component: SettingsPage, section: 'Setup', icon: 'gear' },
   { id: 'overview', label: 'Overview', component: OverviewPage, section: 'Run' },
   { id: 'matches', label: 'Matches', component: MatchesPage, section: 'Run' },
+  { id: 'crowd', label: 'Crowd', component: CrowdPage, section: 'Run', icon: 'displays' },
   { id: 'playoffs', label: 'Alliances and playoffs', component: PlayoffsPage, section: 'Run', icon: 'playoffs', shown: (_d, s) => s.mode.fieldMode === 'allInOne' },
   { id: 'robot', label: 'Robot control', component: RobotGatedPage, section: 'Run', shown: robotUiShown },
   { id: 'fieldtools', label: 'Field tools', component: FieldToolsPage, section: 'Run', icon: 'settings' },

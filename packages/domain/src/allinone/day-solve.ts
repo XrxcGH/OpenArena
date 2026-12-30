@@ -20,6 +20,8 @@ const MIN = 60_000;
 export interface Span {
   from: number;
   to: number;
+  /** A break of one press: what was on before it stays where it was. */
+  pressed?: true;
 }
 
 /** One line of the day: a block, a stretch of qualification, selection, the playoffs, or the closing awards. */
@@ -32,6 +34,8 @@ export interface TimedBlock {
   end: number;
   /** At a clock time the host chose. */
   fixed?: boolean;
+  /** Begun by a press at the desk, to the second. */
+  pressed?: true;
   /** The block it stands in: a lunch, or the playoffs. */
   inside?: string;
   /** The first and last match number of a qualification stretch. */
@@ -104,8 +108,8 @@ const dateFrom = (clock: Clock, date: string): number => {
   return NaN;
 };
 
-/** `extraMin`: minutes added to a day's stop, for asking what more time would give. */
-export function dayContext(plan: DayPlan, s: DaySeason, extraMin: readonly number[] = []): DayContext | { problem: string } {
+/** `extraMin`: minutes added to a day's stop, for asking what more time would give. `over`: when a start ended a block, by its id. */
+export function dayContext(plan: DayPlan, s: DaySeason, extraMin: readonly number[] = [], over: Readonly<Record<string, number>> = {}): DayContext | { problem: string } {
   const clock = new Clock(s.timeZone);
   let problem: string | null = null;
   const at = (day: number, time: string): number => {
@@ -128,15 +132,15 @@ export function dayContext(plan: DayPlan, s: DaySeason, extraMin: readonly numbe
   };
   for (const block of plan.blocks) {
     if (block.place.at !== 'time') continue;
-    const from = at(block.place.day, block.place.time);
-    c.fixed[block.place.day]!.push({ block, from, to: from + blockSec(plan, block, s) * 1000 });
+    const from = block.pressed ?? at(block.place.day, block.place.time);
+    c.fixed[block.place.day]!.push({ block, from, to: Math.min(from + blockSec(plan, block, s) * 1000, Math.max(from, over[block.id] ?? Infinity)) });
   }
   for (const list of c.fixed) {
     list.sort((a, b) => a.from - b.from);
-    // Two blocks at the same clock time: the second follows the first.
+    // Two blocks at the same clock time: the second follows the first. A break of one press is where it was pressed.
     for (let i = 1; i < list.length; i += 1) {
       const late = list[i - 1]!.to - list[i]!.from;
-      if (late > 0) Object.assign(list[i]!, { from: list[i]!.from + late, to: list[i]!.to + late });
+      if (late > 0 && list[i]!.block.pressed === undefined) Object.assign(list[i]!, { from: list[i]!.from + late, to: list[i]!.to + late });
     }
   }
   return problem ? { problem } : c;
@@ -175,7 +179,7 @@ export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans
   let t = from;
   const free = (start: number, ms: number): number => {
     let to = start;
-    for (const b of spans[day] ?? []) if (to + ms > b.from && to < b.to) to = b.to;
+    for (const b of spans[day] ?? []) if ((b.pressed ? to >= b.from : to + ms > b.from) && to < b.to) to = b.to;
     return to;
   };
   const put = (id: string, kind: TimedBlock['kind'], title: string, ms: number, more: Partial<TimedBlock> = {}, notBefore = -Infinity) => {

@@ -33,6 +33,19 @@ export const STOP_MATCH_LABEL = 'Stop match';
 export const STOP_MATCH_SAYS = 'Stops the match clock and plays the stop sound. It does not stop robots: drive teams disable their own robots at their Driver Stations.';
 export const STOP_MATCH_DONE = 'The match clock is stopped. Drive teams disable their own robots at their Driver Stations.';
 
+/** How many matches run now: the stop press ends them all. */
+export const runningMatches = (state: Pick<OpenArenaState, 'matches'>): number => Object.values(state.matches.byKey).filter((r) => r.state === 'running').length;
+
+/** The words of that slot for `running` matches. Null: nobody knows how many, and it reads as for one. */
+export function stopMatchWords(running: number | null): { label: string; says: string; done: string } {
+  if (running === null || running < 2) return { label: STOP_MATCH_LABEL, says: STOP_MATCH_SAYS, done: STOP_MATCH_DONE };
+  return {
+    label: `Stop ${running} matches`,
+    says: `Stops the clocks of all ${running} running matches and plays the stop sound. It does not stop robots: drive teams disable their own robots at their Driver Stations.`,
+    done: `The clocks of ${running} matches are stopped. Drive teams disable their own robots at their Driver Stations.`,
+  };
+}
+
 function eventProgram(desk: DeskPart): ProgramChoiceOut | null | undefined {
   const programId = desk.event?.programId;
   if (!programId) return null;

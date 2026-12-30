@@ -121,7 +121,7 @@ describe('venue type floor', () => {
         const named = /^var\((--[a-z-]+)\)$/.exec(value);
         const size = Number(/^calc\((\d+) \* var\(--px\)\)$/.exec(named ? (base[named[1]!] ?? '') : value)?.[1] ?? NaN);
         // The clock plate works out its own sizes from its height; screens-fit.test.ts reads them in a browser.
-        const plate = file === 'shared/board.css' && /^calc\(var\(--[fpi]\) \* var\(--px\)\)$/.test(value);
+        const plate = file === 'shared/board.css' && /^calc\(var\(--[fpis]\) \* var\(--px\)\)$/.test(value);
         expect(plate || size >= 24, `${file}: ${value}`).toBe(true);
       }
     }

@@ -9,7 +9,8 @@
  * - Commits on change, Enter, or blur, never on each keystroke.
  * - Both pages rebuild every control on a poll (2 s and 1 s). redraw() skips a
  *   rebuild while the box holds a number not yet committed, and puts the focus
- *   and caret back in the new box after a rebuild.
+ *   and caret back in the new box after a rebuild. A button marked with
+ *   data-stays or data-repeat keeps the keyboard in the same way.
  */
 
 export const TYPED_COUNT_AT = 100;
@@ -91,6 +92,13 @@ function focusMark(active) {
   return { path: box.dataset.countPath, start: box.selectionStart, end: box.selectionEnd };
 }
 
+/** The button the keyboard is on, if it says that it is the same one after a rebuild. @param {Element | null | undefined} active */
+function buttonMark(active) {
+  if (!active?.matches?.('button:focus-visible')) return null;
+  for (const name of ['data-stays', 'data-repeat']) if (active.hasAttribute(name)) return `button[${name}="${CSS.escape(active.getAttribute(name) ?? '')}"]`;
+  return null;
+}
+
 /**
  * Rebuilds a page with draw(), unless a count box holds an uncommitted number.
  * Returns false when it skipped, so the caller draws again on its next poll.
@@ -101,7 +109,9 @@ function focusMark(active) {
 export function redraw(doc, root, draw) {
   if (countHeld(doc.activeElement)) return false;
   const mark = focusMark(doc.activeElement);
+  const button = buttonMark(doc.activeElement);
   draw();
+  if (button) for (const el of root.querySelectorAll(button)) /** @type {HTMLElement} */ (el).focus({ preventScroll: true });
   if (!mark) return true;
   for (const el of root.querySelectorAll('input.fs-count-input')) {
     const box = /** @type {HTMLInputElement} */ (el);

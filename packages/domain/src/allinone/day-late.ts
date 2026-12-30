@@ -37,6 +37,8 @@ export interface DayMatch {
 export interface DayFacts {
   matches: DayMatch[];
   live: AfterLive;
+  /** When a start ended a break of one press, by the id of its block. */
+  over?: Record<string, number>;
 }
 
 /** What has happened so far, from the shared state. */
@@ -57,7 +59,8 @@ export function dayFacts(state: OpenArenaState, now: number): DayFacts {
     if (r && !at) given[series.seriesId] = Date.parse(r.match.scheduledStart);
     if (at) played[series.seriesId] = Math.max(played[series.seriesId] ?? 0, Date.parse(at));
   }
-  return { matches, live: { now, selection: playoffs.selection.status, ...(playoffs.selection.finalEventId ? { selectionEnd: ulidTime(playoffs.selection.finalEventId) } : {}), played, given, decided: bracketView(state)?.champion != null } };
+  const over = Object.fromEntries(Object.entries(state.schedule.day?.over ?? {}).map(([id, at]) => [id, Math.min(now, Date.parse(at))]));
+  return { matches, over, live: { now, selection: playoffs.selection.status, ...(playoffs.selection.finalEventId ? { selectionEnd: ulidTime(playoffs.selection.finalEventId) } : {}), played, given, decided: bracketView(state)?.champion != null } };
 }
 
 /** The day of a published match by the time its teams were told, or null when there is no such match. */
@@ -101,17 +104,18 @@ function publishedLunches(c: DayContext, facts: DayFacts): ReturnType<typeof lun
 
 /** The published day from here on: played matches stay, the others start as soon as their given time, the field, the teams and the blocks allow. */
 export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | { problem: string } {
-  const asSaved = dayContext(saved, s);
+  const over = facts.over ?? {};
+  const asSaved = dayContext(saved, s, [], over);
   if ('problem' in asSaved) return asSaved;
   const { plan, moved } = publishedLunches(asSaved, facts);
-  const c = plan === saved ? asSaved : dayContext(plan, s);
+  const c = plan === saved ? asSaved : dayContext(plan, s, [], over);
   if ('problem' in c) return c;
   const { now } = facts.live;
   const cycleMs = plan.cycleSec * 1000;
   const spacingMs = cycleMs / s.fieldIds.length;
   const restMs = (s.matchSec + plan.restMin * 60) * 1000;
   /** The blocks that hold matches back and are still to come, in the order they stand in. */
-  const todo: Array<{ block: DayBlock; day: number; fixed: boolean } & Span> = c.fixed.flatMap((list, day) => list.map((f) => ({ ...f, day, fixed: true })));
+  const todo: Array<{ block: DayBlock; day: number; fixed: boolean } & Span> = c.fixed.flatMap((list, day) => list.filter((f) => f.block.pressed === undefined).map((f) => ({ ...f, day, fixed: true })));
   const afterMatch = plan.blocks.filter((b) => b.place.at === 'match').sort((a, b) => (a.place.at === 'match' && b.place.at === 'match' ? a.place.number - b.place.number : 0));
   /** The match a block really follows: fields that start together end together, so it is the last of those. */
   const follows = new Map(afterMatch.map((b) => {
@@ -165,6 +169,19 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
     }
   };
 
+  /** The breaks of one press. Each one stays where it was pressed and never waits for a field. */
+  const pressed = c.fixed.flatMap((list, day) => list.filter((f) => f.block.pressed !== undefined).map((f) => ({ ...f, day }))).sort((a, b) => a.from - b.from);
+  const waiting = [...pressed];
+  const pressedBefore = (t: number) => {
+    while (waiting[0] && waiting[0].from < t) {
+      const { block, day, from, to } = waiting.shift()!;
+      begun(from, from);
+      around.push({ id: block.id, kind: block.kind, title: block.title, day, start: from, end: to, fixed: true, pressed: true });
+      placed[day]!.push({ from, to, pressed: true });
+      clear.set(day, Math.max(clear.get(day) ?? -Infinity, to));
+    }
+  };
+
   // What was played goes first, as it happened: a match that was left out still waits behind it.
   const all = [...facts.matches.entries()];
   const started = all.filter(([, m]) => m.started !== null).sort(([, a], [, b]) => a.started! - b.started!);
@@ -174,13 +191,16 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
     let t: number;
     if (m.started !== null) {
       t = m.started;
+      pressedBefore(t);
       begun(t, m.given);
     } else {
+      pressedBefore(Infinity);
       t = Math.max(m.given, now, fieldFree.get(m.fieldId) ?? -Infinity, ...m.teams.map((x) => rested.get(x) ?? -Infinity));
       if (prev) t = Math.max(t, prev.start + Math.min(spacingMs, Math.max(0, m.given - prev.given)));
       // Carried to another day, it waits for the first match time there, unless play runs on past midnight.
       if (dayAt(c, m.given) < dayAt(c, t) && !(prev && t - prev.start < 60 * MIN)) t = Math.max(t, c.first[dayAt(c, t)]!);
       for (;;) {
+        for (const b of pressed) if (t + c.busyMs - 1 > b.from && t < b.to) t = b.to;
         const day = dayAt(c, t);
         const o = todo.find((x) => x.day < day || (x.day === day && x.from < t + c.busyMs - 1));
         if (!o) break;
@@ -220,6 +240,7 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
   // Selection has begun: the blocks after a match are over, and one at a clock time is over once it was held.
   if (live.selection !== 'none') {
     const t = live.selectionEnd ?? now;
+    pressedBefore(t);
     for (const o of todo.filter((x) => !x.fixed)) place(o, Math.max(startOf(o), t));
     begun(t, t);
     const format = live.selection === 'open' && dayFormat(plan, s);
@@ -227,10 +248,12 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
   }
   // A playoff match can start in a block too.
   for (const t of Object.values(facts.live.played).sort((a, b) => a - b)) {
+    pressedBefore(t);
     begun(t, t);
     const day = dayAt(c, t);
     clear.set(day, Math.max(clear.get(day) ?? -Infinity, t + c.busyMs));
   }
+  pressedBefore(Infinity);
   while (todo.length > 0) place(todo[0]!);
   // A day whose matches ran on past its own end carries the rest with it.
   const from = Math.max(played.get(qDay) ?? Math.max(c.first[qDay]!, dayAt(c, now) >= qDay ? now : -Infinity), behind.get(qDay) ?? -Infinity);

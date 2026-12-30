@@ -10,9 +10,10 @@ import { realpathSync, statSync } from 'node:fs';
 import type { Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { eventDay } from './auto-marks.js';
 import { HERE_ONLY, MAIN_ONLY, type SecondDesk, type SecondRefusal } from './desk/second-desk.js';
 import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
-import { computeSideScores, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type CommitPack, type MatchResult, type OpenArenaState, type Role, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { SCREEN_ID, bestOfDay, computeSideScores, crowdOn, crowdView, readCrowd, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type BestOfDay, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
@@ -114,6 +115,10 @@ export interface ServerDeps {
   getSeason?: () => PublicSeason;
   /** The event's scoring pack, so public results carry points by period. Absent or null: results have no parts. */
   getPack?: () => SeasonPack | null;
+  /** The planned lunch or break that is on now, for the screens. */
+  getBreak?: () => ScreenBreak | null;
+  /** What the desk chose for the screens (crowd.ts). `changed` calls back at once, before the next beat. */
+  crowd?: { live(): CrowdLive; finding(seen: ScreenSeen): object; changed(call: () => void): () => void };
   now?: () => Date;
   /** How far the clock was set since a match started, by its start (clock-set.ts). */
   getMoved?: () => Record<string, number>;
@@ -137,6 +142,12 @@ export interface ServerDeps {
 
 const SCREEN_KINDS: readonly ScreenKind[] = ['display', 'timer', 'pit', 'testcard', 'score', 'ref', 'front'];
 const SCREEN_PARAM = /^[A-Za-z0-9_-]{1,24}$/;
+/** A name such as "Stage left" or "Gym 2". */
+const SCREEN_NAME = /^[\p{L}\p{N} _-]{1,24}$/u;
+
+/** The word a screen has for what it draws. */
+const SHOWS = /^[a-zA-Z]{1,20}$/;
+const TURN = /^[a-zA-Z]{1,20}(:\d{1,3})?$/;
 
 /** Which surface opened a live feed socket, from its ?surface=, ?station= and ?field= query. Anything unknown is 'other' or null. */
 export function screenFrom(url: URL, address: string | undefined, at: Date): ScreenSeen {
@@ -145,10 +156,14 @@ export function screenFrom(url: URL, address: string | undefined, at: Date): Scr
     const v = url.searchParams.get(k);
     return v !== null && SCREEN_PARAM.test(v) ? v : null;
   };
+  const name = url.searchParams.get('name')?.trim();
+  const id = url.searchParams.get('id') ?? '';
   return {
     kind: (SCREEN_KINDS as readonly string[]).includes(surface) ? (surface as ScreenKind) : 'other',
     station: param('station'),
     field: param('field'),
+    ...(name && SCREEN_NAME.test(name) ? { name } : {}),
+    ...(SCREEN_ID.test(`${surface}-${id}`) ? { id: `${surface}-${id}` } : {}),
     address: (address ?? '').replace(/^::ffff:/, ''),
     since: formatAt(at),
   };
@@ -291,6 +306,9 @@ export function publicState(full: OpenArenaState, live: Record<string, LiveSides
     teams: publicTeams(state),
     // Screen settings the host chose. The software credit is on unless the host turned it off; the event theme is Iris unless the host picked Graphite.
     display: { credit: settings?.groundworkCredit !== false, theme: settings?.eventTheme === 'graphite' ? ('graphite' as const) : ('iris' as const) },
+    // How long results stay up and when a loaded match takes the screen, the same for every screen.
+    // The crowd features that are on are public too. The names and groups of the screens are not in it.
+    screens: { ...screenTimes(state), crowd: { ...crowdView(settings?.crowd, { teams: Object.keys(publicTeams(state)).length, ranked: state.rankings.standings?.rows.length ?? 0 }), best: bestNow(state, full, pack) } },
     live: openLive,
     // Alliances and the bracket: alliance and team numbers only.
     playoffs: publicPlayoffs(state, pack),
@@ -299,6 +317,27 @@ export function publicState(full: OpenArenaState, live: Record<string, LiveSides
     // The yellow cards posted results left. Absent without a crew.
     ...(cards ? { cards } : {}),
   };
+}
+
+/** Best of the day of the newest posted result, while its feature is on. Kept until a match or a result changes. */
+let lastBest: { of: unknown[]; best: BestOfDay | null } | null = null;
+function bestNow(state: OpenArenaState, full: OpenArenaState, pack: SeasonPack | null): BestOfDay | null {
+  if (!pack || state.mode.fieldMode !== 'allInOne' || !crowdOn(readCrowd(state.event.settings?.crowd), 'bestOfDay')) return null;
+  // The state without the unposted results is a new one each time, so the full one says what changed.
+  const of = [full.scoring, full.matches, full.event, pack, state === full];
+  if (lastBest?.of.every((x, i) => x === of[i])) return lastBest.best;
+  const last = Object.values(state.matches.byKey).reduce<{ postedSeq?: number; postedAt?: string | null } | null>((a, r) => ((r.postedSeq ?? 0) > (a?.postedSeq ?? 0) ? r : a), null);
+  const at = Date.parse(last?.postedAt ?? '');
+  const best = Number.isFinite(at) ? bestOfDay(state, pack, eventDay(at, state.event.settings?.timeZone)) : null;
+  lastBest = { of, best };
+  return best;
+}
+
+/** Public state with what is only true now: a planned break, and what the desk chose for the screens. */
+export function withNow(shown: ReturnType<typeof publicState>, pause: ScreenBreak | null, live: CrowdLive | null) {
+  const { crowd } = shown.screens;
+  const on = live ? { ...crowd.on, ...Object.fromEntries(live.off.map((id) => [id, false])) } : crowd.on;
+  return { ...shown, screens: { ...shown.screens, crowd: { ...crowd, ...live, on }, ...(pause ? { break: pause } : {}) } };
 }
 
 /**
@@ -395,12 +434,33 @@ function feed(bus: EventBus, state: OpenArenaState, stream: string, afterSeq: nu
   return { ok: true, events: r.events.filter((e) => e.visibility === 'public' && !heldFromViewers(e, state)).map((e) => forViewers(e, state.playoffs)) };
 }
 
+/** The result a post lets out, sent with it, so a screen shows the final score from the message. Undefined for any other event, and for one that cannot be worked out: the state has it. */
+function postedResult(e: AnyEnvelope, state: OpenArenaState, pack: SeasonPack | null): MatchResult | undefined {
+  if (e.type !== 'match.posted') return undefined;
+  const { matchKey } = e.data as { matchKey: string };
+  const result = state.matches.byKey[matchKey]?.state === 'posted' ? state.scoring.results[matchKey] : undefined;
+  try {
+    return result && publicResults({ [matchKey]: result }, pack, state.playoffs)[matchKey];
+  } catch {
+    return undefined;
+  }
+}
+
+/** What each field has on it, for the beat. A screen that has something else missed a message, and loads the state again. */
+export function fieldsNow(state: OpenArenaState): Array<{ fieldId: string; matchKey: string | null; state: string | null; startedAt: string | null }> {
+  return Object.entries(state.matches.onField).map(([fieldId, matchKey]) => {
+    const r = matchKey === null ? undefined : state.matches.byKey[matchKey];
+    return { fieldId, matchKey, state: r?.state ?? null, startedAt: r?.startedAt ?? null };
+  });
+}
+
 /** Each event's text as viewers get it, made once and shared by every link. */
 const viewerTexts = new WeakMap<AnyEnvelope, string>();
-function viewerText(e: AnyEnvelope, state: OpenArenaState): string {
+function viewerText(e: AnyEnvelope, state: OpenArenaState, pack: SeasonPack | null): string {
   let text = viewerTexts.get(e);
   if (text === undefined) {
-    text = JSON.stringify(forViewers(e, state.playoffs));
+    const result = postedResult(e, state, pack);
+    text = JSON.stringify({ ...forViewers(e, state.playoffs), ...(result ? { result } : {}) });
     viewerTexts.set(e, text);
   }
   return text;
@@ -477,7 +537,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   let feedsOpen = 0;
   /** The state as of the last event, and what it showed once that was needed. */
   let before: { state: OpenArenaState; shown?: unknown } = { state: deps.getState() };
-  let publicBody: { state: OpenArenaState; lastSeq: number; pack: SeasonPack | null; body: Buffer } | null = null;
+  let publicBody: { state: OpenArenaState; lastSeq: number; pack: SeasonPack | null; pause: string; body: Buffer } | null = null;
 
   // Before any link hears of the event.
   const stopWatching = deps.bus.subscribe((e) => {
@@ -513,12 +573,19 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
   server.maxHeadersCount = MAX_HEADERS;
 
   const mark = deps.simulation ? { simulation: true } : {};
+  const breakNow = (): ScreenBreak | null => deps.getBreak?.() ?? null;
+  /** Public state with what depends on the time now. */
+  const publicNow = (unposted = false) => {
+    const shown = publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, unposted);
+    return { ...withNow(shown, breakNow(), deps.crowd?.live() ?? null), ...mark };
+  };
   /** Public state as sent. Every screen asks after each event, so it is worked out once per event and shared. */
   function publicStateBody(): Buffer {
     const state = deps.getState();
     const pack = deps.getPack?.() ?? null;
-    if (publicBody?.state !== state || publicBody.lastSeq !== state.meta.lastSeq || publicBody.pack !== pack) {
-      publicBody = { state, lastSeq: state.meta.lastSeq, pack, body: Buffer.from(JSON.stringify({ ...publicState(state, deps.getLive?.() ?? {}, pack), ...mark })) };
+    const pause = JSON.stringify([breakNow(), deps.crowd?.live()]);
+    if (publicBody?.state !== state || publicBody.lastSeq !== state.meta.lastSeq || publicBody.pack !== pack || publicBody.pause !== pause) {
+      publicBody = { state, lastSeq: state.meta.lastSeq, pack, pause, body: Buffer.from(JSON.stringify(publicNow())) };
     }
     return publicBody.body;
   }
@@ -599,7 +666,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     }
     if (path === '/api/public-state') {
       // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.
-      if (url.searchParams.get('unposted') === '1' && seesUnposted(req)) return sendJson(res, 200, { ...publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, true), ...mark });
+      if (url.searchParams.get('unposted') === '1' && seesUnposted(req)) return sendJson(res, 200, publicNow(true));
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       return void res.end(publicStateBody());
     }
@@ -797,9 +864,10 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     let bytes = 0;
     // The desk's projector preview is the desk looking, not a screen in the room: it is not counted.
     const preview = url.searchParams.get('preview') === '1';
-    if (!preview) {
+    const seen = preview ? null : screenFrom(url, req.socket.remoteAddress, now());
+    if (seen) {
       deps.clients?.add(ws);
-      deps.screens?.set(ws, screenFrom(url, req.socket.remoteAddress, now()));
+      deps.screens?.set(ws, seen);
     }
     const sendText = (text: string, sent?: () => void) => {
       if (ws.readyState !== ws.OPEN) return;
@@ -833,7 +901,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
         const next = () => {
           if (!last) resend(stream, r.events.at(-1)!.seq, false, owes);
         };
-        const texts = sent.map((e) => viewerText(e, deps.getState()));
+        const texts = sent.map((e) => viewerText(e, deps.getState(), deps.getPack?.() ?? null));
         // The last lot goes out even when empty: a screen waits for it to know where the missed events end.
         if (texts.length === 0 && !first && !last) return next();
         sendText(`{"t":"events","stream":${JSON.stringify(stream)},${last ? '' : '"more":true,'}"events":[${texts.join(',')}]}`, next);
@@ -860,11 +928,12 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       if ((live || resending) && event.visibility === 'public' && heldFromViewers(event, deps.getState())) {
         // The desk's preview of the screen after the post shows the held result, so it loads again. A reload tells nothing of the result.
         if (preview) send({ t: 'reload', reason: 'unposted' });
-      } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event, deps.getState())}}`);
+      } else if (live && event.visibility === 'public') sendText(`{"t":"event","event":${viewerText(event, deps.getState(), deps.getPack?.() ?? null)}}`);
       // Setup changes and some of the desk's are private, but screens show some of what they set: ask them to reload public state. While missed events go out, the last lot does.
       else if (live && event.visibility !== 'public' && needsReload(event)) send({ t: 'reload', reason: 'setup' });
     });
     let missed = 0;
+    let sentBeats = 0;
     // A message that is too large or malformed ends the link.
     ws.on('error', () => ws.terminate());
     ws.on('pong', () => {
@@ -876,7 +945,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     ws.on('message', (raw) => {
       if (!counted()) return;
       missed = 0;
-      let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown; on?: unknown };
+      let msg: { t?: unknown; stream?: unknown; afterSeq?: unknown; on?: unknown; what?: unknown; item?: unknown; turn?: unknown; from?: unknown };
       try {
         msg = JSON.parse(String(raw));
       } catch {
@@ -889,10 +958,25 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
         answer();
       } else if (msg.t === 'sound' && typeof msg.on === 'boolean') {
         // A field timer says whether its sound can be heard, for the desk.
-        const seen = deps.screens?.get(ws);
         if (seen?.kind === 'timer') seen.sound = msg.on;
+      } else if (msg.t === 'shows' && typeof msg.what === 'string' && SHOWS.test(msg.what)) {
+        // What the screen draws, for SCREENS NOW.
+        if (!seen) return;
+        seen.shows = msg.what;
+        if (typeof msg.item === 'number' && Number.isInteger(msg.item)) seen.item = msg.item;
+        else delete seen.item;
+        delete seen.turn;
+        delete seen.turnFrom;
+        if (typeof msg.turn === 'string' && TURN.test(msg.turn) && typeof msg.from === 'number' && Number.isFinite(msg.from)) Object.assign(seen, { turn: msg.turn, turnFrom: msg.from });
+        seen.showsAt = now().getTime();
       }
     });
+    // A link that still has something to send gets no beat: it would only come late.
+    const beat = () => {
+      if (ws.bufferedAmount !== 0) return;
+      send({ t: 'beat', n: (sentBeats += 1), now: now().getTime(), emergency: deps.getState().alerts.emergency, fields: fieldsNow(deps.getState()), break: breakNow(), ...(deps.crowd ? { crowd: deps.crowd.live() } : {}), ...(seen && deps.crowd ? deps.crowd.finding(seen) : {}) });
+    };
+    const crowdChanged = deps.crowd?.changed(beat);
     const ping = setInterval(() => {
       const read = req.socket.bytesRead;
       if (missed >= MISSED_BEATS || read - bytes > FLOOD_BYTES) return ws.terminate();
@@ -901,13 +985,14 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       bytes = read;
       answered = false;
       answer();
-      send({ t: 'beat', now: now().getTime() });
+      beat();
       if (ws.readyState === ws.OPEN) ws.ping();
     }, BEAT_MS);
     ws.on('close', () => {
       deps.clients?.delete(ws);
       deps.screens?.delete(ws);
       clearInterval(ping);
+      crowdChanged?.();
       unsubscribe();
     });
   }

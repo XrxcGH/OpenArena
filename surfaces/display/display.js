@@ -12,21 +12,27 @@
  * match as a strip on a see-through page for a camera picture, `reversed=1`
  * swaps the sides, `credit=off` hides the software credit on this screen,
  * `motion=none` removes fades, `dwell=<seconds>` sets how long each panel
- * stays up, `hold=<seconds>` (0 to 300) sets how long a posted final score
- * stays up after the desk posts it.
+ * stays up, `hold=<seconds>` (up to 300) keeps a posted final score up longer
+ * than the event set. A shorter time counts only in a simulation.
+ *
+ * What comes first is in one place: shared/screen-order.js.
  */
 
 import { boardCredit, cardWord, ink, leftToRight, lineCells, outBox, renderAlarm, renderBar, renderHalves, renderHead, renderPlate, same, scoreText, sideName, teamNumber } from '../shared/board.js';
 import { AGAIN, afterMatch, cardFrame, finalsLine } from '../shared/board-view.js';
 import { bracketBoard } from '../shared/bracket-view.js';
+import { bestView, crowdMs, crowdSet, crowdTurn, firstWords, stillWords, thanksCard } from '../shared/crowd.js';
+import { renderBest, renderFirst, renderRoll, renderThanks } from '../shared/crowd-panels.js';
 import { creditOn, h, setText, STARTUP_CREDIT, syncCredit } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
-import { RANK_PAGE, displayRecord, idlePlan, pages, rankingsView, resultHoldMs, showReconnecting } from '../shared/model.js';
+import { RANK_PAGE, holdMs, idlePlan, pages, rankingsView, showReconnecting } from '../shared/model.js';
 import { allianceRows, lastAnswerLine, playoffPanels } from '../shared/playoffs.js';
+import { crowdOn, screenOrder } from '../shared/screen-order.js';
 import { byId, startSurface } from '../shared/surface.js';
+import { teller } from '../shared/teller.js';
 import { Rotator, showPanel } from '../shared/views.js';
 import { hideSelection, renderSelection } from './selection.js';
-import { asPostedPreview, beforeFirstMatch, comingUp, delayPart, firstMatchWords, matchFrame, nextFrame } from './frame.js';
+import { againFrame, asPostedPreview, beforeFirstMatch, breakFrame, comingUp, delayPart, firstMatchWords, leftText, matchFrame, nextFrame, stripFrame } from './frame.js';
 import { renderBracket } from './bracket.js';
 
 const PARAMS = new URLSearchParams(location.search);
@@ -46,17 +52,26 @@ const panels = {
   result: byId('result-view'),
   champion: byId('champion-view'),
   rankings: byId('rank-view'),
+  roll: byId('roll-view'),
+  thanks: byId('thanks-view'),
+  best: byId('best-view'),
+  first: byId('first-view'),
   alliances: byId('alliance-view'),
   bracket: byId('bracket-view'),
   card: byId('card-view'),
+  pause: byId('pause-view'),
   idle: byId('idle-view'),
 };
 const rotator = new Rotator(DWELL_MS);
+/** An item that stays longer than this has the next match under it. */
+const STRIP_FROM_MS = 30_000;
+/** How long each covered result stays in the strip, when there are more than one. */
+const STRIP_MS = 5000;
 
 /** @typedef {import('../shared/surface.js').SurfaceContext} SurfaceContext */
 /** @typedef {import('../shared/model.js').SideLabel} SideLabel */
 /** @typedef {import('../shared/icons.js').IconName} IconName */
-/** @typedef {{ kind: string, message: string, returnAt: string | null }} StatusCard */
+/** @typedef {import('../shared/screen-order.js').StatusCard} StatusCard */
 
 /**
  * Shows one panel on its background, with or without the header.
@@ -69,6 +84,7 @@ function show(panel, back, head, event) {
   byId('standby').classList.add('fs-hidden');
   byId('arena').classList.remove('fs-hidden');
   showPanel(panels, panel);
+  setText(byId('page-note'), '');
   byId('back').dataset.back = back;
   byId('head').classList.toggle('fs-hidden', !head);
   if (head) renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { ...head, event: [head.field, event].filter(Boolean).join(' \u00b7 ') });
@@ -80,8 +96,27 @@ function showNothing() {
   byId('arena').classList.add('fs-hidden');
 }
 
+const tell = teller((msg) => link.tell(msg));
+/** The desk's small picture shows the panel that the real screen has up. It gets that from the page around it. @type {{ turn: string, from: number } | null} */
+let follow = null;
+if (PARAMS.get('preview') === '1')
+  addEventListener('message', (e) => {
+    if (e.origin === location.origin && e.source === parent && e.data?.t === 'follow') follow = e.data.follow;
+  });
+/** What was drawn last, in one word. */
+let drawnNow = '';
+/** Pages that a name at the foot may lie on. */
+const FREE = new Set(['upNext', 'rankings', 'thanks', 'break', 'breakClock', 'idle', 'bracket', 'alliances', 'champion', 'card', 'bestOfDay', 'first', 'event', 'ceremony']);
+
 /** @param {SurfaceContext} live */
 function render(live) {
+  const drawn = draw(live);
+  drawnNow = drawn.what;
+  tell(live.state.alerts.emergency ? { what: 'emergency' } : drawn);
+}
+
+/** @param {SurfaceContext} live @returns {{ what: string, item?: number, turn?: string, from?: number }} What it drew, in one word. */
+function draw(live) {
   // The desk's after-post preview draws a committed match as posted; every real screen draws the state as it is.
   const ctx = { ...live, state: asPostedPreview(live.state, live.params) };
   const { state, season, params } = ctx;
@@ -92,92 +127,186 @@ function render(live) {
   const credit = creditOn(state, params);
   syncCredit(byId('credit'), credit, boardCredit);
   const lost = showReconnecting(ctx);
-  const card = state.alerts.statusCard;
   byId('arena').toggleAttribute('data-stale', lost);
 
-  // The match on the field, or a posted final score inside its hold, which beats a match that is only loaded.
-  const record = displayRecord(state, ctx.posted, now, resultHoldMs(state, params), fieldId);
-  // The match, a posted result, a delay card, and a camera picture come before alliance selection.
-  if (record || card || OVER_VIDEO) hideSelection();
-  if (record) {
-    const f = matchFrame(state, record, { live: ctx.live, labels, pack: /** @type {any} */ (season.pack), nowMs: now, stoppedAt: ctx.stopped[record.match.matchKey], lost });
-    byId('arena').toggleAttribute('data-offline', f.kind === 'board' && f.alarm === 'link');
-    if (OVER_VIDEO && f.kind !== 'board') showNothing();
-    else if (f.kind === 'board') renderBoard(f, card, event, now);
-    else if (f.kind === 'result') {
-      show('result', 'field', f.head, event);
-      renderResult(f.view);
-      renderNote(byId('result-note'), card, now);
-    } else if (card) {
-      // A delay beats a match that is only loaded: its start time would be wrong.
-      renderCard(card, { code: f.code, time: '', sides: f.sides.map((s) => ({ id: s.id, word: s.word, alliance: s.alliance, teams: s.teams.map((t) => t.number), from: '', card: s.card, cards: s.teams.filter((t) => t.card).map((t) => t.number) })) }, delayPart(state, now, fieldId, record), event, now);
-    } else {
-      show('next', 'field', f.head, event);
-      renderNext(f);
-    }
-    return;
-  }
-  byId('arena').removeAttribute('data-offline');
-  if (OVER_VIDEO) {
+  const order = screenOrder(state, now, { fieldId, posted: ctx.posted, holdMs: holdMs(params) });
+  const { record, card } = order;
+  // Results that something newer covers take turns in the strip.
+  const strip = order.strips.length ? stripFrame(state, /** @type {import('../shared/model.js').MatchRecord} */ (order.strips[Math.floor(now / STRIP_MS) % order.strips.length]), labels) : null;
+  if (order.kind !== 'selection' || OVER_VIDEO) hideSelection();
+  const f = record && order.kind !== 'again' ? matchFrame(state, record, { live: ctx.live, labels, pack: /** @type {any} */ (season.pack), nowMs: now, stoppedAt: ctx.stopped[record.match.matchKey], lost }) : null;
+  byId('arena').toggleAttribute('data-offline', f?.kind === 'board' && f.alarm === 'link');
+  if (OVER_VIDEO && f?.kind !== 'board') {
     showNothing();
-    return;
+    return { what: 'camera' };
   }
-
-  // Nothing on the field: a status card, else what is next and the standings in turn.
-  if (card) {
-    renderCard(card, comingUp(state, now, fieldId, labels), delayPart(state, now, fieldId), event, now);
-    return;
+  if (f?.kind === 'board') {
+    renderBoard(f, card, strip, event, now, state);
+    return { what: 'match' };
   }
-
+  if (f?.kind === 'result') {
+    show('result', 'field', f.head, event);
+    renderResult(f.view);
+    renderStrip(byId('result-strip'), strip);
+    renderNote(byId('result-note'), strip ? null : card, now, state);
+    return { what: 'result' };
+  }
+  if (f) {
+    show('next', 'field', f.head, event);
+    renderNext(f);
+    renderNote(byId('next-note'), card, now, state);
+    return { what: 'loaded' };
+  }
+  if (record) {
+    renderAgain(againFrame(state, record), event);
+    return { what: 'again' };
+  }
   // Roll call and alliance selection hold the screen with a page of their own.
-  if (renderSelection(ctx, credit)) {
+  if (order.kind === 'selection' && renderSelection(ctx, credit, card ? noteWords(card, now, state) : '')) {
     byId('standby').classList.add('fs-hidden');
     byId('arena').classList.add('fs-hidden');
-    return;
+    return { what: 'selection' };
   }
-
+  const note = () => renderNote(byId('page-note'), card, now, state);
+  if (order.kind === 'ceremony') {
+    show('first', 'hall', null, event);
+    renderFirst(byId('first'), stillWords(state));
+    note();
+    return { what: 'ceremony' };
+  }
+  const pause = (/** @type {import('../shared/screen-order.js').PlannedBreak} */ b) => renderBreak(breakFrame(b, now, { next: comingUp(state, now, fieldId, labels), delay: card !== null }), card, event, now, state);
   const plan = idlePlan(state, fieldId);
-  const ranks = rankingsView(state);
-  const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
-  /** @type {string[]} */
-  const list = [];
-  // The alliances hold the screen after a selection without a page of its own; once the bracket is out it takes the rankings' turn.
-  const extra = playoffPanels(state);
-  const champion = extra.includes('bracket') ? bracketBoard(state).champion : null;
-  if (extra.includes('alliances')) list.push('alliances');
-  else if (!beforeFirstMatch(state) || extra.includes('bracket')) {
-    if (champion) list.push('champion');
-    if (plan.panels.includes('next')) list.push('next');
-    if (extra.includes('bracket')) list.push('bracket');
-    else rankPages.forEach((_, i) => list.push(`rank:${i}`));
-  } else if (plan.panels.includes('next')) list.push('idle', 'next');
-  const active = rotator.current(list, now) ?? 'idle';
-
-  if (active === 'next') {
+  const hasNext = crowdOn(state, 'upNext') && plan.panels.includes('next');
+  const upNext = () => {
     const f = nextFrame(state, now, { fieldId, labels });
     show('next', 'field', f.head, event);
     renderNext(f);
-  } else if (active === 'alliances') {
-    show('alliances', 'field', { title: 'ALLIANCE SELECTION', round: lastAnswerLine(state).replace(/\.$/, '').toUpperCase() }, event);
-    renderAlliances(byId('alliances'), state);
-  } else if (active === 'bracket') {
+    renderNote(byId('next-note'), card, now, state);
+  };
+  const idle = () => {
+    show('idle', 'calm', null, event);
+    renderIdle(event || 'OpenArena', event ? (beforeFirstMatch(state) ? firstMatchWords(state, now, fieldId) : plan.standby.what) : [plan.standby.what, plan.standby.todo].filter(Boolean).join(' '), credit ? STARTUP_CREDIT : '');
+    renderNote(byId('idle-note'), card, now, state);
+  };
+  /** The start of the pass that is on, where one follows the other. */
+  const pass = (/** @type {number} */ from) => {
+    const ms = crowdMs(state, 'rankings', 45);
+    return from + Math.max(0, Math.floor((now - from) / ms)) * ms;
+  };
+  const roll = (/** @type {number} */ from, /** @type {import('./frame.js').Tag | null} */ tag = null) => {
+    const rows = rankingsView(state)?.rows ?? [];
+    const ms = crowdMs(state, 'rankings', 45);
+    // Whatever stays longer than half a minute has the next match under it.
+    const coming = ms > STRIP_FROM_MS ? comingUp(state, now, fieldId, labels) : null;
+    show('roll', 'field', { title: 'RANKINGS', round: coming ? afterMatch(state) : '', tag }, event);
+    byId('roll-foot').classList.toggle('fs-hidden', coming !== null);
+    renderComing(byId('roll-next'), coming);
+    setText(byId('roll-after'), afterMatch(state));
+    setText(byId('roll-count'), `${rows.length} TEAMS`);
+    renderNote(byId('roll-note'), card, now, state);
+    renderRoll(byId('roll'), rows, { from, ms, now, jump: params.get('motion') === 'none' });
+  };
+  const thanks = (/** @type {number} */ from, /** @type {string} */ id = '') => {
+    show('thanks', 'field', { title: 'THANK YOU' }, event);
+    renderThanks(byId('thanks'), thanksCard(state, from, id));
+    renderNote(byId('thanks-note'), card, now, state);
+  };
+  const best = bestView(state, now);
+  // A delay card stays in view under whatever the desk or the autopilot chose.
+  const { item } = order;
+  if (item) {
+    if (item.id === 'rankings') roll(item.pin ? pass(item.from) : item.from);
+    else if (item.id === 'thanks') thanks(item.from, item.card);
+    else if (item.id === 'bestOfDay' && best) {
+      show('best', 'field', { title: 'BEST OF THE DAY' }, event);
+      renderBest(byId('best'), best);
+      note();
+    } else if (item.id === 'breakClock' && state.screens?.break) pause(state.screens.break);
+    else if (hasNext) upNext();
+    else idle();
+    return { what: item.id, item: item.n };
+  }
+  if (order.kind === 'break' && order.break) {
+    pause(order.break);
+    return { what: 'break' };
+  }
+  if (order.kind === 'card' && state.alerts.statusCard) {
+    renderCard(state.alerts.statusCard, comingUp(state, now, fieldId, labels), delayPart(state, now, fieldId), event, now, state);
+    return { what: 'card' };
+  }
+  // The alliances hold the screen after a selection without a page of its own; once the bracket is out it takes the rankings' turn.
+  const extra = playoffPanels(state);
+  const champion = extra.includes('bracket') ? bracketBoard(state).champion : null;
+  const bracket = () => {
     show('bracket', 'hall', { title: 'PLAYOFFS' }, event);
     renderBracket(byId('bracket'), bracketBoard(state));
-  } else if (active === 'champion' && champion) {
-    show('champion', champion.side === 'red' ? 'rays-red' : 'rays-blue', null, event);
-    renderChampion(byId('champ'), champion, finalsLine(state));
-  } else if (active.startsWith('rank:')) {
+  };
+  const champions = (/** @type {NonNullable<typeof champion>} */ c) => {
+    show('champion', c.side === 'red' ? 'rays-red' : 'rays-blue', null, event);
+    renderChampion(byId('champ'), c, finalsLine(state));
+  };
+  const ranks = crowdOn(state, 'rankings') ? rankingsView(state) : null;
+  const rankPages = ranks ? pages(ranks.rows, RANK_PAGE) : [];
+  if (order.auto && !extra.includes('alliances')) {
+    const { base, since } = order.auto;
+    const at = state.screens?.crowd?.auto?.selectionAt ?? null;
+    if (base === 'first') {
+      show('first', 'hall', null, event);
+      renderFirst(byId('first'), firstWords(state, now));
+      note();
+    } else if (base === 'rankings' && ranks) {
+      roll(pass(since), at === null ? null : { word: at > now ? `SELECTION IN ${leftText(at - now)}` : 'SELECTION STARTS SOON', tone: 'late', icon: 'clock' });
+    }
+    else if (base === 'bracket' && extra.includes('bracket')) bracket();
+    else if (base === 'champion' && champion) champions(champion);
+    else if (base !== 'event' && hasNext) upNext();
+    else {
+      show('idle', 'calm', null, event);
+      renderIdle(event || 'OpenArena', '', credit ? STARTUP_CREDIT : '');
+      renderNote(byId('idle-note'), card, now, state);
+    }
+    return { what: base === 'breakClock' ? 'upNext' : base };
+  }
+  /** @type {string[]} */
+  const list = [];
+  if (extra.includes('alliances')) list.push('alliances');
+  else if (!beforeFirstMatch(state) || extra.includes('bracket')) {
+    if (champion) list.push('champion');
+    if (hasNext) list.push('next');
+    if (extra.includes('bracket')) list.push('bracket');
+    // Once somebody turned them on they scroll. Before that they are the pages they always were.
+    else if (ranks && crowdSet(state, 'rankings')) list.push('rankings');
+    else rankPages.forEach((_, i) => list.push(`rank:${i}`));
+  } else if (hasNext) list.push('idle', 'next');
+  if (!extra.includes('alliances') && crowdOn(state, 'thanks') && state.screens?.crowd?.thanks.length) {
+    // The slides rest, so something else has to be there.
+    if (list.length === 0) list.push('idle');
+    list.push('thanks');
+  }
+  const active = follow && rotator.follow(list, follow.turn, follow.from) ? follow.turn : rotator.current(list, now, { rankings: crowdTurn(state, 'rankings'), thanks: crowdTurn(state, 'thanks') }) ?? 'idle';
+
+  if (active === 'next') upNext();
+  else if (active === 'rankings') roll(rotator.since);
+  else if (active === 'thanks') thanks(rotator.since);
+  else if (active === 'alliances') {
+    show('alliances', 'field', { title: 'ALLIANCE SELECTION', round: lastAnswerLine(state).replace(/\.$/, '').toUpperCase() }, event);
+    renderAlliances(byId('alliances'), state);
+  } else if (active === 'bracket') bracket();
+  else if (active === 'champion' && champion) champions(champion);
+  else if (active.startsWith('rank:')) {
     const page = Number(active.slice('rank:'.length));
     show('rankings', 'field', { title: 'RANKINGS' }, event);
     renderRanks(byId('rank-board'), rankPages[page] ?? []);
     setText(byId('rank-after'), afterMatch(state));
     setText(byId('rank-page'), rankPages.length > 1 ? `PAGE ${page + 1} OF ${rankPages.length}` : '');
-  } else {
-    show('idle', 'calm', null, event);
-    const el = byId('idle');
-    const lines = [event || 'OpenArena', event ? (beforeFirstMatch(state) ? firstMatchWords(state, now, fieldId) : plan.standby.what) : [plan.standby.what, plan.standby.todo].filter(Boolean).join(' '), credit ? STARTUP_CREDIT : ''];
-    if (!same(el, lines)) el.replaceChildren(h('b', { 'data-long': (lines[0]?.length ?? 0) > 34 }, lines[0]), h('span', {}, lines[1]), ...(lines[2] ? [h('small', {}, lines[2])] : []));
-  }
+  } else idle();
+  return { what: active === 'next' ? 'upNext' : active.startsWith('rank:') ? 'rankings' : active, turn: active, from: rotator.since };
+}
+
+/** The name of the event, alone or with a line under it. @param {string} event @param {string} line @param {string} credit */
+function renderIdle(event, line, credit) {
+  const el = byId('idle');
+  if (!same(el, [event, line, credit])) el.replaceChildren(h('b', { 'data-long': event.length > 34 }, event), ...(line ? [h('span', {}, line)] : []), ...(credit ? [h('small', {}, credit)] : []));
 }
 
 /**
@@ -187,11 +316,13 @@ function render(live) {
  * @param {string} part QUALIFICATION or PLAYOFFS.
  * @param {string} event
  * @param {number} now
+ * @param {import('../shared/model.js').PublicState} state
  */
-function renderCard(card, next, part, event, now) {
-  show('card', 'field', { title: part }, event);
-  const c = cardFrame(card, now);
+function renderCard(card, next, part, event, now, state) {
+  const c = cardFrame(card, now, state);
+  show('card', 'field', { title: part, field: c.field }, event);
   const el = byId('card');
+  el.toggleAttribute('data-again', false);
   if (!same(el, c)) {
     const line = c.message ? h('p', { 'data-long': c.message.length > LONG_LINE }, c.message) : null;
     el.replaceChildren(h('b', { 'data-long': c.kind.length > 9 }, icon('clock'), c.kind), ...(c.back ? [h('span', {}, c.back)] : []), ...(line ? [line] : []));
@@ -199,23 +330,69 @@ function renderCard(card, next, part, event, now) {
   renderComing(byId('card-next'), next);
 }
 
-/** The status card as one gold line, beside a match or a result that keeps the screen. @param {HTMLElement} el @param {StatusCard | null} card @param {number} now */
-function renderNote(el, card, now) {
-  const c = card ? cardFrame(card, now) : null;
-  const words = c ? [c.kind, c.message, c.back].filter(Boolean).join('  \u00b7  ') : '';
+/** Between the parts of a strip. */
+const DOT = '  \u00b7  ';
+
+/** The status card in one line. @param {StatusCard} card @param {number} now @param {import('../shared/model.js').PublicState} state */
+function noteWords(card, now, state) {
+  const c = cardFrame(card, now, state);
+  return [c.field, c.kind, c.message, c.back].filter(Boolean).join(DOT);
+}
+
+/** The status card as one gold line, beside a match or a result that keeps the screen. @param {HTMLElement} el @param {StatusCard | null} card @param {number} now @param {import('../shared/model.js').PublicState} state */
+function renderNote(el, card, now, state) {
+  const words = card ? noteWords(card, now, state) : '';
   setText(el, words);
   el.toggleAttribute('data-long', words.length > LONG_LINE);
+}
+
+/** A result that something newer covers, as a strip: its match and the two scores. @param {HTMLElement} el @param {import('./frame.js').StripFrame | null} f */
+function renderStrip(el, f) {
+  el.classList.toggle('fs-hidden', !f);
+  if (!f || same(el, f)) return;
+  el.replaceChildren(h('div', { class: 'who' }, f.field ? h('span', {}, f.field) : null, h('b', { class: 'n' }, f.code), h('small', {}, 'RESULT')), ...leftToRight(f.sides).map((s) => h('div', { class: 'sd', 'data-side': s.id }, h('span', {}, s.word), h('b', { class: 'n' }, ink(s.score)))));
+}
+
+/** A match that will be played again, for the time of a result. @param {import('./frame.js').AgainFrame} f @param {string} event */
+function renderAgain(f, event) {
+  show('card', 'field', f.head, event);
+  const el = byId('card');
+  el.toggleAttribute('data-again', true);
+  if (!same(el, f.code)) el.replaceChildren(h('span', {}, f.code), h('b', {}, icon('redo'), 'WILL BE PLAYED AGAIN'));
+  renderComing(byId('card-next'), null);
+}
+
+/**
+ * The clock of a planned break, and the next match under it.
+ * @param {import('./frame.js').BreakFrame} f
+ * @param {StatusCard | null} card A delay card is a strip here, so the clock is never hidden.
+ * @param {string} event
+ * @param {number} now
+ * @param {import('../shared/model.js').PublicState} state
+ */
+function renderBreak(f, card, event, now, state) {
+  show('pause', 'field', { title: f.title }, event);
+  const plate = byId('pause-plate');
+  renderPlate(plate, { clock: f.clock, icon: 'clock', per: f.words, sec: '', dark: false, dead: false }, { w: 1100, h: 592, p: 62, bare: true, chars: 5 });
+  // Room for the bar under the words.
+  plate.style.setProperty('--dy', '-82');
+  byId('pause-bar').style.width = `${(f.part * 100).toFixed(2)}%`;
+  const c = card ? cardFrame(card, now, state) : null;
+  renderComing(byId('pause-next'), f.next, c ? [c.field, c.kind, c.back].filter(Boolean).join(DOT) : '');
 }
 
 /**
  * A match being played, checked, or stopped.
  * @param {import('./frame.js').BoardFrame} f
  * @param {StatusCard | null} card A status card raised meanwhile: the stands still see it.
+ * @param {import('./frame.js').StripFrame | null} strip A result that this match covers.
  * @param {string} event
  * @param {number} now
+ * @param {import('../shared/model.js').PublicState} state
  */
-function renderBoard(f, card, event, now) {
-  const small = f.alarm !== '';
+function renderBoard(f, card, strip, event, now, state) {
+  // The board makes room for the wide band of a stop, or for two lines under it.
+  const small = f.alarm !== '' || (strip !== null && card !== null);
   const link = f.alarm === 'link';
   const playoff = f.sides.some((s) => s.alliance !== null);
   if (OVER_VIDEO) {
@@ -234,13 +411,19 @@ function renderBoard(f, card, event, now) {
   show('match', link ? 'off' : f.alarm === 'stop' ? 'stop' : 'field', f.head, event);
   const big = byId('big');
   big.toggleAttribute('data-small', small);
+  big.toggleAttribute('data-over-strip', strip !== null && !small);
   big.toggleAttribute('data-playoff', playoff);
   renderHalves(byId('halves'), f.sides, { outWord: 'SITS OUT', stale: link });
   renderPlate(byId('plate'), f.plate, small ? { w: 490, h: 300, p: 36 } : { w: 580, h: 370, p: 40 });
   renderAlarm(byId('alarm'), f.alarm);
   renderBar(byId('bar'), f.bar, link);
-  byId('note').toggleAttribute('data-high', small);
-  renderNote(byId('note'), card, now);
+  const note = byId('note');
+  note.toggleAttribute('data-high', f.alarm !== '');
+  // Beside the band of a stop there is room for one line: the result goes first, for its short time.
+  renderNote(note, f.alarm !== '' && strip ? null : card, now, state);
+  const el = byId('match-strip');
+  el.dataset.at = f.alarm !== '' ? 'high' : card ? 'over' : '';
+  renderStrip(el, strip);
 }
 
 /** @param {import('./frame.js').NextFrame} f */
@@ -282,11 +465,11 @@ function lineBar(side) {
   return h('div', { class: 's', 'data-side': side.id }, ...lineCells(side));
 }
 
-/** The next match under a delay card. @param {HTMLElement} el @param {import('./frame.js').LaterRow | null} row */
-function renderComing(el, row) {
-  el.classList.toggle('fs-hidden', !row);
-  if (!row || same(el, row)) return;
-  el.replaceChildren(h('small', {}, 'NEXT'), h('b', { class: 'n' }, row.code), ...leftToRight(row.sides).map((s) => h('div', { class: 's', 'data-side': s.id }, h('span', { class: 'sw' }, s.word), ...lineCells(s))));
+/** The next match under a delay card or a break. With `delay` the words of a delay card take the place of its teams. @param {HTMLElement} el @param {import('./frame.js').LaterRow | null} row @param {string} [delay] */
+function renderComing(el, row, delay = '') {
+  el.classList.toggle('fs-hidden', !row && !delay);
+  if ((!row && !delay) || same(el, [row, delay])) return;
+  el.replaceChildren(...(row ? [h('small', {}, 'NEXT'), h('b', { class: 'n' }, row.code)] : [h('span', {})]), ...(delay || !row ? [h('div', { class: 'dl' }, icon('clock'), h('span', {}, delay))] : []), ...(delay || !row ? [] : leftToRight(row.sides).map((s) => h('div', { class: 's', 'data-side': s.id }, h('span', { class: 'sw' }, s.word), ...lineCells(s)))));
 }
 
 /** The posted result: the two blocks, the band over a tie, and the score cards. @param {import('../shared/board-view.js').ResultView} v */
@@ -408,10 +591,12 @@ function renderAlliances(el, state) {
   );
 }
 
-startSurface({
+const link = startSurface({
   render,
   tick: render,
+  named: () => FREE.has(drawnNow),
   emergency: byId('emergency'),
   standby: byId('standby'),
   reconnectStrip: byId('reconnect'),
+  lastUpdated: ({ state, params, now, posted }) => !['match', 'result'].includes(screenOrder(state, now(), { fieldId: params.get('field'), posted, holdMs: holdMs(params) }).kind),
 });

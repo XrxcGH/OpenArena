@@ -40,9 +40,10 @@ describe.skipIf(!browser)('what the audience sees during alliance selection', { 
     expect(await page.run('document.querySelector("#selection .as-head").innerText')).not.toContain('OpenArena');
   });
 
-  it('gives way to a delay card, a posted result, a match, an emergency, and a camera picture', async () => {
+  it('keeps the screen under a delay card, which is a line at its foot, and gives way to a posted result, a match, an emergency, and a camera picture', async () => {
     await open({ alerts: { emergency: null, statusCard: { kind: 'technicalDelay', message: '', returnAt: null } } });
-    expect(await top()).toBe('card-view');
+    expect(await top()).toBe('selection');
+    expect(await page.run('document.body.innerText')).toContain('TECHNICAL DELAY');
     const { r, results } = posted();
     await open({ results }, [r]);
     expect(await top()).toBe('result-view');

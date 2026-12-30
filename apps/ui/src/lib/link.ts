@@ -62,15 +62,16 @@ const SAVE_MS = 10_000;
 /** The core gives the backup drive 10 s of its own before it answers these. */
 const BACKUP_SAVE_MS = 15_000;
 const WITH_BACKUP = new Set(['/api/review/commit', '/api/review/post', '/api/correction', '/api/agree/yes']);
-/** These may take long and still work: making a schedule, backups and exports, another event, an update, and a sign-in that waits for its turn. */
-const SLOW = /^\/api\/(schedule\/(generate|fit|edit)$|day\/schedule$|backup\/|export\/|events\/|core\/restart$|update\/|session$)/;
+/** These may take long and still work: making a schedule, backups and exports, and another event. Even on a slow computer they are done long before this. */
+const SLOW_SAVE_MS = 5 * 60_000;
+const SLOW = /^\/api\/(schedule\/(generate|fit|edit)$|day\/schedule$|backup\/|export\/|events\/)/;
 
 /** After many wrong ones the core keeps a PIN or a code up to 50 s for its turn, and a backup can follow. */
 const CODE_SAVE_MS = 65_000;
 const hasCode = (body: unknown): boolean => ['pin', 'code', 'adminCode'].some((k) => typeof (body as Record<string, unknown> | null | undefined)?.[k] === 'string');
 
-/** How long a save waits for its answer, or undefined for as long as it takes. */
-export const saveLimit = (path: string, body: unknown): number | undefined => (SLOW.test(path) ? undefined : hasCode(body) ? CODE_SAVE_MS : WITH_BACKUP.has(path) ? BACKUP_SAVE_MS : SAVE_MS);
+/** How long a save waits for its answer. */
+export const saveLimit = (path: string, body: unknown): number => (SLOW.test(path) ? SLOW_SAVE_MS : hasCode(body) ? CODE_SAVE_MS : WITH_BACKUP.has(path) ? BACKUP_SAVE_MS : SAVE_MS);
 
 /** Whether a request ended because its answer did not come in time. */
 export const isLate = (err: unknown): boolean => (err as Error | null)?.name === 'AbortError';

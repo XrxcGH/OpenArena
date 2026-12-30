@@ -6,10 +6,13 @@
  * whenever state changes and four times a second while a clock may move.
  */
 
+import { OLD_BEAT_MS, behind, isLate, missedEmergency } from './beat.js';
 import { SAYS, connect, fetchSeason, markSimulation, restartOnError, showEmergency, showStandby } from './client.js';
 import { startMs } from './clock.js';
 import { coreClock } from './core-clock.js';
+import { withCrowd, withoutItem } from './crowd.js';
 import { applyEventTheme, eventThemeOf, toEventTheme } from './event-theme.js';
+import { timeText } from './event-time.js';
 import { showReconnecting } from './model.js';
 
 /**
@@ -30,7 +33,9 @@ import { showReconnecting } from './model.js';
  *   status: 'connecting' | 'live' | 'reconnecting',
  *   lostForMs: number,
  *   params: URLSearchParams,
+ *   lobby: () => boolean,
  * }} SurfaceContext
+ *   `lobby`: the host put this pit page in the lobby group.
  */
 
 /** How often a screen draws, at the least. */
@@ -58,7 +63,10 @@ export function applyDisplayParams(params) {
  *   emergency?: HTMLElement,
  *   standby?: HTMLElement,
  *   reconnectStrip?: HTMLElement,
- * }} options
+ *   lastUpdated?: (ctx: SurfaceContext) => boolean,
+ *   named?: () => boolean,
+ * }} options `lastUpdated`: whether the band says how old the page is, for a page with no match on it.
+ * `named`: whether what is up now leaves room for the name of the screen. Without it the screen never shows one.
  * @returns {ReturnType<typeof connect>} The link, so a screen can tell the core about itself.
  */
 export function startSurface(options) {
@@ -83,15 +91,44 @@ export function startSurface(options) {
   const stopped = {};
   /** @type {'connecting' | 'live' | 'reconnecting'} */
   let status = 'connecting';
-  let lostAt = 0;
+  let lostAt = Date.now();
+  /** When a state was last read with no link. 0: not since the link was lost. */
+  let readAt = 0;
+  /** When a beat that was not late last came, on this device's steady clock. Null until the first of this link, and with a core that numbers none. @type {number | null} */
+  let goodBeat = null;
+  /** What the last beat had that this screen did not, and what the state was last loaded again for. */
+  let differs = '';
+  let askedFor = '';
+  /** What the desk chose for the screens, from the last beat of this link. It is newer than any state on its way. @type {import('./model.js').CrowdLive | null} */
+  let chosen = null;
 
   const { now } = clock;
 
+  const nameTag = options.named ? document.createElement('div') : null;
+  let nameUntil = 0;
+  let inLobby = false;
+  /** FIND A SCREEN: the name of this screen at its foot for a moment, never over a match, its result, or an emergency. */
+  const syncName = () => {
+    nameTag?.classList.toggle('fs-hidden', !state || Boolean(state.alerts.emergency) || !options.named?.() || now() >= nameUntil);
+  };
+  if (nameTag) {
+    nameTag.className = 'fs-name fs-hidden';
+    document.body.append(nameTag);
+  }
+
+  /** How long the last good beat is ago, once that is too long; else 0. */
+  const beatLostMs = () => {
+    const ago = goodBeat === null ? 0 : performance.now() - goodBeat;
+    return ago > OLD_BEAT_MS ? ago : 0;
+  };
+
   /** @returns {SurfaceContext | null} */
-  const ctx = () =>
-    state
-      ? { state, season, live, posted, stopped, now, status, lostForMs: status === 'live' ? 0 : Date.now() - lostAt, params }
-      : null;
+  const ctx = () => {
+    if (!state) return null;
+    const late = status === 'live' ? beatLostMs() : 0;
+    const lostForMs = status === 'live' ? late : Date.now() - lostAt;
+    return { state: lostForMs > OLD_BEAT_MS ? withoutItem(state) : state, season, live, posted, stopped, now, status: late ? 'reconnecting' : status, lostForMs, params, lobby: () => inLobby };
+  };
 
   /** The one writer of the Reconnecting band, on every screen: only after the feed has been down past the threshold. */
   const syncReconnect = () => {
@@ -99,7 +136,8 @@ export function startSurface(options) {
     if (!strip) return;
     const c = ctx();
     strip.classList.toggle('fs-hidden', !c || !showReconnecting(c));
-    if (strip.textContent !== SAYS.reconnectingScores.what) strip.textContent = SAYS.reconnectingScores.what;
+    const words = c && options.lastUpdated?.(c) ? `LAST UPDATED ${timeText(now() - (readAt ? Date.now() - readAt : c.lostForMs))}` : SAYS.reconnectingScores.what;
+    if (strip.textContent !== words) strip.textContent = words;
   };
 
   const draw = () => {
@@ -112,6 +150,7 @@ export function startSurface(options) {
     // How this program marks a carried yellow card (board.js, teamNumber).
     document.documentElement.dataset.cardOn = c.season.profile?.cardOn ?? '';
     options.render(c);
+    syncName();
   };
 
   const sync = async () => {
@@ -127,7 +166,38 @@ export function startSurface(options) {
   };
 
   const link = connect({
+    followsMatch: true,
     onClock: clock.hello,
+    onBeat: (beat) => {
+      if (beat.n !== undefined) {
+        if (isLate(beat, now())) return;
+        goodBeat = performance.now();
+      }
+      const missed = state && missedEmergency(state, beat);
+      if (state && missed) {
+        state = { ...state, alerts: { ...state.alerts, emergency: missed } };
+        draw();
+      }
+      // The state that has a change comes a moment after its message, so only a difference that stays is loaded again, once.
+      const was = differs;
+      differs = missed ? was : state ? behind(state, beat) : '';
+      if ((missed || (differs && differs === was)) && askedFor !== JSON.stringify([beat.emergency, beat.fields])) {
+        askedFor = JSON.stringify([beat.emergency, beat.fields]);
+        link.reload();
+      }
+      // A planned break begins and ends with no event, so the core says it with each beat.
+      if (beat.break !== undefined && state?.screens) state = { ...state, screens: { ...state.screens, break: beat.break } };
+      nameUntil = beat.find?.until ?? 0;
+      inLobby = beat.group === 'lobby';
+      if (nameTag && beat.find) nameTag.textContent = beat.find.name;
+      syncName();
+      if (beat.crowd) {
+        const other = JSON.stringify(chosen) !== JSON.stringify(beat.crowd);
+        chosen = beat.crowd;
+        if (state) state = withCrowd(state, chosen);
+        if (other) draw();
+      }
+    },
     onState: (s) => {
       // A screen opened or reloaded mid-match shows the live score at once.
       if (s.live && typeof s.live === 'object') {
@@ -144,7 +214,7 @@ export function startSurface(options) {
         if (Number.isFinite(stop)) stopped[k] = stop;
       }
       const rules = state && s.event?.rulesSeq !== state.event?.rulesSeq;
-      state = s;
+      state = withCrowd(s, chosen);
       draw();
       // The event changed its own lengths or points: read the season again, so the clock counts the new ones.
       if (rules) fetchSeason().then((v) => { season = v; draw(); }, () => undefined);
@@ -180,11 +250,19 @@ export function startSurface(options) {
         draw();
       } else if (options.emergency) showEmergency(options.emergency, change({}).alerts?.emergency ?? null);
     },
+    onRead: () => {
+      const first = !readAt;
+      readAt = Date.now();
+      if (first || !season.pack) void sync();
+      syncReconnect();
+    },
     onStatus: (s, silentMs = 0) => {
       // A link that went silent was lost when it was last heard, not when the page noticed.
       if (s !== 'live' && status === 'live') lostAt = Date.now() - silentMs;
-      if (s === 'connecting') lostAt = Date.now();
+      if (s === 'live') readAt = 0;
       status = s;
+      goodBeat = null;
+      chosen = null;
       if (s === 'live') void sync();
       syncReconnect();
       if (!state && options.standby) showStandby(options.standby, SAYS.connecting);
@@ -207,6 +285,7 @@ export function startSurface(options) {
     setTimeout(beat, untilTick());
     if (status === 'live') clock.watch();
     syncReconnect();
+    syncName();
     const c = ctx();
     if (c && options.tick) options.tick(c);
   };

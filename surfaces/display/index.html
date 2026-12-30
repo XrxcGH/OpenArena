@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/s/shared/brand/board.css" />
     <link rel="stylesheet" href="/s/shared/surface.css" />
     <link rel="stylesheet" href="/s/shared/board.css" />
+    <link rel="stylesheet" href="/s/shared/crowd.css" />
     <link rel="stylesheet" href="/s/display/display.css" />
     <link rel="stylesheet" href="/s/display/playoffs.css" />
     <link rel="stylesheet" href="/s/display/selection.css" />
@@ -33,6 +34,7 @@
         <div class="stage">
           <main id="big" class="big"><div id="halves"></div><div id="plate"></div></main>
         </div>
+        <div id="match-strip" class="res fs-hidden"></div>
         <div id="note" class="note"></div>
         <div id="alarm"></div>
         <footer class="fb"><div id="bar"></div></footer>
@@ -49,14 +51,20 @@
           </main>
         </div>
       </section>
-      <section id="next-view" class="panel"><div class="stage"><main id="next" class="next"></main></div><footer id="later" class="lt n"></footer></section>
-      <section id="result-view" class="panel"><div class="stage"><main id="blocks" class="blocks"></main><section id="why" class="why"></section></div><div id="result-note" class="note"></div></section>
+      <section id="next-view" class="panel"><div id="next-note" class="note"></div><div class="stage"><main id="next" class="next"></main></div><footer id="later" class="lt n"></footer></section>
+      <section id="result-view" class="panel"><div class="stage"><main id="blocks" class="blocks"></main><section id="why" class="why"></section></div><div id="result-strip" class="res fs-hidden"></div><div id="result-note" class="note"></div></section>
       <section id="champion-view" class="panel"><div class="stage"><main id="champ" class="champ"></main></div></section>
       <section id="rank-view" class="panel"><main id="rank-board" class="rank-board n"></main><footer class="fb"><span id="rank-after"></span><span id="rank-page"></span></footer></section>
+      <section id="roll-view" class="panel"><div id="roll-note" class="note"></div><main id="roll" class="roll n"></main><footer id="roll-foot" class="fb"><span id="roll-after"></span><span id="roll-count"></span></footer><footer id="roll-next" class="fb nextup fs-hidden"></footer></section>
+      <section id="thanks-view" class="panel"><main id="thanks" class="thanks"></main><div id="thanks-note" class="note"></div></section>
+      <section id="best-view" class="panel"><main id="best" class="best"></main></section>
+      <section id="first-view" class="panel"><main id="first" class="first"></main></section>
       <section id="alliance-view" class="panel"><div class="stage"><main id="alliances" class="sheet sel n"></main></div></section>
       <section id="bracket-view" class="panel"><div class="stage"><main id="bracket" class="bracket"></main></div></section>
       <section id="card-view" class="panel"><div class="stage"><main id="card" class="delay"></main></div><footer id="card-next" class="fb nextup"></footer></section>
-      <section id="idle-view" class="panel"><div class="stage"><main id="idle" class="idle"></main></div></section>
+      <section id="pause-view" class="panel"><div class="stage"><main id="pause" class="pause"><div id="pause-plate"></div><div class="left"><i id="pause-bar"></i></div></main></div><footer id="pause-next" class="fb nextup"></footer></section>
+      <section id="idle-view" class="panel"><div class="stage"><main id="idle" class="idle"></main></div><div id="idle-note" class="note"></div></section>
+      <div id="page-note" class="note"></div>
     </div>
     <div id="reconnect" class="fs-reconnect fs-hidden" role="status"></div>
     <script type="module" src="/s/display/display.js"></script>

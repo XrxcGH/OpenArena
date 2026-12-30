@@ -36,7 +36,14 @@ export function scheduleSlice(slice: ScheduleSlice, ev: AnyEnvelope): ScheduleSl
     const before = slice.day;
     // A draft made from the plan is not a change to undo.
     const previous = d.draftId ? before?.previous : before?.plan;
-    return { ...slice, day: { plan: d.plan as DayPlan, rev: d.rev, change: d.change, at: ev.at, ...(previous ? { previous } : {}), ...(d.draftId ? { draftId: d.draftId } : {}) } };
+    const plan = d.plan as DayPlan;
+    const over = Object.entries(before?.over ?? {}).filter(([id]) => plan.blocks.some((b) => b.id === id && b.pressed));
+    return { ...slice, day: { plan, rev: d.rev, change: d.change, at: ev.at, ...(previous ? { previous } : {}), ...(d.draftId ? { draftId: d.draftId } : {}), ...(over.length > 0 ? { over: Object.fromEntries(over) } : {}) } };
+  }
+  if (ev.type === 'match.started') {
+    const { day } = slice;
+    const ended = day?.plan.blocks?.filter((b) => b.pressed && !day.over?.[b.id]) ?? [];
+    return day && ended.length > 0 ? { ...slice, day: { ...day, over: { ...day.over, ...Object.fromEntries(ended.map((b) => [b.id, ev.at])) } } } : slice;
   }
   if (ev.type === 'desk.day.times') {
     const { rev } = ev.data as unknown as DeskDayTimes;

@@ -13,6 +13,7 @@ import { UnsavedFile } from '../src/unsaved.js';
 import { CODE, Event, PIN, no, ok, root, useRoot } from './crew-event.js';
 import type { Device } from './device.js';
 import { disk, until, untilFile, useHeldDisk, wait, within } from './held-disk.js';
+import { logged } from './logged.js';
 
 useRoot();
 let undo: () => void;
@@ -195,7 +196,7 @@ describe('a refused yes that the disk also does not let go of', () => {
   }, 60_000);
 
   it('leaves a stop that was in the same save in force', async () => {
-    const stopAlls = () => e.core.log.events.filter((x) => x.type === 'desk.robot.stopAll').length;
+    const stopAlls = () => logged(e.core).filter((x) => x.type === 'desk.robot.stopAll').length;
     const before = stopAlls();
     disk.stuck = true;
     e.core.engine.writeDesk('desk.config.changed', { section: 'agree', action: 'yes', kind: 'recount', id: 'fixture', change: level.change, reason: level.reason, who: 'eventLead', how: 'adminCode', device: 'fixture', byRole: 'admin' }, 'admin');

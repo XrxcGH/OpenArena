@@ -10,12 +10,16 @@ import {
   type SubmitState,
   EMERGENCY_LABELS,
   PLAYOFF_SAYS,
+  RESULT_SEC,
   STATUS_CARD_LABELS,
   computeSideScores,
+  crowdFeature,
   lostPartWords,
   matchShort,
   message,
   outcomeWords,
+  publicPlayoffs,
+  screenTimes,
   stationEntered,
   readClock,
   formatClock,
@@ -24,9 +28,11 @@ import {
   type EmergencyKind,
   type MatchRecord,
   type MatchResult,
+  type OpenArenaState,
   type PublicPlayoffs,
   type RefereeValue,
   type StationZeros,
+  type ScreenBreak,
   type ScreenSeen,
   type ScorerStationDefinition,
   type Side,
@@ -34,6 +40,8 @@ import {
   type StationEntry,
   type StatusCardKind,
 } from '@openarena/domain';
+// @ts-expect-error The screens are plain JavaScript; the desk names what they show by their own order.
+import { screenOrder } from '../../../../../surfaces/shared/screen-order.js';
 import type { SeasonPack } from '@openarena/schemas';
 import { startMs } from '../../lib/coreClock.js';
 import { timeOf } from '../../lib/time.js';
@@ -343,6 +351,18 @@ export function winnerLine(result: Pick<MatchResult, 'sides' | 'result' | 'outco
   return runnerUp ? `${label(w.id)} wins by ${w.score - runnerUp.score}` : `${label(w.id)} wins`;
 }
 
+/** What a main screen shows, as far as the desk names it. */
+export interface Shown {
+  kind: 'match' | 'result' | 'loaded' | 'again' | 'selection' | 'card' | 'break' | 'turns';
+  record: Pick<MatchRecord, 'state' | 'match'> | null;
+  break?: { title: string } | null;
+}
+
+/** What the audience display of this field shows, by the display's own order. No field: a display opened without one. */
+export function shownOn(state: OpenArenaState, fieldId: string | null, nowMs: number, plannedBreak: ScreenBreak | null = null): Shown {
+  return (screenOrder as (state: object, nowMs: number, opts: object) => Shown)({ ...state, results: state.scoring.results, playoffs: publicPlayoffs(state), screens: { ...screenTimes(state), break: plannedBreak } }, nowMs, { fieldId });
+}
+
 /** What one field holds now, for the Screens card. */
 export interface FieldNow {
   fieldId: string;
@@ -351,26 +371,12 @@ export interface FieldNow {
   /** The running clock, "TELEOP 1:12". */
   clock: string;
   next: Pick<MatchRecord, 'match'> | null;
-  /** The posted match whose final score the audience display still holds. */
-  held?: Pick<MatchRecord, 'match'> | null;
+  /** What the audience display puts first (surfaces/shared/screen-order.js, the one order the display itself uses). */
+  shown: Shown;
   /** What the audience display shows with no match on the field and none next (idleWords). */
   idle?: string;
   /** The bracket has its champion and nothing is left to play, as the timer says (surfaces/shared/model.js allPlayed). */
   allPlayed?: boolean;
-}
-
-/** How long the audience display holds a posted final score (surfaces/shared/model.js RESULT_HOLD_SEC). */
-const RESULT_HOLD_MS = 30_000;
-
-/** The newest posted match this field's audience display still holds, or null. No field: the newest on any field. */
-export function heldOnField<T extends Pick<MatchRecord, 'state' | 'match' | 'postedAt' | 'postedSeq'>>(byKey: Readonly<Record<string, T>>, results: Readonly<Record<string, unknown>>, fieldId: string | null, nowMs: number): T | null {
-  let best: T | null = null;
-  for (const r of Object.values(byKey)) {
-    if (r.state !== 'posted' || !r.postedAt || (fieldId !== null && r.match.fieldId !== fieldId) || !results[r.match.matchKey]) continue;
-    const seq = (r.postedSeq ?? 0) - (best?.postedSeq ?? 0);
-    if (!best || seq > 0 || (seq === 0 && Date.parse(r.postedAt) > Date.parse(best.postedAt!))) best = r;
-  }
-  return best && nowMs - Date.parse(best.postedAt!) < RESULT_HOLD_MS ? best : null;
 }
 
 const KIND_LABEL: Partial<Record<ScreenSeen['kind'], string>> = { display: 'Audience display', pit: 'Pit display', timer: 'Timer', testcard: 'Test card' };
@@ -388,17 +394,21 @@ export function idleWords(playoffs: PublicPlayoffs | null, ranked: boolean): str
   return ranked ? 'Rankings' : 'Standby';
 }
 
-function displayWords(f: FieldNow, card: StatusCardKind | null): string {
-  const r = f.record;
-  // As the display itself does: a held final beats a match that is only loaded, then the card, then up next.
-  if (f.held && (!r || r.state === 'loaded')) return `${matchShort(f.held.match)}, final score`;
-  if (!r && card) return cardWords(card);
+/** What a display itself says it draws goes first for the pages the desk can choose or switch off. */
+function displayWords(f: FieldNow, card: StatusCardKind | null, seen?: Pick<ScreenSeen, 'shows' | 'item'>): string {
+  const { kind, record: r } = f.shown;
+  const drawn = crowdFeature(seen?.shows ?? '');
+  if (drawn && (seen!.item !== undefined || (kind === 'turns' && drawn.id !== 'upNext'))) return drawn.name[0] + drawn.name.slice(1).toLowerCase();
+  if (kind === 'card' && card) return cardWords(card);
+  if (kind === 'break') return `${f.shown.break?.title ?? 'Break'} clock`;
+  if (kind === 'selection') return 'Alliance selection';
   if (!r) return f.next ? `Up next ${matchShort(f.next.match)}` : (f.idle ?? 'Standby');
   const short = matchShort(r.match);
-  if (r.state === 'loaded' || r.state === 'replayPending') return `${short}, setting up`;
+  if (kind === 'result') return `${short}, final score`;
+  if (kind === 'again') return `${short}, played again`;
+  if (kind === 'loaded') return `${short}, setting up`;
   if (r.state === 'running') return `${short}, live score`;
   if (r.state === 'aborted') return `${short}, stopped`;
-  if (r.state === 'posted' || (r.state === 'committed' && isPracticeMatch(r.match))) return `${short}, final score`;
   if (r.state === 'scoring') return `${short}, scorers entering`;
   if (r.state === 'committed') return `${short}, committed`;
   return `${short}, under review`;
@@ -424,7 +434,7 @@ function soundWords(sound: boolean[]): string {
 }
 
 /**
- * Each connected screen, once per kind, field, and station, with what it
+ * Each connected screen, once per name, kind, field, and station, with what it
  * shows now. `any` is what a screen opened without a field follows. `card` is the status card that is up.
  * `emergency` is the message that covers every screen but the test card. Tablets are left out: the stations table names them.
  */
@@ -432,7 +442,7 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
   const groups = new Map<string, { s: ScreenSeen; n: number; sound: boolean[] }>();
   for (const s of screens) {
     if (!KIND_LABEL[s.kind]) continue;
-    const key = `${s.kind}|${s.field ?? ''}|${s.station ?? ''}`;
+    const key = `${s.kind}|${s.field ?? ''}|${s.station ?? ''}${s.name ? `|${s.name}` : ''}`;
     const g = groups.get(key);
     const sound = s.sound === undefined ? [] : [s.sound];
     if (g) {
@@ -446,10 +456,10 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
     .map(([key, { s, n, sound }]) => {
       const f = fields.find((x) => x.fieldId === s.field) ?? any;
       const where = s.station ? stationWord(s.station) : s.field && f ? f.fieldLabel : '';
-      const label = `${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
+      const label = `${s.name ? `${s.name}: ` : ''}${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
       let shows = 'Test card';
       if (emergency && s.kind !== 'testcard') shows = `Emergency message: ${EMERGENCY_LABELS[emergency]}${soundWords(sound)}`;
-      else if (s.kind === 'display') shows = f ? displayWords(f, card) : card ? cardWords(card) : 'Standby';
+      else if (s.kind === 'display') shows = f ? displayWords(f, card, s) : card ? cardWords(card) : 'Standby';
       else if (s.kind === 'timer') shows = `${f ? timerWords(f) : 'Waiting for the next match'}${soundWords(sound)}`;
       else if (s.kind === 'pit') {
         const now = fields.map((x) => x.record).find((r) => r && r.state !== 'posted');
@@ -462,14 +472,14 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
 }
 
 /** The line under the projector preview: what the audience sees next. */
-export function projectorThen(state: MatchRecord['state'] | null, practice = false): string {
+export function projectorThen(state: MatchRecord['state'] | null, practice = false, resultSec = RESULT_SEC): string {
   // A practice match has no post: its final score shows at the commit.
   if (practice && state === 'running') return 'Under review, then the final score after the commit';
   if (practice && (state === 'scoring' || state === 'underReview')) return 'The final score after the commit';
-  if (practice && state === 'committed') return 'The final score stays until you clear the field';
+  if (practice && state === 'committed') return `The final score for ${resultSec} s, then Up next`;
   if (state === 'running') return 'Under review, then the final after you post';
   if (state === 'scoring' || state === 'underReview') return 'The final score after the commit and your post';
-  if (state === 'committed') return 'After you post: the final score for 30 s, then Up next';
+  if (state === 'committed') return `After you post: the final score for ${resultSec} s, then Up next`;
   if (state === 'loaded' || state === 'replayPending') return 'The live score once you start';
   return '';
 }
@@ -510,7 +520,7 @@ export function upcomingStart(
   nowMs: number,
   fieldId: string | null,
   matchKey: string,
-  card: { returnAt: string | null } | null = null,
+  card: { returnAt: string | null; fieldId?: string | null } | null = null,
 ): { atMs: number | null; kind: 'estimate' | 'scheduled' } | null {
   const onField = (r: Pick<MatchRecord, 'match'>) => !fieldId || r.match.fieldId === fieldId;
   const upcoming = matches.order
@@ -528,7 +538,7 @@ export function upcomingStart(
   /** The playoff match listed before. */
   let before: { scheduled: number; atMs: number; fieldId: string } | null = null;
   let prev = starts.length ? starts[starts.length - 1]! : null;
-  const list: Array<{ matchKey: string; atMs: number | null; kind: 'estimate' | 'scheduled' }> = [];
+  const list: Array<{ matchKey: string; fieldId: string; atMs: number | null; kind: 'estimate' | 'scheduled' }> = [];
   for (const record of upcoming) {
     const scheduled = Date.parse(record.match.scheduledStart);
     let out: { atMs: number | null; kind: 'estimate' | 'scheduled' };
@@ -548,19 +558,21 @@ export function upcomingStart(
       prev = at;
       out = { atMs: at, kind: 'estimate' };
     }
-    list.push({ matchKey: record.match.matchKey, ...out });
+    list.push({ matchKey: record.match.matchKey, fieldId: record.match.fieldId, ...out });
   }
   const at = list.findIndex((u) => u.matchKey === matchKey);
   if (at < 0) return null;
   const { atMs, kind } = list[at]!;
   const back = Date.parse(card?.returnAt ?? '');
-  if (!(back > nowMs)) return { atMs, kind };
+  // A delay on one field moves only the matches there.
+  if (!(back > nowMs) || (card?.fieldId && list[at]!.fieldId !== card.fieldId)) return { atMs, kind };
+  const there = list.slice(0, at + 1).filter((u) => !card?.fieldId || u.fieldId === card.fieldId);
   // The first waits for the return, and the ones after it stay as far apart as they were.
   let least = back;
-  for (let i = 0; i < at; i += 1) {
-    const own = list[i]!.atMs;
+  for (let i = 0; i < there.length - 1; i += 1) {
+    const own = there[i]!.atMs;
     if (own === null) continue;
-    least = Math.max(own, least) + Math.min(Math.max(0, (list[i + 1]!.atMs ?? own) - own), PACE.maxCycleSec * 1000);
+    least = Math.max(own, least) + Math.min(Math.max(0, (there[i + 1]!.atMs ?? own) - own), PACE.maxCycleSec * 1000);
   }
   return atMs === null || atMs >= least ? { atMs, kind } : { atMs: least, kind: 'estimate' };
 }

@@ -48,6 +48,7 @@ function given(at: MatchRecord['state'], replies: Record<string, unknown> = {}) 
     state, desk,
     replies: {
       '/api/pack': { ok: true, pack: readPack('ftc-2026-27-biobuzz'), stations: [] },
+      '/api/crowd/strip': { ok: true, now: Date.now(), autopilot: false, failed: false, clock: false, busy: true, on: { kind: 'match', id: null, base: null, match: 'qm1', until: null }, then: null, paused: null, held: null, hold: false, ceremony: null, normalUntil: null, waits: null, next: null, late: null },
       '/api/agree': { ok: true, questions: [], no: {}, tablet: 'none', pinSet: true },
       '/api/recount': { ok: true, waits: null, choices: [], alliances: null, behind: false },
       '/api/review': { ok: true, matchKey: 'qm1', view, stations, restoredAwaitingConfirm: false, nextUnplayed: 'qm2' },
@@ -208,6 +209,35 @@ describe.skipIf(!browser)('the desk window', () => {
     await page.mouse(p.x, p.y, 1);
     await wait(50);
     expect((await posts()).map((x) => x.path)).toContain('/api/robot/stop-all');
+  });
+
+  it('says that one press stops 2 matches while two run, in the same place and size, and presses once with no question', { timeout: 90_000 }, async () => {
+    const g = given('running');
+    Object.assign(g.desk.programs[0]!, { robotControl: { offered: false, notOffered: null } });
+    await open(g);
+    const button = () => page.run<{ words: string; box: number[]; cut: boolean }>(`(() => { const b = document.querySelector('.connbar-stop-all'); const r = b.getBoundingClientRect(); return { words: b.innerText.replace(/\\s+/g, ' ').trim(), box: [r.left, r.top, r.width, r.height].map(Math.round), cut: b.scrollWidth > b.clientWidth || b.scrollHeight > b.clientHeight }; })()`);
+    const run = async (state: string, words: string) => {
+      await page.run(`void (window.given.state.matches.byKey.qm2.state = '${state}')`);
+      await until(`document.querySelector('.connbar-stop-all').innerText.replace(/\\s+/g, ' ').trim() === '${words}'`);
+    };
+    for (const width of [1366, 1024, 800]) {
+      await page.resize({ width, height: 768 });
+      await run('scheduled', 'STOP MATCH');
+      await wait(300);
+      const one = await button();
+      await run('running', 'STOP 2 MATCHES');
+      await wait(300);
+      await shot(`stop-2-${width}`);
+      expect(await button(), String(width)).toEqual({ ...one, words: 'STOP 2 MATCHES', cut: false });
+    }
+    await page.resize(SIZE);
+    await wait(300);
+    await page.run(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'A', code: 'KeyA', shiftKey: true, bubbles: true }))`);
+    await until("document.querySelector('[role=dialog] .btn.stop').textContent.trim() === 'Stop 2 matches'");
+    const p = await page.run<{ x: number; y: number }>(`(() => { const r = document.querySelector('.connbar-stop-all').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    await page.mouse(p.x, p.y, 1);
+    await wait(50);
+    expect((await posts()).map((x) => x.path)).toEqual(['/api/robot/stop-all']);
   });
 
   it('a double tap on an answer of Emergency never answers or closes the dialog under it, and the Stop All in that one never waits', { timeout: 60_000 }, async () => {
@@ -634,10 +664,103 @@ describe.skipIf(!browser)('the desk window', () => {
     const at = await spot('Raise banner');
     await press('Cancel');
     await until("!document.querySelector('[role=dialog]')");
-    await page.run(`(() => { document.head.insertAdjacentHTML('beforeend', '<style>.modal { translate: none !important; }</style>'); document.querySelector('.connbar-emergency').style.cssText = 'position:fixed;left:${at.x - 60}px;top:${at.y - 20}px;min-width:0;width:120px;'; document.querySelector('.connbar-stop-slot').style.zIndex = 1; })()`);
+    await page.run(`(() => { document.head.insertAdjacentHTML('beforeend', '<style>.modal { translate: none !important; }</style>'); document.querySelector('.connbar-emergency').style.cssText = 'position:fixed;left:${at.x - 60}px;top:${at.y - 20}px;min-width:0;width:120px;'; document.querySelector('.connbar-stop-slot').style.zIndex = 50; })()`);
     await page.mouse(at.x, at.y, 2);
     await wait(500);
+    expect(await page.run("document.querySelectorAll('[role=dialog]').length")).toBe(1);
     expect(await raises()).toHaveLength(1);
+  });
+
+  it('raises Shelter with Storm or Other, never without an answer, and with the place typed now', { timeout: 90_000 }, async () => {
+    const at = (shelterPlace: string, up: object | null = null) => {
+      const g = given('running');
+      Object.assign(g.desk.event, { shelterPlace });
+      g.state.alerts.emergency = up as never;
+      return g;
+    };
+    const buttons = () => page.run<string[]>("[...document.querySelectorAll('[role=dialog] .modal-actions button')].map((b) => b.textContent)");
+    const last = async () => {
+      const { kind, message, storm, place } = (await raises()).at(-1);
+      return { kind, message, storm, place };
+    };
+    await open(at('East hallway'));
+    await press('Emergency');
+    await wait(700);
+    // A double tap on the kind answers nothing.
+    const p = await page.run<{ x: number; y: number }>("(() => { const r = [...document.querySelectorAll('[role=dialog] .choice')].find((c) => c.innerText.startsWith('Shelter')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+    await page.mouse(p.x, p.y, 2);
+    await wait(100);
+    expect(await buttons()).toEqual(['Cancel', 'Raise: Storm', 'Raise: Other']);
+    expect(await raises()).toEqual([]);
+    await shot('shelter');
+    await press('Raise: Storm');
+    await until("!document.querySelector('[role=dialog]')");
+    expect(await last()).toEqual({ kind: 'shelter', message: 'East hallway', storm: true, place: 'East hallway' });
+    await press('Emergency');
+    await wait(700);
+    await pick('Shelter');
+    await press('Raise: Other');
+    await until("!document.querySelector('[role=dialog]')");
+    expect(await last()).toEqual({ kind: 'shelter', message: 'Stay inside. Follow staff directions.', storm: undefined, place: undefined });
+
+    const up = { kind: 'shelter', message: 'East hallway', place: 'East hallway', raisedBy: 'desk', raisedAt: new Date().toISOString(), eventId: 'e1' };
+    await open(at('Gym', up));
+    await press('Emergency');
+    await wait(700);
+    expect(await buttons()).toEqual(['Cancel', 'Clear it…', 'Change: Storm', 'Change: Other']);
+    await shot('shelter-change');
+    await press('Change: Storm');
+    await until("!document.querySelector('[role=dialog]')");
+    expect(await last()).toEqual({ kind: 'shelter', message: 'Gym', storm: true, place: 'Gym' });
+
+    const g = at('', up);
+    await open({ ...g, replies: { ...g.replies, '/api/emergency/raise': { ok: true, noPlace: true } } });
+    await press('Emergency');
+    await wait(700);
+    expect(await page.run("document.querySelector('[role=dialog]').innerText")).toContain('No place typed, tell people by voice where to go.');
+    // The press that opens it stands where an answer comes up: the second half of a double tap is dropped here too.
+    const yes = await spot('Change: Storm');
+    await press('Cancel');
+    await until("!document.querySelector('[role=dialog]')");
+    await page.run(`(() => { document.head.insertAdjacentHTML('beforeend', '<style>.modal { translate: none !important; }</style>'); document.querySelector('.connbar-emergency').style.cssText = 'position:fixed;left:${yes.x - 60}px;top:${yes.y - 20}px;min-width:0;width:120px;'; document.querySelector('.connbar-stop-slot').style.zIndex = 50; })()`);
+    await page.mouse(yes.x, yes.y, 2);
+    await wait(700);
+    expect(await page.run("document.querySelectorAll('[role=dialog]').length")).toBe(1);
+    expect(await raises()).toEqual([]);
+    // The button goes back to its own place in the bar.
+    await page.run("document.querySelector('.connbar-emergency').style.cssText = ''; document.querySelector('.connbar-stop-slot').style.zIndex = ''; null");
+    // The core raises it without a place.
+    await page.run(`window.after = { '/api/emergency/raise': () => { window.given.state.alerts.emergency = ${JSON.stringify({ ...up, message: 'Stay inside. Follow staff directions.', place: undefined, eventId: 'e2' })}; } }; null`);
+    // From here the page asks for the state only when something tells it to, not at its next turn.
+    await page.run(`(() => { const { setTimeout: later } = window; window.setTimeout = (f, ms, ...a) => later(f, ms > 300 && ms <= 1000 ? 60000 : ms, ...a); })()`);
+    await page.run('new Promise((done) => setTimeout(done, 1200))');
+    await press('Change: Storm');
+    await until("document.body.innerText.includes('No shelter place is typed. Tell people by voice where to go.')");
+    expect(await last()).toEqual({ kind: 'shelter', message: 'Stay inside. Follow staff directions.', storm: true, place: undefined });
+    await until("/SHELTER IN PLACE\\s+Stay inside\\. Follow staff directions\\./i.test(document.querySelector('.desk-emergency').innerText)");
+    expect(await page.run("document.querySelector('.desk-emergency').innerText")).not.toContain('East hallway');
+    await shot('shelter-no-place');
+  });
+
+  it('keeps Emergency and Stop All in view with nothing over them, on every page, with a banner and messages up', { timeout: 120_000 }, async () => {
+    const g = given('running');
+    g.state.alerts.emergency = { kind: 'shelter', message: 'East hallway', place: 'East hallway', raisedBy: 'desk', raisedAt: new Date().toISOString(), eventId: 'e1' } as never;
+    await open({ ...g, replies: { ...g.replies, '/api/emergency/raise': { ok: true, noPlace: true } } });
+    const names = await page.run<string[]>("[...document.querySelectorAll('.nav-item')].map((e) => e.textContent.trim())");
+    const hidden = () => page.run<string[]>("['.connbar-emergency', '.connbar-stop-all'].filter((s) => { const e = [...document.querySelectorAll(s)].find((x) => x.checkVisibility()); if (!e) return true; const r = e.getBoundingClientRect(); return r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight || [0.1, 0.5, 0.9].some((x) => [0.2, 0.5, 0.8].some((y) => { const t = document.elementFromPoint(r.left + x * r.width, r.top + y * r.height); return !(t === e || e.contains(t)); })); })");
+    for (const size of [{ width: 800, height: 600 }, { width: 1024, height: 680 }, SIZE, { width: 1920, height: 1080 }]) {
+      await page.resize(size);
+      await press('Emergency');
+      await wait(700);
+      await press('Change: Storm');
+      await until("!document.querySelector('[role=dialog]') && document.body.innerText.includes('No shelter place is typed.')");
+      for (let i = 0; i < names.length; i += 1) {
+        await page.run(`document.querySelectorAll('.nav-item')[${i}].click()`);
+        await wait(60);
+        expect(await hidden(), `${names[i]} at ${size.width}`).toEqual([]);
+      }
+    }
+    await page.resize(SIZE);
   });
 
   it('a switch that the other desk just turned takes no press meant for what it showed', { timeout: 60_000 }, async () => {

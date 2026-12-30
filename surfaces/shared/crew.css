@@ -277,8 +277,8 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 /* CANCEL on the right, where the button that asked is. */
 .da.two3 { grid-template-columns: 1fr 260px }
 .da.ed3 { grid-template-columns: 220px 260px 1fr }
-/* SAVE ends before + RULE and CHANGE, where the box was opened. */
-.ed .da.ed3 { grid-template-columns: 190px 230px 1fr; padding-right: 162px }
+/* SAVE ends before + RULE, where the box was opened. */
+.ed .da.ed3 { grid-template-columns: 190px 230px 1fr; padding-right: 28px }
 .da button { font: 800 27px var(--head) }
 .lockd { border: 3px dashed var(--dash); color: var(--mute) }
 .rm { border: 3px solid var(--red); color: var(--red) }
@@ -694,7 +694,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .tab button { cursor: pointer }
 .tab button:active:not(:disabled) { filter: brightness(.88) }
 .tab button:disabled { cursor: default }
-.stage.soon button:not(.stm) { opacity: .45 }
+.stage.soon button:not(.stm), .stage .held { opacity: .45 }
 .tab button:focus-visible, .tab input:focus-visible { outline: 5px solid var(--warn); outline-offset: 2px }
 .last.blue .to { color: var(--red) }
 .plate { top: var(--y) }
@@ -733,6 +733,8 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .c1 .cdl { top: calc(36px + var(--xh) / 2) }
 .dlg { left: 50%; right: auto; width: 1000px; margin-left: -500px }
 .c1 .dlg.sm { top: 50%; transform: translateY(-50%); max-height: calc(100% - 24px); overflow-y: auto }
+/* The whole box ends before CHANGE, so a late second tap there finds no button. */
+.dlg.ed { width: 880px; margin-left: -566px }
 /* On a taller screen MINOR and MAJOR reach lower, and CLOSE stays below them. */
 .c1 .dlg.sm:has([data-scroll="all"]) { top: calc(50% + var(--xh) / 2) }
 .dlg h2 span { color: var(--mute) }
@@ -885,6 +887,40 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .rfe .n4 { gap: 12px }
 .rfe .n4 .bot .b { gap: 6px; padding: 8px }
 .rfe .n4 .bot .b button { font-size: 28px; letter-spacing: -.03em }
+
+/* Four robots in a question box: two rows of levels. */
+.c1 .cbx .bots.n4 { height: 230px }
+:is(.cbx, .up) .n4 .bot .b { grid-auto-flow: row; grid-auto-rows: 1fr; grid-template-columns: 1fr 1fr }
+
+/* An upright tablet: every button is --tap high, 44 px on the glass, and what holds one grows with it. */
+.stage { --row: 68px }
+.stage.up { --row: calc(var(--tap) + 16px); --add: calc(3 * var(--tap) - 156px) }
+.up button { min-height: var(--tap) }
+.up .c1 .r, .up .c1 .my .r, .up .kp, .up .mf:has(.ad) { height: calc(var(--tap) + 8px) }
+.up .c1 .log:not(.rvl) { top: calc(524px + var(--xh) - var(--add)) }
+.up .c1 .log:not(.rvl) .rs { height: calc(196px + var(--add)) }
+.up .c1 .hh { height: calc(434px + var(--xh) - var(--add)) }
+.up .c1.al .hh { height: calc(376px + var(--xh) - var(--add)) }
+.up .c1 .tools { top: calc(654px + var(--xh)); height: 72px }
+.up .c1.rfe .last { top: calc(648px + var(--xh)); height: 78px }
+.up .c1.rfe > .bots.n4 { height: 250px }
+.up .c1.rfe:has(> .bots.n4) .fh { top: 442px; height: calc(200px + var(--xh)) }
+.up .c1.scr > .bots.n4:not(.pk) { top: calc(436px + var(--xh)); height: 272px }
+.up .c1.scr:has(> .bots.n4:not(.pk)) .cnt { height: calc(238px + var(--xh)) }
+.up .c1 .cbx .bots { height: 240px }
+.up .cbx .bot .b { grid-auto-flow: row; grid-auto-rows: 1fr; grid-template-columns: 1fr 1fr }
+.up .c1 .trio { height: calc(302px + var(--xh)) }
+.up .c1 .trio .pan:not(.cls) { grid-template-rows: var(--tap) 1fr 88px }
+.up .c1 .trio .cls { grid-template-rows: var(--tap) 1fr }
+.up .c1 .trio .hd { height: var(--tap) }
+.up .c1.scr .bots.pk { top: calc(494px + var(--xh)); height: 220px }
+.up .c1 .bots.pk:not(:has(.yn+.yn)) .bot { grid-template-rows: calc(var(--tap) + 8px) 1fr }
+.up .ys .yn:not(:only-child) { height: var(--tap) }
+.up .c1 .fw { grid-template-columns: 1fr; grid-template-rows: 40px var(--tap) 78px 78px }
+.up .c1 .fw .hd { font-size: 29px }
+.up .fw :is(.fc, .ow) { grid-column: 1; grid-row: auto }
+.up .c1 .fw .fc { grid-template-columns: 1fr 1fr 1fr; gap: 10px }
+.up .c1 .mid { grid-template-rows: auto auto var(--tap) 64px }
 
 /* STOP beside a question box: the box covers the bar, and STOP is never covered. Up by its place in the bar, where no button opens a question. */
 .tab .stm.beside { position: absolute; right: 6px; top: 8px; width: 76px; height: 230px; padding: 0; flex-direction: column; gap: 14px; font-size: 22px; z-index: 12 }

@@ -5,8 +5,9 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readDayPlan, runDay, says, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readDayPlan, runDay, says, screenBreak, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState, type ScreenBreak } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
+import type { PlanParts } from '../auto-facts.js';
 import { runInSlices } from './slices.js';
 
 export interface DayDeps {
@@ -50,11 +51,51 @@ export function plannedPlayoffStart(e: Engine, seriesId: string, now: number): n
   return first?.id === seriesId ? Math.ceil(first.start / 60_000 - 1e-6) * 60_000 : -Infinity;
 }
 
+/** How long a worked-out break holds while nothing happens at the event. */
+const BREAK_LOOK_MS = 5000;
+
 export class Day {
+  /** The last break worked out for the screens. */
+  #break: { state: OpenArenaState; lastSeq: number; at: number; on: ScreenBreak | null; parts: PlanParts | null } | null = null;
+
   constructor(
     private readonly d: DayDeps,
     private readonly e: Engine,
   ) {}
+
+  /** The lunch or break of the saved plan that is on now, for the screens. Each screen's beat asks, so it is worked out once for all. */
+  breakNow(): ScreenBreak | null {
+    const now = this.d.now().getTime();
+    const { on } = this.#look(now);
+    return on && now < on.to ? on : null;
+  }
+
+  /** The parts of the day for the autopilot, from the same look. */
+  parts(): PlanParts | null {
+    return this.#look(this.d.now().getTime()).parts;
+  }
+
+  #look(now: number): { on: ScreenBreak | null; parts: PlanParts | null } {
+    const state = this.d.state();
+    const had = this.#break;
+    const same = had && had.state === state && had.lastSeq === state.meta.lastSeq && now >= had.at && now - had.at < BREAK_LOOK_MS;
+    if (!same) this.#break = { state, lastSeq: state.meta.lastSeq, at: now, ...this.#runNow(now) };
+    return this.#break!;
+  }
+
+  #runNow(now: number): { on: ScreenBreak | null; parts: PlanParts | null } {
+    const none = { on: null, parts: null };
+    if (this.d.state().mode.fieldMode === 'linked') return none;
+    const season = seasonOf(this.e);
+    const plan = planOf(this.e, season);
+    if (!plan || !season) return none;
+    // No time of the plan is public before the schedule is.
+    if (!this.#published()) return { on: null, parts: { matches: true, breaks: [], selectionAt: null } };
+    const run = runDay(plan, season, this.#facts());
+    if ('problem' in run) return none;
+    const breaks = [...run.blocks.filter((b) => (b.kind === 'lunch' || b.kind === 'break') && !b.inside).map((b) => ({ from: b.start, to: b.end })), ...run.playoffs.flatMap((m) => (m.breakFrom === undefined ? [] : [{ from: m.breakFrom, to: m.start }]))];
+    return { on: screenBreak(run, now), parts: { matches: true, breaks, selectionAt: run.blocks.find((b) => b.kind === 'selection')?.start ?? null } };
+  }
 
   #write(type: 'desk.day.saved' | 'desk.day.times', data: object, by: string): AnyEnvelope {
     return this.d.append({ program: this.e.program(), eventKey: this.e.eventKey(), source: 'openarena', confidence: 'authoritative', visibility: type === 'desk.day.times' ? 'public' : 'private', type, data: data as Record<string, unknown>, by });
@@ -122,6 +163,48 @@ export class Day {
     const status = this.d.state().playoffs?.selection.status ?? 'none';
     if (status !== 'none' && !same([before.selection, before.playoffs?.formatId], [after.selection, after.playoffs?.formatId])) return 'Alliance selection has started. It can no longer change.';
     return null;
+  }
+
+  /**
+   * A break of one press: START writes one into the plan from now on, MORE makes the one that is on longer, and END
+   * ends it. A match that starts ends it too. No given time of a match moves with it. The clock of the screens follows the plan.
+   */
+  pressBreak(actor: Actor, input: Input): CommandResult {
+    const season = this.#season();
+    if ('ok' in season) return season;
+    const saved = this.d.state().schedule.day;
+    if (!saved || !this.#published()) return refuse('MAKE THE DAY PLAN AND PUBLISH THE SCHEDULE FIRST');
+    const plan = followSettings(saved.plan, season);
+    const facts = this.#facts();
+    const run = runDay(plan, season, facts);
+    if ('problem' in run) return refuse(run.problem);
+    const { now } = facts.live;
+    const on = screenBreak(run, now);
+    const { action, min } = input;
+    let blocks: DayPlan['blocks'];
+    let change: string;
+    if (action === 'start') {
+      if (on) return refuse(`${on.title.toUpperCase()} IS ON ALREADY`);
+      if (typeof min !== 'number' || !Number.isInteger(min) || min < 1 || min > 120) return refuse('A BREAK IS 1 TO 120 MINUTES', 400);
+      if (Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running')) return refuse('A MATCH IS RUNNING. START THE BREAK AFTER IT');
+      const time = new Intl.DateTimeFormat('en-GB', { timeZone: season.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+      let n = 1;
+      while (plan.blocks.some((b) => b.id === `break${n}`)) n += 1;
+      blocks = [...plan.blocks, { id: `break${n}`, kind: 'break', title: 'Break', min, place: { at: 'time', day: run.today, time }, pressed: now }];
+      change = 'Break started';
+    } else if (action === 'more' || action === 'end') {
+      if (!on) return refuse('NO BREAK IS ON');
+      const block = run.blocks.find((b) => !b.inside && b.kind === on.kind && b.start === on.from);
+      if (!block || !plan.blocks.some((b) => b.id === block.id)) return refuse('CHANGE A BREAK BETWEEN PLAYOFF MATCHES ON THE DAY PLAN PAGE');
+      if (action === 'more' && min !== 2 && min !== 5) return refuse('CHOOSE +2 OR +5', 400);
+      const length = action === 'more' ? Math.round((block.end - block.start) / 60_000) + (min as number) : Math.max(1, Math.floor((now - block.start) / 60_000));
+      // The plan counts in whole minutes, so a break that ends in its first one goes.
+      const gone = action === 'end' && block.kind === 'break' && now - block.start < 60_000;
+      blocks = gone ? plan.blocks.filter((b) => b.id !== block.id) : plan.blocks.map((b) => (b.id === block.id ? { ...b, min: length } : b));
+      change = action === 'more' ? `${on.title} ${min as number} minutes longer` : `${on.title} ended`;
+    } else return refuse('Choose start, more, or end.', 400);
+    const byRole = byOf(actor, ['admin', 'desk']);
+    return { ok: true, events: [this.#write('desk.day.saved', { rev: saved.rev + 1, plan: { ...plan, blocks }, change, byRole }, byRole)] };
   }
 
   /** Called before settings are saved. The answer is called after, and gives the saved plan what changed: playoff breaks, matches for each team, rest, and dates. */

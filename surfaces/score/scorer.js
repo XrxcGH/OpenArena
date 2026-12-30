@@ -21,7 +21,7 @@ import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '.
 import { cardGate, cardTotal, committedScore, confirmShown, endClockText, entryTotal, isEntered, missingRows, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
 import { CHECK_BAND, CLOSED_BAND, DONE_BAND, HELD_BAND, LIVE_BAND, REVIEW_BAND, SCORER_WORDS, TAKEN_BAND, checkMissingBand, missingAsk, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, savedDrafts, unknownStationLine, waitingLine } from './drafts.js';
-import { SEND_MS } from './entry.js';
+import { READING_SAYS, SEND_MS } from './entry.js';
 import { DISCARD, DISCARD_CONFIRM, DISCARD_KEEP, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, leftBehind, makeHeld, retryHeld, seenBy, sentDraft, valueLines } from './queue.js';
 
 restartOnError();
@@ -574,11 +574,12 @@ function draw() {
   p.problem.classList.toggle('fs-hidden', !stationProblem);
 
   const matches = /** @type {any[]} */ (context.matches ?? []);
-  const showMatches = !context.says && Boolean(station) && matches.length > 0;
+  const pub = tabletState();
+  // A value entered before the run of the match is known would push the saved ones out.
+  const showMatches = Boolean(pub) && !context.says && Boolean(station) && matches.length > 0;
   /** @type {any[]} */
   let shown = showMatches ? matches : [];
   // The next match may have been loaded and stopped on the field of the kept one while this tablet was asleep.
-  const pub = tabletState();
   const next = kept ? pub?.matches?.onField?.[recordOf(kept.m.matchKey)?.match?.fieldId ?? ''] : null;
   if (next && next !== kept?.m.matchKey) kept = null;
   // The last final stays on screen once committed, with its final score, until the next match loads.
@@ -597,6 +598,7 @@ function draw() {
   if (queue.length > 0) lines.push([waitingLine(queue.length), false]);
   if (context.says) lines.push([context.says, false]);
   else if (!station) lines.push(['Choose the station this tablet scores.', false]);
+  else if (!pub) lines.push([READING_SAYS, false]);
   else if (shown.length === 0) {
     // A stopped match stays on the field with nothing to score: say so, not that no match is loaded.
     const onField = pub ? matchOnField(pub, new URLSearchParams(location.search).get('field')) : null;

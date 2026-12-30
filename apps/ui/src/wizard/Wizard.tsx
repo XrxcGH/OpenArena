@@ -5,6 +5,7 @@ import {
   MIN_CODE_LENGTH,
   MODE_CHOICES,
   PRODUCT_NAME,
+  SHELTER_PLACE_MAX,
   WIZARD_STEPS,
   WIZARD_STEP_LABELS,
   blankEvent,
@@ -222,7 +223,7 @@ export function Wizard() {
             onNext={async () => {
               const p = eventSettingsProblems(draft);
               if (p.length > 0) return setProblems(p);
-              if (await save(['name', 'eventKey', 'shortName', 'startDate', 'endDate', 'timeZone', 'venueName', 'fields'])) next();
+              if (await save(['name', 'eventKey', 'shortName', 'startDate', 'endDate', 'timeZone', 'venueName', 'shelterPlace', 'fields'])) next();
             }}
           />
         </>
@@ -465,6 +466,11 @@ export function EventFields({ draft, set, keyLocked }: { draft: StoredEvent; set
       <div className="field-row wide">
         <label htmlFor="ev-venue">Venue (optional, not shown on screens)</label>
         <input id="ev-venue" className="input" maxLength={80} value={draft.venueName ?? ''} onChange={(e) => set({ venueName: e.target.value || null })} />
+      </div>
+      <div className="field-row wide">
+        <label htmlFor="ev-shelter">Shelter place in a storm (optional)</label>
+        <input id="ev-shelter" className="input" maxLength={SHELTER_PLACE_MAX} placeholder="East hallway" value={draft.shelterPlace ?? ''} onChange={(e) => set({ shelterPlace: e.target.value || null })} />
+        <span className="hint">The emergency banner sends everybody there when the desk picks Shelter, then Storm.</span>
       </div>
     </div>
   );

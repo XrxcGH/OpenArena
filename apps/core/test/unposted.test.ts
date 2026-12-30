@@ -47,6 +47,7 @@ describe('a committed result that is not posted yet', () => {
   let seq = 0;
   /** Every event a screen that is not signed in got. */
   const heard: AnyEnvelope[] = [];
+  let first: unknown;
 
   const good = async (p: Promise<{ status: number; body: any }>) => {
     const r = await p;
@@ -133,6 +134,7 @@ describe('a committed result that is not posted yet', () => {
     expect((await good(ref.get('/api/review?match=qm1'))).view.result.sides[0].score).toBeGreaterThan(0);
     await post('qm1');
     const after = await pub();
+    first = after.results.qm1;
     expect(after.live).toEqual({});
     expect(after.results.qm1.sides[0].score).toBeGreaterThan(0);
     expect(after.rankings).toEqual({ ...core.state().rankings, moves: { matchKey: 'qm1', before: {} } });
@@ -161,6 +163,8 @@ describe('a committed result that is not posted yet', () => {
     expect(ofMatch(heard, 'score.final', 'qm2')).toEqual([]);
     expect(ofMatch(heard, 'score.corrected', 'qm2')).toEqual([]);
     expect(heard.filter((e) => e.type === 'rankings.updated')).toEqual([]);
+    // The post itself brings the result, as the public state had it then.
+    expect((ofMatch(heard, 'match.posted', 'qm1')[0] as unknown as { result: unknown }).result).toEqual(first);
 
     await core.close();
     core = await boot();

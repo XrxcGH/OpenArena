@@ -1,6 +1,7 @@
 /** The event's settings (event.json) and the machine's settings. The wizard cannot finish while a setting with no default is null. */
 
 import type { FieldMode } from '@openarena/event-log';
+import type { CrowdSettings } from './crowd.js';
 
 /** Linked: a field system runs the field and OpenArena only reads it. All-in-one: OpenArena schedules, times, and scores. */
 export type FieldSystemMode = FieldMode;
@@ -69,6 +70,8 @@ export interface EventSettings {
   hostName: string;
   /** Off-air by default. */
   venueName: string | null;
+  /** Where everybody goes in a storm, for the shelter plate. Absent or null: none typed, so the plate says to stay inside. */
+  shelterPlace?: string | null;
   playoffFormat: string | null;
   allianceCount: number | null;
   fields: FieldDefinition[];
@@ -93,6 +96,14 @@ export interface EventSettings {
   eventTheme?: EventTheme;
   /** The Pit list switch: anyone may see each team's area and pit label while it is on. Absent counts as off. */
   pitList?: boolean;
+  /** Seconds a result stays on the big screens. Absent counts as 30. */
+  resultSec?: number;
+  /** A result stays the picture of the main screen until the next match, and other things wait `resultSec` for it. Absent counts as no. */
+  resultUntilNext?: boolean;
+  /** Seconds before its expected start that a loaded match takes the main screen. Null or absent: as soon as it is loaded. */
+  screenLeadSec?: number | null;
+  /** The crowd features. Absent: the screens as they were before there were switches. */
+  crowd?: CrowdSettings;
 }
 
 /** The two built-in event themes for display surfaces. Both are dark. */

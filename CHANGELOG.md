@@ -2,6 +2,36 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.14
+
+Released 2026-12-30. The screens for the crowd: switches for what they show, one page to run them, and an autopilot that can do it for you.
+
+**Before you update**
+
+- **Beta 12 and 13 can install this version by themselves**, when you close them or start them with no event in progress. Beta 11.1 and older cannot: install it by hand.
+- **Do not go back to beta 13 in the middle of an event.** After you started a break with one press, the day plan can no longer be saved there.
+
+**New for the crowd**
+
+- **CROWD**: a new page at the desk. SCREENS NOW says what each screen shows. SHOW NOW puts something on the main screen, SHOW MATCH the loaded match, and BACK TO NORMAL ends it. FIND A SCREEN shows each screen its own name, and you can name them and put them in a group: main, pit, or lobby.
+- **Switches**: turn each feature on or off, or all of them at once. Up next, scrolling rankings, every team's next match, a break countdown, thank-you slides, and Best of the day with the highest score and the biggest climb. A new event starts with the ones that fit its kind. An event from before stays as it was.
+- **Autopilot**: chooses what fits the moment, such as between matches, at lunch, on a late day, or before alliance selection. It is **off** until you turn it on. A strip on every desk page says what is on the main screen and what comes next, with SKIP, PIN, PAUSE SCREENS, and HOLD SCREENS. It never covers a match, a result, or an emergency, and it waits after an emergency until you press RESUME. If it fails, the screens turn by themselves as before.
+- **Ceremonies**: START CEREMONY keeps a still page with the name of the event on the main screen until you end it, show a match, or start one.
+- **One order for the main screen**: a match, its result, a break, and a delay each have their place, also with two fields. A result stays up for its full time. A delay stays in view under whatever else is on.
+- **Breaks with one press**: start one from the CROWD page, make it longer, or end it. It also ends when a match starts.
+- **Shelter with a place**: type where people go in a storm, and the screens say GO TO SHELTER with that place. The desk asks whether it is a storm or something else.
+
+**What changed**
+
+- **A screen that stayed on "Connecting to OpenArena"**: the browser can stop opening live links after a page was left while it connected. Screens and tablets now read the event every few seconds then, and say that the link is lost. Close the browser and open it again to get the live link back.
+- **A tablet opened again during a match keeps its count**: when it did not know yet which match was running, the first tap could replace the saved count, and count as AUTO. It now says that the count is kept, and takes taps only once it knows the match.
+- **Pit screen with two fields**: a late match on one field no longer moves the times of the matches on the other field.
+- **Late second taps on a tablet**: for one second after a box closes, a button that sends, such as READY or SUBMIT, takes no press where the box was. A second tap on UNDO takes back only one foul. Counting is never held back.
+- **Larger tablet buttons**: at least 44 pixels high, also on an upright tablet.
+- **Two matches at once**: the stop button says "Stop 2 matches" when it stops both.
+- **Signing in, signing out one device, and clearing locked-out devices** say when OpenArena refused or did not answer.
+- **A keyboard on a tablet** stays on READY, DONE, SAVE, and SUBMIT too when the page is drawn again.
+
 ## 0.1.0-beta.13
 
 Released 2026-12-28. Watch a whole made-up event on every screen before your real one, and small fixes at the desk and on the tablets.

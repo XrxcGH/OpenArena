@@ -11,7 +11,7 @@
  */
 
 import { afterMatch, barView, boardSides, cardFrame, codeOf, countsWins, finalWords, isAgain, numbersFinals, partOf, plateOf, AGAIN } from '../shared/board-view.js';
-import { laterDay } from '../shared/event-time.js';
+import { laterDay, wholeMinute } from '../shared/event-time.js';
 import { allianceTeams, deckRows, halfWord, isPlayoff, isPractice, lastResult, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
 import { LATE_FROM_MIN, nextRows } from '../shared/next-rows.js';
 
@@ -33,7 +33,7 @@ export const PIT_LIST_COLUMNS = 6;
  * @typedef {{ kind: 'field' | 'last', small: string, code: string, sides: BoardSide[], plate: PlateView, bar: BarPart[], lost: boolean }} MatchStrip
  * @typedef {{ kind: 'card', word: string, message: string, back: string } | { kind: 'none' } | MatchStrip} PitStrip
  * @typedef {{ code: string, time: string, given: string, first: boolean, sides: import('../shared/next-rows.js').RowSide[] }} NextRow
- * @typedef {{ timing?: Timing | null, stopped?: Record<string, number>, labels?: SideLabel[], lost?: boolean, clockText: (ms: number) => string }} PitOptions
+ * @typedef {{ timing?: Timing | null, stopped?: Record<string, number>, labels?: SideLabel[], lost?: boolean, breaks?: boolean, clockText: (ms: number) => string }} PitOptions
  */
 
 /**
@@ -49,8 +49,8 @@ export function pitStrip(state, nowMs, opts) {
   const labels = opts.labels ?? [];
   const card = state.alerts.statusCard;
   if (card) {
-    const c = cardFrame(card, nowMs);
-    return { kind: 'card', word: c.kind, message: c.message, back: c.back };
+    const c = cardFrame(card, nowMs, state);
+    return { kind: 'card', word: c.kind, message: [c.field, c.message].filter(Boolean).join('  \u00b7  '), back: c.back };
   }
 
   const code = (/** @type {import('../shared/model.js').Match} */ m) => finalWords(codeOf(m), numbersFinals(state));
@@ -62,6 +62,9 @@ export function pitStrip(state, nowMs, opts) {
     if (record.state === 'aborted' && !plate.dead) Object.assign(plate, { per: 'STOPPED', sec: '' });
     return { kind: 'field', small: isAgain(record) ? AGAIN : isPractice(record.match) ? 'PRACTICE' : 'ON FIELD', code: code(record.match), sides: boardSides(state, record, labels).map((s) => inPickOrder(state, s)), plate, bar: barView(opts.timing ?? null, record, nowMs, stoppedAt), lost };
   }
+
+  const pause = opts.breaks ? state.screens?.break : null;
+  if (pause && nowMs < pause.to) return { kind: 'card', word: pause.title.toUpperCase(), message: '', back: `ENDS AT ${opts.clockText(wholeMinute(pause.to))}` };
 
   const last = lastResult(state, null, labels).record;
   if (last) {
@@ -137,11 +140,11 @@ export function noneLeft(state) {
   return field ? `LAST ${part} MATCH` : `${part} DONE`;
 }
 
-/** The tag beside the wall clock: "ON TIME", "12 MIN LATE", or nothing. With a status card up it never says on time. @param {number | null} late @param {boolean} [held] @returns {{ word: string, tone: 'late' | 'ok' } | null} */
-export function lateTag(late, held = false) {
+/** The tag beside the wall clock: "ON TIME", "12 MIN LATE", or nothing. With a status card up it never says on time. @param {number | null} late @param {boolean} [held] @param {boolean} [minutes] @returns {{ word: string, tone: 'late' | 'ok' } | null} */
+export function lateTag(late, held = false, minutes = true) {
   if (late === null || (held && late < LATE_FROM_MIN)) return null;
   if (late < LATE_FROM_MIN) return { word: 'ON TIME', tone: 'ok' };
-  return { word: late > 90 ? 'RUNNING LATE' : `${late} MIN LATE`, tone: 'late' };
+  return { word: late > 90 || !minutes ? 'RUNNING LATE' : `${late} MIN LATE`, tone: 'late' };
 }
 
 /**

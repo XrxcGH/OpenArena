@@ -82,6 +82,18 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/emergency/raise', role: 'desk', loopbackOnly: false, says: 'Raise the emergency banner (any browser on this computer, or a desk session).' },
   { method: 'POST', path: '/api/emergency/clear', role: 'desk', loopbackOnly: false, says: 'Clear the emergency banner.' },
   { method: 'POST', path: '/api/status-card', role: 'desk', loopbackOnly: false, says: 'Show or clear a status card.' },
+  { method: 'GET', path: '/api/crowd', role: 'desk', loopbackOnly: false, says: 'What the main screens show, and what may be shown on them now.' },
+  { method: 'POST', path: '/api/crowd/show', role: 'desk', loopbackOnly: false, says: 'Put one crowd item on the main screen, until its end or the next match.' },
+  { method: 'POST', path: '/api/crowd/keep', role: 'desk', loopbackOnly: false, says: 'Keep an item with no length of its own for longer.' },
+  { method: 'POST', path: '/api/crowd/match', role: 'desk', loopbackOnly: false, says: 'Give a loaded match the main screen now.' },
+  { method: 'POST', path: '/api/crowd/follow', role: 'desk', loopbackOnly: false, says: 'Choose which of two running matches a shared screen follows.' },
+  { method: 'POST', path: '/api/crowd/normal', role: 'desk', loopbackOnly: false, says: 'Take every item away. The switches stay.' },
+  { method: 'POST', path: '/api/crowd/find', role: 'desk', loopbackOnly: false, says: 'Each screen shows its own name for 10 seconds.' },
+  { method: 'GET', path: '/api/crowd/strip', role: 'desk', loopbackOnly: false, says: 'What the main screen has now and what comes next, for the strip on every desk page.' },
+  { method: 'POST', path: '/api/crowd/skip', role: 'desk', loopbackOnly: false, says: 'Take the item away, or let the next one wait for another turn.' },
+  { method: 'POST', path: '/api/crowd/pin', role: 'desk', loopbackOnly: false, says: 'Keep what is on the main screen there, until the next match.' },
+  { method: 'POST', path: '/api/crowd/unpin', role: 'desk', loopbackOnly: false, says: 'Let the pinned item go.' },
+  { method: 'POST', path: '/api/event/crowd', role: 'desk', loopbackOnly: false, says: 'Change a switch, a card, a screen name, or a mark of the crowd features.' },
   { method: 'GET', path: '/cert/openarena-local-ca.cer', role: 'viewer', loopbackOnly: false, says: 'OpenArena\'s local certificate authority, for devices to install.' },
 
   // All-in-one scoring, sign-in, codes, exports, and backups. Each names its roles in allinone/api.ts and checks the session itself.

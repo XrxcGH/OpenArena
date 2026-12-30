@@ -1,10 +1,11 @@
 /** What every desk route file shares: the dependencies, the route table, the refusals, and the log writes. */
 
 import type { AnyEnvelope, EnvelopeInput, EventType, Visibility } from '@openarena/event-log';
-import { DEFAULT_ADMIN_CODE, cleanCode, isEasyCode, says, type InterfaceInfo, type LockoutInfo, type LogDamage, type OpenArenaState, type Role, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
+import { DEFAULT_ADMIN_CODE, cleanCode, isEasyCode, says, type InterfaceInfo, type LockoutInfo, type LogDamage, type OpenArenaState, type Role, type ScreenBreak, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { asking } from '../answers.js';
 import { codeDevice, type AccessStore } from './access.js';
+import type { Crowd } from '../crowd.js';
 import type { EventStore } from './eventStore.js';
 import type { LanState } from './lan.js';
 import type { DeskEvents } from './eventSwitch.js';
@@ -41,6 +42,9 @@ export interface DeskDeps {
   clients: Set<object>;
   /** Each live feed socket's surface, for the ready check. */
   screens: () => ScreenSeen[];
+  /** The planned lunch or break that is on now. */
+  plannedBreak: () => ScreenBreak | null;
+  crowd: Crowd;
   loop: () => { lagMs: number; maxLagMs: number };
   startedAt: string;
   restarts: number | null;

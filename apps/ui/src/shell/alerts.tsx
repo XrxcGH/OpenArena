@@ -1,7 +1,7 @@
 /** The emergency banner and status card: the strip under the event bar, and the dialogs that raise them. */
 
 import { useContext, useEffect, useState } from 'react';
-import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, STATUS_CARD_LABELS, says, type EmergencyKind, type OpenArenaState, type ScreenSeen, type StatusCardKind } from '@openarena/domain';
+import { CUSTOM_EMERGENCY_MAX, CUSTOM_EMERGENCY_START, DELAY_CARDS, EMERGENCY_DEFAULT_TEXT, EMERGENCY_LABELS, STATUS_CARD_LABELS, emergencyWord, says, shelterText, type EmergencyKind, type OpenArenaState, type ScreenBreak, type ScreenSeen, type StatusCardKind, type StatusCardState } from '@openarena/domain';
 import { DeskContext, post, useDesk } from '../desk.js';
 import { bannerWaiting, raiseBanner, resumeBanner, takeBannerBack, type BannerAnswer } from '../lib/bannerSend.js';
 import { coreNow } from '../lib/coreClock.js';
@@ -46,11 +46,24 @@ export function bannerReach(screens: ReadonlyArray<Pick<ScreenSeen, 'kind'>> | u
   return { says: [inPublic ? '' : 'No public screen is connected. Tell people yourself.', sent && `Sent to ${sent}.`].filter(Boolean).join(' '), seen: inPublic !== '' };
 }
 
+/** A delay is asked about this long after the time it was to end. */
+const STILL_DELAYED_MS = 10 * 60_000;
+
+/** Whether the desk is asked if a delay still goes on: some time after it was to end, and when a planned break or a match has begun since. The card of one field ends with the start on that field, and a match on another says nothing about it. */
+export function stillDelayed(card: StatusCardState, plannedBreak: ScreenBreak | null | undefined, nowMs: number, matches: ReadonlyArray<{ startedAt: string | null }> = []): boolean {
+  if (!DELAY_CARDS.includes(card.kind)) return false;
+  const raised = Date.parse(card.raisedAt);
+  return nowMs - Date.parse(card.returnAt ?? '') >= STILL_DELAYED_MS || (plannedBreak != null && raised < plannedBreak.from) || (card.fieldId == null && matches.some((m) => Date.parse(m.startedAt ?? '') > raised));
+}
+
 export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onClear: () => void }) {
   const e = state.alerts.emergency;
   const card = state.alerts.statusCard;
   const { desk, toast } = useDesk();
   const tz = desk.event?.timeZone || undefined;
+  const fields = state.event.settings?.fields ?? [];
+  const on = card?.fieldId === undefined || fields.length < 2 ? '' : (fields.find((f) => f.fieldId === card.fieldId)?.label ?? 'All fields');
+  const ask = card ? stillDelayed(card, desk.plannedBreak, coreNow(), Object.values(state.matches.byKey)) : false;
   const clearCard = async () => {
     const r = await post('/api/status-card', { kind: 'cleared' });
     toast(r.ok ? says('card.cleared') : r.says, r.ok ? 'ok' : 'err');
@@ -59,7 +72,7 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
     <>
       {e ? (
         <div className="desk-emergency" role="alert">
-          <span className="kind">{EMERGENCY_LABELS[e.kind]}</span>
+          <span className="kind">{emergencyWord(e)}</span>
           <span className="desk-emergency-text">
             <span>{e.message}</span>
             <span className="more">{bannerReach(desk.screens).says} Up since {timeOf(e.raisedAt, tz)}.</span>
@@ -77,9 +90,9 @@ export function EmergencyStrip({ state, onClear }: { state: OpenArenaState; onCl
       ) : null}
       {card ? (
         <div className="desk-status-card" role="status">
-          <span className="badge info">Status card</span>
+          <span className={`badge ${ask ? 'warn' : 'info'}`}>{ask ? 'Still delayed?' : 'Status card'}</span>
           <span>
-            {[STATUS_CARD_LABELS[card.kind], card.message, card.returnAt ? `Back at ${timeOf(card.returnAt, tz)}` : ''].filter(Boolean).map((part, i, all) => (i < all.length - 1 && !/[.!?]$/.test(part) ? `${part}.` : part)).join(' ')}
+            {[STATUS_CARD_LABELS[card.kind], on, card.message, card.returnAt ? `Back at ${timeOf(card.returnAt, tz)}` : ''].filter(Boolean).map((part, i, all) => (i < all.length - 1 && !/[.!?]$/.test(part) ? `${part}.` : part)).join(' ')}
           </span>
           <button type="button" className="btn small" onClick={() => void clearCard()}>
             Clear card
@@ -98,6 +111,7 @@ function sayBanner(r: BannerAnswer | null, screens?: ReadonlyArray<Pick<ScreenSe
     return;
   }
   if (r.saved === false) notify(String(r.says), 'warn');
+  if (r.noPlace && !r.over) notify('No shelter place is typed. Tell people by voice where to go.', 'warn');
   if (r.back) notify(r.up ? 'That banner was taken back. Another one is up.' : 'The emergency banner was taken back.', r.up ? 'warn' : 'ok');
   else if (r.over) notify('The banner was up. Since then it was cleared or changed.', 'warn');
   else if (r.stillRunning) notify(String(r.stillRunning), 'warn');
@@ -123,7 +137,7 @@ export function BannerWaiting() {
       <span className="kind">{b.back ? 'Taking it back' : 'Not confirmed'}</span>
       <span className="desk-emergency-text">
         <span>{b.back ? 'The banner is not taken back yet. It can still come up.' : 'Tell people by voice now. The emergency banner may not be on the screens.'}</span>
-        <span className="more">{`${EMERGENCY_LABELS[b.kind]}: ${b.message} OpenArena keeps ${b.back ? 'trying' : 'sending it'}.`}</span>
+        <span className="more">{`${emergencyWord(b)}: ${b.message} OpenArena keeps ${b.back ? 'trying' : 'sending it'}.`}</span>
       </span>
       {b.back ? null : (
         <Settle on={b.id}>
@@ -146,15 +160,20 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
   // With no answer from the core the last banner here may be cleared since: never say that it is up.
   const up = onClear ? e : null;
   const [kind, setKind] = useState<EmergencyKind>(e?.kind ?? 'hold');
-  const [text, setText] = useState<string>(e?.message ?? EMERGENCY_DEFAULT_TEXT.hold);
+  // Shelter asks what for: a storm sends people to the host's place, anything else keeps them where they are.
+  // Its box holds only a text of the desk's own, so a change always takes the place typed now.
+  const place = desk?.event?.shelterPlace?.trim() ?? '';
+  const own = e?.kind !== 'shelter' || ![shelterText(e.place ?? ''), EMERGENCY_DEFAULT_TEXT.shelter].includes(e.message);
+  const [text, setText] = useState<string>(!e ? EMERGENCY_DEFAULT_TEXT.hold : own ? e.message : '');
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
-  const submit = async () => {
+  const submit = async (storm = false) => {
     setBusy(true);
     if (mode === 'raise') {
       let open = true;
+      const message = kind !== 'shelter' || text.trim() ? text : storm && place ? shelterText(place) : EMERGENCY_DEFAULT_TEXT.shelter;
       // With no answer yet the bar under the event bar takes over.
-      const r = await raiseBanner({ kind, message: text }, () => {
+      const r = await raiseBanner({ kind, message, ...(storm ? { storm, ...(place ? { place } : {}) } : {}) }, () => {
         if (open) onClose();
         open = false;
       });
@@ -196,7 +215,7 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
         <Problems items={problems} />
         {e ? (
           <p>
-            <strong>{EMERGENCY_LABELS[e.kind]}:</strong> {e.message}
+            <strong>{emergencyWord(e)}:</strong> {e.message}
           </p>
         ) : null}
         <p>{says('emergency.confirmClear')}</p>
@@ -221,24 +240,33 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
               Clear it…
             </button>
           ) : null}
-          <button type="button" className="btn warn" onClick={() => void submit()} disabled={busy}>
-            {up ? 'Change banner' : 'Raise banner'}
-          </button>
+          {kind === 'shelter' ? (
+            // No answer is picked beforehand: each of the two raises it.
+            ([[true, 'Storm'], [false, 'Other']] as const).map(([storm, label]) => (
+              <button key={label} type="button" className="btn warn" onClick={() => void submit(storm)} disabled={busy}>
+                {`${up ? 'Change' : 'Raise'}: ${label}`}
+              </button>
+            ))
+          ) : (
+            <button type="button" className="btn warn" onClick={() => void submit()} disabled={busy}>
+              {up ? 'Change banner' : 'Raise banner'}
+            </button>
+          )}
         </>
       }
     >
       <Problems items={problems} />
       {up ? (
         <p>
-          Up now: <strong>{EMERGENCY_LABELS[up.kind]}</strong>. The new banner takes its place on every screen at once.
+          Up now: <strong>{emergencyWord(up)}{up.place ? `, ${up.place}` : ''}</strong>. The new banner takes its place on every screen at once.
         </p>
       ) : (
-        <p>{says('emergency.confirmRaise')}</p>
+        <p>{says(kind === 'shelter' ? 'emergency.confirmShelter' : 'emergency.confirmRaise')}</p>
       )}
       <div className="choice-list" role="radiogroup" aria-label="Kind of emergency">
         {EMERGENCY_KINDS.map((k) => (
           <label key={k} className={`choice${kind === k ? ' selected' : ''}`}>
-            <input type="radio" name="emergency-kind" checked={kind === k} onChange={() => { setKind(k); setText(k === 'custom' ? CUSTOM_EMERGENCY_START : EMERGENCY_DEFAULT_TEXT[k]); }} />
+            <input type="radio" name="emergency-kind" checked={kind === k} onChange={() => { setKind(k); setText(k === 'custom' ? CUSTOM_EMERGENCY_START : k === 'shelter' ? '' : EMERGENCY_DEFAULT_TEXT[k]); }} />
             <span>
               <strong>{EMERGENCY_LABELS[k]}</strong>
               <span className="why">{k === 'custom' ? `One line you type, at most ${CUSTOM_EMERGENCY_MAX} characters.` : EMERGENCY_DEFAULT_TEXT[k]}</span>
@@ -246,8 +274,9 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
           </label>
         ))}
       </div>
+      {kind === 'shelter' ? <ShelterWhy place={place} known={Boolean(desk?.event)} /> : null}
       <div className="field-row" style={{ marginTop: 12 }}>
-        <label htmlFor="emergency-text">Text on the screens</label>
+        <label htmlFor="emergency-text">{kind === 'shelter' ? 'Other text (optional)' : 'Text on the screens'}</label>
         {/* A new kind brings a new box. The custom one opens with its text selected, so typing replaces it. */}
         <input key={kind} id="emergency-text" className="input" maxLength={CUSTOM_EMERGENCY_MAX} value={text} autoFocus={kind === 'custom'} onFocus={(e) => e.target.select()} onChange={(e) => setText(e.target.value)} />
       </div>
@@ -255,14 +284,29 @@ export function EmergencyDialog({ mode, state, onClose, onClear }: { mode: 'rais
   );
 }
 
+/** What the two buttons of Shelter say on every screen: only a storm sends people somewhere. `known` is false on a page that knows nothing of the event. */
+export function ShelterWhy({ place, known }: { place: string; known: boolean }) {
+  const why = place ? `Go to shelter: ${shelterText(place)}` : known ? 'No place typed, tell people by voice where to go.' : 'Every screen names the shelter place, if one is typed.';
+  return (
+    <div style={{ marginTop: 12 }}>
+      <p>
+        <strong>Storm:</strong> {why}
+      </p>
+      <p>
+        <strong>Other:</strong> {EMERGENCY_DEFAULT_TEXT.shelter}
+      </p>
+    </div>
+  );
+}
+
 /** What the status card dialog sends: the return time is a time later today on the event's clock, as the screens show it. */
-export function statusCardRequest(kind: StatusCardKind, text: string, time: string, now: Date, timeZone: string | undefined): { body: { kind: StatusCardKind; message: string; returnAt: string | null } } | { problem: string } {
+export function statusCardRequest(kind: StatusCardKind, text: string, time: string, now: Date, timeZone: string | undefined, fieldId = ''): { body: { kind: StatusCardKind; message: string; returnAt: string | null; fieldId?: string } } | { problem: string } {
   let returnAt: string | null = null;
   if (time) {
     returnAt = eventTimeToIso(`${eventNow(timeZone, now).date}T${time}`, timeZone) ?? null;
     if (returnAt && Date.parse(returnAt) <= now.getTime()) return { problem: says('card.returnPassed') };
   }
-  return { body: { kind, message: text.trim(), returnAt } };
+  return { body: { kind, message: text.trim(), returnAt, ...(fieldId && DELAY_CARDS.includes(kind) ? { fieldId } : {}) } };
 }
 
 /** Lunch, a break, a delay, a field reset, or one line of the host's own, with an optional return time. */
@@ -271,10 +315,12 @@ export function StatusCardDialog({ onClose }: { onClose: () => void }) {
   const [kind, setKind] = useState<StatusCardKind>('lunch');
   const [text, setText] = useState('');
   const [time, setTime] = useState('');
+  const fields = desk.event?.fields ?? [];
+  const [fieldId, setFieldId] = useState('');
   const [busy, setBusy] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const submit = async () => {
-    const q = statusCardRequest(kind, text, time, new Date(coreNow()), desk.event?.timeZone || undefined);
+    const q = statusCardRequest(kind, text, time, new Date(coreNow()), desk.event?.timeZone || undefined, fieldId);
     if ('problem' in q) return setProblems([q.problem]);
     setBusy(true);
     const r = await post('/api/status-card', q.body);
@@ -310,6 +356,19 @@ export function StatusCardDialog({ onClose }: { onClose: () => void }) {
           ))}
         </select>
       </div>
+      {DELAY_CARDS.includes(kind) && fields.length > 1 ? (
+        <div className="field-row">
+          <label htmlFor="card-field">Where</label>
+          <select id="card-field" className="select" value={fieldId} onChange={(e) => setFieldId(e.target.value)}>
+            <option value="">All fields</option>
+            {fields.map((f) => (
+              <option key={f.fieldId} value={f.fieldId}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
       <div className="field-row">
         <label htmlFor="card-text">{kind === 'custom' ? 'Text on screens (one line)' : 'Text on screens (one line, optional)'}</label>
         <input id="card-text" className="input" maxLength={80} value={text} onChange={(e) => setText(e.target.value)} />

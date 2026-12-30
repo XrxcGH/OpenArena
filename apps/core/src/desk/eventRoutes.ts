@@ -1,7 +1,7 @@
 /** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
 
 import { canonicalize, type FieldMode } from '@openarena/event-log';
-import { blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
+import { LEAD_SECS, RESULT_SECS, SHELTER_PLACE_MAX, blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, presetForHost, startingCrowd, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
 import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
@@ -10,16 +10,16 @@ import { updateRefusal } from '../update-hold.js';
 import { MAX_BODY, json, refuse, str, type Ctx, type Handler } from './request.js';
 
 /** Fields the Event page and the wizard may set here. Robot control has its own gated route; the mode has Switch mode. */
-const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme', 'pitList'] as const;
+const EVENT_FIELDS = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'programId', 'seasonPackId', 'eventTier', 'fieldSystemMode', 'fieldSystemSource', 'official', 'hostKind', 'hostName', 'venueName', 'shelterPlace', 'playoffFormat', 'allianceCount', 'fields', 'tables', 'scorerStations', 'backupLocationLabel', 'groundworkCredit', 'eventTheme', 'pitList', 'resultSec', 'screenLeadSec'] as const;
 
 /** What a person calls these fields when another desk changed one. */
 const FIELD_NAMES: Record<(typeof EVENT_FIELDS)[number], string> = {
   eventKey: 'event key', name: 'event name', shortName: 'short name', startDate: 'first day', endDate: 'last day', timeZone: 'time zone', programId: 'program', seasonPackId: 'season', eventTier: 'event level',
-  fieldSystemMode: 'field system', fieldSystemSource: 'field system', official: 'official or not', hostKind: 'host', hostName: 'host name', venueName: 'venue', playoffFormat: 'playoff format', allianceCount: 'alliances', fields: 'fields',
-  tables: 'tables', scorerStations: 'scorer stations', backupLocationLabel: 'backup place', groundworkCredit: 'credit on screens', eventTheme: 'event theme', pitList: 'pit list',
+  fieldSystemMode: 'field system', fieldSystemSource: 'field system', official: 'official or not', hostKind: 'host', hostName: 'host name', venueName: 'venue', shelterPlace: 'shelter place', playoffFormat: 'playoff format', allianceCount: 'alliances', fields: 'fields',
+  tables: 'tables', scorerStations: 'scorer stations', backupLocationLabel: 'backup place', groundworkCredit: 'credit on screens', eventTheme: 'event theme', pitList: 'pit list', resultSec: 'time of a result', screenLeadSec: 'when a loaded match shows',
 };
 /** The ones whose value is words a person typed. */
-const SHOWN = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'hostName', 'venueName', 'backupLocationLabel'];
+const SHOWN = ['eventKey', 'name', 'shortName', 'startDate', 'endDate', 'timeZone', 'hostName', 'venueName', 'shelterPlace', 'backupLocationLabel'];
 const sameValue = (a: unknown, b: unknown): boolean => canonicalize(a ?? null) === canonicalize(b ?? null);
 
 function cleanTeam(t: Partial<Team>, programId: string): Team {
@@ -54,7 +54,7 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     const missing = wizardMissing(event, deps.access.hasCode());
     if (missing.length > 0 || !event) return refuse(ctx, 400, missing[0] ?? 'Finish every step first.', { problems: missing });
     if (!event.wizardCompletedAt) {
-      const since = await deps.events.saveEvent({ ...event, wizardCompletedAt: deps.now().toISOString() });
+      const since = await deps.events.saveEvent({ ...event, crowd: event.crowd ?? startingCrowd(presetForHost(event.hostKind)), wizardCompletedAt: deps.now().toISOString() });
       if (since.length > 0) return refuse(ctx, 409, since[0]!, { problems: since });
     }
     configChanged('wizard', 'admin');
@@ -85,6 +85,9 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (next.groundworkCredit !== undefined && typeof next.groundworkCredit !== 'boolean') return refuse(ctx, 400, 'The credit on screens is on or off.');
     if (next.eventTheme !== undefined && next.eventTheme !== 'iris' && next.eventTheme !== 'graphite') return refuse(ctx, 400, 'The event theme is Iris or Graphite.');
     if (next.pitList !== undefined && typeof next.pitList !== 'boolean') return refuse(ctx, 400, 'The pit list is on or off.');
+    if (next.resultSec !== undefined && !RESULT_SECS.includes(next.resultSec)) return refuse(ctx, 400, 'Choose how long a result stays from the list.');
+    if (next.screenLeadSec != null && !LEAD_SECS.includes(next.screenLeadSec)) return refuse(ctx, 400, 'Choose when a loaded match shows from the list.');
+    if (next.shelterPlace != null && (typeof next.shelterPlace !== 'string' || next.shelterPlace.length > SHELTER_PLACE_MAX || /[\r\n]/.test(next.shelterPlace))) return refuse(ctx, 400, `The shelter place is one line of at most ${SHELTER_PLACE_MAX} characters.`);
     if (next.official && next.fieldSystemMode === 'allInOne') return refuse(ctx, 400, says('mode.officialLinkedOnly'));
     if (next.programId && !profileFor(next.programId)) return refuse(ctx, 400, 'Choose a program from the list.');
     if (next.seasonPackId && !packChoices().some((p) => p.packId === next.seasonPackId && p.programId === next.programId)) return refuse(ctx, 400, 'Choose a season pack for this program.');

@@ -9,7 +9,7 @@
 import { h } from './dom.js';
 import { icon } from './crew-icons.js';
 import { clockView, startMs } from './clock.js';
-import { TWICE_MS, isTyping, openTaps as openShut, pressedAgo, repeats, shut, tapOk, touchGuard } from './guard.js';
+import { TWICE_MS, enters, holds, isTyping, openTaps as openShut, pressedAgo, questionClosed, repeats, shut, tapOk, touchGuard } from './guard.js';
 
 /** @typedef {import('./crew-icons.js').CrewIcon} CrewIcon */
 /** @typedef {Node | string | null | undefined | false} Kid */
@@ -41,10 +41,13 @@ export function btn(cls, act, ...kids) {
   const b = /** @type {HTMLButtonElement} */ (h('button', { type: 'button', class: cls || undefined, disabled: !act }, ...kids));
   if (!act) b.disabled = true;
   else b.addEventListener('click', () => {
-    if (tapOk()) act();
+    if (tapOk(b)) act();
   });
   return b;
 }
+
+/** A button that enters something: it takes a tap at once after a question closed. @type {typeof btn} */
+export const enterBtn = (cls, act, ...kids) => enters(btn(cls, act, ...kids));
 
 /** The same button with a name for a screen reader. @param {string} label @param {HTMLButtonElement} b */
 export function named(label, b) {
@@ -58,6 +61,15 @@ export function named(label, b) {
  */
 export function stays(id, b) {
   b.setAttribute('data-stays', id);
+  return b;
+}
+
+/**
+ * Marks a button that sends a decision, as READY does: for PAGE_MS after a question closed it takes no tap where that lay.
+ * @param {HTMLButtonElement} b
+ */
+export function sends(b) {
+  b.setAttribute('data-sends', '');
   return b;
 }
 
@@ -89,6 +101,10 @@ export function mountStage(app, view) {
   let drawn = '';
   let name = '';
   let box = '';
+  /** The button the keyboard was on when it was locked to send: it comes back there. @type {string | null | undefined} */
+  let waits;
+  /** Where the last question lay, and until when nothing is sent from there. @type {{ r: DOMRect, until: number } | null} */
+  let closed = null;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   let ready;
   /** A new page takes no taps for a moment, and looks so. @param {number} ms */
@@ -111,21 +127,34 @@ export function mountStage(app, view) {
       const on = el.querySelector('[data-repeat]:focus-visible')?.getAttribute('data-repeat');
       // Any other button that says what it does, on the same page and in the same question. Never one behind a question.
       const top = () => el.querySelector('.dlg') ?? el;
-      const stay = v.name === name && !asks ? top().querySelector('[data-stays]:focus-visible')?.getAttribute('data-stays') : null;
+      const stay = v.name === name && !asks ? top().querySelector('[data-stays]:focus-visible')?.getAttribute('data-stays') ?? (document.activeElement === document.body ? waits : null) : null;
+      if (asks && box) {
+        const r = el.querySelector('.dlg')?.getBoundingClientRect?.();
+        questionClosed();
+        closed = r ? { r, until: performance.now() + PAGE_MS } : null;
+      }
       ticks = [];
       el.replaceChildren(h('main', { class: `tab c1 ${v.cls}` }, ...v.body()));
       restore(el, kept);
+      if (closed && performance.now() < closed.until) {
+        for (const b of /** @type {NodeListOf<HTMLElement>} */ (el.querySelectorAll('[data-sends]'))) {
+          const r = b.getBoundingClientRect();
+          if (r.left < closed.r.right && r.right > closed.r.left && r.top < closed.r.bottom && r.bottom > closed.r.top) holds(b, closed.until);
+        }
+      }
       if (on) /** @type {HTMLElement | null} */ (el.querySelector(`[data-repeat="${CSS.escape(on)}"]`))?.focus({ preventScroll: true });
-      else if (stay) {
-        const same = top().querySelectorAll(`[data-stays="${CSS.escape(stay)}"]`);
-        if (same.length === 1) /** @type {HTMLElement} */ (same[0]).focus({ preventScroll: true });
+      waits = null;
+      if (!on && stay) {
+        const same = /** @type {NodeListOf<HTMLButtonElement>} */ (top().querySelectorAll(`[data-stays="${CSS.escape(stay)}"]`));
+        if (same.length === 1 && same[0]?.disabled) waits = stay;
+        else if (same.length === 1) same[0]?.focus({ preventScroll: true });
       }
       drawn = key;
       if (v.name !== name) {
         // Nobody was on the way to a page with nothing to tap.
         if (name && pressedAgo() < PAGE_MS) notYet(PAGE_MS);
         else if (name && could) notYet(TWICE_MS);
-      } else if ((v.box ?? '') !== box) shut(TWICE_MS);
+      } else if ((v.box ?? '') !== box) shut(TWICE_MS, Boolean(v.box));
       name = v.name;
       box = v.box ?? '';
     }
@@ -165,7 +194,12 @@ function fitStage(el) {
     el.style.width = `${window.innerWidth / by}px`;
     el.style.height = `${height / by}px`;
     el.style.transform = `scale(${by})`;
-    el.style.setProperty('--xh', `${height / by - DRAWN.height}px`);
+    const more = height / by - DRAWN.height;
+    el.style.setProperty('--xh', `${more}px`);
+    // On an upright tablet the drawing is so small that a button for a finger needs more of it, and there is room for that.
+    const tap = Math.ceil(44.2 / by);
+    el.classList.toggle('up', tap > 52 && more >= 100);
+    el.style.setProperty('--tap', `${Math.min(tap, 72)}px`);
   };
   window.addEventListener('resize', fit);
   setInterval(fit, 500);
@@ -333,7 +367,7 @@ export function climbs(o) {
       h('div', { class: 'h num' }, t.team, h('span', { class: 'hi' }, t.wait ? waits() : null, icon('climb'))),
       h('div', { class: 'b', role: 'group', 'aria-label': `Climb of ${t.team}` }, ...[0, 1, 2, 3].map((j) => {
         const no = o.off || j > cap || (o.full && j > 0 && on === 0);
-        const b = stays(`climb ${o.what} ${t.team} ${j}`, btn(on === j ? 'act' : no ? 'na' : '', no && on !== j ? null : () => o.pick(i, j), o.full && j === 1 && on === 0 ? icon('lock') : null, j === 0 ? icon('dash') : `L${j}`));
+        const b = stays(`climb ${o.what} ${t.team} ${j}`, enterBtn(on === j ? 'act' : no ? 'na' : '', no && on !== j ? null : () => o.pick(i, j), o.full && j === 1 && on === 0 ? icon('lock') : null, j === 0 ? icon('dash') : `L${j}`));
         b.setAttribute('aria-pressed', String(on === j));
         if (j === 0) named('No climb', b);
         return b;
@@ -346,7 +380,7 @@ export function climbs(o) {
 export function teams(teams, look, pick) {
   return h('div', { class: `tms${teams.length > 3 ? ' t4' : ''}` }, ...teams.map((t) => {
     const l = look(t);
-    const b = stays(`team ${t}`, btn(l.on ? 'pick' : '', () => pick(t), l.card === 'wait' ? cardMark('red', ' wait') : l.card ? cardMark(l.card) : null, t));
+    const b = stays(`team ${t}`, enterBtn(l.on ? 'pick' : '', () => pick(t), l.card === 'wait' ? cardMark('red', ' wait') : l.card ? cardMark(l.card) : null, t));
     b.setAttribute('aria-pressed', String(Boolean(l.on)));
     return b;
   }));
@@ -444,7 +478,7 @@ export function foulBox(o) {
         { class: `da ${o.remove ? 'ed3' : 'two2'}` },
         btn('gh', o.cancel, 'CANCEL'),
         o.remove ? btn('rm', o.remove, icon('x'), 'REMOVE') : null,
-        problem && problem !== 'TYPE THE RULE' ? btn('lockd', null, icon('lock'), problem) : btn('go', o.save, 'SAVE'),
+        problem && problem !== 'TYPE THE RULE' ? btn('lockd', null, icon('lock'), problem) : stays(`save ${o.title} ${o.says}`, btn('go', o.save, 'SAVE')),
       ),
     ),
   ];
@@ -507,7 +541,7 @@ export function numberBox(o) {
         repeats(named('Last number away', btn('', () => { p.text = p.fresh ? '' : p.text.slice(0, -1); p.fresh = false; o.change(); }, icon('back'))), 'key back'),
       ),
     ),
-    h('div', { class: 'da two2' }, btn('gh', o.cancel, 'CANCEL'), btn('go', () => o.save(n), `SET ${n}`)),
+    h('div', { class: 'da two2' }, btn('gh', o.cancel, 'CANCEL'), stays(`set ${o.title} ${o.says} ${n}`, btn('go', () => o.save(n), `SET ${n}`))),
   );
 }
 
@@ -534,4 +568,4 @@ export function crewLook() {
   return app;
 }
 
-export { TWICE_MS, isTyping, repeats, shut, tapOk };
+export { TWICE_MS, enters, holds, isTyping, repeats, shut, tapOk };

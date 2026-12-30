@@ -11,7 +11,6 @@ import {
   deckRows,
   finalHeadline,
   halfWord,
-  heldResult,
   lastResult,
   matchViewKind,
   nextForStation,
@@ -27,6 +26,7 @@ import {
   type MatchResult,
 } from '../shared/model.js';
 import { ARENA_WORDS, LATE, REVIEW_STEPS, SAYS, byPoints, startsIn } from '../shared/says.js';
+import { screenOrder } from '../shared/screen-order.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
 const timing = { periods: demo.periods, clockAxis: demo.clockAxis } as unknown as Timing;
@@ -263,9 +263,9 @@ describe('queue rows, the last result, and a station next', () => {
     const s = stateWith([posted(1, at[1]), posted(2, at[2]), posted(3, at[3])], { results });
     expect(lastResult(s, '1').line).toContain('Qualification 3');
     const times = { 'demo:qm1': at[1], 'demo:qm2': at[2], 'demo:qm3': at[3] };
-    expect(heldResult(s, times, at[3] + 1000, 30_000, null)?.match.number).toBe(3);
+    expect(screenOrder(s, at[3] + 1000, { posted: times }).record?.match.number).toBe(3);
     // Once the clock is back at the time of an older post, that one does not come up again.
-    expect(heldResult(s, times, at[2] + 1000, 30_000, null)).toBeNull();
+    expect(screenOrder(s, at[2] + 1000, { posted: times }).record).toBeNull();
   });
 
   it('finds who plays next at a station', () => {

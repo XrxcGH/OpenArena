@@ -38,6 +38,8 @@ export interface DayBlock {
   /** Minutes. A fun block works its own out. */
   min: number;
   fun?: { who: FunWho; count: number };
+  /** A break of one press at the desk, and when that was, in ms: it begins then, also while a field is not clear yet. The next START of any match ends it for good. */
+  pressed?: number;
 }
 
 export interface DayTimes {
@@ -275,7 +277,7 @@ export interface PlayoffLive {
  * When each playoff match starts: the latest of the pace, the end of the
  * break before it, and the rest of the alliances the bracket sends there.
  */
-export function playoffTimes(plan: DayPlan, s: DaySeason, startMs: number, blocked: ReadonlyArray<{ from: number; to: number }> = [], live?: PlayoffLive): PlayoffTime[] {
+export function playoffTimes(plan: DayPlan, s: DaySeason, startMs: number, blocked: ReadonlyArray<{ from: number; to: number; pressed?: true }> = [], live?: PlayoffLive): PlayoffTime[] {
   const format = dayFormat(plan, s);
   if (!plan.playoffs || !format) return [];
   const { matches, finals } = plannedPlayoffs(format);
@@ -299,6 +301,8 @@ export function playoffTimes(plan: DayPlan, s: DaySeason, startMs: number, block
     for (const from of [feeds(m.red), feeds(m.blue), final > 0 ? finals[final - 1]! : null]) if (from && at.has(from)) t = Math.max(t, at.get(from)! + restFromMs + restMs);
     for (const b of blocked) if (t + overMs > b.from && t < b.to) t = b.to;
     if (live) t = really ?? Math.max(t, live.now, live.given?.[m.id] ?? -Infinity);
+    // One that waits already stays behind a break of one press too.
+    if (really === undefined) for (const b of blocked) if (b.pressed && t + overMs > b.from && t < b.to) t = b.to;
     at.set(m.id, t);
     out.push({ id: m.id, start: t, over: t + overMs, ...(breakFrom !== undefined ? { breakFrom } : {}), ifNeeded: finals.length > 1 && final === finals.length - 1 });
   }
@@ -760,6 +764,7 @@ export function readDayPlan(value: unknown, s: DaySeason): { ok: true; plan: Day
       place: at,
       min: kind === 'fun' ? 0 : r.number(b.min, `The minutes of ${title}`, 1, 600),
       ...(fun ? { fun: { who: fun.who === 'people' ? ('people' as const) : ('robots' as const), count: r.number(fun.count, `The number of ${title}`, 1, 9) } } : {}),
+      ...(typeof b.pressed === 'number' ? { pressed: b.pressed } : {}),
     };
   });
   const awards = r.list(value.awards, 'awards', 40).map((a): DayAward => {

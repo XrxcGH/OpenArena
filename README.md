@@ -23,6 +23,7 @@ OpenArena runs on one laptop at the event. It keeps an append-only event log, se
 - **Referee crew, day plan, and alliance selection.** Tablets for referees, scorers, and the head referee, a planner for the whole event day with printed pages and new times when it runs late, and selection with roll call and a pick clock.
 - **Second desk.** The desk can be open on another computer on the event network. It is off by default.
 - **Simulate an event.** A whole made-up FRC or FTC event on every screen, started from the Events page of the desktop app and always marked SIMULATION.
+- **Crowd screens.** Switches for what the screens show between matches, a page to run them, breaks with one press, and an autopilot, which is off by default.
 - **Season packs.** FTC 2026-27 and FRC 2026.
 
 Not in this beta:

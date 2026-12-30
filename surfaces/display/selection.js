@@ -115,9 +115,10 @@ function open() {
  * Draws the selection when it is on.
  * @param {import('../shared/surface.js').SurfaceContext} ctx
  * @param {boolean} credit Whether the software credit shows, as on the other pages.
+ * @param {string} [note] The words of a delay card, as a line at the foot.
  * @returns {boolean} True while this page holds the screen.
  */
-export function renderSelection(ctx, credit) {
+export function renderSelection(ctx, credit, note = '') {
   const s = selectionOf(ctx.state);
   if (!s) {
     hideSelection();
@@ -134,7 +135,7 @@ export function renderSelection(ctx, credit) {
 
   const name = typeof ctx.state.event?.name === 'string' ? ctx.state.event.name : '';
   // The clock's own text and bar change on the drawn page; anything else draws it again.
-  const key = JSON.stringify([{ ...p, leftMs: 0, plate: { ...p.plate, clock: Boolean(p.plate.clock), frac: p.plate.frac !== undefined } }, name, credit]);
+  const key = JSON.stringify([{ ...p, leftMs: 0, plate: { ...p.plate, clock: Boolean(p.plate.clock), frac: p.plate.frac !== undefined } }, name, credit, note]);
   const stage = /** @type {HTMLElement} */ (el.firstElementChild);
   if (key !== drawn) {
     drawn = key;
@@ -147,6 +148,7 @@ export function renderSelection(ctx, credit) {
       board(p),
       side(p, 1800 - boardWidth),
       ...(p.kind === 'picked' ? [] : [plate(p.plate)]),
+      ...(note ? [h('div', { class: 'as-note', 'data-long': note.length > 60 }, note)] : []),
     );
   }
   const clock = /** @type {HTMLElement | null} */ (stage.querySelector('.ck'));

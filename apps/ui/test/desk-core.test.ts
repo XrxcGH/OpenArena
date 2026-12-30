@@ -12,6 +12,7 @@ import { startCore, type RunningCore } from '../../core/src/core.js';
 import { Device } from '../../core/test/device.js';
 import { disk, useHeldDisk } from '../../core/test/held-disk.js';
 import { findBrowser, startDisplay, type Display } from '../../../surfaces/test/browser.js';
+import { logged } from '../../core/test/logged.js';
 
 const browser = findBrowser();
 const CODE = 'gw-admin-71x';
@@ -86,6 +87,38 @@ describe.skipIf(!browser)('the desk on a real core', () => {
     expect(Object.entries(most).filter(([, n]) => n > 5)).toEqual([]);
   });
 
+  it('shows the banner that the core raised together with the message about it, with the shelter place typed and removed', { timeout: 60_000 }, async () => {
+    const place = (shelterPlace: string) => admin.post('/api/event/settings', { settings: { shelterPlace } }).then(({ status, body }) => expect(status, JSON.stringify(body)).toBe(200));
+    await place('East hallway');
+    await open('Matches');
+    const until = async (ready: string) => {
+      for (const end = performance.now() + 8000; !(await page.run<boolean>(`Boolean(${ready})`)); await wait(50)) if (performance.now() > end) throw new Error(`Never: ${ready} in ${await page.run<string>('document.body.innerText')}`);
+    };
+    const strip = (words: string) => `document.querySelector('.desk-emergency')?.innerText.replace(/\\s+/g, ' ').toUpperCase().startsWith(${JSON.stringify(words)})`;
+    const kind = async (label: string) => {
+      await press('Emergency');
+      await wait(700);
+      await page.run(`[...document.querySelectorAll('[role=dialog] .choice')].find((c) => c.innerText.startsWith('Shelter')).click()`);
+      await wait(700);
+      // From here the page asks for the state only when something tells it to, not at its next turn.
+      await page.run(`(() => { if (window.held) return; window.held = true; const { setTimeout: later } = window; window.setTimeout = (f, ms, ...a) => later(f, ms > 300 && ms <= 1000 ? 60000 : ms, ...a); })()`);
+      await wait(1500);
+      await press(label);
+    };
+    await kind('Raise: Storm');
+    await until(strip('GO TO SHELTER EAST HALLWAY'));
+    expect(core.state().alerts.emergency).toMatchObject({ message: 'East hallway', place: 'East hallway' });
+    // The place goes away on another desk: this page may still know it.
+    await place('');
+    await kind('Change: Storm');
+    await until("document.body.innerText.includes('No shelter place is typed.')");
+    await until(strip('SHELTER IN PLACE STAY INSIDE.'));
+    expect(core.state().alerts.emergency).toMatchObject({ message: 'Stay inside. Follow staff directions.' });
+    expect(core.state().alerts.emergency).not.toHaveProperty('place');
+    const up = core.state().alerts.emergency!;
+    await ok(admin.post('/api/emergency/clear', { confirm: true, id: up.eventId }));
+  });
+
   it('a double tap on Load never starts the match, and one on Start never ends it', { timeout: 60_000 }, async () => {
     const [first] = core.state().matches.order as [string];
     // A core that asks for no tablets, so Start is lit at once.
@@ -136,7 +169,7 @@ describe.skipIf(!browser)('the desk on a real core', () => {
     expect(said.filter((s) => s[1] && (s[2] || !s[3] || !s[4]))).toEqual([]);
     expect(said.at(-1)!.slice(1, 3)).toEqual([false, true]);
     expect(stateOf(first)).toBe('aborted');
-    expect(core.log.events.filter((e) => e.type === 'match.aborted')).toHaveLength(1);
+    expect(logged(core).filter((e) => e.type === 'match.aborted')).toHaveLength(1);
   });
 
   it('stops at once while the disk hangs, says that the stop is not saved, and says when it is', { timeout: 60_000 }, async () => {
@@ -162,7 +195,7 @@ describe.skipIf(!browser)('the desk on a real core', () => {
     }
     await wait(4000);
     expect(await page.run<string>('document.body.innerText')).toContain('Saving works');
-    expect(core.log.events.filter((e) => e.type === 'match.aborted' && e.matchKey === matchKey)).toHaveLength(1);
+    expect(logged(core).filter((e) => e.type === 'match.aborted' && e.matchKey === matchKey)).toHaveLength(1);
     await ok(admin.post('/api/practice/discard', { matchKey }));
   });
 });

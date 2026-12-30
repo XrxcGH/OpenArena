@@ -208,7 +208,7 @@
 .rank-row:nth-child(odd) { background: var(--b-panel); }
 .rank-row.h { background: var(--b-paper); font-size: calc(34 * var(--px)); letter-spacing: 0.04em; color: var(--b-mute); border-bottom: calc(4 * var(--px)) solid var(--b-ink); }
 .rank-row .rk { color: var(--b-vio); }
-#rank-view .fb { font-size: calc(36 * var(--px)); }
+.brd #roll-foot, #rank-view .fb { font-size: calc(36 * var(--px)); }
 
 /* Delay card, and the next match under it. */
 .delay { position: absolute; left: 0; right: 0; top: calc(264 * var(--px)); height: calc(540 * var(--px)); display: grid; align-content: center; justify-items: center; gap: calc(56 * var(--px)); color: var(--b-paper); text-align: center; isolation: isolate; }
@@ -228,6 +228,42 @@
 .nextup .s:has(.tts .cd) { font-size: calc(38 * var(--px)); }
 /* The number is smaller here, so its card stands further out. */
 .brd .nextup .an .cd { right: calc(-21 * var(--px)); }
+
+/* WILL BE PLAYED AGAIN stands in the same band, under the match's code. */
+.delay[data-again] { gap: calc(46 * var(--px)); }
+.delay[data-again] b { gap: calc(32 * var(--px)); font-size: calc(118 * var(--px)); }
+
+/* A planned break: its clock, the time play goes on, and how much is over. */
+.pause .plate { left: calc(960 * var(--px)); top: calc(534 * var(--px)); }
+.pause .left { position: absolute; z-index: 4; left: calc(685 * var(--px)); top: calc(670 * var(--px)); width: calc(550 * var(--px)); height: calc(30 * var(--px)); background: var(--b-line); display: flex; }
+.pause .left i { background: var(--b-vio); }
+/* A delay is a strip here, so the clock is never hidden. */
+.nextup .dl { align-self: stretch; display: flex; align-items: center; gap: 0.5em; margin-left: auto; margin-right: calc(-1 * var(--edge)); padding: 0 var(--edge) 0 calc(60 * var(--px)); background: var(--b-gold); color: var(--b-ink); font-size: calc(42 * var(--px)); }
+
+/* A result that something newer covers: a strip under the live score, or a line at the foot of the newer result. */
+.res { position: fixed; z-index: 4; left: calc(var(--edge) + calc(5 * var(--px))); right: calc(var(--edge) + calc(5 * var(--px))); bottom: calc(var(--tall) + calc(121 * var(--px))); height: calc(106 * var(--px)); display: grid; grid-template-columns: calc(650 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); border: calc(5 * var(--px)) solid var(--b-paper); box-shadow: var(--b-shade-s); color: var(--b-paper); white-space: nowrap; }
+.res > div { display: flex; align-items: center; justify-content: center; gap: calc(34 * var(--px)); min-width: 0; font-size: calc(36 * var(--px)); }
+.res .who { background: var(--b-ink); justify-content: space-evenly; gap: calc(20 * var(--px)); }
+.res .who span { overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.res .who small { font-size: calc(32 * var(--px)); color: var(--b-lil); }
+.res b { font-size: calc(56 * var(--px)); }
+.res .sd { background: var(--c); }
+.res[data-at='over'] { bottom: calc(var(--tall) + calc(200 * var(--px))); }
+.res[data-at='high'] { bottom: calc(var(--tall) + calc(286 * var(--px))); height: calc(92 * var(--px)); }
+.big[data-over-strip] { top: calc(112 * var(--px)); }
+#result-strip { left: 0; right: 0; bottom: 0; height: calc(66 * var(--px)); padding: 0; border: 0; border-top: calc(4 * var(--px)) solid var(--b-paper); }
+#result-strip b { font-size: calc(46 * var(--px)); }
+#result-strip > div { font-size: calc(32 * var(--px)); }
+#result-view:has(#result-strip:not(.fs-hidden)) .why { top: calc(744 * var(--px)); height: calc(254 * var(--px)); }
+/* With no score cards the blocks end above the line at the foot. */
+#result-view:has(#result-strip:not(.fs-hidden), #result-note:not(:empty)) .blocks[data-alone] { height: calc(866 * var(--px)); }
+#result-view:has(#result-strip:not(.fs-hidden), #result-note:not(:empty)) .blocks[data-alone] .rb { height: calc(760 * var(--px)); }
+#result-view:has(#result-strip:not(.fs-hidden), #result-note:not(:empty)) .blocks[data-alone] .rb[data-won] { height: calc(846 * var(--px)); }
+
+/* A delay card over a lineup: the gold line under the header, and the lineup a little lower. */
+#next-note { top: calc(84 * var(--px)); bottom: auto; height: calc(62 * var(--px)); font-size: calc(40 * var(--px)); }
+#next-note[data-long] { font-size: calc(28 * var(--px)); }
+#next-note:not(:empty) ~ .stage .next { top: calc(172 * var(--px)); height: calc(654 * var(--px)); }
 
 /* Standby: the event, and one line. */
 .idle { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: calc(70 * var(--px)); text-align: center; color: var(--b-paper); }

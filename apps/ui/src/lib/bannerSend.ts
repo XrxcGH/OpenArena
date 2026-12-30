@@ -7,6 +7,7 @@
 
 import { EMERGENCY_LABELS, type EmergencyKind } from '@openarena/domain';
 import { SEND_TIMEOUT_MS } from '../../../desktop/src/stopLoop.js';
+import { STATE_NOW_EVENT } from '../api.js';
 import { LINK_MS, deskShut, endAfter } from './link.js';
 import { withSignIn } from './signInAsk.js';
 import { createStore } from './store.js';
@@ -20,6 +21,9 @@ const KEPT_MS = 10 * 60_000;
 export interface Banner {
   kind: EmergencyKind;
   message: string;
+  /** Shelter in a storm, and the place this page knows for it. */
+  storm?: boolean;
+  place?: string;
 }
 interface Sending extends Banner {
   id: string;
@@ -55,7 +59,7 @@ async function send(what: Sending, onWaiting: () => void = () => {}): Promise<Ba
     bannerWaiting.set(what);
     onWaiting();
   };
-  const body = JSON.stringify(what.back ? { takeBack: [what.id, ...what.instead] } : { kind: what.kind, message: what.message, confirm: true, press: what.id, instead: what.instead });
+  const body = JSON.stringify(what.back ? { takeBack: [what.id, ...what.instead] } : { kind: what.kind, message: what.message, ...(what.storm ? { storm: true, place: what.place } : {}), confirm: true, press: what.id, instead: what.instead });
   const untilAnswered = async () => {
     const timer = setTimeout(wait, SEND_TIMEOUT_MS);
     while (!end.signal.aborted) {
@@ -83,6 +87,8 @@ async function send(what: Sending, onWaiting: () => void = () => {}): Promise<Ba
   if (end.signal.aborted) return null;
   last = null;
   keep(null);
+  // The strip shows what the core raised together with the message about it, not at its next turn.
+  globalThis.window?.dispatchEvent?.(new Event(STATE_NOW_EVENT));
   if (status === 200 && data.ok === true) return { ...data, ok: true, back: what.back };
   return { ok: false, says: typeof data.says === 'string' ? data.says : `OpenArena refused that (${status}).` };
 }

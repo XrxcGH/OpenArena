@@ -14,6 +14,7 @@ import type { RunningCore, StartOptions } from '../src/core.js';
 import { EventLibrary, LIBRARY_SAYS } from '../src/desk/library.js';
 import { openCore } from '../src/open.js';
 import { Device } from './device.js';
+import { logged } from './logged.js';
 
 type Write = (fd: number, data: Uint8Array, offset: number, length: number) => number;
 const real = vi.hoisted(() => ({ write: null as unknown as Write }));
@@ -306,7 +307,7 @@ describe('what staff do on the Events home while it stands in', () => {
     expect(core!.log.stream).toBe('openarena:shop-a');
     expect(matchState('pm1')).toBe('aborted');
     expect(core!.timer.active).toEqual([]);
-    expect(core!.log.events.find((e) => e.type === 'match.aborted')!.data).toMatchObject({ matchKey: 'pm1', cause: 'stopAll' });
+    expect(logged(core!).find((e) => e.type === 'match.aborted')!.data).toMatchObject({ matchKey: 'pm1', cause: 'stopAll' });
     expect((await admin.post('/api/practice/discard', { matchKey: 'pm1' })).status).toBe(200);
     expect((await admin.post('/api/practice/open', { sides })).status).toBe(200);
     expect((await admin.post('/api/match/start', { matchKey: 'pm2' })).status).toBe(200);

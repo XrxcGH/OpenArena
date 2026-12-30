@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addBlock, daySeason, firstDayPlan, lateWays, newTimes, readDayPlan, runDay, setPlayoffs, solveDay, type DayFacts, type DayPlan, type DayRun } from '../src/index.js';
+import { addBlock, daySeason, firstDayPlan, lateWays, newTimes, readDayPlan, runDay, screenBreak, setPlayoffs, solveDay, type DayFacts, type DayPlan, type DayRun } from '../src/index.js';
 import { loadPack } from './data.js';
 
 const TZ = 'America/Los_Angeles';
@@ -221,6 +221,76 @@ describe('the day as it goes', () => {
     const lunch = r.blocks.find((b) => b.id === 'lunch1')!;
     expect(lunch.end).toBeLessThanOrEqual(t);
     expect(r.starts[n]!).toBeLessThan(t + 15 * MIN);
+  });
+
+  it.each([['frc-2026-rebuilt', 3], ['ftc-2026-27-biobuzz', 2]])('a start ends a break of one press for good, and the times follow (%s)', (pack, teamsPerSide) => {
+    const s = daySeason(loadPack(pack), { sideIds: ['red', 'blue'], teamsPerSide }, { fields: [{ fieldId: '1' }], timeZone: TZ });
+    const base: DayPlan = { ...firstDayPlan(s, { startDate: '2026-11-14', endDate: '2026-11-14', teams: 24 }), blocks: [], awards: [] };
+    const { starts } = solveDay(base, s);
+    // Q1 to Q3 are over, and the desk starts a break when Q4 is due.
+    const from = starts[3]!;
+    const clock = new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(from);
+    const plan: DayPlan = { ...base, blocks: [{ id: 'break1', kind: 'break', title: 'Break', min: 10, place: { at: 'time', day: 0, time: clock }, pressed: from }] };
+    const at = (min: number, more: Partial<DayFacts> = {}, played = 4): DayFacts => ({
+      matches: starts.map((given, i) => ({ key: `q${i + 1}`, number: i + 1, fieldId: '1', teams: [], given, started: i < 3 ? given : i < played ? from + min * MIN : null, over: i < 3, loaded: false })),
+      live: { now: from + min * MIN, selection: 'none', played: {}, decided: false },
+      ...more,
+    });
+    expect(good(runDay(plan, s, at(2, {}, 3))).expected.q4).toBe(from + 10 * MIN);
+    for (const min of [1, 3, 5, 8]) {
+      const over = { break1: from + min * MIN };
+      const r = good(runDay(plan, s, at(min, { over })));
+      expect(r.blocks.find((b) => b.id === 'break1'), `${min}`).toMatchObject({ start: from, end: from + min * MIN });
+      // The times are those of a day with no break in it.
+      expect(r.expected, `${min}`).toEqual(good(runDay(base, s, at(min))).expected);
+      // Stopped and loaded again: the match waits, and the break stays over.
+      const again = good(runDay(plan, s, at(min, { over }, 3)));
+      expect(again.expected.q4, `${min}`).toBe(from + min * MIN);
+    }
+    // The page sends the plan back with the mark.
+    const read = readDayPlan(JSON.parse(JSON.stringify(plan)), s);
+    expect(read.ok && read.plan.blocks).toEqual(plan.blocks);
+  });
+
+  it.each([['frc-2026-rebuilt', 3], ['ftc-2026-27-biobuzz', 2]])('a break of one press begins at the press, whatever the fields do (%s)', (pack, teamsPerSide) => {
+    const s = daySeason(loadPack(pack), { sideIds: ['red', 'blue'], teamsPerSide }, { fields: [{ fieldId: '1' }, { fieldId: '2' }], timeZone: TZ });
+    const base: DayPlan = { ...firstDayPlan(s, { startDate: '2026-11-14', endDate: '2026-11-14', teams: 24 }), blocks: [], awards: [] };
+    const { starts } = solveDay(base, s);
+    const began = starts[0]!;
+    const at = began + 50_000;
+    const plan = (min: number, more: DayPlan['blocks'] = []): DayPlan => ({ ...base, blocks: [...more, { id: 'break1', kind: 'break', title: 'Break', min, place: { at: 'time', day: 0, time: '00:00' }, pressed: at }] });
+    const matches = (over: boolean): DayFacts['matches'] => starts.map((given, i) => ({ key: `q${i + 1}`, number: i + 1, fieldId: String((i % 2) + 1), teams: [], given, started: i < 2 ? began : null, over: i === 0 || (i === 1 && over), loaded: false }));
+    const run = (p: DayPlan, over: boolean, now = at) => good(runDay(p, s, { matches: matches(over), live: { now, selection: 'none', played: {}, decided: false } }));
+    for (const over of [true, false]) {
+      const r = run(plan(10), over);
+      expect(r.blocks.find((b) => b.id === 'break1')).toMatchObject({ start: at, end: at + 10 * MIN });
+      expect(screenBreak(r, at)).toEqual({ kind: 'break', title: 'Break', from: at, to: at + 10 * MIN });
+      expect(Math.min(...Object.values(r.expected))).toBeGreaterThanOrEqual(at + 10 * MIN);
+      // After a short one the next match still waits for the field.
+      expect(run(plan(1), over, at + MIN).expected.q3).toBe(good(runDay(base, s, { matches: matches(over), live: { now: at + MIN, selection: 'none', played: {}, decided: false } })).expected.q3);
+    }
+    // A planned one waits until the field is clear, and one that waits already goes behind the pressed one.
+    const talk = { id: 'talk', kind: 'break' as const, title: 'Talk', min: 5, place: { at: 'match' as const, number: 2 } };
+    expect(run({ ...base, blocks: [talk] }, true).blocks.find((b) => b.id === 'talk')!.start).toBeGreaterThan(at);
+    const both = run(plan(10, [talk]), true).blocks;
+    expect([both.find((b) => b.id === 'break1')!.start, both.find((b) => b.id === 'talk')!.start]).toEqual([at, at + 10 * MIN]);
+  });
+
+  it('a break of one press between playoff matches begins at the press too', () => {
+    const plan = fern();
+    const all = facts(plan, 0, 0);
+    const day2 = solveDay(plan, FRC).playoffs;
+    const [first, second] = [day2[0]!, day2[1]!];
+    // Right after the first one, and when the second one is long due.
+    for (const at of [first.start + 50_000, second.start + 30 * MIN]) {
+      const f: DayFacts = { matches: all.matches.map((m) => ({ ...m, started: m.given, over: true })), live: { now: at, selection: 'final', selectionEnd: first.start - 60 * MIN, played: { [first.id]: first.start }, decided: false } };
+      const r = good(runDay({ ...plan, blocks: [...plan.blocks, { id: 'break1', kind: 'break', title: 'Break', min: 10, place: { at: 'time', day: 1, time: '00:00' }, pressed: at }] }, FRC, f));
+      const without = good(runDay(plan, FRC, f));
+      expect(r.blocks.find((b) => b.id === 'break1')).toMatchObject({ start: at, end: at + 10 * MIN });
+      expect(r.playoffs.find((m) => m.id === second.id)!.start).toBeGreaterThanOrEqual(at + 10 * MIN);
+      // What was before the press stays where it was.
+      for (const b of without.blocks.filter((x) => x.end <= at)) expect(r.blocks.find((x) => x.id === b.id && x.day === b.day && x.start === b.start), b.id).toMatchObject({ end: b.end });
+    }
   });
 
   it('a photo and mentor matches at the end of a day stand after each other, as planned', () => {

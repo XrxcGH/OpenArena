@@ -1,8 +1,10 @@
 /** What the operator UI reads from GET /api/desk (DeskInfo). */
 
 import type { FieldMode } from '@openarena/event-log';
+import type { ScreenGroup } from './crowd.js';
 import type { EventSettings, NetworkBinding, NetworkCategory } from './event.js';
 import type { Role } from './roles.js';
+import type { ScreenBreak } from './screen-times.js';
 import type { Team } from './team.js';
 
 /** event.json: the event settings plus when the wizard finished. */
@@ -247,6 +249,8 @@ export interface DeskInfo {
   screens?: ScreenSeen[];
   /** Absent from an older core. A second desk gets no folder paths: they are empty. */
   secondDesk?: SecondDeskInfo;
+  /** The lunch or break of the day plan that is on now, as the screens have it. Absent from an older core. */
+  plannedBreak?: ScreenBreak | null;
   /** The core runs a made-up event of the simulator. It was started as one, so no real event ever has this. */
   simulation?: true;
 }
@@ -259,10 +263,25 @@ export interface ScreenSeen {
   kind: ScreenKind;
   station: string | null;
   field: string | null;
+  /** What the host calls this screen, from its own address. */
+  name?: string;
   address: string;
   since: string;
   /** A field timer only: whether its sound can be heard. Absent until it says, and from an older page. */
   sound?: boolean;
+  /** What the page keeps on its own device, so the event can give this screen a name and a group. */
+  id?: string;
+  group?: ScreenGroup;
+  /** What it draws, by its own word, and the number of the crowd item in it. Absent from an older page. */
+  shows?: string;
+  item?: number;
+  /** The panel of its rotation that is up, and since when by the core's clock: the desk's picture shows the same. */
+  turn?: string;
+  turnFrom?: number;
+  /** When it last said so, by the core's clock. It says it every few seconds. */
+  showsAt?: number;
+  /** What the desk calls it, also without a name: PIT SCREEN 2. */
+  label?: string;
 }
 
 /** One event folder on this computer, as the Events home lists it. Never another event's log. */

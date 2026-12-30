@@ -15,12 +15,12 @@ function desk(endpoints: DeskInfo['lan']['endpoints']): DeskInfo {
   return { lan: { endpoints, tls: { caFingerprint: '', serverFingerprint: '', expiresAt: null } }, wizard: { needed: false, missing: [] } } as unknown as DeskInfo;
 }
 
-function ctx(d: DeskInfo): DeskContextValue {
-  return { desk: d, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: false };
+function ctx(d: DeskInfo, running?: number): DeskContextValue {
+  return { desk: d, refresh: async () => {}, toast: () => {}, restartCore: async () => {}, go: () => {}, matchRunning: Boolean(running), running: running ?? null };
 }
 
-function render(node: JSX.Element, d: DeskInfo): string {
-  return renderToString(<DeskContext.Provider value={ctx(d)}>{node}</DeskContext.Provider>);
+function render(node: JSX.Element, d: DeskInfo, running?: number): string {
+  return renderToString(<DeskContext.Provider value={ctx(d, running)}>{node}</DeskContext.Provider>);
 }
 
 function oneField(): OpenArenaState {
@@ -65,6 +65,16 @@ describe('field tools pages', () => {
     expect(html).toContain('it stops the match clock only. It does not stop robots.');
     expect(html).toContain('Stop match: no key. Use the Stop match button at the top right.');
     expect(html).not.toContain('Stop All');
+    expect(render(<FieldToolsPage state={oneField()} />, frc, 1)).toBe(html);
+
+    // Two matches run: the same words as on the button.
+    const two = render(<FieldToolsPage state={oneField()} />, frc, 2);
+    expect(two).toContain('Stop 2 matches key');
+    expect(two).toContain('the same press as the Stop 2 matches button at the top right: it stops the match clocks only.');
+    expect(two).toContain('Stop 2 matches: no key. Use the Stop 2 matches button at the top right.');
+    expect(two).toContain('it cannot press Stop 2 matches');
+    expect(two).not.toContain('Stop match');
+    expect(render(<FieldToolsPage state={oneField()} />, desk([]), 2)).not.toMatch(/Stop (2 )?match/);
   });
 
   it('Join codes with no network sends the operator to Displays', () => {
@@ -77,8 +87,8 @@ describe('field tools pages', () => {
     const page = () => render(<JoinPage state={oneField()} />, desk(LISTENING));
     expect(page()).toContain('>Open a tab to print<');
     expect(page()).not.toContain('>Print<');
-    const url = printTabUrl('10.0.0.2', '1');
-    expect(printRequest(url.slice(url.indexOf('?')))).toEqual({ address: '10.0.0.2', fieldId: '1' });
+    const url = printTabUrl('10.0.0.2', '1', 'Gym 2');
+    expect(printRequest(url.slice(url.indexOf('?')))).toEqual({ address: '10.0.0.2', fieldId: '1', name: 'Gym 2' });
     expect(printRequest('')).toBeNull();
     w.window!.location = { search: '?print=join' };
     expect(page()).toContain('>Print<');

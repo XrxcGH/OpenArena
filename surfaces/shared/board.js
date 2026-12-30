@@ -125,11 +125,19 @@ export function renderPlate(el, v, o) {
   const chars = v.dead ? 4 : Math.max(v.clock.length, o.chars ?? 0);
   const room = o.w - o.h * 0.5;
   f = Math.min(f, Math.floor(room / Math.max(1, chars * 0.62)));
-  const p = Math.min(o.p, Math.floor(room / Math.max(1, (v.per.length + (v.sec ? v.sec.length + 1.6 : 0)) * 0.62)));
+  // Beside a time a long word gets smaller, so both keep the space to the slanted ends that SHIFT 1 has. People look for the seconds: their box keeps its size, and gives up some only when the word is down to two thirds. A plate with small words keeps one size.
+  const fits = Boolean(v.sec) && o.p > 26;
+  // In heights of their letters: an I, a digit and a space are half as wide as the others.
+  const word = [...v.per].reduce((w, c) => w + (/[I\d ]/.test(c) ? 0.36 : 0.722), 0.5);
+  const box = v.sec.length * 0.62 + 0.37;
+  const size = fits ? Math.min(o.p, Math.max(Math.ceil((o.p * 2) / 3), Math.floor((o.p * (6.72 - box)) / word))) : o.p;
+  const p = Math.min(size, Math.floor(room / Math.max(1, (v.per.length + (v.sec ? v.sec.length + 1.6 : 0)) * 0.62)));
+  // A lower box ends higher on the slant, where the plate is wider.
+  const s = fits ? Math.max(p, Math.min(o.p, Math.floor((o.p * 8.28 - p * word) / (box + 1.56)))) : p;
   const top = o.bare ? -0.353 * f : -(0.36 * f + 0.195 * o.h);
-  const bottom = !v.per || v.dead ? 0.353 * f : 0.36 * f + gap * o.h + p * (v.sec ? 1.14 : 0.853);
+  const bottom = !v.per || v.dead ? 0.353 * f : 0.36 * f + gap * o.h + (v.sec ? s * 1.14 : p * 0.853);
   const dy = !o.bare && !v.dead ? 0 : -(top + bottom) / 2;
-  el.setAttribute('style', `--w: ${o.w}; --h: ${o.h}; --f: ${f}; --p: ${p}; --g: ${gap}; --dy: ${dy.toFixed(1)}`);
+  el.setAttribute('style', `--w: ${o.w}; --h: ${o.h}; --f: ${f}; --p: ${p}; --s: ${s}; --g: ${gap}; --dy: ${dy.toFixed(1)}`);
   const digits = v.dead ? h('span', { class: 'none', 'aria-label': 'No time' }, h('i', {}, '-'), h('b', {}, ':'), h('i', {}, '-'), h('i', {}, '-')) : /^\d:\d\d$/.test(v.clock) ? h('span', { 'data-one': v.clock.startsWith('1') }, v.clock) : ink(v.clock);
   el.replaceChildren(
     ...(o.bare ? [] : [h('div', { class: 'pic' }, icon(v.icon))]),

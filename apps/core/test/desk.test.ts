@@ -11,6 +11,7 @@ import { publicState } from '../src/http.js';
 import { LogWriteError } from '../src/log.js';
 import { toPem } from '../src/desk/x509.js';
 import { matchRoute, ROUTES } from '../src/routes.js';
+import { logged } from './logged.js';
 
 const ADMIN = 'Kestrel-Harbor-42';
 
@@ -335,7 +336,7 @@ describe('roles and the admin code', () => {
 describe('emergency banner', () => {
   it('raises a banner that was sent more than once one time, also after it was cleared, and never one that was taken back', async () => {
     const raise = (press: string, more: object = {}) => call('/api/emergency/raise', { kind: 'evacuate', confirm: true, press, ...more });
-    const count = () => core.log.events.filter((e) => e.type === 'emergency.raised').length;
+    const count = () => logged(core).filter((e) => e.type === 'emergency.raised').length;
     const before = count();
     for (let i = 0; i < 3; i += 1) expect((await raise('a')).json).toMatchObject({ ok: true });
     expect(count()).toBe(before + 1);
@@ -359,7 +360,7 @@ describe('emergency banner', () => {
     await raise('e');
     expect(core.state().alerts.emergency?.kind).toBe('shelter');
     // Taking a change back leaves the banner that was up before it, with no moment without one.
-    const clears = () => core.log.events.filter((e) => e.type === 'emergency.cleared').length;
+    const clears = () => logged(core).filter((e) => e.type === 'emergency.cleared').length;
     const cleared = clears();
     await raise('g', { kind: 'hold' });
     await raise('h', { kind: 'medical', instead: ['g'] });
@@ -404,7 +405,7 @@ describe('emergency banner', () => {
     const r = await call('/api/emergency/raise', { kind: 'hold', confirm: true });
     expect(r.status).toBe(200);
     expect(core.state().alerts.emergency).toMatchObject({ kind: 'hold', message: 'Matches are on hold. Please stay where you are.' });
-    const last = core.log.events.at(-1)!;
+    const last = logged(core).at(-1)!;
     expect(last.type).toBe('emergency.raised');
     expect(last.visibility).toBe('public');
     expect((await call('/api/emergency/raise', { kind: 'custom', message: 'x'.repeat(101), confirm: true })).json.says).toMatch(/at most 100 characters/);
@@ -428,6 +429,45 @@ describe('emergency banner', () => {
     }
     expect((await call('/api/emergency/clear', { confirm: true, id: up()!.eventId })).status).toBe(200);
     expect(up()).toBeNull();
+  });
+
+  it('names the shelter place only in a storm, and only when one is typed', async () => {
+    const raise = async (body: object) => {
+      expect((await call('/api/emergency/raise', { confirm: true, kind: 'shelter', ...body })).status).toBe(200);
+      return core.state().alerts.emergency!;
+    };
+    const stay = 'Stay inside. Follow staff directions.';
+    expect(await raise({ storm: true })).toMatchObject({ message: stay });
+    expect((await call('/api/event/settings', { settings: { shelterPlace: 'x'.repeat(41) } })).status).toBe(400);
+    expect((await call('/api/event/settings', { settings: { shelterPlace: 'East hallway' } })).status).toBe(200);
+    expect(await raise({ storm: true, message: stay })).toMatchObject({ message: 'East hallway', place: 'East hallway' });
+    // A page that still knows the place from before: the plate says the one typed now, and a text of the desk's own stays.
+    expect(await raise({ storm: true, place: 'Gym', message: 'Gym' })).toMatchObject({ message: 'East hallway', place: 'East hallway' });
+    expect(await raise({ storm: true, place: 'Gym', message: 'Walk to the hallway.' })).toMatchObject({ message: 'Walk to the hallway.', place: 'East hallway' });
+    expect(await raise({})).toMatchObject({ message: stay });
+    expect(await raise({})).not.toHaveProperty('place');
+    expect(await raise({ kind: 'hold', storm: true })).not.toHaveProperty('place');
+    await raise({ storm: true, press: 'storm-1' });
+    await raise({ kind: 'hold', press: 'storm-2' });
+    // Taking the newer one back brings the storm back with its place.
+    await call('/api/emergency/raise', { takeBack: ['storm-2'] });
+    expect(core.state().alerts.emergency).toMatchObject({ kind: 'shelter', place: 'East hallway' });
+    // The place was removed: no old place on the plate, and the desk hears that nobody typed one.
+    expect((await call('/api/event/settings', { settings: { shelterPlace: '' } })).status).toBe(200);
+    const bare = await call('/api/emergency/raise', { confirm: true, kind: 'shelter', storm: true, place: 'East hallway', message: 'East hallway' });
+    expect(bare.json).toMatchObject({ ok: true, noPlace: true });
+    expect(core.state().alerts.emergency).toMatchObject({ message: stay });
+    expect(core.state().alerts.emergency).not.toHaveProperty('place');
+    // A second copy of a press is answered with the place on the banner that is up, also when that was typed or removed since.
+    const storm = { confirm: true, kind: 'shelter', storm: true };
+    expect((await call('/api/emergency/raise', { ...storm, press: 'storm-3' })).json).toMatchObject({ noPlace: true });
+    expect((await call('/api/event/settings', { settings: { shelterPlace: 'Gym' } })).status).toBe(200);
+    expect((await call('/api/emergency/raise', { ...storm, press: 'storm-3' })).json).toMatchObject({ noPlace: true });
+    expect((await call('/api/emergency/raise', { ...storm, press: 'storm-4' })).json).not.toHaveProperty('noPlace');
+    expect((await call('/api/event/settings', { settings: { shelterPlace: '' } })).status).toBe(200);
+    expect((await call('/api/emergency/raise', { ...storm, press: 'storm-4' })).json).not.toHaveProperty('noPlace');
+    expect(core.state().alerts.emergency).toMatchObject({ place: 'Gym' });
+    expect((await call('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency!.eventId })).status).toBe(200);
   });
 
   it('shows and clears a status card', async () => {

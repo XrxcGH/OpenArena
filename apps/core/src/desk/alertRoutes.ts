@@ -1,7 +1,7 @@
 /** The emergency banner and status cards. */
 
 import { EMERGENCY_KINDS, type EmergencyCleared, type EmergencyKind, type EmergencyRaised } from '@openarena/event-log';
-import { CUSTOM_EMERGENCY_MAX, EMERGENCY_DEFAULT_TEXT, emergencyMessageProblem, matchName, robotsMayRun, says } from '@openarena/domain';
+import { CUSTOM_EMERGENCY_MAX, DELAY_CARDS, EMERGENCY_DEFAULT_TEXT, SHELTER_PLACE_MAX, emergencyMessageProblem, matchName, robotsMayRun, says, shelterText } from '@openarena/domain';
 import type { DeskKit } from './kit.js';
 import { json, refuse, str } from './request.js';
 
@@ -58,7 +58,7 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
       while (left && gone.has(left.eventId)) left = gone.get(left.eventId) ?? null;
       if (up && !left) write('emergency.cleared', { kind: up.kind, clearedBy: role }, 'public', role, deps.appendSafety);
       else if (left && left.eventId !== up?.eventId) {
-        const again = write('emergency.raised', { kind: left.kind, message: left.message, raisedBy: left.raisedBy }, 'public', role, deps.appendSafety);
+        const again = write('emergency.raised', { kind: left.kind, message: left.message, ...(left.place ? { place: left.place } : {}), raisedBy: left.raisedBy }, 'public', role, deps.appendSafety);
         // It is a new event now, and whoever sent it can still take it back.
         for (const own of sent.values()) if (own?.eventId === left.eventId) own.eventId = again.id;
       }
@@ -70,6 +70,12 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     const kind = ctx.body.kind as EmergencyKind;
     if (!EMERGENCY_KINDS.includes(kind)) return refuse(ctx, 400, 'Choose evacuate, shelter, medical, hold, or a custom message.');
     let message = str(ctx.body.message, 200).trim();
+    const storm = kind === 'shelter' && ctx.body.storm === true;
+    // The place as it is now, also when the page that sent this still knows an older one.
+    const known = str(ctx.body.place, SHELTER_PLACE_MAX).trim();
+    const place = storm ? (deps.events.event ? str(deps.events.event.shelterPlace, SHELTER_PLACE_MAX) : known).replace(/\s+/g, ' ').trim() : '';
+    if (storm && [EMERGENCY_DEFAULT_TEXT.shelter, shelterText(known)].includes(message)) message = '';
+    if (place && !message) message = shelterText(place);
     if (!message && kind !== 'custom') message = EMERGENCY_DEFAULT_TEXT[kind];
     const problem = emergencyMessageProblem(kind, message);
     if (problem) return refuse(ctx, 400, problem);
@@ -79,7 +85,7 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     let id = press === undefined ? null : (sent.get(press)?.eventId ?? null);
     if (press === undefined || !sent.has(press)) {
       const before = deps.state().alerts.emergency;
-      const ev = write('emergency.raised', { kind, message, raisedBy: role, ...(press === undefined ? {} : { press }) }, 'public', role, deps.appendSafety);
+      const ev = write('emergency.raised', { kind, message, ...(place ? { place } : {}), raisedBy: role, ...(press === undefined ? {} : { press }) }, 'public', role, deps.appendSafety);
       id = ev.id;
       if (press !== undefined) note(press, { eventId: id, before });
     }
@@ -89,8 +95,10 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     const { matches, event } = deps.state();
     const running = Object.values(matches.byKey).filter((m) => robotsMayRun(m.state)).map((m) => `${matchName(m.match)} on ${event.settings?.fields.find((f) => f.fieldId === m.match.fieldId)?.label ?? `Field ${m.match.fieldId}`}`);
     await deps.safetySaved();
-    // Only a copy can find it cleared or changed already.
-    json(ctx, 200, { ok: true, id, ...(press !== undefined && id !== deps.state().alerts.emergency?.eventId ? { over: true } : {}), ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
+    // Only a copy can find it cleared or changed already. The place is the one on the banner that is up: it may be typed or removed since.
+    const now = deps.state().alerts.emergency;
+    const over = press !== undefined && id !== now?.eventId;
+    json(ctx, 200, { ok: true, id, ...(storm && !over && !now?.place ? { noPlace: true } : {}), ...(over ? { over: true } : {}), ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
   });
 
   on('POST', '/api/emergency/clear', async (ctx) => {
@@ -114,8 +122,14 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     if (kind === 'custom' && !message) return refuse(ctx, 400, 'A custom card needs text.');
     if (message.length > 80) return refuse(ctx, 400, 'A status card is one line of at most 80 characters.');
     const returnAt = typeof ctx.body.returnAt === 'string' && !Number.isNaN(Date.parse(ctx.body.returnAt)) ? new Date(ctx.body.returnAt).toISOString() : null;
+    // A delay is about a field: the one the desk names, the only one there is, or all of them.
+    const delay = (DELAY_CARDS as readonly string[]).includes(kind);
+    const fields = deps.events.event?.fields ?? [];
+    const asked = str(ctx.body.fieldId, 40);
+    if (delay && asked && !fields.some((f) => f.fieldId === asked)) return refuse(ctx, 400, 'Choose a field of this event, or all fields.');
+    const fieldId = asked || (fields.length === 1 ? fields[0]!.fieldId : null);
     const role = ctx.session?.role ?? 'desk';
-    write('desk.status.card', { kind, message, returnAt: kind === 'cleared' ? null : returnAt }, 'public', role);
+    write('desk.status.card', { kind, message, returnAt: kind === 'cleared' ? null : returnAt, ...(delay ? { fieldId } : {}) }, 'public', role);
     json(ctx, 200, { ok: true });
   });
 }

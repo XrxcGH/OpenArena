@@ -7,10 +7,12 @@
 export interface PrintRequest {
   address: string | null;
   fieldId: string;
+  /** What the host calls the screen. */
+  name: string;
 }
 
-export function printTabUrl(address: string, fieldId: string | null): string {
-  return `/app/?${new URLSearchParams({ print: 'join', address, ...(fieldId ? { field: fieldId } : {}) }).toString()}`;
+export function printTabUrl(address: string, fieldId: string | null, name = ''): string {
+  return `/app/?${new URLSearchParams({ print: 'join', address, ...(fieldId ? { field: fieldId } : {}), ...(name ? { name } : {}) }).toString()}`;
 }
 
 /** The page this tab was opened to print, or null in every other tab. */
@@ -32,5 +34,5 @@ export function daySheet(search: string = typeof window === 'undefined' ? '' : (
 /** The codes this tab was opened to print, or null in every other tab. */
 export function printRequest(search: string = typeof window === 'undefined' ? '' : (window.location?.search ?? '')): PrintRequest | null {
   const q = new URLSearchParams(search);
-  return q.get('print') === 'join' ? { address: q.get('address'), fieldId: q.get('field') ?? '' } : null;
+  return q.get('print') === 'join' ? { address: q.get('address'), fieldId: q.get('field') ?? '', name: q.get('name') ?? '' } : null;
 }

@@ -40,6 +40,16 @@ const roundUp = (ms) => Math.ceil(ms / (5 * MIN)) * 5 * MIN;
  * @returns {TimedMatch[]}
  */
 export function publicTimes(state, nowMs, fieldId) {
+  const list = timesOf(state, nowMs, fieldId);
+  const fields = new Set(list.map((u) => u.record.match.fieldId));
+  if (fieldId || fields.size < 2) return list;
+  // Each field runs on its own: a late one moves nothing on another, and every screen says the same time.
+  const own = new Map([...fields].flatMap((f) => (f ? timesOf(state, nowMs, f) : [])).map((u) => [u.record.match.matchKey, u]));
+  return list.map((u) => own.get(u.record.match.matchKey) ?? u);
+}
+
+/** The times of one field, or of all matches as one line. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {TimedMatch[]} */
+function timesOf(state, nowMs, fieldId) {
   /** @type {{ at: number, given: number } | null} */
   let before = null;
   const list = upcomingWithTimes(state, nowMs, fieldId).map((u) => {
@@ -54,7 +64,16 @@ export function publicTimes(state, nowMs, fieldId) {
   });
   const behind = (/** @type {{ at: number | null, given: number | null }} */ u) => (u.at === null || u.given === null ? 0 : u.at - u.given);
   const late = list.some((u) => behind(u) >= LATE_FROM_MIN * MIN);
-  return list.map(({ at, ...u }) => {
+  // The autopilot counts how often the time of the next match moved. After the second time it says that times will follow.
+  const time = state.screens?.crowd?.auto?.time;
+  const field = time && (state.matches.byKey[time.key]?.match.fieldId ?? null);
+  /** Whether the late match moves this one: on the same field, and with a time that does not hold, or would come before the late one's. @param {{ at: number | null, given: number | null, record: MatchRecord }} u */
+  const moved = (u) => (u.record.match.fieldId ?? null) === field && (u.given === null || behind(u) > 0 || u.given < (time?.at ?? 0));
+  return list.map((row) => {
+    const { at, ...u } = row;
+    if (time && u.record.match.matchKey === time.key) return { ...u, about: time.at !== null, shown: time.at, late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    // With no time for the next one there is none for those behind it, and none of them comes before it.
+    if (time && at !== null && !laterDay(at, nowMs) && moved(row)) return { ...u, about: time.at !== null, shown: time.at === null ? null : Math.max(roundUp(at), time.at), late: u.given === null ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
     const about = at !== null && (u.given === null || (late && behind({ at, given: u.given }) > 0));
     return { ...u, about, shown: about ? roundUp(/** @type {number} */ (at)) : at === null ? null : u.given, late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
   });

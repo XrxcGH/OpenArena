@@ -115,6 +115,9 @@ export function afterMatch(state) {
   return last ? `AFTER ${matchShort(last.match).toUpperCase()}` : '';
 }
 
+/** Where a delay is, only when the event has more than one field. @param {PublicState} state @param {string | null | undefined} fieldId */
+const delayField = (state, fieldId) => (fieldId ? fieldTag(state, fieldId) : fieldId === null && Array.isArray(state.event?.fields) && state.event.fields.length > 1 ? 'All fields' : '');
+
 /** The field's name, only when the event has more than one. @param {PublicState} state @param {string} fieldId */
 export function fieldTag(state, fieldId) {
   return Array.isArray(state.event?.fields) && state.event.fields.length > 1 ? fieldLabel(state, fieldId) : '';
@@ -198,13 +201,15 @@ export function dayTime(ms, nowMs) {
 /**
  * The host's status card: its kind, when play goes on, and the host's words.
  * A return time that has passed says "Back soon", never a time that was wrong.
- * @param {{ kind: string, message: string, returnAt: string | null }} card
+ * `field` is the field a delay is on, when the event has more than one.
+ * @param {{ kind: string, message: string, returnAt: string | null, fieldId?: string | null }} card
  * @param {number} nowMs
+ * @param {PublicState | null} [state]
  */
-export function cardFrame(card, nowMs) {
+export function cardFrame(card, nowMs, state = null) {
   const at = card.returnAt ? Date.parse(card.returnAt) : NaN;
   const kind = (STATUS_CARD_LABELS[card.kind] ?? 'Announcement').toUpperCase();
-  return { kind, back: !Number.isFinite(at) ? '' : at <= nowMs ? 'BACK SOON' : `BACK AT ${dayTime(at, nowMs).toUpperCase()}`, message: card.message };
+  return { kind, back: !Number.isFinite(at) ? '' : at <= nowMs ? 'BACK SOON' : `BACK AT ${dayTime(at, nowMs).toUpperCase()}`, message: card.message, field: state ? delayField(state, card.fieldId).toUpperCase() : '' };
 }
 
 // ---- The clock plate and the period bar ----------------------------------

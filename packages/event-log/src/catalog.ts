@@ -298,6 +298,8 @@ export interface EmergencyRaised {
   kind: EmergencyKind;
   /** One line, at most 100 characters (200 in logs from before beta 8). */
   message: string;
+  /** Shelter only: where everybody goes in a storm. Without it people stay where they are. */
+  place?: string;
   raisedBy: string;
   /** The id the desk sent it with, so a copy that comes after a restart raises nothing. */
   press?: string;
@@ -607,6 +609,8 @@ export interface DeskStatusCard {
   kind: string;
   message: string;
   returnAt: string | null;
+  /** The field a delay is on, or null for all fields. A delay on one field ends with the next match that starts there. Absent on any other card, and in older logs: it stays until it is cleared. */
+  fieldId?: string | null;
 }
 
 export interface DeskLadderTier {

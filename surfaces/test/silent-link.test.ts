@@ -139,6 +139,90 @@ describe('client.js and a silent link', () => {
   });
 });
 
+describe('client.js in a browser that opens no link', () => {
+  /** A page whose links never open, with what it drew and how often it asked. */
+  function alone() {
+    vi.useFakeTimers();
+    const p = { down: false, seq: 10, asked: 0, reads: 0, log: [] as string[] };
+    vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test' });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('fetch', async () => {
+      p.asked += 1;
+      if (p.down) throw new TypeError('Failed to fetch');
+      return { ok: true, json: async () => ({ meta: { lastSeq: p.seq } }) };
+    });
+    connect({ onState: (s: any) => p.log.push(`state ${s.meta.lastSeq}`), onStatus: (s: string) => p.log.push(s), onRead: () => (p.reads += 1) });
+    return p;
+  }
+  const drawn = (p: { log: string[] }) => p.log.filter((l) => l.startsWith('state'));
+
+  it('reads the state by itself and goes on, never calls that live, and stops once a link is there', async () => {
+    const p = alone();
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(drawn(p)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(drawn(p)).toEqual(['state 10']);
+    p.seq = 12;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(drawn(p).at(-1)).toBe('state 12');
+    // Another event folder: its log is shorter.
+    p.seq = 3;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(drawn(p).at(-1)).toBe('state 3');
+    expect(p.log).not.toContain('live');
+    expect(p.reads).toBe(p.asked);
+    p.asked = 0;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(p.asked).toBeGreaterThan(14);
+    expect(p.asked).toBeLessThan(31);
+    // A link that was just opened, not one that was given up on.
+    const old = last();
+    while (last() === old) await vi.advanceTimersByTimeAsync(100);
+    last().receive({ ...hello(), lastSeq: 3 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.log.slice(-2)).toEqual(['state 3', 'live']);
+    p.asked = 0;
+    await beats(last(), 30);
+    expect(p.asked).toBe(0);
+  });
+
+  it('does so for a page that had a link before, also one whose links are refused', async () => {
+    const p = alone();
+    last().receive(hello());
+    await vi.advanceTimersByTimeAsync(100);
+    p.seq = 14;
+    for (let i = 0; i < 5; i += 1) {
+      last().drop();
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(drawn(p).at(-1)).toBe('state 14');
+    expect(p.log.slice(3)).not.toContain('live');
+  });
+
+  it('asks a core that is down less and less often', async () => {
+    const p = alone();
+    p.down = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    p.asked = 0;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(p.asked).toBeGreaterThan(1);
+    expect(p.asked).toBeLessThan(8);
+    expect(p.reads).toBe(0);
+  });
+
+  it('loads everything again when the link comes while such a read is out', async () => {
+    const p = alone();
+    await vi.advanceTimersByTimeAsync(9000);
+    p.down = true;
+    await vi.advanceTimersByTimeAsync(5000);
+    p.down = false;
+    p.log.length = 0;
+    last().receive(hello());
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.log).toEqual(['state 10', 'live']);
+  });
+});
+
 describe('client.js when the link is back and the state is not', () => {
   /** A page whose state answers can hang: a new request can go out on an old connection that is already dead. */
   function slow() {
@@ -249,7 +333,7 @@ describe('act.js and a silent link', () => {
   const hang = (seen: string[] = []) =>
     vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
       seen.push(url);
-      return new Promise((_ok, no) => init.signal?.addEventListener('abort', () => no(new Error('aborted'))));
+      return new Promise((_ok, no) => init.signal?.addEventListener('abort', () => no(new DOMException('Ended', 'AbortError'))));
     });
 
   it('a read that gets no answer says so within 5 s, so the tablet shows it is offline', async () => {
@@ -268,8 +352,30 @@ describe('act.js and a silent link', () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(await Promise.race([r, Promise.resolve('waiting')])).toBe('waiting');
     await vi.advanceTimersByTimeAsync(5000);
-    expect(await r).toMatchObject({ status: 0, ok: false, says: 'OpenArena did not answer.' });
+    expect(await r).toMatchObject({ status: 0, ok: false, says: 'OpenArena did not answer. It is not known whether this worked. Look at the page before you press again.' });
     expect(seen).toHaveLength(1);
+  });
+
+  it('waits while a code or a PIN waits for its turn in the core, then says so', async () => {
+    vi.useFakeTimers();
+    const seen: string[] = [];
+    hang(seen);
+    for (const [path, body] of [['session/sign-in', { role: 'scorer', code: 'x' }], ['head-referee/claim', { fieldId: '1', pin: '4711' }]] as const) {
+      const r = post(`/api/${path}`, body);
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(await Promise.race([r, Promise.resolve('waiting')]), path).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(5000);
+      expect((await r).says, path).toContain('It is not known whether this worked.');
+    }
+    expect(seen).toHaveLength(2);
+  });
+
+  it('takes an answer that broke off for no answer', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => ({ ok: true, status: 200, json: () => new Promise((_ok, no) => init.signal?.addEventListener('abort', () => no(new DOMException('Ended', 'AbortError')))) }));
+    const r = post('/api/review/commit', {});
+    await vi.advanceTimersByTimeAsync(10_500);
+    expect(await r).toMatchObject({ status: 0, ok: false });
   });
 });
 
@@ -336,14 +442,14 @@ describe("surface.js and the core's clock that is set", () => {
     });
     const { startSurface } = await import('../shared/surface.js');
     const { startMs } = await import('../shared/clock.js');
-    const { displayRecord } = await import('../shared/model.js');
+    const { screenOrder } = await import('../shared/screen-order.js');
     let elapsed = NaN;
     let off = NaN;
     let shown: string | null = null;
     const draw = (c: any) => {
       elapsed = c.now() - startMs(startedAt);
       off = c.now() - core();
-      shown = displayRecord(c.state, c.posted, c.now(), 30_000, null)?.state ?? null;
+      shown = screenOrder(c.state, c.now(), { posted: c.posted }).record?.state ?? null;
     };
     startSurface({ render: draw, tick: draw });
     last().receive(hello({ beatMs: 1000, now: T0 }));
@@ -420,9 +526,9 @@ describe('surface.js after a reload', () => {
       return { ok: true, json: async () => structuredClone(state) };
     });
     const { startSurface } = await import('../shared/surface.js');
-    const { displayRecord } = await import('../shared/model.js');
+    const { screenOrder } = await import('../shared/screen-order.js');
     const shown: Array<string | null> = [];
-    const draw = (c: any) => shown.push(displayRecord(c.state, c.posted, c.now(), 30_000, null)?.match.matchKey ?? null);
+    const draw = (c: any) => shown.push(screenOrder(c.state, c.now(), { posted: c.posted }).record?.match.matchKey ?? null);
     startSurface({ render: draw, tick: draw });
     last().receive(hello({ beatMs: 1000, now: T0 }));
     await vi.advanceTimersByTimeAsync(200);

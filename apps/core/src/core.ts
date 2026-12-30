@@ -11,13 +11,14 @@ import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type EventModeSet, type FieldMode, type StopVia } from '@openarena/event-log';
-import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenSeen } from '@openarena/domain';
+import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenBreak, type ScreenSeen } from '@openarena/domain';
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
 import { EventFolder, Line, atomicWriteLater, jsonText } from './folder.js';
 import { holdFolder, type FolderHold } from './folder-lock.js';
-import { createOpenArenaServer, type RequestActor, type RobotApi } from './http.js';
+import { Crowd } from './crowd.js';
+import { createOpenArenaServer, publicState, withNow, type RequestActor, type RobotApi } from './http.js';
 import { asking, holdAnswer, savedOf, type Asking } from './answers.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
@@ -32,6 +33,7 @@ import { UnsavedFile } from './unsaved.js';
 import { updateHold, updateRefusal, type OtherEvent, type UpdateHold } from './update-hold.js';
 import { AccessStore, codeDevice, rolesOf } from './desk/access.js';
 import { createDeskApi } from './desk/api.js';
+import { eventMidnight } from './desk/sessionEnd.js';
 import { PROFILES, offersFtcRobotControl, profileFor } from './desk/catalog.js';
 import { sessionToken } from './desk/request.js';
 import { SecondDesk } from './desk/second-desk.js';
@@ -172,6 +174,8 @@ export interface StartOptions {
   liveScoreGapMs?: number;
   /** How often a Stop All or banner change the disk refused is tried again (tests shorten it). */
   saveRetryMs?: number;
+  /** How often a delay card is looked at for the end of its day (tests shorten it). */
+  dayCheckMs?: number;
   /** Test hooks for LAN serving. */
   lanHooks?: Pick<Parameters<typeof startLan>[0], 'interfaces' | 'teamTools'>;
   packs?: PackRegistry;
@@ -898,6 +902,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     engine.writeDesk('desk.config.changed', data, data.byRole);
   };
   const loss = { losses, log: (data: object & { byRole: string }) => void engine.writeDesk('desk.config.changed', data, data.byRole) };
+  /** The planned break that is on. A plan that cannot be read must never stop a beat, a screen, or the desk. */
+  const breakNow = (): ScreenBreak | null => {
+    try {
+      return apiDeps.day.breakNow();
+    } catch {
+      return null;
+    }
+  };
   const apiDeps = {
     engine,
     packs,
@@ -1002,6 +1014,20 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   let servingPort = 0;
   // The machine port after start, which may save the live port (OPENARENA_PORT_SAVE) below.
   let bootMachinePort = machine.settings.port;
+  const crowd: Crowd = new Crowd({
+    state: () => (live ? inView : state),
+    shown: (now) => withNow(publicState(live ? inView : state, feed.snapshot(), engine.pack()), breakNow(), now),
+    settings: () => events.event?.crowd,
+    plannedBreak: () => breakNow(),
+    screens: () => [...screens.values()],
+    recent: () => log.events,
+    now: nowFn,
+    plan: () => apiDeps.day.parts(),
+    ...(options.steady || !options.now ? { steady: options.steady ?? (() => performance.now()) } : {}),
+  });
+  undo.push(bus.subscribe(crowd.onEvent));
+  const autoTimer = setInterval(crowd.tick, 1000);
+  undo.push(() => clearInterval(autoTimer));
   const desk = createDeskApi({
     version: config.version,
     dataDir: config.dataDir,
@@ -1021,6 +1047,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     port: () => servingPort,
     clients,
     screens: () => [...screens.values()],
+    plannedBreak: () => breakNow(),
+    crowd,
     loop: () => ({ lagMs: monitor.lagMs, maxLagMs: monitor.maxLagMs }),
     startedAt,
     restarts: config.restarts ?? null,
@@ -1139,6 +1167,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     getSeason: () => publicSeason(engine.program(), state.event.settings?.seasonPackId ?? config.packId ?? null, packs.packs().map((p) => (p === engine.seasonPack() ? engine.pack()! : p)), state.event.settings?.eventTier),
     // The pack the event scores with, so public results carry points by period.
     getPack: () => engine.pack(),
+    getBreak: () => breakNow(),
+    crowd,
     getMoved: () => clockSet.moved(),
     ...(options.now ? { now: options.now } : {}),
   };
@@ -1166,6 +1196,18 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   undo.push(() => endServer(server));
 
+  /** A delay card never stays up past its own day. */
+  const endDelay = (): void => {
+    const card = state.alerts.statusCard;
+    if (card?.fieldId === undefined || nowFn() < eventMidnight(new Date(card.raisedAt), state.event.settings?.timeZone)) return;
+    try {
+      engine.writeCrew('desk.status.card', { kind: 'cleared', message: '', returnAt: null }, 'openarena', undefined, 'public');
+    } catch {
+      // Tried again in a minute.
+    }
+  };
+  const dayTimer = setInterval(endDelay, options.dayCheckMs ?? 60_000);
+  dayTimer.unref();
   const snapTimer = setInterval(() => snapshot(), 60_000);
   snapTimer.unref();
   const saveTimer = setInterval(() => {
@@ -1186,7 +1228,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     backupNow('interval').catch(() => undefined);
   }, BACKUP_EVERY_MS);
   backupTimer.unref();
-  undo.push(() => [snapTimer, saveTimer, backupTimer].forEach((t) => clearInterval(t)));
+  undo.push(() => [dayTimer, snapTimer, saveTimer, backupTimer].forEach((t) => clearInterval(t)));
 
   const port = (server.address() as AddressInfo).port;
   servingPort = port;

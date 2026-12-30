@@ -15,6 +15,14 @@
   --edge: max(calc(60 * var(--px)), calc(50vw - calc(900 * var(--px))));
   --tall: max(0px, calc(50vh - calc(540 * var(--px))));
 }
+/* The lost band stands under the board: the whole board gets smaller by its height, so the band never covers half a row.
+   The pit puts the band in place of its period bar, and a match with no link has a wide band of its own. */
+body:has(#reconnect:not(.fs-hidden)) .brd:not(.pit, [data-offline], [data-state='lost']) {
+  --px: min(calc(100vw / 1920), calc((100vh - var(--band)) / 1080));
+  --tall: max(0px, calc(calc(50vh - var(--band) / 2) - calc(540 * var(--px))));
+  bottom: var(--band);
+  transform: translate(0); /* its bars and backgrounds stand in it, not on the screen */
+}
 .brd .ic { width: 1em; height: 1em; display: block; flex: none; }
 .brd .stage { position: absolute; left: 50%; top: 50%; width: calc(1920 * var(--px)); height: calc(1080 * var(--px)); margin: calc(-540 * var(--px)) 0 0 calc(-960 * var(--px)); }
 .brd .panel { color: var(--b-ink); }
@@ -96,7 +104,7 @@
 .brd .plate .pic { --i: calc(var(--h) * 0.15); font-size: calc(var(--i) * var(--px)); bottom: calc(50% + (var(--f) * 0.36 + var(--h) * 0.045 - var(--dy)) * var(--px)); color: var(--b-vio); }
 .brd .plate .per { display: flex; align-items: center; gap: 0.5em; font-size: calc(var(--p) * var(--px)); top: calc(50% + (var(--f) * 0.36 + var(--h) * var(--g) + var(--dy)) * var(--px)); }
 .brd .plate .per span { max-width: calc(var(--w) * 0.76 * var(--px)); overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
-.brd .plate .per b { background: var(--b-vio); color: var(--b-paper); padding: 0.14em 0.32em; font-weight: 800; }
+.brd .plate .per b { font-size: calc(var(--s) * var(--px)); background: var(--b-vio); color: var(--b-paper); padding: 0.14em 0.32em; font-weight: 800; }
 .brd .plate[data-dark] { color: var(--b-gold); }
 .brd .plate[data-dark]::before { background: var(--b-gold); }
 .brd .plate[data-dark]::after { background: var(--b-ink); }
