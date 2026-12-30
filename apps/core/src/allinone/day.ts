@@ -90,11 +90,13 @@ export class Day {
     const plan = planOf(this.e, season);
     if (!plan || !season) return none;
     // No time of the plan is public before the schedule is.
-    if (!this.#published()) return { on: null, parts: { matches: true, breaks: [], selectionAt: null } };
+    if (!this.#published()) return { on: null, parts: { matches: true, breaks: [], selectionAt: null, fun: [] } };
     const run = runDay(plan, season, this.#facts());
     if ('problem' in run) return none;
     const breaks = [...run.blocks.filter((b) => (b.kind === 'lunch' || b.kind === 'break') && !b.inside).map((b) => ({ from: b.start, to: b.end })), ...run.playoffs.flatMap((m) => (m.breakFrom === undefined ? [] : [{ from: m.breakFrom, to: m.start }]))];
-    return { on: screenBreak(run, now), parts: { matches: true, breaks, selectionAt: run.blocks.find((b) => b.kind === 'selection')?.start ?? null } };
+    const counts = new Map(plan.blocks.flatMap((b) => (b.fun?.who === 'robots' ? [[b.id, b.fun.count] as const] : [])));
+    const fun = run.blocks.flatMap((b) => (counts.has(b.id) && b.end > now ? [{ title: b.title, count: counts.get(b.id)!, from: b.start, to: b.end }] : []));
+    return { on: screenBreak(run, now), parts: { matches: true, breaks, selectionAt: run.blocks.find((b) => b.kind === 'selection')?.start ?? null, fun } };
   }
 
   #write(type: 'desk.day.saved' | 'desk.day.times', data: object, by: string): AnyEnvelope {

@@ -30,7 +30,7 @@ async function run(k: Kind) {
   const keys = starts.map((t, i) => x.add(i + 1, t, String((i % k.fields) + 1)));
   const lunch = { kind: 'lunch' as const, title: 'Lunch', from: at(1, 10, 2) + k.lateMin * MIN, to: at(1, 10, 35) + k.lateMin * MIN };
   const selectionAt = k.selectionDay === 1 ? at(1, 11) : at(2, 9, 45);
-  w.plan = { matches: true, breaks: [lunch], selectionAt };
+  w.plan = { matches: true, breaks: [lunch], selectionAt, fun: [] };
   const real = (i: number) => starts[i]! + (i >= 2 && i < first.length ? k.lateMin * MIN : 0);
   const todo: Array<{ at: number; do: () => void }> = [];
   const later = (t: number, act: () => void) => todo.push({ at: t, do: act });

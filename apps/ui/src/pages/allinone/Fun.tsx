@@ -20,12 +20,14 @@ import { Labeled, ReplyLine, sideLabel } from './parts.js';
 /** What /api/fun says about each field. */
 interface FunReply {
   ok: boolean;
+  /** From the day plan. */
+  planned: Array<{ title: string; count: number; from: number; to: number }>;
   fields: Record<string, { latest: { name: string; load: number; start: number } | null; endsAt: number | null }>;
 }
 
 const useFun = (on: boolean) => {
   const r = usePoll(on ? '/api/fun' : null, 1000) as unknown as FunReply | null;
-  return r?.ok ? r.fields : null;
+  return r?.ok ? r : null;
 };
 
 /** The formats that are switched on for this event. */
@@ -46,7 +48,10 @@ export function funToCancel(state: OpenArenaState, fieldId: string): MatchRecord
 export function FunCard({ state }: { state: OpenArenaState }) {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
-  if (formatsOn(state).length === 0) return null;
+  const on = formatsOn(state).length > 0;
+  const planned = useFun(on)?.planned ?? [];
+  const zone = state.event.settings?.timeZone;
+  if (!on) return null;
   return (
     <section className="card">
       <div className="card-head">
@@ -62,6 +67,9 @@ export function FunCard({ state }: { state: OpenArenaState }) {
             Teams that lend
           </button>
         </div>
+        {planned.map((p) => (
+          <p key={p.from}>{`In the day plan: ${p.title}, ${p.count === 1 ? 'one match' : `${p.count} matches`}, from about ${timeOf(p.from, zone, coreNow() < p.from - 12 * 3_600_000)}.`}</p>
+        ))}
         <p className="aio-muted">{`${lenders(state).length} of ${state.teams.order.length} teams lend their robot.`}</p>
       </div>
       {asking ? <LendDialog state={state} onClose={() => setAsking(false)} /> : null}
@@ -109,7 +117,7 @@ export function FunDialog({ state, onClose }: { state: OpenArenaState; onClose: 
   const [slots, setSlots] = useState<Record<string, string[]>>({});
   const [noBackup, setNoBackup] = useState(false);
   const act = useAction();
-  const latest = useFun(true)?.[fieldId]?.latest ?? null;
+  const latest = useFun(true)?.fields[fieldId]?.latest ?? null;
   const late = latest !== null && coreNow() > latest.load;
   const zone = state.event.settings?.timeZone;
   const { playoffs } = state;
@@ -181,7 +189,7 @@ export function FunDialog({ state, onClose }: { state: OpenArenaState; onClose: 
 export function FunActions({ state, record, blockers }: { state: OpenArenaState; record: MatchRecord; blockers: string[] }) {
   const act = useAction();
   const { matchKey: key, fieldId, sides } = record.match;
-  const field = useFun(true)?.[fieldId];
+  const field = useFun(true)?.fields[fieldId];
   const zone = state.event.settings?.timeZone;
   const name = matchName(record.match);
   const emergency = Boolean(state.alerts.emergency);

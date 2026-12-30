@@ -92,6 +92,15 @@ describe('from the plan to the schedule and through a late day', () => {
     same(core);
   }, 60_000);
 
+  it('tells the desk the fun matches that are still to come, and nobody else', async () => {
+    const { planned } = (await desk.get('/api/fun')).body;
+    expect(planned.reduce((n: number, p: { count: number }) => n + p.count, 0)).toBe(2);
+    expect(planned[0]).toMatchObject({ title: 'Mentor matches' });
+    expect(planned[0].from).toBeGreaterThan(clock.getTime());
+    expect(planned[0].to).toBeGreaterThan(planned[0].from);
+    expect(JSON.stringify((await desk.get('/api/public-state')).body)).not.toContain('Mentor matches');
+  });
+
   it('after publishing the numbers of the schedule stay, and a finished block too', async () => {
     expect((await save({ ...plan(), cycleSec: 500 }, 5)).body.says).toContain('The schedule is published.');
     const lunch = { ...plan(), blocks: plan().blocks.map((b) => (b.kind === 'lunch' ? { ...b, min: 90 } : b)) };

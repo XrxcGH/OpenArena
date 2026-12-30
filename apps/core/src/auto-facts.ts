@@ -10,6 +10,8 @@ export interface PlanParts {
   matches: boolean;
   breaks: Array<{ from: number; to: number }>;
   selectionAt: number | null;
+  /** The fun matches with robots that are still to come, for the desk. */
+  fun: Array<{ title: string; count: number; from: number; to: number }>;
 }
 
 /** The public state, as far as this reads it. */
