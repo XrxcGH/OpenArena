@@ -189,6 +189,7 @@ export const API_ROUTES: readonly ApiRoute[] = [
   },
 
   { method: 'POST', path: '/api/practice/open', roles: DESK, loopbackOnly: false, says: 'Loads a practice match with no schedule.', handle: (d, c) => fromCommand(d.engine.openPractice(c.actor, c.body)) },
+  { method: 'GET', path: '/api/fun', roles: DESK, loopbackOnly: false, says: 'Until when a fun match can load and start on each field.', handle: (d) => ok({ fields: d.engine.settings() && d.engine.pack() ? d.engine.funView() : {} }) },
   { method: 'POST', path: '/api/fun/open', roles: DESK, loopbackOnly: false, says: 'Loads a fun match with robots. It never counts.', handle: (d, c) => fromCommand(d.engine.openFun(c.actor, c.body)) },
   { method: 'POST', path: '/api/fun/drivers', roles: DESK, loopbackOnly: false, says: 'Says whether the own driver of one robot in a fun match stands beside it.', handle: (d, c) => fromCommand(d.engine.funDriver(c.actor, c.body)) },
   { method: 'POST', path: '/api/fun/cleared', roles: DESK, loopbackOnly: false, says: 'Says that the robots of the last fun match are off the field.', handle: (d, c) => fromCommand(d.engine.funFieldCleared(c.actor, c.body)) },

@@ -312,6 +312,8 @@ describe('a fun match with robots', () => {
     expect(at - latest.load).toBe((158 + 30 + 10 * 60) * 1000);
     expect(latest.start - latest.load).toBe(4 * 60_000);
 
+    expect((await desk.get('/api/fun')).body.fields[first!.fieldId]).toEqual({ latest: { name: 'Qualification 1', load: latest.load, start: latest.start }, endsAt: null });
+
     goTo(latest.load - 60_000);
     const early = await open(first!.fieldId);
     expect(early.status, early.says).toBe(200);

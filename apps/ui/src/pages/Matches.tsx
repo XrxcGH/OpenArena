@@ -3,6 +3,8 @@ import {
   MATCH_STATE_LABELS,
   MATCH_STATE_TONE,
   isPlayoffLevel,
+  funDone,
+  isFunMatch,
   isPracticeMatch,
   matchName,
   matchShort,
@@ -64,6 +66,7 @@ import { CommitDialog, LostDialog } from './allinone/CommitSheet.js';
 import { EndEarlyButton } from './allinone/EndEarly.js';
 import { OfficialButton, OfficialStatus, useOfficial } from './allinone/OfficialAccess.js';
 import { Labeled, ReplyLine, Section, SideTeams, sideLabel } from './allinone/parts.js';
+import { FunActions, FunCard, funToCancel } from './allinone/Fun.js';
 import { PracticeActions, PracticeCard } from './allinone/Practice.js';
 
 /** GET /api/match/console: tablet presence, what blocks a start, and who decides a stopped match. */
@@ -192,7 +195,12 @@ export function MatchesPage({ state }: PageProps) {
   const shown = fieldsNow.find((f) => f.fieldId === picked) ?? fieldsNow.find((f) => f.record) ?? fieldsNow[0];
   const card = state.alerts.statusCard?.kind ?? null;
   const emergency = state.alerts.emergency?.kind ?? null;
-  const practiceCard = allInOne && state.event.settings ? <PracticeCard state={state} /> : null;
+  const practiceCard = allInOne && state.event.settings ? (
+    <>
+      <PracticeCard state={state} />
+      <FunCard state={state} />
+    </>
+  ) : null;
 
   return (
     <>
@@ -411,6 +419,8 @@ function FieldConsole({
   const key = record?.match.matchKey ?? null;
   const name = record ? matchName(record.match) : '';
   const practice = record ? isPracticeMatch(record.match) : false;
+  const fun = record ? isFunMatch(record.match) : false;
+  const cancelFun = funToCancel(state, fieldId);
   const stopLabel = useStopLabel(state);
   // A practice record takes its buttons from PracticeActions; the scheduled-match buttons see no record.
   const std = practice ? undefined : record;
@@ -429,7 +439,7 @@ function FieldConsole({
   const loadable = state.matches.order.filter((k) => state.matches.byKey[k]!.match.fieldId === fieldId && ['scheduled', 'replayPending'].includes(state.matches.byKey[k]!.state));
   // A match set for a replay stays on the field until another loads, so the picker offers it first.
   const loadKey = (choice && loadable.includes(choice) ? choice : '') || (record?.state === 'replayPending' && key ? key : next) || '';
-  const showPicker = !record || ['posted', 'scheduled', 'replayPending'].includes(record.state);
+  const showPicker = !record || (cancelFun !== null && loadable.length > 0) || ['posted', 'scheduled', 'replayPending'].includes(record.state);
 
   const clock = consoleClock(pack, record, now);
   const totals = review?.view?.totals ?? null;
@@ -442,8 +452,9 @@ function FieldConsole({
   const emergency = Boolean(state.alerts.emergency);
   const why = std?.state === 'loaded' ? [...(emergency ? [says('emergency.blocksStart')] : []), ...startWhy(view?.start, view?.stations ?? [])] : [];
   const waiting = record?.state === 'scoring' || record?.state === 'underReview';
-  const heading =
-    waiting && review?.ok && review.view
+  const heading = record?.endedAt
+    ? 'Ended without a score'
+    : waiting && review?.ok && review.view
       ? reviewHeading({
           sentFinal: review.view.sentFinal ?? [],
           stations: review.view.counts?.stations ?? review.stations.filter((s) => s.stationId !== 'headReferee').length,
@@ -826,7 +837,7 @@ function FieldConsole({
       <div className="card-head">
         <h2 className="card-title truncate">{`${label} · ${record ? name : 'No match loaded'}`}</h2>
         <span className="spacer" />
-        {practice ? <span className="badge info">Practice</span> : null}
+        {practice ? <span className="badge info">{fun ? 'Fun match' : 'Practice'}</span> : null}
         <StateBadge record={record} heading={heading} practice={practice} />
       </div>
       <div className="card-body mc-body">
@@ -843,12 +854,12 @@ function FieldConsole({
                 <>
                   <div className="mc-phase">Match over</div>
                   <div className="mc-winner">{heading || 'Waiting for the head referee'}</div>
-                  {totals ? <div className="mc-sub">{`${leader ? `${sideLabel(leader)} leads` : 'Tied'}, unofficial. The final score shows when ${crew ? 'the desk posts' : 'the head referee commits'} it.`}</div> : null}
+                  {record.endedAt ? <div className="mc-sub">The screens say thank you.</div> : fun ? <div className="mc-sub">The screens show no result until you choose one below.</div> : totals ? <div className="mc-sub">{`${leader ? `${sideLabel(leader)} leads` : 'Tied'}, unofficial. The final score shows when ${crew ? 'the desk posts' : 'the head referee commits'} it.`}</div> : null}
                 </>
               ) : record.state === 'aborted' ? (
                 <>
                   <div className="mc-phase">Stopped</div>
-                  <div className="mc-sub">{std ? stoppedLine(view?.stopped, stopLabel, state.event.settings?.timeZone) : 'This practice match was stopped.'}</div>
+                  <div className="mc-sub">{std ? stoppedLine(view?.stopped, stopLabel, state.event.settings?.timeZone) : fun ? 'This fun match was stopped.' : 'This practice match was stopped.'}</div>
                 </>
               ) : clock ? (
                 <>
@@ -961,7 +972,7 @@ function FieldConsole({
           </div>
         ) : null}
 
-        {practice ? <PracticeActions state={state} record={record!} blockers={review?.view?.blockers ?? []} /> : null}
+        {fun ? <FunActions state={state} record={record!} blockers={review?.view?.blockers ?? []} /> : practice ? <PracticeActions state={state} record={record!} blockers={review?.view?.blockers ?? []} /> : null}
         {showPicker ? (
           <div className="aio-actions">
             {loadable.length === 0 ? <p className="muted">No match is waiting for this field.</p> : null}
@@ -976,8 +987,8 @@ function FieldConsole({
                     ))}
                   </select>
                 </Labeled>
-                <button type="button" className="btn primary" disabled={act.busy || !loadKey} onClick={() => void run('/api/match/load', { matchKey: loadKey, fieldId })}>
-                  Load
+                <button type="button" className={`btn${cancelFun && !funDone(cancelFun) ? '' : ' primary'}`} disabled={act.busy || !loadKey} onClick={() => void run('/api/match/load', { matchKey: loadKey, fieldId, ...(cancelFun ? { cancelFun: true } : {}) })}>
+                  {cancelFun && !funDone(cancelFun) ? 'Cancel the fun match and load' : 'Load'}
                 </button>
               </>
             ) : null}
@@ -1084,7 +1095,7 @@ function FieldConsole({
 /** The audience display for this field, live at one sixth, with what comes next on it. Never focusable, never clickable. */
 function ProjectorCard({ field, resultSec }: { field: FieldNow; resultSec: number | undefined }) {
   const practice = field.record ? isPracticeMatch(field.record.match) : false;
-  const then = projectorThen(field.record?.state ?? null, practice, resultSec);
+  const then = projectorThen(field.record?.state ?? null, practice, resultSec, field.record ? isFunMatch(field.record.match) && (field.record.endedAt ? 'ended' : true) : false);
   const src = `/s/display/?field=${encodeURIComponent(field.fieldId)}&preview=1`;
   // Committed, not posted: on air holds Under review; a second thumb shows the final screen Post puts up.
   const held = field.record?.state === 'committed' && !practice;

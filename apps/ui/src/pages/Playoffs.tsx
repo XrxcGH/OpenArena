@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  funDone,
   PLAYOFF_SAYS,
   allianceCountChoices,
   allianceCountNow,
@@ -28,6 +29,7 @@ import {
   type SelectionView,
   withdrawnSeeds,
 } from '@openarena/domain';
+import { funToCancel } from './allinone/Fun.js';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { fetchState } from '../api.js';
@@ -328,8 +330,10 @@ function StartPanel({ state, season, act }: { state: OpenArenaState; season: Pac
   const open = openQualifications(state);
   const asOf = state.matches.byKey[standings.asOfMatch ?? ''];
   const picked = formats.find((f) => f.id === formatId)?.id ?? first;
+  const fun = Object.keys(state.matches.onField).map((f) => funToCancel(state, f)).find((r) => r && !funDone(r));
   return (
     <>
+      {fun ? <Callout kind="warn">{`${matchName(fun.match)} is loaded. Starting the selection cancels it.`}</Callout> : null}
       {withdrawn.length > 0 ? <p>{PLAYOFF_SAYS.withdrawnList(withdrawn)}</p> : null}
       {problem ? (
         <Callout kind="warn">
@@ -354,7 +358,7 @@ function StartPanel({ state, season, act }: { state: OpenArenaState; season: Pac
         act={act}
         count={count}
         ready={problem === null && picked !== null && (open === 0 || confirm)}
-        onStart={() => void act.run('/api/playoffs/selection/start', { allianceCount: count, formatId: picked, confirmOpenMatches: confirm })}
+        onStart={() => void act.run('/api/playoffs/selection/start', { allianceCount: count, formatId: picked, confirmOpenMatches: confirm, ...(fun ? { cancelFun: true } : {}) })}
         warn={
           open > 0 ? (
             <Callout kind="warn">

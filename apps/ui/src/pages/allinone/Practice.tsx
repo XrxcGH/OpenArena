@@ -9,7 +9,7 @@
  */
 
 import { useCallback, useEffect, useId, useState, type FormEvent } from 'react';
-import { PRACTICE_LINE, STATE_WORDS, isPracticeMatch, matchName, says, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { PRACTICE_LINE, STATE_WORDS, isFunMatch, isPracticeMatch, matchName, says, type MatchRecord, type OpenArenaState } from '@openarena/domain';
 import { requestPractice, takePracticeAsk, usePracticeAsk } from '../../lib/practice.js';
 import { Callout } from '../../shell/pageKit.js';
 import { Modal } from '../../shell/Modal.js';
@@ -42,10 +42,10 @@ export function usePracticeShape(packId: string | null): PracticeShape | null {
 
 /** Practice matches still in state, oldest first. Discarded ones are gone. */
 function practiceRecords(state: OpenArenaState): MatchRecord[] {
-  return state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => isPracticeMatch(r.match));
+  return state.matches.order.map((k) => state.matches.byKey[k]!).filter((r) => isPracticeMatch(r.match) && !isFunMatch(r.match));
 }
 
-function fieldLabel(state: OpenArenaState, fieldId: string): string {
+export function fieldLabel(state: OpenArenaState, fieldId: string): string {
   return state.event.settings?.fields.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`;
 }
 
@@ -110,6 +110,45 @@ export function PracticeCard({ state }: { state: OpenArenaState }) {
   );
 }
 
+/** One optional slot for each station of each side. `unlisted`: what a number that is not on the team list says. */
+export function LineupFields({ state, shape, slots, onChange, unlisted }: { state: OpenArenaState; shape: PracticeShape; slots: Record<string, string[]>; onChange: (slots: Record<string, string[]>) => void; unlisted: string }) {
+  const known = new Set(state.teams.order);
+  return (
+    <>
+      {shape.sides.map((side) => (
+        <fieldset key={side.id} className="aio-row">
+          <legend>{`${side.label} alliance`}</legend>
+          {Array.from({ length: shape.teamsPerSide }, (_, i) => {
+            const value = slots[side.id]?.[i] ?? '';
+            const wrong = value.trim() !== '' && !known.has(value.trim());
+            return (
+              <div key={i}>
+                <Labeled label={`${side.label} ${i + 1}`}>
+                  <input
+                    className="input mono"
+                    size={8}
+                    inputMode="numeric"
+                    placeholder="Open"
+                    list="practice-teams"
+                    value={value}
+                    onChange={(e) => onChange({ ...slots, [side.id]: Object.assign([...(slots[side.id] ?? [])], { [i]: e.target.value }) })}
+                  />
+                </Labeled>
+                {wrong ? <p className="hint">{unlisted}</p> : null}
+              </div>
+            );
+          })}
+        </fieldset>
+      ))}
+      <datalist id="practice-teams">
+        {state.teams.order.map((t) => (
+          <option key={t} value={t} />
+        ))}
+      </datalist>
+    </>
+  );
+}
+
 /** The dialog: a field, and one optional slot per station on each side. */
 export function PracticeDialog({ state, shape, onClose }: { state: OpenArenaState; shape: PracticeShape | null; onClose: () => void }) {
   const fields = state.event.settings?.fields ?? [];
@@ -127,8 +166,7 @@ export function PracticeDialog({ state, shape, onClose }: { state: OpenArenaStat
 
   const onFieldKey = state.matches.onField[fieldId] ?? null;
   const onFieldRecord = onFieldKey ? state.matches.byKey[onFieldKey] : undefined;
-  const keepFirst = onFieldRecord && isPracticeMatch(onFieldRecord.match) && onFieldRecord.state === 'committed' ? onFieldRecord : null;
-  const known = new Set(state.teams.order);
+  const keepFirst = onFieldRecord && isPracticeMatch(onFieldRecord.match) && !isFunMatch(onFieldRecord.match) && onFieldRecord.state === 'committed' ? onFieldRecord : null;
   const n = shape ? shape.sides.length * shape.teamsPerSide : 0;
 
   const submit = async (e?: FormEvent) => {
@@ -175,36 +213,7 @@ export function PracticeDialog({ state, shape, onClose }: { state: OpenArenaStat
           </Labeled>
         ) : null}
         {!shape ? <p className="aio-muted">Reading the event's sides.</p> : null}
-        {shape?.sides.map((side) => (
-          <fieldset key={side.id} className="aio-row">
-            <legend>{`${side.label} alliance`}</legend>
-            {Array.from({ length: shape.teamsPerSide }, (_, i) => {
-              const value = slots[side.id]?.[i] ?? '';
-              const unlisted = value.trim() !== '' && !known.has(value.trim());
-              return (
-                <div key={i}>
-                  <Labeled label={`${side.label} ${i + 1}`}>
-                    <input
-                      className="input mono"
-                      size={8}
-                      inputMode="numeric"
-                      placeholder="Open"
-                      list="practice-teams"
-                      value={value}
-                      onChange={(e) => setSlots((prev) => ({ ...prev, [side.id]: Object.assign([...(prev[side.id] ?? [])], { [i]: e.target.value }) }))}
-                    />
-                  </Labeled>
-                  {unlisted ? <p className="hint">Not on the team list. It runs as typed.</p> : null}
-                </div>
-              );
-            })}
-          </fieldset>
-        ))}
-        <datalist id="practice-teams">
-          {state.teams.order.map((t) => (
-            <option key={t} value={t} />
-          ))}
-        </datalist>
+        {shape ? <LineupFields state={state} shape={shape} slots={slots} onChange={setSlots} unlisted="Not on the team list. It runs as typed." /> : null}
         {shape ? <p className="hint">{`Pick up to ${n} teams. Every slot is optional: leave one open to run without that robot.`}</p> : null}
         <Callout>Practice. Not an official result. It never changes rankings or results.</Callout>
         {keepFirst ? <Callout kind="warn">{`${matchName(keepFirst.match)} is kept and leaves the field when this one loads.`}</Callout> : null}

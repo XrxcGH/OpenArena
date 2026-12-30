@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CROWD_FEATURES, CROWD_GROUPS, crowdOn } from '@openarena/domain';
+import { CROWD_FEATURES, CROWD_GROUPS, FUN_FORMATS, crowdOn, type FunId } from '@openarena/domain';
 import { Icon } from '../../shell/icons.js';
 import { BigSwitch, type CrowdOn } from './parts.js';
 import { featureList, screensWith, type ListPick } from './words.js';
@@ -9,10 +9,12 @@ export function Features({ on }: { on: CrowdOn }) {
   const { now } = on;
   const [pick, setPick] = useState<ListPick>('matches');
   const [typed, setTyped] = useState('');
-  const count = (p: ListPick) => featureList(now, p).length;
+  const funOn = now.settings.fun ?? [];
+  const count = (p: ListPick) => (p === 'fun' ? FUN_FORMATS.length : featureList(now, p).length + (p === 'on' ? funOn.length : 0));
   const list = featureList(now, pick, typed);
   const words = typed.toLowerCase().trim();
   const pilot = words ? 'autopilot automatic by itself'.includes(words) : pick === 'matches' || (pick === 'on' && now.settings.autopilot === true);
+  const fun = FUN_FORMATS.filter((f) => (words ? `${f.title} fun match robots`.toLowerCase().includes(words) : pick === 'fun' || (pick === 'on' && funOn.includes(f.id))));
   const Pick = ({ id, name }: { id: ListPick; name: string }) => (
     <button type="button" aria-pressed={!typed && pick === id} onClick={() => (setTyped(''), setPick(id))}>
       {name}
@@ -30,10 +32,11 @@ export function Features({ on }: { on: CrowdOn }) {
         {CROWD_GROUPS.map((g) => (
           <Pick key={g.id} id={g.id} name={g.name} />
         ))}
+        <Pick id="fun" name="FUN MATCHES" />
       </nav>
       <div className="cr-rows">
         {pilot ? <PilotRow on={on} /> : null}
-        {list.length === 0 && !pilot ? <p className="cr-none">{typed ? 'NOTHING FOUND. TRY ANOTHER WORD' : pick === 'on' ? 'EVERY FEATURE IS OFF' : 'NOTHING HERE'}</p> : null}
+        {list.length === 0 && fun.length === 0 && !pilot ? <p className="cr-none">{typed ? 'NOTHING FOUND. TRY ANOTHER WORD' : pick === 'on' ? 'EVERY FEATURE IS OFF' : 'NOTHING HERE'}</p> : null}
         {list.map((f) => {
           const screens = screensWith(now, f.id);
           return (
@@ -57,10 +60,31 @@ export function Features({ on }: { on: CrowdOn }) {
             </section>
           );
         })}
+        {fun.map((f) => (
+          <section key={f.id} className="cr-row" aria-label={f.title.toUpperCase()}>
+            <div>
+              <h2>{f.title.toUpperCase()}</h2>
+              <small>{FUN_LINES[f.id]}</small>
+            </div>
+            <span className="cr-label">ROBOTS</span>
+            <BigSwitch on={funOn.includes(f.id)} label={f.title.toUpperCase()} onChange={(v) => void on.change({ fun: { [f.id]: v } })} />
+            <span />
+          </section>
+        ))}
       </div>
     </div>
   );
 }
+
+/** Who drives. The robots are always those of teams that lend them. */
+const FUN_LINES: Record<FunId, string> = {
+  mentor: 'Mentors drive the robots of their teams',
+  newDrivers: 'Students who never drove in a match',
+  alumni: 'Former team members drive',
+  swappedSeats: 'Drivers and operators change places',
+  volunteers: 'The crew of the event against the teams',
+  luckyDraw: 'The alliances are drawn from a hat',
+};
 
 /** AUTOPILOT: the features that are on take turns by themselves, each at its time. */
 function PilotRow({ on }: { on: CrowdOn }) {

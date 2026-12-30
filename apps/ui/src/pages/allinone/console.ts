@@ -354,7 +354,7 @@ export function winnerLine(result: Pick<MatchResult, 'sides' | 'result' | 'outco
 /** What a main screen shows, as far as the desk names it. */
 export interface Shown {
   kind: 'match' | 'result' | 'loaded' | 'again' | 'selection' | 'card' | 'break' | 'turns';
-  record: Pick<MatchRecord, 'state' | 'match'> | null;
+  record: Pick<MatchRecord, 'state' | 'match' | 'endedAt'> | null;
   break?: { title: string } | null;
 }
 
@@ -367,7 +367,7 @@ export function shownOn(state: OpenArenaState, fieldId: string | null, nowMs: nu
 export interface FieldNow {
   fieldId: string;
   fieldLabel: string;
-  record: Pick<MatchRecord, 'state' | 'match'> | null;
+  record: Pick<MatchRecord, 'state' | 'match' | 'endedAt'> | null;
   /** The running clock, "TELEOP 1:12". */
   clock: string;
   next: Pick<MatchRecord, 'match'> | null;
@@ -409,6 +409,7 @@ function displayWords(f: FieldNow, card: StatusCardKind | null, seen?: Pick<Scre
   if (kind === 'loaded') return `${short}, setting up`;
   if (r.state === 'running') return `${short}, live score`;
   if (r.state === 'aborted') return `${short}, stopped`;
+  if (r.endedAt) return `${short}, thank you`;
   if (r.state === 'scoring') return `${short}, scorers entering`;
   if (r.state === 'committed') return `${short}, committed`;
   return `${short}, under review`;
@@ -472,8 +473,10 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
 }
 
 /** The line under the projector preview: what the audience sees next. */
-export function projectorThen(state: MatchRecord['state'] | null, practice = false, resultSec = RESULT_SEC): string {
+export function projectorThen(state: MatchRecord['state'] | null, practice = false, resultSec = RESULT_SEC, fun: boolean | 'ended' = false): string {
   // A practice match has no post: its final score shows at the commit.
+  if (fun === 'ended') return `Thank you for ${resultSec} s, then Up next`;
+  if (fun && (state === 'running' || state === 'scoring' || state === 'underReview')) return 'The score when you show it, or a thank you';
   if (practice && state === 'running') return 'Under review, then the final score after the commit';
   if (practice && (state === 'scoring' || state === 'underReview')) return 'The final score after the commit';
   if (practice && state === 'committed') return `The final score for ${resultSec} s, then Up next`;

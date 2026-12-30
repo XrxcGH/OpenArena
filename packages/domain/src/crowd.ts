@@ -241,6 +241,8 @@ export type CrowdChange =
   /** A name of null takes the name away. */
   | { screen: { id: string; name: string | null; group?: ScreenGroup } }
   | { autopilot: boolean }
+  /** The fun matches the desk can load. */
+  | { fun: Partial<Record<FunId, boolean>> }
   /** PAUSE SCREENS and RESUME. */
   | { pause: boolean }
   /** SCREENS HELD BY DESK and RELEASE. */

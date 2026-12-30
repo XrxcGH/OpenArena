@@ -1891,14 +1891,14 @@ export class Engine {
   }
 
   /** What a fun match on this field must be over for, with its latest load and start, or null with nothing after it. */
-  funLatest(fieldId: string): (FixedThing & { load: number; start: number }) | null {
+  funLatest(fieldId: string): (FixedThing & { selection: boolean; load: number; start: number }) | null {
     const playMs = (matchLengthSec(this.pack()!) + (this.settings()?.resultSec ?? RESULT_SEC)) * 1000;
     const match = (this.d.comingStarts?.() ?? []).find((u) => u.atMs !== null && u.record.match.fieldId === fieldId && !isPracticeMatch(u.record.match));
     const selectionAt = this.state.playoffs?.selection.status === 'final' ? null : (this.d.selectionAt?.() ?? null);
     const all = [
       ...(match ? [{ next: { name: matchName(match.record.match), at: match.atMs! }, selection: false }] : []),
       ...(selectionAt !== null ? [{ next: { name: 'The alliance selection', at: selectionAt }, selection: true }] : []),
-    ].map(({ next, selection }) => ({ ...next, ...funLatest(next, playMs, selection) }));
+    ].map(({ next, selection }) => ({ ...next, selection, ...funLatest(next, playMs, selection) }));
     return all.sort((a, b) => a.start - b.start)[0] ?? null;
   }
 
@@ -1906,6 +1906,7 @@ export class Engine {
   #funTooLate(fieldId: string, what: 'load' | 'start'): string | null {
     const latest = this.funLatest(fieldId);
     if (!latest || this.d.now().getTime() <= latest[what]) return null;
+    if (this.d.now().getTime() > latest.at) return `${latest.name} is due now, and a fun match has to wait for it.${latest.selection ? ' If there is none today, take it out of the day plan.' : ''}`;
     return `It is too late for a fun match on ${this.fieldLabel(fieldId)}. ${latest.name} is next, and a fun match could ${what} until ${this.#clock(latest[what])}.`;
   }
 
@@ -2044,7 +2045,25 @@ export class Engine {
     return { ok: true, events: [this.#write('desk.fun.ended', { matchKey, byRole: by }, { visibility: 'public', by, matchKey })], says: `${matchName(record.match)} ended without a score.` };
   }
 
-  /** When OpenArena discards this fun match, in ms, or null. */
+  /** When it leaves the field by itself: at its end, or a minute after its latest start, so the next match has its field. Not in a hold, where all times stand still. */
+  #funOffAt(record: MatchRecord): number | null {
+    const latest = record.state === 'loaded' && !this.state.hold ? this.funLatest(record.match.fieldId) : null;
+    const ends = Math.min(this.funEndsAt(record) ?? Infinity, latest ? latest.start + 60_000 : Infinity);
+    return Number.isFinite(ends) ? ends : null;
+  }
+
+  /** For the desk: until when a fun match can load and start on each field, and when the one on it leaves by itself. */
+  funView(): Record<string, { latest: { name: string; load: number; start: number } | null; endsAt: number | null }> {
+    return Object.fromEntries(
+      this.settings()!.fields.map(({ fieldId }) => {
+        const record = this.#match(this.state.matches.onField[fieldId]);
+        const latest = this.funLatest(fieldId);
+        return [fieldId, { latest: latest && { name: latest.name, load: latest.load, start: latest.start }, endsAt: record && isFunMatch(record.match) ? this.#funOffAt(record) : null }];
+      }),
+    );
+  }
+
+  /** When its time is over, in ms, or null. */
   funEndsAt(record: MatchRecord): number | null {
     return funEndsAt(record, { resultMs: (this.settings()?.resultSec ?? RESULT_SEC) * 1000, now: this.d.now().getTime(), heldAt: this.state.hold?.from ?? this.state.hold?.at ?? null });
   }
@@ -2068,9 +2087,7 @@ export class Engine {
     const emergency = this.state.alerts.emergency !== null;
     for (const record of open) {
       const { matchKey } = record.match;
-      // Its start is over: one more minute, and the next match has its field. Not in a hold, where all times stand still.
-      const latest = record.state === 'loaded' && !this.state.hold ? this.funLatest(record.match.fieldId) : null;
-      const ends = Math.min(this.funEndsAt(record) ?? Infinity, latest ? latest.start + 60_000 : Infinity);
+      const ends = this.#funOffAt(record) ?? Infinity;
       if (emergency && record.state === 'running') this.#write('match.aborted', { matchKey, stoppedBy: { role: 'openarena', device: 'EMERGENCY' } }, { visibility: 'public', by: 'openarena', matchKey, safety: true });
       else if ((emergency && record.state !== 'aborted') || this.d.now().getTime() >= ends) this.#closePractice(null, record, 'discarded');
     }
