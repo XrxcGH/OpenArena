@@ -1,7 +1,7 @@
 /** The autopilot next to the desk: the marks, a restart, a chooser that fails, a ceremony, and a delay. */
 
 import { describe, expect, it, vi } from 'vitest';
-import { LOOK_MS, NORMAL_MS } from '../src/autopilot.js';
+import { AGAIN_MS, LOOK_FREE_MS, LOOK_MS, NORMAL_MS } from '../src/autopilot.js';
 import { EVERY_ON, MIN, autoWorld } from './auto-world.js';
 
 const T = Date.parse('2027-03-13T10:00:00-08:00');
@@ -189,6 +189,112 @@ describe('a chooser that fails', () => {
     x.w.inLook = null;
     expect(x.crowd.strip().failed).toBe(true);
     expect(x.order().kind).toBe('match');
+    told.mockRestore();
+  });
+
+  it('comes back by itself after a slow spell, with no press, and never tries during a match', () => {
+    const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const x = playing({ lookMs: 300 });
+    let looks = 0;
+    x.w.inLook = () => {
+      looks += 1;
+      for (;;);
+    };
+    x.step(3);
+    expect(looks).toBe(3);
+    expect(x.crowd.auto.failed).toBe(true);
+    // Still slow a minute later: one look, and then it waits again.
+    x.step(AGAIN_MS / 1000 + 30);
+    expect(looks).toBe(4);
+    expect(x.crowd.auto.failed).toBe(true);
+    // The computer is fast again, but a match runs.
+    x.w.inLook = () => void (looks += 1);
+    x.load(x.keys[0]!);
+    x.start(x.keys[0]!);
+    x.step(AGAIN_MS / 1000 + 60);
+    expect(looks).toBe(4);
+    x.set(x.keys[0]!, 'scoring');
+    x.step(2);
+    expect(looks).toBeGreaterThan(4);
+    expect(x.crowd.auto.failed).toBe(false);
+    x.w.inLook = null;
+    expect(x.crowd.strip().failed).toBe(false);
+    expect(x.crowd.live().auto).toBeDefined();
+    expect(told.mock.calls.map((c) => c[0])).toEqual([expect.stringContaining('stopped'), 'The autopilot is back.']);
+    told.mockRestore();
+  });
+
+  it('stays on when the computer is slow but every look ends, and still looks only once in a match', () => {
+    const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // 0: the limits of the real app.
+    const x = playing({ lookMs: 0 });
+    let looks = 0;
+    const slow = () => {
+      looks += 1;
+      for (const from = performance.now(); performance.now() - from < LOOK_MS * 2; );
+    };
+    x.w.inLook = slow;
+    x.step(6);
+    expect(looks).toBeGreaterThanOrEqual(6);
+    expect(x.crowd.auto.failed).toBe(false);
+    x.load(x.keys[0]!);
+    x.start(x.keys[0]!);
+    looks = 0;
+    x.step(30);
+    expect(looks).toBe(1);
+    x.set(x.keys[0]!, 'scoring');
+    x.step(4);
+    expect(looks).toBeGreaterThan(4);
+    expect(x.crowd.auto.failed).toBe(false);
+    expect(told).not.toHaveBeenCalled();
+    x.w.inLook = null;
+    expect(x.crowd.live().auto).toBeDefined();
+    told.mockRestore();
+  });
+
+  it('never holds up a robot: the short limit while robot control is on, and one slow look while one is driven', () => {
+    const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const x = playing({ lookMs: 0 });
+    let looks = 0;
+    x.w.inLook = () => {
+      looks += 1;
+      for (;;);
+    };
+    // A bench test, with no match running.
+    x.w.robot = { on: true, driving: true };
+    const from = performance.now();
+    x.step(AGAIN_MS / 1000 + 30);
+    expect(looks).toBe(1);
+    expect(performance.now() - from).toBeLessThan(LOOK_FREE_MS);
+    // It is over, and robot control stays on: two more short looks, then off.
+    x.w.robot = { on: true, driving: false };
+    const then = performance.now();
+    x.step(10);
+    expect(looks).toBe(3);
+    expect(x.crowd.auto.failed).toBe(true);
+    expect(performance.now() - then).toBeLessThan(LOOK_FREE_MS * 2);
+    // Another bench test: no try to come back. After it, it comes back while robot control is on.
+    x.w.inLook = () => void (looks += 1);
+    x.w.robot = { on: true, driving: true };
+    x.step(AGAIN_MS / 1000 + 30);
+    expect(looks).toBe(3);
+    x.w.robot = { on: true, driving: false };
+    x.step(2);
+    expect(x.crowd.auto.failed).toBe(false);
+    told.mockRestore();
+  });
+
+  it('stays off after an error, which would only come again', () => {
+    const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const x = playing();
+    let looks = 0;
+    x.w.inLook = () => {
+      looks += 1;
+      throw new Error('broken');
+    };
+    x.step(AGAIN_MS / 1000 * 3);
+    expect(looks).toBe(1);
+    expect(x.crowd.auto.failed).toBe(true);
     told.mockRestore();
   });
 });

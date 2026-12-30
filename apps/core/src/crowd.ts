@@ -48,6 +48,8 @@ export interface CrowdDeps {
   plan?: () => PlanParts | null;
   /** A clock that nobody sets. Without one a jump of the clock is not seen. */
   steady?: () => number;
+  /** Whether a robot may move now, and whether robot control is on. */
+  robot?: () => { on: boolean; driving: boolean };
   /** The limit for one look of the autopilot, for tests. */
   lookMs?: number;
 }
@@ -103,6 +105,7 @@ export class Crowd {
       now: () => this.#now(),
       card: () => this.#nextCard(),
       tell: () => this.#tell(),
+      ...(d.robot ? { robot: d.robot } : {}),
       ...(d.lookMs ? { lookMs: d.lookMs } : {}),
     });
   }

@@ -483,6 +483,8 @@ describe('safe close, the bench run slot, and the hub time zone', () => {
       const fixed = await standalone({ timeZone: 'America/Chicago' });
       expect((await fixed.svc.act('setting', onBody(transport))).ok).toBe(true);
       expect((fixed.svc as unknown as { engine: { controller: { link: { tz: string } } } }).engine.controller.link.tz).toBe('America/Chicago');
+      // Robot control is on, but nothing drives a robot.
+      expect([fixed.svc.active(), fixed.svc.driving()]).toEqual([true, false]);
       fixed.svc.shutdown();
     }
   });

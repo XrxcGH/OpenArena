@@ -4,7 +4,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## 0.1.0-beta.14
 
-Released 2026-12-29. The screens for the crowd: switches for what they show, one page to run them, and an autopilot that can do it for you.
+Released 2026-12-30. The screens for the crowd: switches for what they show, one page to run them, and an autopilot that can do it for you.
 
 **Before you update**
 
@@ -13,11 +13,11 @@ Released 2026-12-29. The screens for the crowd: switches for what they show, one
 
 **New for the crowd**
 
-- **CROWD**: a new page at the desk. SCREENS NOW says what each screen shows. SHOW NOW puts something on the main screen, SHOW MATCH the loaded match, and BACK TO NORMAL ends it. FIND A SCREEN shows each screen its own name, and you can name them and put them in a group: main, pit or lobby.
+- **CROWD**: a new page at the desk. SCREENS NOW says what each screen shows. SHOW NOW puts something on the main screen, SHOW MATCH the loaded match, and BACK TO NORMAL ends it. FIND A SCREEN shows each screen its own name, and you can name them and put them in a group: main, pit, or lobby.
 - **Switches**: turn each feature on or off, or all of them at once. Up next, scrolling rankings, every team's next match, a break countdown, thank-you slides, and Best of the day with the highest score and the biggest climb. A new event starts with the ones that fit its kind. An event from before stays as it was.
-- **Autopilot**: chooses what fits the moment, such as between matches, at lunch, on a late day, or before alliance selection. It is **off** until you turn it on. A strip on every desk page says what is on the main screen and what comes next, with SKIP, PIN, PAUSE SCREENS and HOLD SCREENS. It never covers a match, a result or an emergency, and it waits after an emergency until you press RESUME. If it fails, the screens turn by themselves as before.
-- **Ceremonies**: START CEREMONY keeps a still page with the name of the event on the main screen until you end it, show a match or start one.
-- **One order for the main screen**: a match, its result, a break and a delay each have their place, also with two fields. A result stays up for its full time. A delay stays in view under whatever else is on.
+- **Autopilot**: chooses what fits the moment, such as between matches, at lunch, on a late day, or before alliance selection. It is **off** until you turn it on. A strip on every desk page says what is on the main screen and what comes next, with SKIP, PIN, PAUSE SCREENS, and HOLD SCREENS. It never covers a match, a result, or an emergency, and it waits after an emergency until you press RESUME. If it fails, the screens turn by themselves as before.
+- **Ceremonies**: START CEREMONY keeps a still page with the name of the event on the main screen until you end it, show a match, or start one.
+- **One order for the main screen**: a match, its result, a break, and a delay each have their place, also with two fields. A result stays up for its full time. A delay stays in view under whatever else is on.
 - **Breaks with one press**: start one from the CROWD page, make it longer, or end it. It also ends when a match starts.
 - **Shelter with a place**: type where people go in a storm, and the screens say GO TO SHELTER with that place. The desk asks whether it is a storm or something else.
 
@@ -30,7 +30,7 @@ Released 2026-12-29. The screens for the crowd: switches for what they show, one
 - **Larger tablet buttons**: at least 44 pixels high, also on an upright tablet.
 - **Two matches at once**: the stop button says "Stop 2 matches" when it stops both.
 - **Signing in, signing out one device, and clearing locked-out devices** say when OpenArena refused or did not answer.
-- **A keyboard on a tablet** stays on READY, DONE, SAVE and SUBMIT too when the page is drawn again.
+- **A keyboard on a tablet** stays on READY, DONE, SAVE, and SUBMIT too when the page is drawn again.
 
 ## 0.1.0-beta.13
 

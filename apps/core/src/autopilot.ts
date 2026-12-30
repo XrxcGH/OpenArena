@@ -1,8 +1,10 @@
 /**
  * Runs the chooser (packages/domain/src/autopilot.ts) once a second and after
  * each event, away from the work of a match. What it chose is kept and sent
- * with each beat, so nobody ever waits for it. A chooser that fails, or takes
- * too long three times, is switched off, and the screens turn by themselves.
+ * with each beat, so nobody ever waits for it. A chooser that fails is switched
+ * off, and the screens turn by themselves. One that takes too long three times
+ * is off too, and tries again by itself after a minute, never during a match or
+ * while a robot is driven.
  * Its memory is gone after a restart: each rest then starts again.
  */
 
@@ -15,9 +17,13 @@ import { cycleSeconds, upcomingMatches } from '../../../surfaces/shared/model.js
 import { autoFacts, type PlanParts, type ShownState } from './auto-facts.js';
 import type { EventDay, Marks } from './auto-marks.js';
 
-/** One look may take this long. */
+/** One look may take this long while a match runs or robot control is on. */
 export const LOOK_MS = 100;
+/** And this long when nothing can move, so that a slow computer keeps the autopilot. */
+export const LOOK_FREE_MS = 500;
 const LOOKS = 3;
+/** After it stopped because looks took too long, it tries again after this long. */
+export const AGAIN_MS = 60_000;
 /** After BACK TO NORMAL the autopilot goes on after this long. */
 export const NORMAL_MS = 5 * 60_000;
 /** Between two starts, while the event has no pace yet. */
@@ -36,6 +42,8 @@ export interface AutoDeps {
   /** The next thank-you card. */
   card: () => string | undefined;
   tell: () => void;
+  /** `driving`: it may move with no match running. `on`: robot control is on, and Stop All must never wait long. */
+  robot?: () => { on: boolean; driving: boolean };
   /** Another limit for one look, for tests on a busy computer. */
   lookMs?: number;
 }
@@ -70,6 +78,8 @@ export class Autopilot {
   #facts: AutoFacts | null = null;
   #normal: { until: number; results: number; part: string } | null = null;
   #over = 0;
+  /** When it stopped because looks took too long. Null for an error, which would only come again. */
+  #slowAt: number | null = null;
   #cards = new Map<number, string | undefined>();
   failed = false;
 
@@ -81,23 +91,35 @@ export class Autopilot {
   /** AUTOPILOT was pressed: a fresh start. */
   again(): void {
     this.failed = false;
+    this.#slowAt = null;
     this.#over = 0;
     this.#stop();
   }
 
   tick = (): void => {
-    if (this.failed) return;
+    if (this.failed && (this.#slowAt === null || Math.abs(this.d.now() - this.#slowAt) < AGAIN_MS)) return;
     try {
       if (this.d.state().mode.fieldMode === 'linked' || !(this.d.settings().autopilot || this.d.marks().held !== null)) return this.#stop();
-      // One look that took too long is enough while a match runs.
-      if (this.#over > 0 && Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running')) return;
-      within(this.#look, this.d.lookMs ?? LOOK_MS);
+      const robot = this.d.robot?.() ?? { on: false, driving: false };
+      // One look that took too long is enough while a match runs or a robot is driven.
+      const busy = robot.driving || Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running');
+      if (this.#over > 0 && busy) return;
+      within(this.#look, this.d.lookMs ?? (busy || robot.on ? LOOK_MS : LOOK_FREE_MS));
       this.#over = 0;
+      if (!this.failed) return;
+      this.failed = false;
+      this.#slowAt = null;
+      console.error('The autopilot is back.');
+      this.d.tell();
     } catch (err) {
-      if ((err as { code?: string }).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' && (this.#over += 1) < LOOKS) return;
+      const slow = (err as { code?: string }).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT';
+      if (slow && (this.#over += 1) < LOOKS) return;
+      const again = this.failed;
       this.#stop();
       this.failed = true;
-      console.error('The autopilot stopped. The screens turn by themselves.', err);
+      this.#slowAt = slow ? this.d.now() : null;
+      if (again && slow) return;
+      console.error(slow ? 'The autopilot stopped, because this computer is too slow now. It tries again by itself.' : 'The autopilot stopped. The screens turn by themselves.', err);
       this.d.tell();
     }
   };

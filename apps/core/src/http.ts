@@ -256,24 +256,32 @@ export function publicTeams(state: OpenArenaState): Record<string, string> {
  * Totals only, as screens show them: never a station, a tablet, a value, or
  * a team whose disqualification a correction took back.
  * A result with no breakdown (copied from a field system) gets no parts.
+ * Each one is worked out once and kept: the autopilot asks for all of them every second.
  */
 export function publicResults(results: Record<string, MatchResult>, pack: SeasonPack | null | undefined, playoffs?: OpenArenaState['playoffs']): Record<string, MatchResult> {
   const out: Record<string, MatchResult> = {};
-  for (const [k, { wasThere: _wasThere, ...r }] of Object.entries(results)) {
-    if (!pack || Object.keys(r.breakdown?.sides ?? {}).length === 0) {
-      out[k] = publicResult(playoffs, r);
-      continue;
+  for (const [k, result] of Object.entries(results)) {
+    let kept = keptResults.get(result);
+    if (kept?.key !== k || kept.pack !== pack || kept.playoffs !== playoffs) {
+      kept = { key: k, pack, playoffs, shown: shownResult(k, result, pack, playoffs) };
+      keptResults.set(result, kept);
     }
-    const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
-    const zero = zeroedSides(playoffs, k, r);
-    const withParts = r.sides.map((s) => {
-      if (!scores[s.id]) return s;
-      const points = cardPoints(pack, scores[s.id]!.contributions);
-      return { ...s, parts: scores[s.id]!.parts, cardPoints: zero.includes(s.id) ? points.map(() => 0) : points };
-    });
-    out[k] = publicResult(playoffs, { ...r, sides: withParts });
+    out[k] = kept.shown;
   }
   return out;
+}
+const keptResults = new WeakMap<MatchResult, { key: string; pack: SeasonPack | null | undefined; playoffs: OpenArenaState['playoffs'] | undefined; shown: MatchResult }>();
+
+function shownResult(k: string, { wasThere: _wasThere, ...r }: MatchResult, pack: SeasonPack | null | undefined, playoffs: OpenArenaState['playoffs'] | undefined): MatchResult {
+  if (!pack || Object.keys(r.breakdown?.sides ?? {}).length === 0) return publicResult(playoffs, r);
+  const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
+  const zero = zeroedSides(playoffs, k, r);
+  const withParts = r.sides.map((s) => {
+    if (!scores[s.id]) return s;
+    const points = cardPoints(pack, scores[s.id]!.contributions);
+    return { ...s, parts: scores[s.id]!.parts, cardPoints: zero.includes(s.id) ? points.map(() => 0) : points };
+  });
+  return publicResult(playoffs, { ...r, sides: withParts });
 }
 
 /**

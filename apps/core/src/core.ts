@@ -1032,6 +1032,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     recent: () => log.events,
     now: nowFn,
     plan: () => apiDeps.day.parts(),
+    robot: () => ({ on: robot.active(), driving: robot.driving() }),
     ...(options.steady || !options.now ? { steady: options.steady ?? (() => performance.now()) } : {}),
   });
   undo.push(bus.subscribe(crowd.onEvent));
