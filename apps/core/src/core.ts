@@ -1028,6 +1028,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   undo.push(bus.subscribe(crowd.onEvent));
   const autoTimer = setInterval(crowd.tick, 1000);
   undo.push(() => clearInterval(autoTimer));
+  const funTimer = setInterval(() => {
+    try {
+      engine.tickFun();
+    } catch {
+      // Tried again in a second.
+    }
+  }, 1000);
+  undo.push(() => clearInterval(funTimer));
   const desk = createDeskApi({
     version: config.version,
     dataDir: config.dataDir,

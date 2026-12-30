@@ -57,6 +57,10 @@ export interface MatchRecord {
   startedSeq?: number;
   /** When it came into the state it is in. Absent in a match nothing has happened to. */
   since?: string;
+  /** When the desk ended a fun match without a score. */
+  endedAt?: string;
+  /** How long the event was on hold since a fun match came into the state it is in. */
+  heldMs?: number;
   /** When its score was saved. A practice result shows from here on, and a later KEEP does not show it again. */
   savedAt?: string;
   /** Who stopped it and when, and when the drivers were told, until it is loaded again. Absent in older logs. */

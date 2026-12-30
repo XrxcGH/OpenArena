@@ -14,6 +14,7 @@ export * from './screen-times.js';
 export * from './crowd.js';
 export * from './fun.js';
 export * from './allinone/fun-teams.js';
+export * from './allinone/fun-end.js';
 export * from './autopilot.js';
 export * from './demo.js';
 export * from './allinone/index.js';

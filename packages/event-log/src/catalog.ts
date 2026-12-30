@@ -792,6 +792,12 @@ export interface DeskScheduleEdited {
 
 export type PracticeOutcome = 'kept' | 'discarded';
 
+/** A fun match with robots ended without a score. Public: the screens say thank you. */
+export interface DeskFunEnded {
+  matchKey: string;
+  byRole: string;
+}
+
 /** A practice match was kept or discarded. Public, so every screen drops a discarded one. */
 export interface DeskPracticeClosed {
   matchKey: string;
@@ -1116,6 +1122,7 @@ export interface EventPayloads {
   'desk.event.deleted': DeskEventDeleted;
   'desk.practice.opened': DeskPracticeOpened;
   'desk.practice.closed': DeskPracticeClosed;
+  'desk.fun.ended': DeskFunEnded;
   'desk.schedule.edited': DeskScheduleEdited;
   'desk.crew.set': DeskCrewSet;
   'desk.crew.placed': DeskCrewPlaced;
@@ -1239,6 +1246,7 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.event.deleted': 'private',
   'desk.practice.opened': 'private',
   'desk.practice.closed': 'public',
+  'desk.fun.ended': 'public',
   'desk.schedule.edited': 'private',
   'desk.crew.set': 'private',
   'desk.crew.placed': 'private',
@@ -1354,6 +1362,7 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.event.deleted': ['eventKey', 'copies', 'byRole'],
   'desk.practice.opened': ['matchKey', 'byRole', 'unlisted', 'repeatOf'],
   'desk.practice.closed': ['matchKey', 'outcome', 'byRole'],
+  'desk.fun.ended': ['matchKey', 'byRole'],
   'desk.schedule.edited': ['kind', 'team', 'matchKeys', 'changes', 'reason', 'byRole'],
   'desk.crew.set': ['setup', 'byRole'],
   'desk.crew.placed': ['fieldId', 'places', 'cause', 'byRole'],

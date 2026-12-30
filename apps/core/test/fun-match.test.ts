@@ -21,6 +21,7 @@ describe('a fun match with robots', () => {
   let root: string;
   let core: RunningCore;
   let desk: Device;
+  let aheadMs = 0;
   const post = async (path: string, body: object = {}) => {
     const r = await desk.post(path, body);
     return { status: r.status, says: r.body.says as string, problems: r.body.problems as string[] | undefined, key: r.body.result?.matchKey as string };
@@ -31,7 +32,7 @@ describe('a fun match with robots', () => {
     root = mkdtempSync(join(tmpdir(), 'openarena-fun-'));
     core = await startCore(
       { dataDir: join(root, 'data'), settingsDir: join(root, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'shop-fun', program: 'ftc', version: 'test' },
-      { loopbackIsDesk: false },
+      { loopbackIsDesk: false, now: () => new Date(Date.now() + aheadMs) },
     );
     desk = new Device(() => `http://127.0.0.1:${core.port}`);
     expect((await post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
@@ -89,6 +90,85 @@ describe('a fun match with robots', () => {
     expect((await post('/api/match/abort', { matchKey: key })).status).toBe(200);
     expect((await post('/api/match/resume', { matchKey: key })).says).toBe('A stopped fun match gets no score. Discard it instead.');
     expect((await post('/api/practice/discard', { matchKey: key })).status).toBe(200);
+  });
+
+  /** Loads one and plays it to the end of its clock. */
+  const played = async () => {
+    const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    expect((await post('/api/match/start', { matchKey: key, stops: core.state().stops })).status).toBe(200);
+    expect((await post('/api/match/end', { matchKey: key })).status).toBe(200);
+    return key;
+  };
+
+  it('shows a score with no scorer and names no winner, and the next load clears the field', async () => {
+    const { key: early } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    expect((await post('/api/fun/score', { matchKey: early })).says).toMatch(/^Mentor match is .*End it first\.$/);
+    await post('/api/practice/discard', { matchKey: early });
+    const key = await played();
+    expect((await post('/api/fun/score', { matchKey: key })).status).toBe(200);
+    expect(core.state().scoring.results[key]).toMatchObject({ official: false });
+    expect(core.state().scoring.results[key]!.result ?? null).toBeNull();
+    const next = await post('/api/practice/open', { sides: lineup });
+    expect(next.status, next.says).toBe(200);
+    expect(record(key)).toBeUndefined();
+    expect(record(next.key)).toMatchObject({ state: 'loaded' });
+    expect((await post('/api/fun/score', { matchKey: next.key })).says).toBe('Only a fun match ends here.');
+    await post('/api/practice/discard', { matchKey: next.key });
+  });
+
+  it('ends without a score once, and OpenArena takes it away after the result time', async () => {
+    const key = await played();
+    expect((await post('/api/fun/end', { matchKey: key })).status).toBe(200);
+    expect(record(key)!.endedAt).toBeDefined();
+    expect((await post('/api/fun/end', { matchKey: key })).says).toBe('Mentor match is over already.');
+    expect((await post('/api/fun/score', { matchKey: key })).status).toBe(409);
+    expect((await post('/api/review/commit', { matchKey: key })).status).toBe(409);
+    expect(core.state().scoring.results[key]).toBeUndefined();
+    core.engine.tickFun();
+    expect(record(key)).toBeDefined();
+    aheadMs += 31_000;
+    core.engine.tickFun();
+    expect(record(key)).toBeUndefined();
+    await expect.poll(() => core.log.events.filter((e) => e.type === 'desk.practice.closed').at(-1)).toMatchObject({ data: { matchKey: key, outcome: 'discarded', byRole: 'openarena' } });
+  });
+
+  it('leaves the field by itself when nobody starts it, and waits while the event is on hold', async () => {
+    const { key, says } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    expect(record(key), says).toBeDefined();
+    core.engine.writeDesk('desk.hold.set', { heldBy: 'desk', reason: null }, 'desk');
+    aheadMs += 20 * 60_000;
+    core.engine.tickFun();
+    expect(record(key)).toBeDefined();
+    core.engine.writeDesk('desk.hold.ended', { byRole: 'desk' }, 'desk');
+    aheadMs += 14 * 60_000;
+    core.engine.tickFun();
+    expect(record(key)).toBeDefined();
+    aheadMs += 2 * 60_000;
+    core.engine.tickFun();
+    expect(record(key)).toBeUndefined();
+  });
+
+  it('is over with an emergency, and a practice match is not', async () => {
+    const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    await post('/api/match/start', { matchKey: key, stops: core.state().stops });
+    const raise = async () => expect((await post('/api/emergency/raise', { kind: 'medical', confirm: true })).status).toBe(200);
+    const clear = async () => {
+      const r = await post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency!.eventId });
+      expect(r.status, r.says).toBe(200);
+    };
+    await raise();
+    core.engine.tickFun();
+    expect(record(key)).toMatchObject({ state: 'aborted', stopped: { role: 'openarena', device: 'EMERGENCY' } });
+    await clear();
+    aheadMs += 61_000;
+    core.engine.tickFun();
+    expect(record(key)).toBeUndefined();
+    const practice = await post('/api/practice/open', { sides: lineup });
+    await raise();
+    core.engine.tickFun();
+    expect(record(practice.key)).toMatchObject({ state: 'loaded' });
+    await clear();
+    await post('/api/practice/discard', { matchKey: practice.key });
   });
 });
 

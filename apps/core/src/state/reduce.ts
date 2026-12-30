@@ -7,7 +7,7 @@
  */
 
 import { canonicalize, type AnyEnvelope, type MatchLoaded } from '@openarena/event-log';
-import { initialState, nextMatchState, wasStarted, withCorrectedBracket, withNewLineup, withPlayoffOutcomes, withPlayoffRules, type OpenArenaState } from '@openarena/domain';
+import { afterHold, initialState, nextMatchState, wasStarted, withCorrectedBracket, withNewLineup, withPlayoffOutcomes, withPlayoffRules, type OpenArenaState } from '@openarena/domain';
 import type { PlayoffFormat } from '@openarena/schemas';
 import { BUILTIN_PACKS } from '../allinone/packs.js';
 import { alertsSlice } from './slices/alerts.js';
@@ -68,6 +68,7 @@ export function reduce(state: OpenArenaState, ev: AnyEnvelope): OpenArenaState {
   for (const key of Object.keys(SLICES) as Key[]) {
     (next as Record<string, unknown>)[key] = (SLICES[key] as (s: unknown, e: AnyEnvelope, f: PlayoffFormat | null) => unknown)(state[key], ev, format);
   }
+  if (ev.type === 'desk.hold.ended' && state.hold) next.matches = { ...next.matches, byKey: afterHold(next.matches.byKey, state.hold.at, ev.at) };
   const crew = crewSlice(state.crew, ev, state.matches);
   if (crew) next.crew = crew;
   // A bracket an earlier version published names no finals rule; it is worked out here.

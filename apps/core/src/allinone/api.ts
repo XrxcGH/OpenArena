@@ -190,6 +190,8 @@ export const API_ROUTES: readonly ApiRoute[] = [
 
   { method: 'POST', path: '/api/practice/open', roles: DESK, loopbackOnly: false, says: 'Loads a practice match with no schedule.', handle: (d, c) => fromCommand(d.engine.openPractice(c.actor, c.body)) },
   { method: 'POST', path: '/api/fun/open', roles: DESK, loopbackOnly: false, says: 'Loads a fun match with robots. It never counts.', handle: (d, c) => fromCommand(d.engine.openFun(c.actor, c.body)) },
+  { method: 'POST', path: '/api/fun/score', roles: DESK, loopbackOnly: false, says: 'Shows the score of a fun match, as the tablets have it now.', handle: (d, c) => fromCommand(d.engine.showFunScore(c.actor, c.body)) },
+  { method: 'POST', path: '/api/fun/end', roles: DESK, loopbackOnly: false, says: 'Ends a fun match that nobody counted.', handle: (d, c) => fromCommand(d.engine.endFun(c.actor, c.body)) },
   { method: 'POST', path: '/api/practice/again', roles: DESK, loopbackOnly: false, says: 'Runs a practice match again with the same teams.', handle: (d, c) => fromCommand(d.engine.practiceAgain(c.actor, c.body)) },
   { method: 'POST', path: '/api/practice/keep', roles: DESK, loopbackOnly: false, says: 'Keeps a practice result in the log and clears the field.', handle: (d, c) => fromCommand(d.engine.keepPractice(c.actor, c.body)) },
   { method: 'POST', path: '/api/practice/discard', roles: DESK, loopbackOnly: false, says: 'Discards a practice match from the lists and screens.', handle: (d, c) => fromCommand(d.engine.discardPractice(c.actor, c.body)) },

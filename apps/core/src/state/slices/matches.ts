@@ -44,7 +44,8 @@ function move(slice: MatchesSlice, matchKey: string, action: MatchAction, at: st
   const r = nextMatchState(record.state, action);
   // An event the machine refuses changes nothing; the writer refuses it before logging.
   if (!r.ok) return slice;
-  const next: MatchRecord = { ...record, ...patch, state: r.to, since: at, ...(action === 'approve' ? { savedAt: at } : {}) };
+  const { heldMs: _heldMs, ...was } = record;
+  const next: MatchRecord = { ...was, ...patch, state: r.to, since: at, ...(action === 'approve' ? { savedAt: at } : {}) };
   let onField = slice.onField;
   if (r.to === 'scheduled' || r.to === 'posted') {
     onField = Object.fromEntries(Object.entries(slice.onField).map(([f, k]) => [f, k === matchKey ? null : k]));
@@ -99,6 +100,13 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       if (!record || record.startedAt !== d.startedAt) return slice;
       const { goalFirst: _was, ...rest } = record;
       return { ...slice, byKey: { ...slice.byKey, [d.matchKey]: d.first === null ? rest : { ...rest, goalFirst: { side: d.first, by: d.by } } } };
+    }
+    case 'desk.fun.ended': {
+      const { matchKey } = ev.data as { matchKey: string };
+      const record = slice.byKey[matchKey];
+      if (!record) return slice;
+      const { heldMs: _heldMs, ...rest } = record;
+      return { ...slice, byKey: { ...slice.byKey, [matchKey]: { ...rest, endedAt: ev.at } } };
     }
     case 'desk.practice.closed': {
       // A discarded practice match leaves every list and screen. The log keeps its events.
