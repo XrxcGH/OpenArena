@@ -11,7 +11,7 @@
  */
 
 import { callStrip } from '../shared/call-desk.js';
-import { followSeason, opens } from '../shared/client.js';
+import { fetchPublicState, followSeason, opens } from '../shared/client.js';
 import { h } from '../shared/dom.js';
 import { matchOnField, matchShort, matchTitle } from '../shared/model.js';
 import { LINKED_STANDBY, SAYS, STRIP_WORDS } from '../shared/says.js';
@@ -185,6 +185,9 @@ if (location.hash?.startsWith('#join=')) location.replace(`/s/ref/${location.has
 else if (!preview) {
   callStrip(() => station ?? load('station', null));
   if (params.get('look') === 'list') openLive('');
-  // A page that never hears from the desk still opens what was saved on it.
-  else setTimeout(() => openLive(load('pack', '')), 4000);
+  // A page that never hears from the desk still opens what was saved on it. With nothing saved it asks once, as only its live link may be missing.
+  else setTimeout(async () => {
+    const kept = load('pack', '');
+    openLive(kept || (await fetchPublicState().catch(() => null))?.event?.seasonPackId || '');
+  }, 4000);
 }
