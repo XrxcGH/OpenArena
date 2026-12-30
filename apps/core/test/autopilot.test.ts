@@ -1,7 +1,7 @@
 /** The autopilot next to the desk: the marks, a restart, a chooser that fails, a ceremony, and a delay. */
 
 import { describe, expect, it, vi } from 'vitest';
-import { LOOK_MS, NORMAL_MS } from '../src/autopilot.js';
+import { AGAIN_MS, LOOK_MS, NORMAL_MS } from '../src/autopilot.js';
 import { EVERY_ON, MIN, autoWorld } from './auto-world.js';
 
 const T = Date.parse('2027-03-13T10:00:00-08:00');
@@ -189,6 +189,52 @@ describe('a chooser that fails', () => {
     x.w.inLook = null;
     expect(x.crowd.strip().failed).toBe(true);
     expect(x.order().kind).toBe('match');
+    told.mockRestore();
+  });
+
+  it('comes back by itself after a slow spell, with no press, and never tries during a match', () => {
+    const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const x = playing({ lookMs: 300 });
+    let looks = 0;
+    x.w.inLook = () => {
+      looks += 1;
+      for (;;);
+    };
+    x.step(3);
+    expect(looks).toBe(3);
+    expect(x.crowd.auto.failed).toBe(true);
+    // Still slow a minute later: one look, and then it waits again.
+    x.step(AGAIN_MS / 1000 + 30);
+    expect(looks).toBe(4);
+    expect(x.crowd.auto.failed).toBe(true);
+    // The computer is fast again, but a match runs.
+    x.w.inLook = () => void (looks += 1);
+    x.load(x.keys[0]!);
+    x.start(x.keys[0]!);
+    x.step(AGAIN_MS / 1000 + 60);
+    expect(looks).toBe(4);
+    x.set(x.keys[0]!, 'scoring');
+    x.step(2);
+    expect(looks).toBeGreaterThan(4);
+    expect(x.crowd.auto.failed).toBe(false);
+    x.w.inLook = null;
+    expect(x.crowd.strip().failed).toBe(false);
+    expect(x.crowd.live().auto).toBeDefined();
+    expect(told.mock.calls.map((c) => c[0])).toEqual([expect.stringContaining('stopped'), 'The autopilot is back.']);
+    told.mockRestore();
+  });
+
+  it('stays off after an error, which would only come again', () => {
+    const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const x = playing();
+    let looks = 0;
+    x.w.inLook = () => {
+      looks += 1;
+      throw new Error('broken');
+    };
+    x.step(AGAIN_MS / 1000 * 3);
+    expect(looks).toBe(1);
+    expect(x.crowd.auto.failed).toBe(true);
     told.mockRestore();
   });
 });
