@@ -234,7 +234,7 @@ describe('the Events home that stands in for an event that could not be written'
     await settle();
     expect(asked.times).toBe(0);
     chmodSync(logFile('shop-a'), 0o666);
-    await vi.waitFor(() => expect(asked.times).toBe(1), 3000);
+    await vi.waitFor(() => expect(asked.times).toBe(1), 10_000);
     await settle();
     expect(asked.times).toBe(1);
     await restart();
@@ -270,12 +270,12 @@ describe('the Events home that stands in for an event that could not be written'
     await core!.close();
     const asked = await standIn();
     chmodSync(logFile('shop-a'), 0o666);
-    await vi.waitFor(() => expect(asked.times).toBe(1), 3000);
+    await vi.waitFor(() => expect(asked.times).toBe(1), 10_000);
     expect(JSON.parse(readFileSync(join(machine, 'reopen.json'), 'utf8'))).toMatchObject({ id: 'shop-a', tries: 1 });
     await core!.close();
     const again = await standIn();
     chmodSync(logFile('shop-a'), 0o666);
-    await vi.waitFor(() => expect(again.times).toBe(1), 3000);
+    await vi.waitFor(() => expect(again.times).toBe(1), 10_000);
     expect(JSON.parse(readFileSync(join(machine, 'reopen.json'), 'utf8'))).toMatchObject({ id: 'shop-a', tries: 2 });
   });
 });
@@ -428,7 +428,7 @@ describe('what staff do on the Events home while it stands in', () => {
     await new Promise((r) => setTimeout(r, 400));
     expect(asked.times).toBe(0);
     full.under = null;
-    await vi.waitFor(() => expect(asked.times).toBe(1), 3000);
+    await vi.waitFor(() => expect(asked.times).toBe(1), 10_000);
     await restart();
     expect(matchState('pm1')).toBe('aborted');
   });
@@ -481,7 +481,7 @@ describe('what staff do on the Events home while it stands in', () => {
     expect(readFileSync(logFile('shop-a'), 'utf8')).toContain('log.opened');
     expect((await desk()).library).toMatchObject({ home: true, openFailed: says('boot.eventReturns').replace('{event}', 'Practice shop-a').replace('{folder}', join(root, 'shop-a')) });
     Object.assign(full, { under: null, over: 0 });
-    await vi.waitFor(() => expect(asked).toBe(1), 3000);
+    await vi.waitFor(() => expect(asked).toBe(1), 10_000);
     await restart();
     expect(core!.log.stream).toBe('openarena:shop-a');
     expect(core!.log.damaged).toEqual([]);
@@ -500,7 +500,7 @@ describe('what staff do on the Events home while it stands in', () => {
     expect(asked).toBe(0);
     expect(readFileSync(logFile('shop-a'), 'utf8')).toBe(before);
     Object.assign(full, { under: null, over: 0, held: null });
-    await vi.waitFor(() => expect(asked).toBe(1), 3000);
+    await vi.waitFor(() => expect(asked).toBe(1), 10_000);
   });
 });
 

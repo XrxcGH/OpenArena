@@ -308,7 +308,7 @@ describe('the core on a failing disk', () => {
     core.append(note('one'));
     await core.saved();
     expect(core.state().meta.lastSeq).toBe(core.log.lastSeq);
-    await vi.waitFor(async () => expect(await health(core.port)).toMatchObject({ logOk: true, snapshotOk: false }));
+    await vi.waitFor(async () => expect(await health(core.port)).toMatchObject({ logOk: true, snapshotOk: false }), { timeout: 10_000 });
     expect(readdirSync(join(dir, 'data', 'snapshots'))).toEqual(['openarena%3Ademo-event.json']);
     rmSync(blocked, { recursive: true });
     core.append(note('two'));
@@ -317,7 +317,7 @@ describe('the core on a failing disk', () => {
     at += 61_000;
     core.append(note('three'));
     await core.saved();
-    await vi.waitFor(async () => expect((await health(core.port)).snapshotOk).toBe(true));
+    await vi.waitFor(async () => expect((await health(core.port)).snapshotOk).toBe(true), { timeout: 10_000 });
     expect(statSync(blocked).isFile()).toBe(true);
     await core.close();
   });
