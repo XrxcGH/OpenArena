@@ -11,6 +11,7 @@ import { publicState } from '../src/http.js';
 import { LogWriteError } from '../src/log.js';
 import { toPem } from '../src/desk/x509.js';
 import { matchRoute, ROUTES } from '../src/routes.js';
+import { logged } from './logged.js';
 
 const ADMIN = 'Kestrel-Harbor-42';
 
@@ -335,7 +336,7 @@ describe('roles and the admin code', () => {
 describe('emergency banner', () => {
   it('raises a banner that was sent more than once one time, also after it was cleared, and never one that was taken back', async () => {
     const raise = (press: string, more: object = {}) => call('/api/emergency/raise', { kind: 'evacuate', confirm: true, press, ...more });
-    const count = () => core.log.events.filter((e) => e.type === 'emergency.raised').length;
+    const count = () => logged(core).filter((e) => e.type === 'emergency.raised').length;
     const before = count();
     for (let i = 0; i < 3; i += 1) expect((await raise('a')).json).toMatchObject({ ok: true });
     expect(count()).toBe(before + 1);
@@ -359,7 +360,7 @@ describe('emergency banner', () => {
     await raise('e');
     expect(core.state().alerts.emergency?.kind).toBe('shelter');
     // Taking a change back leaves the banner that was up before it, with no moment without one.
-    const clears = () => core.log.events.filter((e) => e.type === 'emergency.cleared').length;
+    const clears = () => logged(core).filter((e) => e.type === 'emergency.cleared').length;
     const cleared = clears();
     await raise('g', { kind: 'hold' });
     await raise('h', { kind: 'medical', instead: ['g'] });
@@ -404,7 +405,7 @@ describe('emergency banner', () => {
     const r = await call('/api/emergency/raise', { kind: 'hold', confirm: true });
     expect(r.status).toBe(200);
     expect(core.state().alerts.emergency).toMatchObject({ kind: 'hold', message: 'Matches are on hold. Please stay where you are.' });
-    const last = core.log.events.at(-1)!;
+    const last = logged(core).at(-1)!;
     expect(last.type).toBe('emergency.raised');
     expect(last.visibility).toBe('public');
     expect((await call('/api/emergency/raise', { kind: 'custom', message: 'x'.repeat(101), confirm: true })).json.says).toMatch(/at most 100 characters/);

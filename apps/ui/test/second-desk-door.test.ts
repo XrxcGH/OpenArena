@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startCore, type RunningCore } from '../../core/src/core.js';
 import { Device } from '../../core/test/device.js';
 import { findBrowser, startDisplay, type Display } from '../../../surfaces/test/browser.js';
+import { logged } from '../../core/test/logged.js';
 
 const CODE = 'gw-admin-71x';
 const AWAY = '127.0.0.2';
@@ -147,7 +148,7 @@ describe.skipIf(!browser)('the door of the second desk', () => {
     await shot('door-7-ended');
     await press('Stop All');
     for (const from = performance.now(); count('desk.robot.stopAll') === 0 && performance.now() - from < 5000; ) await new Promise((r) => setTimeout(r, 50));
-    expect(core.log.events.filter((e) => e.type === 'desk.robot.stopAll').at(-1)?.data).toMatchObject({ via: 'secondDesk' });
+    expect(logged(core).filter((e) => e.type === 'desk.robot.stopAll').at(-1)?.data).toMatchObject({ via: 'secondDesk' });
     await press('Emergency');
     await until(button('Raise banner'));
     await shot('door-8-emergency');

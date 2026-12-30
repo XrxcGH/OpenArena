@@ -12,6 +12,7 @@ import { startCore, type RunningCore } from '../../core/src/core.js';
 import { Device } from '../../core/test/device.js';
 import { disk, useHeldDisk } from '../../core/test/held-disk.js';
 import { findBrowser, startDisplay, type Display } from '../../../surfaces/test/browser.js';
+import { logged } from '../../core/test/logged.js';
 
 const browser = findBrowser();
 const CODE = 'gw-admin-71x';
@@ -168,7 +169,7 @@ describe.skipIf(!browser)('the desk on a real core', () => {
     expect(said.filter((s) => s[1] && (s[2] || !s[3] || !s[4]))).toEqual([]);
     expect(said.at(-1)!.slice(1, 3)).toEqual([false, true]);
     expect(stateOf(first)).toBe('aborted');
-    expect(core.log.events.filter((e) => e.type === 'match.aborted')).toHaveLength(1);
+    expect(logged(core).filter((e) => e.type === 'match.aborted')).toHaveLength(1);
   });
 
   it('stops at once while the disk hangs, says that the stop is not saved, and says when it is', { timeout: 60_000 }, async () => {
@@ -194,7 +195,7 @@ describe.skipIf(!browser)('the desk on a real core', () => {
     }
     await wait(4000);
     expect(await page.run<string>('document.body.innerText')).toContain('Saving works');
-    expect(core.log.events.filter((e) => e.type === 'match.aborted' && e.matchKey === matchKey)).toHaveLength(1);
+    expect(logged(core).filter((e) => e.type === 'match.aborted' && e.matchKey === matchKey)).toHaveLength(1);
     await ok(admin.post('/api/practice/discard', { matchKey }));
   });
 });

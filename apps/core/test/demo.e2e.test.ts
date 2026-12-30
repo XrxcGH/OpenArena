@@ -19,6 +19,7 @@ import { DEMO_EVENT_KEY, DEMO_PACK_ID, runDemo, type DemoSetup } from '../src/de
 import { BUILTIN_PACKS, PackRegistry } from '../src/allinone/packs.js';
 import { replay } from '../src/state/reduce.js';
 import { Device } from './device.js';
+import { logged } from './logged.js';
 
 const SURFACES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'surfaces');
 /** The one admin code; every device signs in with it. */
@@ -105,7 +106,7 @@ describe('demo mode: a fictional FTC scrimmage, end to end', () => {
     await new Promise((r) => setTimeout(r, 1300));
     const periods = core.log.events.filter((e) => e.type === 'match.period' && (e.data as { matchKey: string }).matchKey === key);
     expect(periods.map((p) => (p.data as { period: string }).period)).toEqual(['auto', 'transition', 'teleop']);
-    expect(core.log.events.some((e) => e.type === 'match.ended' && (e.data as { matchKey: string }).matchKey === key)).toBe(true);
+    expect(logged(core).some((e) => e.type === 'match.ended' && (e.data as { matchKey: string }).matchKey === key)).toBe(true);
     expect(core.state().matches.byKey[key]!.state).toBe('scoring');
 
     // Scorer tablets: each enters its own station's counts.
