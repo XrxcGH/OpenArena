@@ -2019,6 +2019,16 @@ export class Engine {
   }
 
   /** The robots of the last fun match are gone, so robot control may be turned on again. It never comes back by itself. */
+  /** What the sheet of a team says about lending its robot. */
+  funLends(actor: Actor, input: { team?: unknown; lends?: unknown }): CommandResult {
+    if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
+    const { team, lends } = input;
+    if (typeof lends !== 'boolean') return refuse('Say whether the team lends its robot.', 400);
+    if (typeof team !== 'string' || !this.state.teams.order.includes(team)) return refuse('That team is not on the team list.', 404);
+    const by = byOf(actor, ['desk']);
+    return { ok: true, events: [this.#write('desk.fun.lends', { team, lends, byRole: by }, { visibility: 'private', by })], says: `Team ${team} ${lends ? 'lends its robot' : 'keeps its robot'}.` };
+  }
+
   funFieldCleared(actor: Actor, input: { fieldId?: unknown }): CommandResult {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
     const { fieldId } = input;

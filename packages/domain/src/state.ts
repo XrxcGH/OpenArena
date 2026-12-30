@@ -124,6 +124,8 @@ export interface TeamsSlice {
   byNumber: Record<string, TeamRecord>;
   /** Team numbers in number order. */
   order: string[];
+  /** The teams that said yes to lending their robot for fun matches. It stays when the list is replaced. */
+  lends?: string[];
 }
 
 export interface ScheduleSlice {

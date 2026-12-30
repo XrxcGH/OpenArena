@@ -321,8 +321,9 @@ describe.each([['frc', 'frc-2026-rebuilt'], ['ftc', 'ftc-2026-27-biobuzz']] as c
   }, 120_000);
 });
 
-const loadFun = (core: RunningCore, desk: Device) => {
+const loadFun = async (core: RunningCore, desk: Device) => {
   const teams = core.state().teams.order;
+  for (const team of teams.slice(0, 4)) await desk.post('/api/fun/lends', { team, lends: true });
   return desk.post('/api/fun/open', { format: 'mentor', fieldId: '1', sides: [{ id: 'red', teams: teams.slice(0, 2) }, { id: 'blue', teams: teams.slice(2, 4) }] });
 };
 

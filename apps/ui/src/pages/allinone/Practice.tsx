@@ -110,9 +110,9 @@ export function PracticeCard({ state }: { state: OpenArenaState }) {
   );
 }
 
-/** One optional slot for each station of each side. `unlisted`: what a number that is not on the team list says. */
-export function LineupFields({ state, shape, slots, onChange, unlisted }: { state: OpenArenaState; shape: PracticeShape; slots: Record<string, string[]>; onChange: (slots: Record<string, string[]>) => void; unlisted: string }) {
-  const known = new Set(state.teams.order);
+/** One optional slot for each station of each side. `unlisted`: what a number that is not one of `teams` says. */
+export function LineupFields({ teams, shape, slots, onChange, unlisted }: { teams: readonly string[]; shape: PracticeShape; slots: Record<string, string[]>; onChange: (slots: Record<string, string[]>) => void; unlisted: string }) {
+  const known = new Set(teams);
   return (
     <>
       {shape.sides.map((side) => (
@@ -141,7 +141,7 @@ export function LineupFields({ state, shape, slots, onChange, unlisted }: { stat
         </fieldset>
       ))}
       <datalist id="practice-teams">
-        {state.teams.order.map((t) => (
+        {teams.map((t) => (
           <option key={t} value={t} />
         ))}
       </datalist>
@@ -213,7 +213,7 @@ export function PracticeDialog({ state, shape, onClose }: { state: OpenArenaStat
           </Labeled>
         ) : null}
         {!shape ? <p className="aio-muted">Reading the event's sides.</p> : null}
-        {shape ? <LineupFields state={state} shape={shape} slots={slots} onChange={setSlots} unlisted="Not on the team list. It runs as typed." /> : null}
+        {shape ? <LineupFields teams={state.teams.order} shape={shape} slots={slots} onChange={setSlots} unlisted="Not on the team list. It runs as typed." /> : null}
         {shape ? <p className="hint">{`Pick up to ${n} teams. Every slot is optional: leave one open to run without that robot.`}</p> : null}
         <Callout>Practice. Not an official result. It never changes rankings or results.</Callout>
         {keepFirst ? <Callout kind="warn">{`${matchName(keepFirst.match)} is kept and leaves the field when this one loads.`}</Callout> : null}

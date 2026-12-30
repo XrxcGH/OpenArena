@@ -799,6 +799,12 @@ export interface DeskFunDrivers {
   teams: string[];
   byRole: string;
 }
+/** Whether a team lends its robot for fun matches, as its sheet says. No line is a no. */
+export interface DeskFunLends {
+  team: string;
+  lends: boolean;
+  byRole: string;
+}
 /** The robots of the last fun match are off this field. */
 export interface DeskFunCleared {
   fieldId: string;
@@ -1135,6 +1141,7 @@ export interface EventPayloads {
   'desk.practice.closed': DeskPracticeClosed;
   'desk.fun.drivers': DeskFunDrivers;
   'desk.fun.ended': DeskFunEnded;
+  'desk.fun.lends': DeskFunLends;
   'desk.fun.cleared': DeskFunCleared;
   'desk.schedule.edited': DeskScheduleEdited;
   'desk.crew.set': DeskCrewSet;
@@ -1261,6 +1268,7 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.practice.closed': 'public',
   'desk.fun.drivers': 'private',
   'desk.fun.ended': 'public',
+  'desk.fun.lends': 'private',
   'desk.fun.cleared': 'private',
   'desk.schedule.edited': 'private',
   'desk.crew.set': 'private',
@@ -1379,6 +1387,7 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.practice.closed': ['matchKey', 'outcome', 'byRole'],
   'desk.fun.drivers': ['matchKey', 'teams', 'byRole'],
   'desk.fun.ended': ['matchKey', 'byRole'],
+  'desk.fun.lends': ['team', 'lends', 'byRole'],
   'desk.fun.cleared': ['fieldId', 'byRole'],
   'desk.schedule.edited': ['kind', 'team', 'matchKeys', 'changes', 'reason', 'byRole'],
   'desk.crew.set': ['setup', 'byRole'],

@@ -196,7 +196,7 @@ function states(each: number, pack: any): Record<string, Shown> {
   const every = { cards: { teams: Object.fromEntries(Array.from({ length: 24 }, (_, i) => [String(99900 + i), 'yellow' as const])), alliances: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((a) => [a, 'yellow' as const])) } };
   const mid = (p: any) => (p.startSec + p.endSec) / 2;
   const practice = { level: 'practice' };
-  const lunch = { alerts: { emergency: null, statusCard: { kind: 'lunch', message: null, returnAt: null } } };
+  const lunch = { alerts: { emergency: null, statusCard: { kind: 'lunch', message: '', returnAt: null } } };
   /** The longest names a fun match has. */
   const fun = (r: MatchRecord, [red, blue] = ['NEW DRIVERS RED', 'NEW DRIVERS BLUE']): MatchRecord => ({ ...r, match: { ...r.match, fun: { format: 'volunteers', title: 'Volunteers against teams', sideNames: { red, blue } } } }) as MatchRecord;
   const out: Record<string, Shown> = {

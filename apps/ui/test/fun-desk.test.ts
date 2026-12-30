@@ -20,7 +20,7 @@ describe.skipIf(!browser)('a fun match at the desk', () => {
         for (const size of [{ width: 1366, height: 768 }, { width: 1024, height: 768 }]) {
           await desk.resize(size);
           await wait(400);
-          found.push(...(await textProblems(desk)).filter((p) => (name === 'load' ? p.startsWith('#fun-form') && !p.endsWith('is cut by #root .card') : /fun-|aio-|mc-/.test(p) && !/cut by #root \.page/.test(p))).map((p) => `${name}, ${size.width}: ${p}`));
+          found.push(...(await textProblems(desk)).filter((p) => (name === 'load' || name === 'lend' ? /^(#fun-form|#root \.fun-lend)/.test(p) && !p.endsWith('is cut by #root .card') : /fun-|aio-|mc-/.test(p) && !/cut by #root \.page/.test(p))).map((p) => `${name}, ${size.width}: ${p}`));
           await stand.keep(desk, `desk-fun-${program[0]}-${name}-${size.width}`);
         }
         await desk.resize({ width: 1366, height: 768 });
@@ -53,7 +53,19 @@ describe.skipIf(!browser)('a fun match at the desk', () => {
       // The list is longer than the page: a row may stand under the foot, where UNDO is.
       found.splice(0, found.length, ...found.filter((f) => !/\.cr-label "ROBOTS"/.test(f)));
 
+      // No sheet is a no: the teams that lend are ticked first.
       await go('Matches');
+      await press('TEAMS THAT LEND');
+      await until(desk, `document.querySelectorAll('.fun-lend input').length === ${each * 8}`);
+      await wait(700);
+      for (let i = 0; i < each * 2; i += 1) {
+        await until(desk, `!document.querySelectorAll('.fun-lend input')[${i}].disabled`);
+        await desk.run(`document.querySelectorAll('.fun-lend input')[${i}].click()`);
+        await until(desk, `document.querySelectorAll('.fun-lend input')[${i}].checked`);
+      }
+      await see('lend');
+      await press('DONE', 'body');
+      await says(desk, `${each * 2} OF ${each * 8} TEAMS LEND`);
       await load();
       await see('load');
       await press('LOAD ON THE FIELD', 'body');

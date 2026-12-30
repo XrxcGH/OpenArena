@@ -33,6 +33,7 @@ export function funTeamProblems(state: OpenArenaState, teams: readonly string[],
   }
   return teams.flatMap((t) => {
     if (!state.teams.order.includes(t)) return [`Team ${t} is not on the team list. Only a team of this event lends its robot.`];
+    if (!state.teams.lends?.includes(t)) return [`Team ${t} did not say yes to lending its robot.`];
     if (soon.has(t)) return [`Team ${t} ${soon.get(t)}.`];
     if (playing.has(t)) return [`Team ${t} is still in the playoffs.`];
     if (bracket && bracket.champion === null && state.playoffs!.selection.backupsAllowed && !picked.has(t) && !notInPool.includes(t)) return [`Team ${t} can still be called as a backup.`];

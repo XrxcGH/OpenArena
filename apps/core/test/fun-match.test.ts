@@ -65,6 +65,16 @@ describe('a fun match with robots', () => {
   });
 
   it('takes only teams of the event, and a robot on each side', async () => {
+    // No sheet is a no, and a yes stays when the team list is imported again.
+    expect((await post('/api/fun/open', { format: 'mentor', sides: lineup })).problems).toContain('Team 99901 did not say yes to lending its robot.');
+    expect((await post('/api/fun/lends', { team: '12345', lends: true })).status).toBe(404);
+    for (const t of core.state().teams.order) expect((await post('/api/fun/lends', { team: t, lends: true })).status).toBe(200);
+    expect((await post('/api/fun/lends', { team: '99908', lends: false })).status).toBe(200);
+    expect(core.state().teams.lends).toEqual(core.state().teams.order.filter((t) => t !== '99908'));
+    await post('/api/teams/import', { csv: ['number,displayName', ...Array.from({ length: 8 }, (_, i) => `${99901 + i},Fixture Team ${i + 1}`)].join('\n') });
+    expect((await post('/api/fun/lends', { team: '99908', lends: true })).status).toBe(200);
+    expect(core.state().teams.lends).toEqual(core.state().teams.order);
+    expect(JSON.stringify((await desk.get('/api/public-state')).body)).not.toContain('lends');
     expect((await post('/api/fun/open', { format: 'mentor', sides: sides(['99901'], ['12345']) })).problems).toEqual(['Team 12345 is not on the team list. Only a team of this event lends its robot.']);
     expect((await post('/api/fun/open', { format: 'mentor', sides: sides(['99901'], []) })).problems).toEqual(['Each side needs at least one robot.']);
   });
@@ -364,9 +374,11 @@ describe('the formats', () => {
     expect(readCrowd({ fun: ['alumni', 'race', 7] }).fun).toEqual(['alumni']);
     expect(new Set(FUN_FORMATS.map((f) => f.id)).size).toBe(FUN_FORMATS.length);
   });
-  it('take any listed team before there is a bracket', () => {
+  it('take any team that lends before there is a bracket', () => {
     const s = initialState();
     s.teams.order = ['99901'];
+    expect(funTeamProblems(s, ['99901'])).toEqual(['Team 99901 did not say yes to lending its robot.']);
+    s.teams.lends = ['99901'];
     expect(funTeamProblems(s, ['99901'])).toEqual([]);
   });
 });

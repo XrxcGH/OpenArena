@@ -373,6 +373,7 @@ describe('playoff brackets', () => {
   it('lends no robot of a team that can still be needed to a fun match', () => {
     const s = published(DOUBLE4);
     s.teams.order = FRC_SEEDS;
+    s.teams.lends = FRC_SEEDS;
     Object.assign(s.playoffs.selection, { picksPerAlliance: 2, captainPromotion: true, declinedCannotBePicked: true, seedOrder: FRC_SEEDS, backupsAllowed: true, answers: [25505, 25506, 25507, 25508, 25509, 25510, 25511, 25512].map((t, i) => ans([1, 2, 3, 4, 4, 3, 2, 1][i]!, String(t))) });
     apply(s, playoffWrites(s));
     const teams = (alliance: number) => selectionView(s.playoffs)!.alliances[alliance - 1]!.lineup;

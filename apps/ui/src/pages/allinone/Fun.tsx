@@ -6,6 +6,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { FUN_FORMATS, driversMissing, funDone, isFunMatch, matchName, readCrowd, says, type FunFormat, type FunId, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { coreNow } from '../../lib/coreClock.js';
 import { timeOf } from '../../lib/time.js';
 import { Callout } from '../../shell/pageKit.js';
 import { Modal } from '../../shell/Modal.js';
@@ -33,6 +34,9 @@ const formatsOn = (state: OpenArenaState): FunFormat[] => {
   return FUN_FORMATS.filter((f) => on.includes(f.id));
 };
 
+/** The listed teams that said yes. */
+const lenders = (state: OpenArenaState): string[] => state.teams.order.filter((t) => state.teams.lends?.includes(t));
+
 /** The fun match on this field that another match may take off: one that does not run. */
 export function funToCancel(state: OpenArenaState, fieldId: string): MatchRecord | null {
   const record = state.matches.byKey[state.matches.onField[fieldId] ?? ''];
@@ -41,6 +45,7 @@ export function funToCancel(state: OpenArenaState, fieldId: string): MatchRecord
 
 export function FunCard({ state }: { state: OpenArenaState }) {
   const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
   if (formatsOn(state).length === 0) return null;
   return (
     <section className="card">
@@ -53,10 +58,44 @@ export function FunCard({ state }: { state: OpenArenaState }) {
           <button type="button" className="btn primary" onClick={() => setOpen(true)}>
             Load a fun match
           </button>
+          <button type="button" className="btn" onClick={() => setAsking(true)}>
+            Teams that lend
+          </button>
         </div>
+        <p className="aio-muted">{`${lenders(state).length} of ${state.teams.order.length} teams lend their robot.`}</p>
       </div>
+      {asking ? <LendDialog state={state} onClose={() => setAsking(false)} /> : null}
       {open ? <FunDialog state={state} onClose={() => setOpen(false)} /> : null}
     </section>
+  );
+}
+
+/** The answers of the team sheets. A tap is saved at once, and a team without one keeps its robot. */
+export function LendDialog({ state, onClose }: { state: OpenArenaState; onClose: () => void }) {
+  const act = useAction();
+  const yes = lenders(state);
+  return (
+    <Modal
+      title="Teams that lend their robot"
+      onClose={onClose}
+      actions={
+        <button type="button" className="btn primary" onClick={onClose}>
+          Done
+        </button>
+      }
+    >
+      <p>Tick a team only when its sheet says yes. A lent robot can be damaged, and its battery can be empty before its next match.</p>
+      <div className="fun-lend">
+        {state.teams.order.map((t) => (
+          <label key={t} className="chip">
+            <input type="checkbox" checked={yes.includes(t)} disabled={act.busy} onChange={(e) => void act.run('/api/fun/lends', { team: t, lends: e.target.checked })} />
+            <span className="mono">{t}</span>
+          </label>
+        ))}
+      </div>
+      {state.teams.order.length === 0 ? <p className="aio-muted">The team list is empty.</p> : null}
+      <ReplyLine reply={act.reply && !act.reply.ok ? act.reply : null} />
+    </Modal>
   );
 }
 
@@ -71,6 +110,7 @@ export function FunDialog({ state, onClose }: { state: OpenArenaState; onClose: 
   const [noBackup, setNoBackup] = useState(false);
   const act = useAction();
   const latest = useFun(true)?.[fieldId]?.latest ?? null;
+  const late = latest !== null && coreNow() > latest.load;
   const zone = state.event.settings?.timeZone;
   const { playoffs } = state;
   const backups = Boolean(playoffs?.selection.backupsAllowed && playoffs.bracket.published);
@@ -96,7 +136,7 @@ export function FunDialog({ state, onClose }: { state: OpenArenaState; onClose: 
           <button type="button" className="btn" onClick={onClose} disabled={act.busy}>
             Cancel
           </button>
-          <button type="submit" form="fun-form" className="btn primary" disabled={act.busy || !shape || !format}>
+          <button type="submit" form="fun-form" className="btn primary" disabled={act.busy || !shape || !format || late}>
             Load on the field
           </button>
         </>
@@ -123,14 +163,14 @@ export function FunDialog({ state, onClose }: { state: OpenArenaState; onClose: 
             </select>
           </Labeled>
         ) : null}
-        {!shape ? <p className="aio-muted">Reading the event's sides.</p> : <LineupFields state={state} shape={shape} slots={slots} onChange={setSlots} unlisted="Not on the team list, so it cannot lend a robot." />}
-        <p className="hint">Only teams that said yes to lending their robot. Their own driver stays beside it.</p>
+        {!shape ? <p className="aio-muted">Reading the event's sides.</p> : <LineupFields teams={lenders(state)} shape={shape} slots={slots} onChange={setSlots} unlisted="No yes from this team." />}
+        <p className="hint">{lenders(state).length > 0 ? 'Only teams that lend their robot. Their own driver stays beside it.' : 'No team lends its robot yet. Close this and press Teams that lend.'}</p>
         {backups ? (
           <label className="po-check">
             <input type="checkbox" checked={noBackup} onChange={(e) => setNoBackup(e.target.checked)} /> None of these teams can be called as a backup
           </label>
         ) : null}
-        {latest ? <Callout>{`${latest.name} is next here. Load by ${timeOf(latest.load, zone)}, start by ${timeOf(latest.start, zone)}.`}</Callout> : null}
+        {latest ? <Callout kind={late ? 'warn' : 'info'}>{late ? `Too late for a fun match here. ${latest.name} is next, and it had to load by ${timeOf(latest.load, zone)}.` : `${latest.name} is next here. Load by ${timeOf(latest.load, zone)}, start by ${timeOf(latest.start, zone)}.`}</Callout> : null}
         <ReplyLine reply={act.reply && !act.reply.ok ? act.reply : null} />
       </form>
     </Modal>
