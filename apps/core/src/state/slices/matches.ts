@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskDayTimes, DeskEventSet, DeskMatchGoalFirst, DeskPracticeClosed, MatchAborted, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
+import type { AnyEnvelope, DeskDayTimes, DeskEventSet, DeskFunDrivers, DeskMatchGoalFirst, DeskPracticeClosed, MatchAborted, MatchLoaded, MatchPeriod, MatchScheduled, PlayoffMatchDropped, ScoreReviewDecided, SchedulePublished } from '@openarena/event-log';
 import type { PlayoffFormat } from '@openarena/schemas';
 import { nextMatchState, placeBracketMatch, type MatchAction, type MatchLevel, type MatchRecord, type MatchesSlice } from '@openarena/domain';
 
@@ -53,6 +53,12 @@ function move(slice: MatchesSlice, matchKey: string, action: MatchAction, at: st
   return { ...slice, byKey: { ...slice.byKey, [matchKey]: next }, onField };
 }
 
+/** People may have walked away: nobody stands at the robots for sure. */
+function askDriversAgain(slice: MatchesSlice): MatchesSlice {
+  if (!Object.values(slice.byKey).some((r) => r.state === 'loaded' && r.drivers?.length)) return slice;
+  return { ...slice, byKey: Object.fromEntries(Object.entries(slice.byKey).map(([k, r]) => [k, r.state === 'loaded' && r.drivers?.length ? { ...r, drivers: [] } : r])) };
+}
+
 /** `format` is the bracket's, which says what round a match is in. */
 export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: PlayoffFormat | null = null): MatchesSlice {
   switch (ev.type) {
@@ -78,7 +84,7 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       const data = ev.data as unknown as MatchLoaded;
       const moved = move(slice, data.matchKey, 'load', ev.at, { isReplay: data.isReplay, period: null, startedAt: null });
       if (moved === slice) return slice;
-      const { stopped: _stopped, goalFirst: _goalFirst, savedAt: _savedAt, ...record } = moved.byKey[data.matchKey]!;
+      const { stopped: _stopped, goalFirst: _goalFirst, savedAt: _savedAt, drivers: _drivers, ...record } = moved.byKey[data.matchKey]!;
       const updated = { ...record, match: { ...record.match, fieldId: data.fieldId, sides: data.sides } };
       return { ...moved, byKey: { ...moved.byKey, [data.matchKey]: updated }, onField: { ...moved.onField, [data.fieldId]: data.matchKey } };
     }
@@ -101,6 +107,15 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       const { goalFirst: _was, ...rest } = record;
       return { ...slice, byKey: { ...slice.byKey, [d.matchKey]: d.first === null ? rest : { ...rest, goalFirst: { side: d.first, by: d.by } } } };
     }
+    case 'desk.fun.drivers': {
+      const { matchKey, teams } = ev.data as unknown as DeskFunDrivers;
+      const record = slice.byKey[matchKey];
+      return record ? { ...slice, byKey: { ...slice.byKey, [matchKey]: { ...record, drivers: teams } } } : slice;
+    }
+    case 'desk.hold.set':
+      return askDriversAgain(slice);
+    case 'desk.status.card':
+      return ['lunch', 'break'].includes((ev.data as { kind: string }).kind) ? askDriversAgain(slice) : slice;
     case 'desk.fun.ended': {
       const { matchKey } = ev.data as { matchKey: string };
       const record = slice.byKey[matchKey];

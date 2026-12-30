@@ -28,12 +28,15 @@ describe('a fun match with robots', () => {
   };
   const record = (key: string) => core.state().matches.byKey[key];
 
-  beforeAll(async () => {
-    root = mkdtempSync(join(tmpdir(), 'openarena-fun-'));
-    core = await startCore(
+  const start = () =>
+    startCore(
       { dataDir: join(root, 'data'), settingsDir: join(root, 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'shop-fun', program: 'ftc', version: 'test' },
       { loopbackIsDesk: false, now: () => new Date(Date.now() + aheadMs) },
     );
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), 'openarena-fun-'));
+    core = await start();
     desk = new Device(() => `http://127.0.0.1:${core.port}`);
     expect((await post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
     expect((await post('/api/event/settings', { settings: SETTINGS })).status).toBe(200);
@@ -45,6 +48,11 @@ describe('a fun match with robots', () => {
     await core.close();
     rmSync(root, { recursive: true, force: true });
   }, 60_000);
+
+  /** Ticks the driver of every robot, one by one. */
+  const drivers = async (key: string) => {
+    for (const team of record(key)!.match.sides.flatMap((x) => x.teams)) expect((await post('/api/fun/drivers', { matchKey: key, team, there: true })).status).toBe(200);
+  };
 
   it('is off until the host turns its format on', async () => {
     const before = core.log.lastSeq;
@@ -69,6 +77,7 @@ describe('a fun match with robots', () => {
     expect(replay(core.log.events).matches.byKey[key]!.match.fun).toEqual(record(key)!.match.fun);
     expect((await post('/api/fun/open', { format: 'mentor', sides: lineup })).says).toBe('Mentor match is still on Field 1. End it, then discard it first.');
 
+    await drivers(key);
     // It gets a score, and there is no way to keep it, run it again, correct it, or ask for a review.
     expect((await post('/api/match/start', { matchKey: key, stops: core.state().stops })).status).toBe(200);
     expect((await post('/api/match/end', { matchKey: key })).status).toBe(200);
@@ -86,6 +95,7 @@ describe('a fun match with robots', () => {
 
   it('gets no score after a stop', async () => {
     const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    await drivers(key);
     await post('/api/match/start', { matchKey: key, stops: core.state().stops });
     expect((await post('/api/match/abort', { matchKey: key })).status).toBe(200);
     expect((await post('/api/match/resume', { matchKey: key })).says).toBe('A stopped fun match gets no score. Discard it instead.');
@@ -95,6 +105,7 @@ describe('a fun match with robots', () => {
   /** Loads one and plays it to the end of its clock. */
   const played = async () => {
     const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    await drivers(key);
     expect((await post('/api/match/start', { matchKey: key, stops: core.state().stops })).status).toBe(200);
     expect((await post('/api/match/end', { matchKey: key })).status).toBe(200);
     return key;
@@ -114,6 +125,38 @@ describe('a fun match with robots', () => {
     expect(record(next.key)).toMatchObject({ state: 'loaded' });
     expect((await post('/api/fun/score', { matchKey: next.key })).says).toBe('Only a fun match ends here.');
     await post('/api/practice/discard', { matchKey: next.key });
+  });
+
+  it('starts only when the desk saw a driver beside each robot, and asks again after a hold or a lunch card', async () => {
+    const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    const teams = lineup.flatMap((x) => x.teams);
+    const start = () => post('/api/match/start', { matchKey: key, stops: core.state().stops });
+    const tick = (team: string, there: unknown = true) => post('/api/fun/drivers', { matchKey: key, team, there });
+    expect((await start()).says).toContain(`Not ticked yet: ${teams.join(', ')}.`);
+    expect(core.engine.startCheck(key).blockers.join(' ')).toContain('own trained driver');
+    expect((await tick('1')).status).toBe(422);
+    expect((await tick(teams[0]!, 'yes')).status).toBe(400);
+    for (const t of teams) await tick(t);
+    await tick(teams[1]!, false);
+    expect((await start()).says).toContain(`Not ticked yet: ${teams[1]}.`);
+    await tick(teams[1]!);
+    core.engine.writeDesk('desk.hold.set', { heldBy: 'desk', reason: null }, 'desk');
+    core.engine.writeDesk('desk.hold.ended', { byRole: 'desk' }, 'desk');
+    expect(record(key)!.drivers).toEqual([]);
+    await drivers(key);
+    expect((await post('/api/status-card', { kind: 'technicalDelay' })).status).toBe(200);
+    expect(record(key)!.drivers).toEqual(teams);
+    expect((await post('/api/status-card', { kind: 'lunch' })).status).toBe(200);
+    expect(record(key)!.drivers).toEqual([]);
+    expect((await post('/api/status-card', { kind: 'cleared' })).status).toBe(200);
+    await drivers(key);
+    expect((await start()).status).toBe(200);
+    expect((await tick(teams[0]!, false)).status).toBe(409);
+    await post('/api/match/abort', { matchKey: key });
+    await post('/api/practice/discard', { matchKey: key });
+    const practice = await post('/api/practice/open', { sides: lineup });
+    expect((await post('/api/fun/drivers', { matchKey: practice.key, team: teams[0], there: true })).status).toBe(422);
+    await post('/api/practice/discard', { matchKey: practice.key });
   });
 
   it('ends without a score once, and OpenArena takes it away after the result time', async () => {
@@ -150,6 +193,7 @@ describe('a fun match with robots', () => {
 
   it('is over with an emergency, and a practice match is not', async () => {
     const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    await drivers(key);
     await post('/api/match/start', { matchKey: key, stops: core.state().stops });
     const raise = async () => expect((await post('/api/emergency/raise', { kind: 'medical', confirm: true })).status).toBe(200);
     const clear = async () => {
@@ -169,6 +213,18 @@ describe('a fun match with robots', () => {
     expect(record(practice.key)).toMatchObject({ state: 'loaded' });
     await clear();
     await post('/api/practice/discard', { matchKey: practice.key });
+  });
+
+  it('asks for the drivers again after a restart of the core', async () => {
+    const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    await drivers(key);
+    await core.close();
+    core = await start();
+    await expect.poll(() => record(key)?.drivers, { timeout: 5000 }).toEqual([]);
+    // Only once: a tick given after it stays.
+    core.engine.funDriver({ roles: ['desk'] } as never, { matchKey: key, team: '99901', there: true });
+    core.engine.tickFun();
+    expect(record(key)!.drivers).toEqual(['99901']);
   });
 });
 

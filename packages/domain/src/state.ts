@@ -57,6 +57,8 @@ export interface MatchRecord {
   startedSeq?: number;
   /** When it came into the state it is in. Absent in a match nothing has happened to. */
   since?: string;
+  /** The robots of a fun match whose own driver the desk saw beside them. A hold, a lunch or break card and a restart ask again. */
+  drivers?: string[];
   /** When the desk ended a fun match without a score. */
   endedAt?: string;
   /** How long the event was on hold since a fun match came into the state it is in. */

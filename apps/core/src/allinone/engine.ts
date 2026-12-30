@@ -35,6 +35,7 @@ import {
   isPracticeMatch,
   lostPartWords,
   RESULT_SEC,
+  driversMissing,
   funDone,
   funEndsAt,
   funFormat,
@@ -174,6 +175,8 @@ const withCode = (r: CommandResult<never>, code: RefusalCode): CommandResult<nev
 const crewNo = (code: CrewRefusalCode, fill: Record<string, string | number> = {}): CommandResult<never> => ({ ok: false, ...crewRefusal(code, fill) });
 
 /** A refusal only the Official may lift: the console offers the Official sign-in beside the sentence. */
+const noDriver = (teams: string[]): string => `Every robot needs its own trained driver within reach of its stop. Not ticked yet: ${teams.join(', ')}.`;
+
 const needOfficial = (says: string): CommandResult<never> => ({ ok: false, status: 403, says, signIn: 'official' });
 
 /** Seconds a scorer station counts as signed in after its last heartbeat. */
@@ -801,6 +804,8 @@ export class Engine {
     const why = this.#canMove(record, 'start');
     if (why) blockers.push(why);
     else if (waitsForEarlier(this.state, matchKey)) blockers.push(PLAYOFF_SAYS.startsTooEarly(matchName(record.match)));
+    const alone = driversMissing(record);
+    if (alone.length > 0) blockers.push(noDriver(alone));
     // Practice starts with zero tablets; tablets that sign in can still score it.
     const missing = this.#practice(record) ? [] : this.crew?.fieldOf(record) ? this.crew.missing(record) : this.missingStations().map((stationId) => ({ stationId, label: this.#stationLabel(stationId) }));
     return { missing, blockers };
@@ -816,6 +821,8 @@ export class Engine {
     if (why) return refuse(why);
     if (waitsForEarlier(this.state, record.match.matchKey)) return refuse(PLAYOFF_SAYS.startsTooEarly(matchName(record.match)));
     if (this.state.alerts.emergency) return refuse(says('emergency.blocksStart'));
+    const alone = driversMissing(record);
+    if (alone.length > 0) return refuse(noDriver(alone));
     const late = this.d.late?.(input.stops, record.match.matchKey);
     if (late) return refuse(late);
     const missing = this.startCheck(record.match.matchKey).missing;
@@ -1918,6 +1925,25 @@ export class Engine {
     return record;
   }
 
+  /** One tick for one robot, never one for all: its own trained driver stands within reach of its stop. */
+  funDriver(actor: Actor, input: { matchKey?: unknown; team?: unknown; there?: unknown }): CommandResult {
+    if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
+    const record = this.#match(input.matchKey);
+    if (!record) return refuse(says('aio.matchNotFound'), 404);
+    const { matchKey, sides } = record.match;
+    if (!isFunMatch(record.match)) return refuse('Only a fun match asks for the drivers.', 422);
+    if (record.state !== 'loaded') return refuse(`${matchName(record.match)} is ${STATE_WORDS[record.state]}. The drivers are asked for after it is loaded.`);
+    if (typeof input.there !== 'boolean') return refuse('Say whether the driver is there.', 400);
+    const teams = sides.flatMap((s) => s.teams);
+    const team = teams.find((t) => t === input.team);
+    if (!team) return refuse(`That robot is not in ${matchName(record.match)}.`, 422);
+    const seen = new Set(record.drivers ?? []);
+    if (input.there) seen.add(team);
+    else seen.delete(team);
+    const by = byOf(actor, ['desk']);
+    return { ok: true, events: [this.#write('desk.fun.drivers', { matchKey, teams: teams.filter((t) => seen.has(t)), byRole: by }, { visibility: 'private', by, matchKey })] };
+  }
+
   /** SHOW SCORE: the numbers on the tablets now, sent or not. No review, no Submit, and nothing holds it back. */
   showFunScore(actor: Actor, input: { matchKey?: unknown }): CommandResult {
     const record = this.#funRecord(actor, input.matchKey);
@@ -1938,10 +1964,17 @@ export class Engine {
     return funEndsAt(record, { resultMs: (this.settings()?.resultSec ?? RESULT_SEC) * 1000, now: this.d.now().getTime(), heldAt: this.state.hold?.at ?? null });
   }
 
+  #asksAgain = true;
+
   /** Called each second: ends what nobody ended. An emergency ends a fun match for good, as a stop does. */
   tickFun(): void {
     const open = Object.values(this.state.matches.byKey).filter((r) => isFunMatch(r.match) && r.state !== 'posted');
-    if (open.length === 0 || this.#scoringGate()) return;
+    if (this.#scoringGate()) return;
+    // The core started again: whoever stood at the robots may be gone.
+    if (this.#asksAgain) {
+      for (const { state, drivers, match } of open) if (state === 'loaded' && drivers?.length) this.#write('desk.fun.drivers', { matchKey: match.matchKey, teams: [], byRole: 'openarena' }, { visibility: 'private', by: 'openarena', matchKey: match.matchKey });
+      this.#asksAgain = false;
+    }
     const emergency = this.state.alerts.emergency !== null;
     for (const record of open) {
       const { matchKey } = record.match;

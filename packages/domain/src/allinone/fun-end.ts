@@ -18,6 +18,9 @@ export const FUN_STOPPED_MS = MIN;
 /** Shown its score, ended without one, or stopped: the next match may load, and that clears it. */
 export const funDone = (r: MatchRecord): boolean => r.state === 'committed' || r.state === 'aborted' || r.endedAt !== undefined;
 
+/** The robots of a fun match nobody saw a driver beside yet. */
+export const driversMissing = (r: MatchRecord): string[] => (isFunMatch(r.match) ? r.match.sides.flatMap((s) => s.teams).filter((t) => !r.drivers?.includes(t)) : []);
+
 /** From when the clock of the state it is in counts, in ms. */
 const from = (r: MatchRecord): number => Date.parse(r.endedAt ?? r.since ?? '');
 
