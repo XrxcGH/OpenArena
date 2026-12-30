@@ -267,6 +267,11 @@ export function startTablet(options) {
         tabletLiveScores = rest;
       }
     },
+    onRead: () => {
+      if (season.pack) return;
+      void clock.measure();
+      fetchSeason().then((v) => { season = v; }, () => undefined);
+    },
     onStatus: (s) => {
       status = s;
       setBar({ status: s });

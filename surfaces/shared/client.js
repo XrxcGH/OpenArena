@@ -24,6 +24,7 @@ export { SAYS };
  *   onStatus?: (status: 'connecting' | 'live' | 'reconnecting', silentMs?: number) => void,
  *   onClock?: (offsetMs: number) => void,
  *   onBeat?: (beat: Beat) => void,
+ *   onRead?: () => void,
  *   followsMatch?: boolean,
  * }} ConnectOptions
  */
@@ -190,6 +191,13 @@ const LONGEST_WAIT_MS = 2000;
 /** How long a new connection may take to say hello before the page tries another. */
 const HELLO_MS = 8000;
 
+/** This many links in a row that end with no hello, or one that got no answer at all, and the page reads the state itself. */
+const MISSES = 3;
+
+/** How often it reads then, and the longest wait after reads that failed. */
+const READ_EVERY_MS = 4000;
+const READ_LONGEST_MS = 20_000;
+
 /**
  * Connects to the live feed with backoff (0.5 s doubling to 2 s). A state
  * fetch that fails is tried again with backoff too, up to 10 s.
@@ -205,6 +213,11 @@ const HELLO_MS = 8000;
  * `onUrgent` gets the change to make to the state on screen, at once. A state
  * fetched before such an event has it added, so an older answer undoes nothing.
  * With `followsMatch` a match that is loaded, started, or posted does the same.
+ *
+ * A browser can stop opening links to the core for good while its requests still
+ * work: Chrome does when a page goes away in the middle of connecting. So a page
+ * that gets no link reads the state every few seconds, and `onRead` says that one
+ * landed. It is never `live` then, and goes on trying for a link.
  *
  * `onClock` gets the core's clock minus this device's from each hello and each
  * of the core's regular messages, a rough reading beside what
@@ -249,6 +262,13 @@ export function connect(options) {
   let behind = null;
   /** @type {WebSocket | null} The link that is up. */
   let socket = null;
+  /** Links in a row that ended with no hello. */
+  let misses = 0;
+  /** @type {ReturnType<typeof setTimeout> | null} The next read of a page that gets no link. */
+  let reading = null;
+  let readWait = READ_EVERY_MS;
+  /** Counts these reads, so one that a link overtook asks for no more. */
+  let reads = 0;
   /** The last thing this screen told the core about itself. */
   let told = '';
 
@@ -331,6 +351,25 @@ export function connect(options) {
     }, 50);
   };
 
+  /** Reads the state with no link, and again until there is one. */
+  const readAlone = async () => {
+    const mine = ++reads;
+    // The newest answer is the right one, also from a log that went backwards.
+    log += 1;
+    loadedSeq = -1;
+    ahead = [];
+    unsettled = [];
+    movedOnSeq = 0;
+    owed = true;
+    const was = loadedBy;
+    await load();
+    if (up || mine !== reads) return;
+    const landed = loadedBy !== was;
+    readWait = landed ? READ_EVERY_MS : Math.min(readWait * 2, READ_LONGEST_MS);
+    reading = setTimeout(readAlone, jittered(readWait));
+    if (landed) options.onRead?.();
+  };
+
   const open = () => {
     options.onStatus?.(stream ? 'reconnecting' : 'connecting');
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -353,6 +392,7 @@ export function connect(options) {
     let heard = performance.now();
     let checked = heard;
     let limit = HELLO_MS;
+    let greeted = false;
     /** Ends this link once, however it ended. @param {number} [silentMs] */
     const end = (silentMs) => {
       if (over) return;
@@ -363,6 +403,8 @@ export function connect(options) {
       behind = null;
       stopRetry();
       options.onStatus?.('reconnecting', silentMs);
+      if (!greeted) misses += silentMs === undefined ? 1 : MISSES;
+      if (misses >= MISSES && !reading) reading = setTimeout(readAlone, 0);
       setTimeout(open, jittered(delay));
       delay = Math.min(delay * 2, LONGEST_WAIT_MS);
     };
@@ -394,6 +436,11 @@ export function connect(options) {
         delay = 500;
         retryDelay = 500;
         up = true;
+        greeted = true;
+        misses = 0;
+        readWait = READ_EVERY_MS;
+        if (reading) clearTimeout(reading);
+        reading = null;
         socket = ws;
         limit = msg.beatMs > 0 ? Math.max(SILENT_MS, msg.beatMs * 4) : Infinity;
         if (Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());

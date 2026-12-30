@@ -139,6 +139,85 @@ describe('client.js and a silent link', () => {
   });
 });
 
+describe('client.js in a browser that opens no link', () => {
+  /** A page whose links never open, with what it drew and how often it asked. */
+  function alone() {
+    vi.useFakeTimers();
+    const p = { down: false, seq: 10, asked: 0, reads: 0, log: [] as string[] };
+    vi.stubGlobal('location', { protocol: 'http:', host: 'desk.test' });
+    vi.stubGlobal('WebSocket', FakeSocket);
+    vi.stubGlobal('fetch', async () => {
+      p.asked += 1;
+      if (p.down) throw new TypeError('Failed to fetch');
+      return { ok: true, json: async () => ({ meta: { lastSeq: p.seq } }) };
+    });
+    connect({ onState: (s: any) => p.log.push(`state ${s.meta.lastSeq}`), onStatus: (s: string) => p.log.push(s), onRead: () => (p.reads += 1) });
+    return p;
+  }
+  const drawn = (p: { log: string[] }) => p.log.filter((l) => l.startsWith('state'));
+
+  it('reads the state by itself and goes on, never calls that live, and stops once a link is there', async () => {
+    const p = alone();
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(drawn(p)).toEqual(['state 10']);
+    p.seq = 12;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(drawn(p).at(-1)).toBe('state 12');
+    // Another event folder: its log is shorter.
+    p.seq = 3;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(drawn(p).at(-1)).toBe('state 3');
+    expect(p.log).not.toContain('live');
+    expect(p.reads).toBe(p.asked);
+    p.asked = 0;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(p.asked).toBeGreaterThan(14);
+    expect(p.asked).toBeLessThan(31);
+    last().receive({ ...hello(), lastSeq: 3 });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.log.slice(-2)).toEqual(['state 3', 'live']);
+    p.asked = 0;
+    await beats(last(), 30);
+    expect(p.asked).toBe(0);
+  });
+
+  it('does so for a page that had a link before, also one whose links are refused', async () => {
+    const p = alone();
+    last().receive(hello());
+    await vi.advanceTimersByTimeAsync(100);
+    p.seq = 14;
+    for (let i = 0; i < 5; i += 1) {
+      last().drop();
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(drawn(p).at(-1)).toBe('state 14');
+    expect(p.log.slice(3)).not.toContain('live');
+  });
+
+  it('asks a core that is down less and less often', async () => {
+    const p = alone();
+    p.down = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    p.asked = 0;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(p.asked).toBeGreaterThan(1);
+    expect(p.asked).toBeLessThan(8);
+    expect(p.reads).toBe(0);
+  });
+
+  it('loads everything again when the link comes while such a read is out', async () => {
+    const p = alone();
+    await vi.advanceTimersByTimeAsync(9000);
+    p.down = true;
+    await vi.advanceTimersByTimeAsync(5000);
+    p.down = false;
+    p.log.length = 0;
+    last().receive(hello());
+    await vi.advanceTimersByTimeAsync(100);
+    expect(p.log).toEqual(['state 10', 'live']);
+  });
+});
+
 describe('client.js when the link is back and the state is not', () => {
   /** A page whose state answers can hang: a new request can go out on an old connection that is already dead. */
   function slow() {
