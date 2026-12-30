@@ -91,7 +91,7 @@ export function createControl({ corePort, brandDir, devices, view, act }) {
       const headers = { ...back.headers };
       // The crew's device keeps its own sign-in.
       delete headers['set-cookie'];
-      if (headers['content-security-policy']) headers['content-security-policy'] = String(headers['content-security-policy']).replace(/frame-ancestors [^;]*/, `frame-ancestors http://127.0.0.1:${port()} http://localhost:${port()}`);
+      if (headers['content-security-policy']) headers['content-security-policy'] = String(headers['content-security-policy']).replace(/frame-ancestors( 'self')?[^;]*/, `frame-ancestors$1 http://127.0.0.1:${port()} http://localhost:${port()}`);
       res.writeHead(back.statusCode ?? 502, headers);
       back.pipe(res);
       back.on('error', () => res.destroy());

@@ -280,7 +280,7 @@ describe('the control page and the doors to the core', () => {
     const core = await listen(
       createServer((req, res) => {
         seen.push(req.headers);
-        res.setHeader('content-security-policy', "default-src 'self'; frame-ancestors 'none'");
+        res.setHeader('content-security-policy', `default-src 'self'; frame-ancestors ${req.url === '/s/main/' ? "'self'" : "'none'"}`);
         res.setHeader('set-cookie', 'fs_session=other');
         res.end('page');
       }),
@@ -299,10 +299,12 @@ describe('the control page and the doors to the core', () => {
 
     const page = await ask(port, '/s/ref/', { headers: { host: `ref.localhost:${port}`, origin: `http://ref.localhost:${port}` } });
     expect(page.headers['content-security-policy']).toContain(`frame-ancestors http://127.0.0.1:${port}`);
+    // The desk shows a screen in a frame of its own site.
+    expect((await ask(port, '/s/main/', { headers: { host: `ref.localhost:${port}` } })).headers['content-security-policy']).toBe(`default-src 'self'; frame-ancestors 'self' http://127.0.0.1:${port} http://localhost:${port}`);
     expect(page.headers['set-cookie']).toBeUndefined();
     expect(seen[0]).toMatchObject({ cookie: 'fs_session=ref', host: `127.0.0.1:${core}`, origin: `http://127.0.0.1:${core}` });
     await ask(port, '/s/ref/', { headers: { host: `ref.localhost:${port}`, origin: 'http://evil.example' } });
-    expect(seen[1].origin).toBe('http://evil.example');
+    expect(seen.at(-1).origin).toBe('http://evil.example');
   });
 });
 
