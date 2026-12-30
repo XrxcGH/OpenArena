@@ -1,0 +1,68 @@
+name: Release check
+
+# The checks of scripts/release-check.mjs on the installed Windows app. Push to release-check/<what>:
+# only digits is a run ID of Build, whose artifact openarena-windows is checked; anything else is a release tag.
+on:
+  push:
+    branches: ['release-check/**']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: release-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Installed Windows app
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Download the installer and check it against SHA256SUMS.txt
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          $what = $env:BRANCH -replace '^release-check/', ''
+          if ($what -match '^\d+$') {
+            gh run download $what -R $env:GITHUB_REPOSITORY -n openarena-windows -D download
+          } else {
+            gh release download $what -R $env:GITHUB_REPOSITORY -p 'OpenArena-*-win-*.exe' -p SHA256SUMS.txt -D download
+          }
+          if ($LASTEXITCODE -ne 0) { throw "Nothing to download for $what." }
+          $setup = @(Get-ChildItem download -Filter 'OpenArena-*-win-*.exe')
+          if ($setup.Count -ne 1) { throw "Expected one installer, found $($setup.Count)." }
+          $hash = (Get-FileHash $setup[0].FullName -Algorithm SHA256).Hash.ToLower()
+          if (@(Get-Content download/SHA256SUMS.txt) -notcontains "$hash  $($setup[0].Name)") { throw "$($setup[0].Name) does not match SHA256SUMS.txt." }
+          if ($setup[0].Name -notmatch '^OpenArena-(.+)-win-') { throw 'No version in the file name.' }
+          "SETUP=$($setup[0].FullName)" >> $env:GITHUB_ENV
+          "VERSION=$($Matches[1])" >> $env:GITHUB_ENV
+      - name: Install silently
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'OpenArena'
+          # NSIS takes /D last and without quotes.
+          $p = Start-Process $env:SETUP -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or -not (Test-Path (Join-Path $dir 'OpenArena.exe'))) { throw "The installer did not install (exit $($p.ExitCode))." }
+          "APP=$(Join-Path $dir 'OpenArena.exe')" >> $env:GITHUB_ENV
+      - name: Check the installed app
+        shell: pwsh
+        run: node scripts/release-check.mjs $env:APP release-check-logs $env:VERSION
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-check
+          path: |
+            release-check-logs/*.txt
+            release-check-logs/*.png
+            release-check-logs/*/app.log
+            release-check-logs/*/events/**
+          if-no-files-found: warn
+          retention-days: 30
