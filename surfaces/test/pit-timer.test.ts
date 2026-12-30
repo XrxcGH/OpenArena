@@ -53,6 +53,15 @@ describe('the fun match line of the pit screen', () => {
     expect(pitFun(stateWith([]), T0, opts)).toBe('');
   });
 
+  it('is gone while a fun match is on the field, and stays during another match', () => {
+    const on = (own: object) => {
+      const r = record(9, 'running', ['99901'], ['99903'], { startedAt: iso(T0) });
+      return { ...stateWith([{ ...r, match: { ...r.match, ...own } }]), screens: near.screens } as unknown as typeof near;
+    };
+    expect(pitFun(on({ level: 'practice', fun: { format: 'mentor', title: 'Mentor match', sideNames: {} } }), T0 + 1000, opts)).toBe('');
+    expect(pitFun(on({}), T0 + 1000, opts)).not.toBe('');
+  });
+
   it('gives way to an emergency, and leaves a status card in the strip', () => {
     const alerts = near.alerts;
     expect(pitFun({ ...near, alerts: { ...alerts, emergency: { kind: 'fire', message: 'Leave' } } }, T0, opts)).toBe('');

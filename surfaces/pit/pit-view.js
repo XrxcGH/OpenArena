@@ -86,6 +86,8 @@ export function pitStrip(state, nowMs, opts) {
 export function pitFun(state, nowMs, opts) {
   const fun = state.screens?.fun;
   if (!fun || nowMs >= fun.to || state.alerts.emergency) return '';
+  // The strip shows it on the field.
+  if (deckRows(state, nowMs, null).some((r) => r.now !== '' && r.record && isFun(r.record.match))) return '';
   return `${fun.title.toUpperCase()}, MEET AT THE FIELD, ABOUT ${opts.clockText(fun.from)}`;
 }
 
