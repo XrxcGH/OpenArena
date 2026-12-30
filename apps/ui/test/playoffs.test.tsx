@@ -134,6 +134,17 @@ describe('the Alliances and playoffs page', () => {
     expect(html(s)).not.toMatch(/<button[^>]*disabled=""[^>]*><b>START SELECTION/);
   });
 
+  it('says that starting the selection takes a loaded fun match off, but not one that is over', () => {
+    const s = ranked();
+    const match = { matchKey: 'pm1', level: 'practice', number: 1, fieldId: '1', scheduledStart: '', sides: [{ id: 'red', teams: ['99901'] }, { id: 'blue', teams: ['99902'] }], fun: { format: 'mentor', title: 'Mentor match', sideNames: {} } };
+    const on = (state: string) => {
+      s.matches = { ...s.matches, byKey: { ...s.matches.byKey, pm1: { match, state, isReplay: false, period: null, startedAt: null } as never }, onField: { '1': 'pm1' } };
+      return html(s);
+    };
+    expect(on('loaded')).toContain('Mentor match is loaded. Starting the selection cancels it.');
+    expect(on('committed')).not.toContain('Starting the selection cancels it');
+  });
+
   it('shows the alliance on the clock, the team it invited, and who said no', () => {
     const s = running();
     expect(html(s)).toContain('ALLIANCE 2');

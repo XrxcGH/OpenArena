@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { isPracticeMatch, type Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { linkDown } from '../lib/link.js';
+import { RobotsLeft } from './allinone/Fun.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Callout, EmptyState, Segmented } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -134,6 +135,7 @@ export function RobotPage({ state }: PageProps) {
       {panel ? (
         <>
           <Callout kind="warn">{panel.unverified}</Callout>
+          <RobotsLeft state={state} />
           {/* Team STOP stays above the view switch, so it is reachable in both views. */}
           {panel.stations[0] || panel.bench?.run ? (
             <div className="row robot-row">

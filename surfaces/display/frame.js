@@ -8,7 +8,7 @@
 
 import { AGAIN, barView, boardSides, boardTitle, clockTime, codeOf, dayTime, fieldTag, finalWords, isAgain, kindOf, numbersFinals, partOf, plateOf, resultView, roundOf, withPieces } from '../shared/board-view.js';
 import { wholeMinute } from '../shared/event-time.js';
-import { isPractice, matchOnField, matchViewKind, shownScoreView, sideLabel, upcomingWithTimes } from '../shared/model.js';
+import { isFun, isPractice, matchOnField, matchViewKind, shownScoreView, sideLabel, upcomingWithTimes } from '../shared/model.js';
 import { showsMinutes } from '../shared/crowd.js';
 import { LATE_FROM_MIN, nextRows, publicTimes } from '../shared/next-rows.js';
 import { copyOfField } from '../shared/says.js';
@@ -23,11 +23,12 @@ import { copyOfField } from '../shared/says.js';
  * @typedef {import('../shared/board-view.js').PlateView} PlateView
  * @typedef {import('../shared/board-view.js').BarPart} BarPart
  * @typedef {{ word: string, tone?: 'late' | 'ok', icon?: import('../shared/icons.js').IconName }} Tag
- * @typedef {{ title: string, round: string, tag: Tag | null, field: string }} Head
+ * @typedef {{ title: string, round: string, tag: Tag | null, field: string, fun?: boolean }} Head `fun`: with the band that says it does not count.
  * @typedef {{ kind: 'board', head: Head, code: string, sides: BoardSide[], plate: PlateView, bar: BarPart[], alarm: 'stop' | 'link' | '' }} BoardFrame
  * @typedef {{ code: string, time: string, sides: Array<import('../shared/next-rows.js').RowSide & { word: string }> }} LaterRow
  * @typedef {{ kind: 'next', head: Head, code: string, when: string, sides: BoardSide[], later: LaterRow[], column: string }} NextFrame `column`: the heading over the times of the later matches.
- * @typedef {{ kind: 'result', head: Head, view: import('../shared/board-view.js').ResultView }} ResultFrame
+ * @typedef {{ kind: 'result', head: Head, view: import('../shared/board-view.js').ResultView, sentence: string }} ResultFrame `sentence`: who won a fun match.
+ * @typedef {{ kind: 'fun', head: Head, thanks: boolean, sides: BoardSide[] }} FunFrame The title card of a fun match, or the thank you after one that has no score.
  * @typedef {{ field: string, code: string, sides: Array<{ id: string, word: string, score: number }> }} StripFrame
  * @typedef {{ head: Head, code: string }} AgainFrame
  * @typedef {{ title: string, clock: string, words: string, part: number, next: LaterRow | null }} BreakFrame `part`: how much of the break is over, 0 to 1.
@@ -59,7 +60,7 @@ export function asPostedPreview(state, params) {
  * @param {MatchRecord} record
  * @param {{ live?: LiveScores, labels?: SideLabel[], pack?: (Timing & import('../shared/board-view.js').BoardPack) | null, nowMs: number, stoppedAt?: number, lost?: boolean }} opts
  *   `lost` is true once the link has been down too long to trust the clock.
- * @returns {BoardFrame | NextFrame | ResultFrame}
+ * @returns {BoardFrame | NextFrame | ResultFrame | FunFrame}
  */
 export function matchFrame(state, record, opts) {
   const labels = opts.labels ?? [];
@@ -67,16 +68,24 @@ export function matchFrame(state, record, opts) {
   // A committed match held for the post shows the last live score, not the committed one.
   const view = shownScoreView(state, record, opts.live ?? {}, labels);
   const kind = matchViewKind(record, view, state);
+  const fun = isFun(record.match);
+  if (fun && (kind === 'setup' || record.endedAt)) return funFrame(state, record, labels, Boolean(record.endedAt));
   if (kind === 'setup' || kind === 'replay') return nextFrame(state, opts.nowMs, { record, labels, fieldId: record.match.fieldId });
 
   const practice = isPractice(record.match);
   const field = fieldTag(state, record.match.fieldId);
   const linked = state.mode.fieldMode === 'linked';
   /** @param {string} word @returns {Head} */
-  const head = (word) => ({ title: boardTitle(state, record.match), round: roundOf(state, record), tag: practice ? { word: 'PRACTICE' } : { word, ...(word === 'OFFICIAL' ? { icon: 'check' } : {}) }, field: linked ? copyOfField(field || `Field ${record.match.fieldId}`) : field });
+  const head = (word) => ({ title: boardTitle(state, record.match), round: roundOf(state, record), ...(fun ? { fun } : {}), tag: fun ? null : practice ? { word: 'PRACTICE' } : { word, ...(word === 'OFFICIAL' ? { icon: 'check' } : {}) }, field: linked ? copyOfField(field || `Field ${record.match.fieldId}`) : field });
 
   const result = state.results[record.match.matchKey];
-  if (kind === 'final' && result) return { kind: 'result', head: head(linked ? 'FINAL' : 'OFFICIAL'), view: resultView(state, record, result, view.sides, { labels, pack, clockText: clockTime }) };
+  // With a side that nobody counted there is no winner, so the numbers say nothing either.
+  if (kind === 'final' && fun && !result?.result) return funFrame(state, record, labels, true);
+  if (kind === 'final' && result) {
+    const v = resultView(state, record, result, view.sides, { labels, pack, clockText: clockTime });
+    const winner = fun ? v.sides.find((s) => s.won) : undefined;
+    return { kind: 'result', head: head(linked ? 'FINAL' : 'OFFICIAL'), view: fun ? { ...v, cards: [] } : v, sentence: winner ? `${winner.word} WIN THE FUN MATCH` : '' };
+  }
 
   const stopped = kind === 'stopped';
   // Only a running clock can be wrong: with no link a screen cannot know whether the match still runs.
@@ -84,10 +93,10 @@ export function matchFrame(state, record, opts) {
   // A stopped match keeps the last live score this screen saw.
   const live = opts.live?.[record.match.matchKey] ?? null;
   const own = state.mode.fieldMode === 'allInOne' && ['running', 'scoring', 'underReview'].includes(record.state);
-  // Nobody has sent a score yet, so it is 0. A field this screen only copies may have one that did not get here.
-  const scores = stopped ? live : view.kind !== 'none' ? view.sides : own ? record.match.sides.map((s) => ({ id: s.id, score: 0 })) : null;
+  // Nobody has sent a score yet, so it is 0. A fun match may have nobody who counts, so it says nothing until somebody does. A field this screen only copies may have one that did not get here.
+  const scores = stopped ? live : view.kind !== 'none' ? view.sides : own && !fun ? record.match.sides.map((s) => ({ id: s.id, score: 0 })) : null;
   // A match that just started has no count yet: it starts from 0, as its score does.
-  const counted = live ?? (record.state === 'running' && state.mode.fieldMode === 'allInOne' ? record.match.sides.map((s) => ({ id: s.id, pieces: 0 })) : null);
+  const counted = live ?? (record.state === 'running' && !fun && state.mode.fieldMode === 'allInOne' ? record.match.sides.map((s) => ({ id: s.id, pieces: 0 })) : null);
   return {
     kind: 'board',
     head: head(lost ? 'LAST KNOWN' : 'UNOFFICIAL'),
@@ -97,6 +106,11 @@ export function matchFrame(state, record, opts) {
     bar: barView(pack, record, opts.nowMs, opts.stoppedAt),
     alarm: lost ? 'link' : stopped ? 'stop' : '',
   };
+}
+
+/** @param {PublicState} state @param {MatchRecord} record @param {SideLabel[]} labels @param {boolean} thanks @returns {FunFrame} */
+function funFrame(state, record, labels, thanks) {
+  return { kind: 'fun', head: { title: boardTitle(state, record.match), round: '', tag: null, field: fieldTag(state, record.match.fieldId), fun: true }, thanks, sides: boardSides(state, record, labels) };
 }
 
 /** A row of the matches to come. @param {import('../shared/next-rows.js').NextRow} r @param {number} nowMs @param {SideLabel[]} labels @param {boolean} bracket In the playoffs a time that nobody knows yet says so, as in the pit. @returns {LaterRow} */

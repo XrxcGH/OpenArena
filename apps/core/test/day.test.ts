@@ -92,6 +92,15 @@ describe('from the plan to the schedule and through a late day', () => {
     same(core);
   }, 60_000);
 
+  it('tells the desk the fun matches that are still to come, and nobody else', async () => {
+    const { planned } = (await desk.get('/api/fun')).body;
+    expect(planned.reduce((n: number, p: { count: number }) => n + p.count, 0)).toBe(2);
+    expect(planned[0]).toMatchObject({ title: 'Mentor matches' });
+    expect(planned[0].from).toBeGreaterThan(clock.getTime());
+    expect(planned[0].to).toBeGreaterThan(planned[0].from);
+    expect(JSON.stringify((await desk.get('/api/public-state')).body)).not.toContain('Mentor matches');
+  });
+
   it('after publishing the numbers of the schedule stay, and a finished block too', async () => {
     expect((await save({ ...plan(), cycleSec: 500 }, 5)).body.says).toContain('The schedule is published.');
     const lunch = { ...plan(), blocks: plan().blocks.map((b) => (b.kind === 'lunch' ? { ...b, min: 90 } : b)) };
@@ -169,6 +178,56 @@ describe('from the plan to the schedule and through a late day', () => {
     expect(await shown()).toBeUndefined();
     expect(matches().map((m) => m.match.scheduledStart)).toEqual(given);
     same(core);
+  });
+});
+
+describe('a fun match of the plan on the screens', () => {
+  let core: RunningCore;
+  let desk: Device;
+  let clock = new Date('2027-03-13T07:30:00-08:00');
+
+  beforeAll(async () => {
+    core = await start('fun-near', 'fun-scrimmage', 'frc', () => clock);
+    const base = () => `http://127.0.0.1:${core.port}`;
+    const admin = new Device(base);
+    desk = new Device(base);
+    expect((await admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE })).status).toBe(200);
+    const settings = { eventKey: 'fun-scrimmage', name: 'Fun scrimmage', shortName: 'Fun scrim', startDate: '2027-03-13', endDate: '2027-03-13', timeZone: TZ, programId: 'frc', seasonPackId: 'frc-2026-rebuilt', eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }] };
+    expect((await admin.post('/api/event/settings', { settings })).status).toBe(200);
+    expect((await admin.post('/api/wizard/finish')).status).toBe(200);
+    expect((await admin.post('/api/teams/import', { csv: csv(24) })).status).toBe(200);
+    expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
+    // One fun match at a time of its own, early in the day.
+    const s = seasonOf(core.engine)!;
+    const made = setFunCount({ ...firstDayPlan(s, { startDate: '2027-03-13', endDate: '2027-03-13', teams: 24 }), funInLunch: false }, s, 'robots', 1);
+    const plan: DayPlan = { ...made, blocks: made.blocks.map((b) => (b.fun ? { ...b, place: { at: 'time', day: 0, time: '10:30' } } : b)) };
+    expect((await desk.post('/api/day/save', { plan, rev: 0, change: 'First' })).status).toBe(200);
+    expect((await admin.post('/api/day/schedule')).status).toBe(200);
+    const done = await admin.post('/api/day/publish', { rev: 1, acceptFailedChecks: true });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+  }, 60_000);
+  afterAll(() => core.close());
+
+  it('is told from an hour before until it is over, while a format is on, and never with a team', async () => {
+    const shown = async () => (await desk.get('/api/public-state')).body.screens.fun;
+    const format = async (on: boolean) => expect((await desk.post('/api/event/crowd', { change: { fun: { mentor: on } } })).status).toBe(200);
+    const [{ title, from, to }] = (await desk.get('/api/fun')).body.planned;
+    expect((await desk.post('/api/fun/lends', { team: String(core.state().teams.order[0]), lends: true })).status).toBe(200);
+    await format(true);
+    clock = new Date(from - 61 * 60_000);
+    expect(await shown()).toBeUndefined();
+    expect(JSON.stringify((await desk.get('/api/public-state')).body)).not.toContain(title);
+    clock = new Date(from - 60 * 60_000);
+    expect(await shown()).toEqual({ title, from, to });
+    await format(false);
+    expect(await shown()).toBeUndefined();
+    await format(true);
+    clock = new Date(to - 1000);
+    expect(await shown()).toMatchObject({ title });
+    // Nothing was played, so the day moves: the block is over only when the plan says so.
+    const now = (await desk.get('/api/fun')).body.planned[0];
+    clock = new Date(now.to + 8 * 3_600_000);
+    expect((await shown()) ?? null).toEqual(null);
   });
 });
 
@@ -321,7 +380,34 @@ describe.each([['frc', 'frc-2026-rebuilt'], ['ftc', 'ftc-2026-27-biobuzz']] as c
   }, 120_000);
 });
 
+const loadFun = async (core: RunningCore, desk: Device) => {
+  const teams = core.state().teams.order;
+  for (const team of teams.slice(0, 4)) await desk.post('/api/fun/lends', { team, lends: true });
+  return desk.post('/api/fun/open', { format: 'mentor', fieldId: '1', sides: [{ id: 'red', teams: teams.slice(0, 2) }, { id: 'blue', teams: teams.slice(2, 4) }] });
+};
+
 describe('playoffs of an event with a day plan', () => {
+  it('begin with a selection that takes a fun match off when the desk says so, without a plan', async () => {
+    const core = await start('ftc-fun', DEMO_EVENT_KEY, 'ftc', () => new Date('2027-03-06T12:00:00-08:00'));
+    try {
+      await runDemo(core, { adminCode: CODE, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: TZ, seed: 'day' });
+      const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+      expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
+      expect((await desk.post('/api/event/crowd', { change: { fun: { mentor: true } } })).status).toBe(200);
+      expect(core.engine.funLatest('1')).toBeNull();
+      const fun = await loadFun(core, desk);
+      expect(fun.status, JSON.stringify(fun.body)).toBe(200);
+      await everyoneHere(desk, () => core.state());
+      const refused = await desk.post('/api/playoffs/selection/start', { allianceCount: 4 });
+      expect([refused.status, refused.body.says]).toEqual([409, expect.stringContaining('Mentor match is still on')]);
+      expect((await desk.post('/api/playoffs/selection/start', { allianceCount: 4, cancelFun: true })).status).toBe(200);
+      expect(Object.values(core.state().matches.byKey).filter((r) => r.match.fun)).toEqual([]);
+      expect((await loadFun(core, desk)).body.says).toBe('Alliance selection is on. A fun match can load after the bracket is out.');
+    } finally {
+      await core.close();
+    }
+  });
+
   it('start after the lunch that follows selection, with the breaks of the plan', async () => {
     let clock = new Date('2027-03-06T09:00:00-08:00');
     const core = await start('ftc', DEMO_EVENT_KEY, 'ftc', () => clock);
@@ -338,6 +424,9 @@ describe('playoffs of an event with a day plan', () => {
       expect(saved.status, JSON.stringify(saved.body)).toBe(200);
       clock = new Date('2027-03-06T12:00:00-08:00');
       await everyoneHere(desk, () => core.state());
+      // It is due, and stays due until somebody starts it: no fun match before it.
+      expect((await desk.post('/api/event/crowd', { change: { fun: { mentor: true } } })).status).toBe(200);
+      expect((await loadFun(core, desk)).body.says).toBe('The alliance selection is due now, and a fun match has to wait for it. If there is none today, take it out of the day plan.');
       expect((await desk.post('/api/playoffs/selection/start', { allianceCount: 4 })).status).toBe(200);
       clock = new Date('2027-03-06T12:10:00-08:00');
       const { seedOrder } = core.state().playoffs.selection;

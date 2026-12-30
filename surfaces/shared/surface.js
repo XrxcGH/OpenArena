@@ -173,6 +173,8 @@ export function startSurface(options) {
         if (isLate(beat, now())) return;
         goodBeat = performance.now();
       }
+      // Before the first state there is no page yet, but the plate needs none.
+      if (!state && beat.emergency && options.emergency) showEmergency(options.emergency, beat.emergency);
       const missed = state && missedEmergency(state, beat);
       if (state && missed) {
         state = { ...state, alerts: { ...state.alerts, emergency: missed } };
@@ -187,6 +189,7 @@ export function startSurface(options) {
       }
       // A planned break begins and ends with no event, so the core says it with each beat.
       if (beat.break !== undefined && state?.screens) state = { ...state, screens: { ...state.screens, break: beat.break } };
+      if (beat.fun !== undefined && state?.screens) state = { ...state, screens: { ...state.screens, fun: beat.fun } };
       nameUntil = beat.find?.until ?? 0;
       inLobby = beat.group === 'lobby';
       if (nameTag && beat.find) nameTag.textContent = beat.find.name;

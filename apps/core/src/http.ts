@@ -13,7 +13,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { eventDay } from './auto-marks.js';
 import { HERE_ONLY, MAIN_ONLY, type SecondDesk, type SecondRefusal } from './desk/second-desk.js';
 import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
-import { SCREEN_ID, bestOfDay, computeSideScores, crowdOn, crowdView, readCrowd, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type BestOfDay, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { SCREEN_ID, bestOfDay, computeSideScores, crowdOn, crowdView, readCrowd, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type BestOfDay, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenFun, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
@@ -117,6 +117,8 @@ export interface ServerDeps {
   getPack?: () => SeasonPack | null;
   /** The planned lunch or break that is on now, for the screens. */
   getBreak?: () => ScreenBreak | null;
+  /** The fun match of the day plan that starts soon or is on. */
+  getFun?: () => ScreenFun | null;
   /** What the desk chose for the screens (crowd.ts). `changed` calls back at once, before the next beat. */
   crowd?: { live(): CrowdLive; finding(seen: ScreenSeen): object; changed(call: () => void): () => void };
   now?: () => Date;
@@ -341,11 +343,11 @@ function bestNow(state: OpenArenaState, full: OpenArenaState, pack: SeasonPack |
   return best;
 }
 
-/** Public state with what is only true now: a planned break, and what the desk chose for the screens. */
-export function withNow(shown: ReturnType<typeof publicState>, pause: ScreenBreak | null, live: CrowdLive | null) {
+/** Public state with what is only true now: a planned break, a fun match that is near, and what the desk chose for the screens. */
+export function withNow(shown: ReturnType<typeof publicState>, pause: ScreenBreak | null, live: CrowdLive | null, fun: ScreenFun | null = null) {
   const { crowd } = shown.screens;
   const on = live ? { ...crowd.on, ...Object.fromEntries(live.off.map((id) => [id, false])) } : crowd.on;
-  return { ...shown, screens: { ...shown.screens, crowd: { ...crowd, ...live, on }, ...(pause ? { break: pause } : {}) } };
+  return { ...shown, screens: { ...shown.screens, crowd: { ...crowd, ...live, on }, ...(pause ? { break: pause } : {}), ...(fun ? { fun } : {}) } };
 }
 
 /**
@@ -582,16 +584,17 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
 
   const mark = deps.simulation ? { simulation: true } : {};
   const breakNow = (): ScreenBreak | null => deps.getBreak?.() ?? null;
+  const funNow = (): ScreenFun | null => deps.getFun?.() ?? null;
   /** Public state with what depends on the time now. */
   const publicNow = (unposted = false) => {
     const shown = publicState(deps.getState(), deps.getLive?.() ?? {}, deps.getPack?.() ?? null, unposted);
-    return { ...withNow(shown, breakNow(), deps.crowd?.live() ?? null), ...mark };
+    return { ...withNow(shown, breakNow(), deps.crowd?.live() ?? null, funNow()), ...mark };
   };
   /** Public state as sent. Every screen asks after each event, so it is worked out once per event and shared. */
   function publicStateBody(): Buffer {
     const state = deps.getState();
     const pack = deps.getPack?.() ?? null;
-    const pause = JSON.stringify([breakNow(), deps.crowd?.live()]);
+    const pause = JSON.stringify([breakNow(), funNow(), deps.crowd?.live()]);
     if (publicBody?.state !== state || publicBody.lastSeq !== state.meta.lastSeq || publicBody.pack !== pack || publicBody.pause !== pause) {
       publicBody = { state, lastSeq: state.meta.lastSeq, pack, pause, body: Buffer.from(JSON.stringify(publicNow())) };
     }
@@ -982,7 +985,7 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     // A link that still has something to send gets no beat: it would only come late.
     const beat = () => {
       if (ws.bufferedAmount !== 0) return;
-      send({ t: 'beat', n: (sentBeats += 1), now: now().getTime(), emergency: deps.getState().alerts.emergency, fields: fieldsNow(deps.getState()), break: breakNow(), ...(deps.crowd ? { crowd: deps.crowd.live() } : {}), ...(seen && deps.crowd ? deps.crowd.finding(seen) : {}) });
+      send({ t: 'beat', n: (sentBeats += 1), now: now().getTime(), emergency: deps.getState().alerts.emergency, fields: fieldsNow(deps.getState()), break: breakNow(), fun: funNow(), ...(deps.crowd ? { crowd: deps.crowd.live() } : {}), ...(seen && deps.crowd ? deps.crowd.finding(seen) : {}) });
     };
     const crowdChanged = deps.crowd?.changed(beat);
     const ping = setInterval(() => {

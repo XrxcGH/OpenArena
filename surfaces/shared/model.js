@@ -40,8 +40,8 @@ import {
 
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
- * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
- * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, startedSeq?: number, since?: string, savedAt?: string, stopped?: { at: string }, goalFirst?: { side: string, by: string } }} MatchRecord
+ * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[], fun?: { format: string, title: string, sideNames: Record<string, string> } }} Match
+ * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, startedSeq?: number, since?: string, savedAt?: string, endedAt?: string, stopped?: { at: string }, goalFirst?: { side: string, by: string } }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
  * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string, cards?: Array<{ side: string, team: string | null, card: 'yellow' | 'red' }> }} MatchResult
  * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
@@ -52,7 +52,7 @@ import {
  *   results: Record<string, MatchResult>,
  *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null, moves?: { matchKey: string, before: Record<string, number> } },
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null, fieldId?: string | null } | null },
- *   screens?: { resultSec: number, leadSec: number | null, results: Array<{ matchKey: string, from: number | null, until: number | null, strip?: number }>, again: Array<{ matchKey: string, until: number }>, untilNext?: true, crowd?: CrowdScreens, heldAt?: number, break?: { kind: string, title: string, from: number, to: number } | null },
+ *   screens?: { resultSec: number, leadSec: number | null, results: Array<{ matchKey: string, from: number | null, until: number | null, strip?: number }>, again: Array<{ matchKey: string, until: number }>, untilNext?: true, crowd?: CrowdScreens, heldAt?: number, break?: { kind: string, title: string, from: number, to: number } | null, fun?: { title: string, from: number, to: number } | null },
  *   simulation?: boolean,
  *   teams?: Record<string, string>,
  *   event?: { name: string, shortName?: string, timeZone?: string, fields?: unknown, rulesSeq?: number } | null,
@@ -119,10 +119,16 @@ const LAST_FINAL = 3;
 
 /** "Qualification 12", "Playoff match 3", or "Final 1". @param {Match} match */
 export function matchTitle(match) {
+  if (match.fun) return match.fun.title;
   const word = LEVEL_WORDS[match.level] ?? 'Match';
   if (match.set !== undefined && match.level === 'playoff') return bracketName('Playoff match', match.set, match.number);
   if (match.set !== undefined && match.level === 'final') return match.set > LAST_FINAL ? bracketName('Overtime', match.set - LAST_FINAL, match.number) : bracketName('Final', match.set, match.number);
   return match.set !== undefined ? `${word} ${match.set}-${match.number}` : `${word} ${match.number}`;
+}
+
+/** A fun match with robots: a practice match with a name of its own. It never counts, and no list of matches has it. @param {{ fun?: object }} match */
+export function isFun(match) {
+  return match.fun !== undefined;
 }
 
 /** "Q12", "M3", "F1", "M3 replay". A practice match stays "Practice 3", so it never reads as a scheduled match. @param {Match} match */
@@ -178,7 +184,7 @@ export function upcomingMatches(state, fieldId) {
   const out = [];
   for (const key of state.matches.order) {
     const r = state.matches.byKey[key];
-    if (!r || !UPCOMING.has(r.state)) continue;
+    if (!r || !UPCOMING.has(r.state) || isFun(r.match)) continue;
     if (fieldId && r.match.fieldId !== fieldId) continue;
     out.push(r);
   }

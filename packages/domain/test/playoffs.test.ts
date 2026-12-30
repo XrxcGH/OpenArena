@@ -12,6 +12,7 @@ import {
   fewestPlayoffTeams,
   finalGroup,
   foldSelection,
+  funTeamProblems,
   initialState,
   matchName,
   parseCsv,
@@ -367,6 +368,33 @@ describe('playoff brackets', () => {
       const before = new Set(keys.slice(0, firstFinal).map((k) => state.playoffs.bracket.matchSeries[k]!.seriesId));
       for (const m of format.matches) if (!finals.includes(m.id)) expect(before.has(m.id), m.id).toBe(true);
     }
+  });
+
+  it('lends no robot of a team that can still be needed to a fun match', () => {
+    const s = published(DOUBLE4);
+    s.teams.order = FRC_SEEDS;
+    s.teams.lends = FRC_SEEDS;
+    Object.assign(s.playoffs.selection, { picksPerAlliance: 2, captainPromotion: true, declinedCannotBePicked: true, seedOrder: FRC_SEEDS, backupsAllowed: true, answers: [25505, 25506, 25507, 25508, 25509, 25510, 25511, 25512].map((t, i) => ans([1, 2, 3, 4, 4, 3, 2, 1][i]!, String(t))) });
+    apply(s, playoffWrites(s));
+    const teams = (alliance: number) => selectionView(s.playoffs)!.alliances[alliance - 1]!.lineup;
+    const free = () => [1, 2, 3, 4].filter((a) => funTeamProblems(s, teams(a)).length === 0);
+    const lost = new Map<number, number>();
+    for (let key = pending(s); key; key = pending(s)) {
+      // An alliance is free from its second loss on, and nobody else before the champion is known.
+      expect(free()).toEqual([1, 2, 3, 4].filter((a) => (lost.get(a) ?? 0) >= 2));
+      expect(funTeamProblems(s, ['25513'])).toEqual(['Team 25513 can still be called as a backup.']);
+      expect(funTeamProblems(s, ['25513'], ['25513'])).toEqual([]);
+      const { red, blue } = s.playoffs.bracket.matchSeries[key]!;
+      const loser = Math.max(red, blue);
+      lost.set(loser, (lost.get(loser) ?? 0) + 1);
+      commit(s, key, loser === red ? 'blue' : 'red');
+      apply(s, playoffWrites(s));
+    }
+    expect(bracketView(s)!.champion).toBe(1);
+    expect(free()).toEqual([1, 2, 3, 4]);
+    expect(funTeamProblems(s, ['25513'])).toEqual([]);
+    s.playoffs.selection.backupsAllowed = false;
+    expect(funTeamProblems(s, ['25599'])).toEqual(['Team 25599 is not on the team list. Only a team of this event lends its robot.']);
   });
 
   it('plays FRC finals as first to 2 wins, whatever either alliance lost before them (manual 10.6.2.2)', () => {

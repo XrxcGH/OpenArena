@@ -12,7 +12,7 @@
 
 import { afterMatch, barView, boardSides, cardFrame, codeOf, countsWins, finalWords, isAgain, numbersFinals, partOf, plateOf, AGAIN } from '../shared/board-view.js';
 import { laterDay, wholeMinute } from '../shared/event-time.js';
-import { allianceTeams, deckRows, halfWord, isPlayoff, isPractice, lastResult, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
+import { allianceTeams, deckRows, halfWord, isFun, isPlayoff, isPractice, lastResult, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
 import { LATE_FROM_MIN, nextRows } from '../shared/next-rows.js';
 
 /** Rankings rows on a page, matches in the schedule, and teams in a column of the pit list. */
@@ -60,7 +60,7 @@ export function pitStrip(state, nowMs, opts) {
     const lost = Boolean(opts.lost) && record.state === 'running';
     const plate = plateOf(opts.timing ?? null, record, nowMs, { stoppedAt, lost });
     if (record.state === 'aborted' && !plate.dead) Object.assign(plate, { per: 'STOPPED', sec: '' });
-    return { kind: 'field', small: isAgain(record) ? AGAIN : isPractice(record.match) ? 'PRACTICE' : 'ON FIELD', code: code(record.match), sides: boardSides(state, record, labels).map((s) => inPickOrder(state, s)), plate, bar: barView(opts.timing ?? null, record, nowMs, stoppedAt), lost };
+    return { kind: 'field', small: isAgain(record) ? AGAIN : isPractice(record.match) && !isFun(record.match) ? 'PRACTICE' : 'ON FIELD', code: code(record.match), sides: boardSides(state, record, labels).map((s) => inPickOrder(state, s)), plate, bar: barView(opts.timing ?? null, record, nowMs, stoppedAt), lost };
   }
 
   const pause = opts.breaks ? state.screens?.break : null;
@@ -75,6 +75,20 @@ export function pitStrip(state, nowMs, opts) {
     return { kind: 'last', small: 'JUST PLAYED', code: code(last.match), sides: boardSides(state, last, labels, sides, state.results[last.match.matchKey]?.cards ?? []).map((s) => inPickOrder(state, wholeSide(state, s))), plate: { clock: word, icon: 'check', per: '', sec: '', dark: false, dead: false }, bar: [], lost: false };
   }
   return { kind: 'none' };
+}
+
+/**
+ * The line that calls people to a fun match of the day plan, or '' without one. The core sends it from an hour before.
+ * @param {PublicState} state
+ * @param {number} nowMs
+ * @param {Pick<PitOptions, 'clockText'>} opts
+ */
+export function pitFun(state, nowMs, opts) {
+  const fun = state.screens?.fun;
+  if (!fun || nowMs >= fun.to || state.alerts.emergency) return '';
+  // The strip shows it on the field.
+  if (deckRows(state, nowMs, null).some((r) => r.now !== '' && r.record && isFun(r.record.match))) return '';
+  return `${fun.title.toUpperCase()}, MEET AT THE FIELD, ABOUT ${opts.clockText(fun.from)}`;
 }
 
 /** After a match a side is its whole alliance, with the team that sat out in its place. @param {PublicState} state @param {BoardSide} side @returns {BoardSide} */

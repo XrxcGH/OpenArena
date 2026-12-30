@@ -20,6 +20,7 @@
 
 import type { MatchLevel } from '@openarena/schemas';
 import type { SideTeams, TeamNumber } from '@openarena/event-log';
+import type { FunLabel } from './fun.js';
 
 export type { MatchLevel, SideTeams };
 
@@ -46,6 +47,8 @@ export interface ScheduledMatch {
   /** ISO 8601 with offset. Imported times are editable estimates. */
   scheduledStart: string;
   sides: Side[];
+  /** A fun match (fun.ts). Its level is practice. */
+  fun?: FunLabel;
 }
 
 export type MatchState =
@@ -150,7 +153,7 @@ const LEVEL_WORDS: Record<string, string> = {
   scrimmage: 'Scrimmage',
 };
 const LEVEL_SHORT: Record<string, string> = { qualification: 'Q', playoff: 'M', final: 'F', test: 'T', scrimmage: 'S' };
-type Nameable = Pick<ScheduledMatch, 'level' | 'number'> & { set?: number; matchKey?: string };
+type Nameable = Pick<ScheduledMatch, 'level' | 'number'> & { set?: number; matchKey?: string; fun?: FunLabel };
 
 /** A bracket match by its set: "Playoff match 3", then "(tie replay)" from the second attempt on. */
 function bracketName(word: string, set: number, attempt: number): string {
@@ -163,6 +166,8 @@ export const LAST_FINAL = 3;
 
 /** The name a person reads: "Qualification 4", "Practice 2", "Playoff match 3", "Final 1". Headings, sentences, pickers, the TV. Never the storage key. */
 export function matchName(m: Nameable): string {
+  // Never a number: it would read as a match of the schedule.
+  if (m.fun) return m.fun.title;
   const word = LEVEL_WORDS[m.level];
   if (!word) return m.matchKey ?? `Match ${m.number}`;
   if (m.set !== undefined && m.level === 'playoff') return bracketName('Playoff match', m.set, m.number);

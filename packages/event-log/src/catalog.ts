@@ -96,6 +96,8 @@ export interface MatchScheduled {
   fieldId: string;
   scheduledStart: string;
   sides: SideTeams[];
+  /** A fun match with robots: a practice match with this label. An older version reads it as plain practice. */
+  fun?: { format: string; title: string; sideNames: Record<string, string> };
 }
 
 export interface MatchLoaded {
@@ -790,6 +792,29 @@ export interface DeskScheduleEdited {
 
 export type PracticeOutcome = 'kept' | 'discarded';
 
+/** A fun match with robots ended without a score. Public: the screens say thank you. */
+/** The robots of a fun match whose own driver stands within reach of the stop: the whole list each time, empty when it is asked again. */
+export interface DeskFunDrivers {
+  matchKey: string;
+  teams: string[];
+  byRole: string;
+}
+/** Whether a team lends its robot for fun matches, as its sheet says. No line is a no. */
+export interface DeskFunLends {
+  team: string;
+  lends: boolean;
+  byRole: string;
+}
+/** The robots of the last fun match are off this field. */
+export interface DeskFunCleared {
+  fieldId: string;
+  byRole: string;
+}
+export interface DeskFunEnded {
+  matchKey: string;
+  byRole: string;
+}
+
 /** A practice match was kept or discarded. Public, so every screen drops a discarded one. */
 export interface DeskPracticeClosed {
   matchKey: string;
@@ -1114,6 +1139,10 @@ export interface EventPayloads {
   'desk.event.deleted': DeskEventDeleted;
   'desk.practice.opened': DeskPracticeOpened;
   'desk.practice.closed': DeskPracticeClosed;
+  'desk.fun.drivers': DeskFunDrivers;
+  'desk.fun.ended': DeskFunEnded;
+  'desk.fun.lends': DeskFunLends;
+  'desk.fun.cleared': DeskFunCleared;
   'desk.schedule.edited': DeskScheduleEdited;
   'desk.crew.set': DeskCrewSet;
   'desk.crew.placed': DeskCrewPlaced;
@@ -1237,6 +1266,10 @@ export const TYPE_VISIBILITY: Record<EventType, Visibility | null> = {
   'desk.event.deleted': 'private',
   'desk.practice.opened': 'private',
   'desk.practice.closed': 'public',
+  'desk.fun.drivers': 'private',
+  'desk.fun.ended': 'public',
+  'desk.fun.lends': 'private',
+  'desk.fun.cleared': 'private',
   'desk.schedule.edited': 'private',
   'desk.crew.set': 'private',
   'desk.crew.placed': 'private',
@@ -1352,6 +1385,10 @@ export const REQUIRED_DATA_KEYS: Record<EventType, readonly string[]> = {
   'desk.event.deleted': ['eventKey', 'copies', 'byRole'],
   'desk.practice.opened': ['matchKey', 'byRole', 'unlisted', 'repeatOf'],
   'desk.practice.closed': ['matchKey', 'outcome', 'byRole'],
+  'desk.fun.drivers': ['matchKey', 'teams', 'byRole'],
+  'desk.fun.ended': ['matchKey', 'byRole'],
+  'desk.fun.lends': ['team', 'lends', 'byRole'],
+  'desk.fun.cleared': ['fieldId', 'byRole'],
   'desk.schedule.edited': ['kind', 'team', 'matchKeys', 'changes', 'reason', 'byRole'],
   'desk.crew.set': ['setup', 'byRole'],
   'desk.crew.placed': ['fieldId', 'places', 'cause', 'byRole'],

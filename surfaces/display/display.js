@@ -56,6 +56,7 @@ const panels = {
   thanks: byId('thanks-view'),
   best: byId('best-view'),
   first: byId('first-view'),
+  fun: byId('fun-view'),
   alliances: byId('alliance-view'),
   bracket: byId('bracket-view'),
   card: byId('card-view'),
@@ -77,7 +78,7 @@ const STRIP_MS = 5000;
  * Shows one panel on its background, with or without the header.
  * @param {keyof typeof panels} panel
  * @param {'field' | 'hall' | 'calm' | 'stop' | 'off' | 'rays-red' | 'rays-blue'} back
- * @param {{ title: string, round?: string, tag?: import('./frame.js').Tag | null, field?: string } | null} head
+ * @param {{ title: string, round?: string, tag?: import('./frame.js').Tag | null, field?: string, fun?: boolean } | null} head
  * @param {string} event
  */
 function show(panel, back, head, event) {
@@ -87,6 +88,7 @@ function show(panel, back, head, event) {
   setText(byId('page-note'), '');
   byId('back').dataset.back = back;
   byId('head').classList.toggle('fs-hidden', !head);
+  byId('arena').toggleAttribute('data-fun', Boolean(head?.fun));
   if (head) renderHead({ title: byId('title'), round: byId('round'), tag: byId('tag'), event: byId('event') }, { ...head, event: [head.field, event].filter(Boolean).join(' \u00b7 ') });
 }
 
@@ -95,6 +97,8 @@ function showNothing() {
   byId('standby').classList.add('fs-hidden');
   byId('arena').classList.add('fs-hidden');
 }
+
+for (const el of document.querySelectorAll('.fun b span')) el.replaceWith(icon('star'));
 
 const tell = teller((msg) => link.tell(msg));
 /** The desk's small picture shows the panel that the real screen has up. It gets that from the page around it. @type {{ turn: string, from: number } | null} */
@@ -146,10 +150,17 @@ function draw(live) {
   }
   if (f?.kind === 'result') {
     show('result', 'field', f.head, event);
-    renderResult(f.view);
+    renderResult(f.view, Boolean(f.head.fun));
+    setText(byId('result-words'), f.sentence);
     renderStrip(byId('result-strip'), strip);
     renderNote(byId('result-note'), strip ? null : card, now, state);
     return { what: 'result' };
+  }
+  if (f?.kind === 'fun') {
+    show('fun', 'field', f.head, event);
+    renderFun(f);
+    renderNote(byId('fun-note'), card, now, state);
+    return { what: 'loaded' };
   }
   if (f) {
     show('next', 'field', f.head, event);
@@ -397,6 +408,7 @@ function renderBoard(f, card, strip, event, now, state) {
   const playoff = f.sides.some((s) => s.alliance !== null);
   if (OVER_VIDEO) {
     show('strip', 'field', null, event);
+    byId('arena').toggleAttribute('data-fun', Boolean(f.head.fun));
     // A match played again has a longer line: its short code, so the line ends before the clock.
     const again = f.head.round.endsWith(AGAIN);
     setText(byId('strip-title'), again ? f.code : f.head.title);
@@ -424,6 +436,22 @@ function renderBoard(f, card, strip, event, now, state) {
   const el = byId('match-strip');
   el.dataset.at = f.alarm !== '' ? 'high' : card ? 'over' : '';
   renderStrip(el, strip);
+}
+
+/** The title card of a fun match, or the thank you after it. @param {import('./frame.js').FunFrame} f */
+function renderFun(f) {
+  const el = byId('fun');
+  const sides = leftToRight(f.sides);
+  if (same(el, [f.thanks, sides])) return;
+  el.className = f.thanks ? 'funthanks' : 'funtitle';
+  if (f.thanks) return el.replaceChildren(h('h1', {}, 'THANK YOU'), h('div', {}, ...sides.map((s) => h('b', { 'data-side': s.id }, s.word))));
+  // RED and BLUE take a line of their own, and both names have the size of the longer one.
+  const lines = sides.map((s) => s.word.split(/ (?=(?:RED|BLUE)$)/));
+  el.toggleAttribute('data-long', lines.flat().some((l) => l.length > 7));
+  el.replaceChildren(
+    ...sides.map((s, i) => h('section', { 'data-side': s.id, 'data-at': i ? 'right' : 'left', 'aria-label': s.word }, h('h2', {}, ...(lines[i] ?? []).map((l) => h('span', {}, l))), h('p', { class: 'n' }, ...s.teams.map((t) => teamNumber(t.number, null))))),
+    h('div', { class: 'hex' }, h('i', {}, icon('star'))),
+  );
 }
 
 /** @param {import('./frame.js').NextFrame} f */
@@ -472,11 +500,11 @@ function renderComing(el, row, delay = '') {
   el.replaceChildren(...(row ? [h('small', {}, 'NEXT'), h('b', { class: 'n' }, row.code)] : [h('span', {})]), ...(delay || !row ? [h('div', { class: 'dl' }, icon('clock'), h('span', {}, delay))] : []), ...(delay || !row ? [] : leftToRight(row.sides).map((s) => h('div', { class: 's', 'data-side': s.id }, h('span', { class: 'sw' }, s.word), ...lineCells(s)))));
 }
 
-/** The posted result: the two blocks, the band over a tie, and the score cards. @param {import('../shared/board-view.js').ResultView} v */
-function renderResult(v) {
+/** The posted result: the two blocks, the band over a tie, and the score cards. @param {import('../shared/board-view.js').ResultView} v @param {boolean} fun Its frame says who won, and the word WINNER is for a match that counts. */
+function renderResult(v, fun) {
   const blocks = byId('blocks');
   const order = leftToRight(v.sides);
-  if (same(blocks, [order, v.band, v.cards, v.rp])) return;
+  if (same(blocks, [order, v.band, v.cards, v.rp, fun])) return;
   const tie = v.band !== null && !v.band.small;
   blocks.dataset.band = v.band ? (v.band.small ? 'broke' : 'tie') : '';
   blocks.replaceChildren(
@@ -495,7 +523,7 @@ function renderResult(v) {
         'section',
         { class: 'rb', 'data-side': side.id, 'data-at': i ? 'right' : 'left', 'data-won': side.won, 'data-dq': side.dq, 'aria-label': side.word },
         side.dq ? h('div', { class: 'dqb' }, 'DISQUALIFIED') : null,
-        h('div', { class: 'hd' }, sideName(side), side.won && !tie ? h('span', { class: 'wt' }, side.verdict) : null),
+        h('div', { class: 'hd' }, sideName(side), side.won && !tie && !fun ? h('span', { class: 'wt' }, side.verdict) : null),
         h('div', { class: 'mid' }, h('span', { class: 'n pts', 'data-wide': String(side.score ?? '').length > 3 }, side.score === null ? '' : ink(side.score))),
         row,
         side.go ? h('div', { class: 'go' }, side.go.icon ? icon(side.go.icon) : null, h('span', {}, side.go.word), side.go.what ? h('b', {}, ...scoreText(side.go.what)) : null) : null,

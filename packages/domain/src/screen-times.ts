@@ -92,7 +92,7 @@ export function screenTimes(state: Pick<OpenArenaState, 'matches' | 'scoring' | 
     // Only the newest few, so the list never grows with the event.
     again: again.sort((a, b) => b.until - a.until).slice(0, KEPT),
     ...(settings?.resultUntilNext === true ? { untilNext: true as const } : {}),
-    ...(state.hold ? { heldAt: Date.parse(state.hold.at) } : {}),
+    ...(state.hold ? { heldAt: Date.parse(state.hold.from ?? state.hold.at) } : {}),
   };
 }
 
@@ -102,6 +102,13 @@ export interface ScreenBreak {
   title: string;
   from: number;
   /** When play goes on, rounded up to a whole minute, so the time on the screens is never over already. A break of one press ends to the second. */
+  to: number;
+}
+
+/** A fun match of the day plan that starts soon or is on, as the pit screen needs it: no teams. */
+export interface ScreenFun {
+  title: string;
+  from: number;
   to: number;
 }
 

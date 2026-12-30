@@ -37,10 +37,16 @@ export function startHand() {
   const params = new URLSearchParams(location.search);
   /** @type {any} */
   let season = { pack: null, profile: null };
+  let seasonRead = false;
+  /** The state, once this page also knows the periods of the season: before that a tap in AUTO would count as TELEOP. */
+  const known = () => {
+    const state = tabletState();
+    return state && (seasonRead || !state.event?.seasonPackId) ? state : null;
+  };
   /** @type {ReturnType<typeof mountStage> | null} */
   let page = null;
   const redraw = () => page?.draw();
-  const entry = startEntry({ pub: tabletState, titleOf: (m) => matchTitle({ ...m, scheduledStart: '' }), changed: redraw });
+  const entry = startEntry({ pub: known, titleOf: (m) => matchTitle({ ...m, scheduledStart: '' }), changed: redraw });
   entry.use(params.get('station') ?? load('station', null));
 
   const ui = {
@@ -431,9 +437,9 @@ export function startHand() {
       // The HUB question covers nothing: the count goes on under it.
       box: ui.box && ui.box.kind !== 'switch' ? ui.box.kind : '',
       cls: p === 'fuel' || p === 'tips' ? `side ${side} scr${off ? ' off' : ''}${p === 'fuel' && !shape().climbs ? ' nob' : ''}` : side,
-      key: [Boolean(tabletState()), entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, stoppedNow(), m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], m && first(), c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
+      key: [Boolean(known()), entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, stoppedNow(), m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], m && first(), c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
       body: () => [
-        ...(p === 'station' ? stationPage() : p === 'noPlace' ? noPlacePage() : p === 'wait' ? waitPage(...(stoppedNow() ?? /** @type {[string, string]} */ (!tabletState() ? ['READING THE MATCH', READING_SAYS] : [m ? 'READY' : 'NO MATCH YET', entry.context?.says ?? (m ? 'It opens when the match starts.' : 'The desk loads the next match.')]))) : p === 'sent' ? sentPage() : p === 'fuel' ? frcPage() : p === 'tips' ? ftcPage() : flowersPage()),
+        ...(p === 'station' ? stationPage() : p === 'noPlace' ? noPlacePage() : p === 'wait' ? waitPage(...(stoppedNow() ?? /** @type {[string, string]} */ (!known() ? ['READING THE MATCH', READING_SAYS] : [m ? 'READY' : 'NO MATCH YET', entry.context?.says ?? (m ? 'It opens when the match starts.' : 'The desk loads the next match.')]))) : p === 'sent' ? sentPage() : p === 'fuel' ? frcPage() : p === 'tips' ? ftcPage() : flowersPage()),
         // The line would lie over the buttons of its own box.
         ui.box?.kind === 'held' ? null : entry.held.length ? toast({ bad: true, text: `Not taken: ${entry.held[0]?.title}. ${entry.held[0]?.says}`, more: [btn('', () => { ui.box = { kind: 'held' }; redraw(); }, 'LOOK')], close: () => { ui.box = { kind: 'held' }; redraw(); } })
           : entry.taken ? h('div', { class: 'toast bad1', role: 'alert' }, icon('warn'), h('span', {}, entry.taken))
@@ -468,6 +474,8 @@ export function startHand() {
     if (asking || signing) return;
     asking = true;
     try {
+      // A read of the season that failed is asked for again with each beat.
+      if (!seasonRead) takeSeason(tabletState());
       const r = await entry.refresh();
       const lost = r.status === 403 && /** @type {any} */ (r).code === 'noPlace';
       if (!lost && (r.status === 401 || r.status === 403)) return signIn();
@@ -487,6 +495,8 @@ export function startHand() {
   };
   const takeSeason = followSeason((s) => {
     season = s;
+    seasonRead = true;
+    entry.reconcile();
     redraw();
   });
   onTabletState((state) => {

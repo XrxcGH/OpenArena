@@ -57,6 +57,12 @@ export interface MatchRecord {
   startedSeq?: number;
   /** When it came into the state it is in. Absent in a match nothing has happened to. */
   since?: string;
+  /** The robots of a fun match whose own driver the desk saw beside them. A hold, a lunch or break card and a restart ask again. */
+  drivers?: string[];
+  /** When the desk ended a fun match without a score. */
+  endedAt?: string;
+  /** How long the event was on hold since a fun match came into the state it is in. */
+  heldMs?: number;
   /** When its score was saved. A practice result shows from here on, and a later KEEP does not show it again. */
   savedAt?: string;
   /** Who stopped it and when, and when the drivers were told, until it is loaded again. Absent in older logs. */
@@ -118,6 +124,8 @@ export interface TeamsSlice {
   byNumber: Record<string, TeamRecord>;
   /** Team numbers in number order. */
   order: string[];
+  /** The teams that said yes to lending their robot for fun matches. It stays when the list is replaced. */
+  lends?: string[];
 }
 
 export interface ScheduleSlice {
@@ -195,6 +203,8 @@ export interface RobotSlice {
   stations: Record<string, RobotStationState>;
   lastStopAllAt: string | null;
   setting: RobotControlSettingState;
+  /** The fields where the robots of a fun match may still stand, with the name of the match. Robot control stays off until the desk says they are gone. */
+  left?: Record<string, string>;
 }
 
 /** Practice matches: numbers handed out so far, and how many were discarded. */

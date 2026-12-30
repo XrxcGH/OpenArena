@@ -14,7 +14,7 @@ import { goalAt } from '../shared/goal-shifts.js';
 import { laterDay } from '../shared/event-time.js';
 import { publicTimes } from '../shared/next-rows.js';
 import { LATE } from '../shared/says.js';
-import { allPlayed, isPractice, matchOnField, nextForStation, stationLabel, teamName, timerPlate } from '../shared/model.js';
+import { allPlayed, isFun, isPractice, matchOnField, nextForStation, stationLabel, teamName, timerPlate } from '../shared/model.js';
 
 /**
  * @typedef {import('../shared/model.js').PublicState} PublicState
@@ -138,7 +138,7 @@ export function timerView(state, season, nowMs, opts = {}) {
     record,
     title: boardTitle(state, record.match),
     round: roundOf(state, record),
-    tag: isPractice(record.match) ? 'PRACTICE' : '',
+    tag: isFun(record.match) ? 'FUN MATCH' : isPractice(record.match) ? 'PRACTICE' : '',
     field: fieldTag(state, record.match.fieldId),
     starts: now === 'pre' ? starts(record) : null,
     station: own,

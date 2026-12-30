@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type EventModeSet, type FieldMode, type StopVia } from '@openarena/event-log';
-import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenBreak, type ScreenSeen } from '@openarena/domain';
+import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenBreak, type ScreenFun, type ScreenSeen } from '@openarena/domain';
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
@@ -59,6 +59,8 @@ import { ClockSet } from './clock-set.js';
 import { LiveScoreFeed } from './allinone/live-score.js';
 import { PackRegistry } from './allinone/packs.js';
 import { publicSeason } from './season.js';
+// @ts-ignore The start times of the matches to come, as on the screens.
+import { publicTimes } from '../../../surfaces/shared/next-rows.js';
 
 /** How often a Stop All or banner change the disk refused is tried again. */
 const SAVE_RETRY_MS = 5000;
@@ -560,6 +562,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     simulation: config.simulation === true,
     closing: () => switching(),
     late: (value, matchKey) => stopCount.late(value, matchKey),
+    robotsActive: (): boolean => robot.active(),
+    selectionAt: (): number | null => apiDeps.day.parts()?.selectionAt ?? null,
+    comingStarts: (): Array<{ record: MatchRecord; atMs: number | null }> => (publicTimes as (s: object, now: number, field: null) => Array<{ record: MatchRecord; atMs: number | null }>)(publicState(readable(), {}, engine.pack()), nowFn().getTime(), null),
     stoppedNone: () => stopCount.stopped('match'),
     resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null,
     beforeCommit: (k) => liveScores?.flush(k),
@@ -919,6 +924,13 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       return null;
     }
   };
+  const funNow = (): ScreenFun | null => {
+    try {
+      return apiDeps.day.funNow();
+    } catch {
+      return null;
+    }
+  };
   const apiDeps = {
     engine,
     packs,
@@ -1038,6 +1050,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   undo.push(bus.subscribe(crowd.onEvent));
   const autoTimer = setInterval(crowd.tick, 1000);
   undo.push(() => clearInterval(autoTimer));
+  const funTimer = setInterval(() => {
+    try {
+      engine.tickFun();
+    } catch {
+      // Tried again in a second.
+    }
+  }, 1000);
+  undo.push(() => clearInterval(funTimer));
   const desk = createDeskApi({
     version: config.version,
     dataDir: config.dataDir,
@@ -1177,6 +1197,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     // The pack the event scores with, so public results carry points by period.
     getPack: () => engine.pack(),
     getBreak: () => breakNow(),
+    getFun: () => funNow(),
     crowd,
     getMoved: () => clockSet.moved(),
     ...(options.now ? { now: options.now } : {}),

@@ -16,7 +16,7 @@ export { SAYS };
 /**
  * @typedef {{ t: 'hello', stream: string, lastSeq: number, version: string, startedAt?: string, rewrites?: number, now?: number, beatMs?: number }} Hello
  * @typedef {{ stream: string, seq: number, type: string, data: Record<string, unknown>, at?: string, result?: object }} FeedEvent
- * @typedef {{ now: number, n?: number, emergency?: { kind: string, message: string } | null, fields?: Array<{ fieldId: string, matchKey: string | null, state: string | null, startedAt: string | null }>, break?: import('./screen-order.js').PlannedBreak | null, crowd?: import('./model.js').CrowdLive, find?: { name: string, until: number }, group?: string }} Beat
+ * @typedef {{ now: number, n?: number, emergency?: { kind: string, message: string } | null, fields?: Array<{ fieldId: string, matchKey: string | null, state: string | null, startedAt: string | null }>, break?: import('./screen-order.js').PlannedBreak | null, fun?: { title: string, from: number, to: number } | null, crowd?: import('./model.js').CrowdLive, find?: { name: string, until: number }, group?: string }} Beat
  * @typedef {{
  *   onState: (state: any) => void,
  *   onEvent?: (event: FeedEvent) => void,
@@ -150,7 +150,7 @@ function withMatch(state, ev) {
   const put = (next, onField) => ({ ...state, matches: { ...state.matches, byKey: { ...state.matches.byKey, [k]: next }, onField } });
   const { onField = {} } = state.matches;
   if (ev.type === 'match.loaded') {
-    const { stopped: _stopped, goalFirst: _goalFirst, savedAt: _savedAt, ...rest } = record;
+    const { stopped: _stopped, goalFirst: _goalFirst, savedAt: _savedAt, drivers: _drivers, ...rest } = record;
     return put({ ...rest, state: 'loaded', isReplay: data.isReplay, period: null, startedAt: null, since: ev.at, match: { ...record.match, fieldId: data.fieldId, sides: data.sides } }, { ...onField, [data.fieldId]: k });
   }
   if (ev.type === 'match.started') {

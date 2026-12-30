@@ -58,6 +58,30 @@ describe.skipIf(!browser)('a page that gets no link', () => {
     expect(shown.posts.filter((p) => p.path === '/api/score/entry')).toEqual([]);
   }, 60_000);
 
+  it('a scorer tablet takes no tap until it knows the periods of the season, and asks for them again', async () => {
+    let lost = false;
+    const flat = { 's.red.autoFuel': 3, 's.red.teleopFuel': 0 };
+    const shown = Object.assign(desk({ at: 1, state: 'running', crew: false, station: { ...scorer, fields: ['autoFuel', 'teleopFuel'] }, flat }), { loses: (path: string) => lost && path === '/api/public-season' });
+    const plus = '.cnt .act.one';
+    const there = `Boolean(document.querySelector('${plus}'))`;
+    const sent = () => shown.posts.filter((p) => p.path === '/api/score/entry').map((p) => p.body.values);
+    await page.open(shown, { width: 1280, height: 720 }, '&station=redScorer', 'score');
+    await expect.poll(() => page.run<boolean>(there), { timeout: 10_000 }).toBe(true);
+    lost = true;
+    await page.reload("(document.body?.innerText ?? '').includes('Your count is kept.')");
+    expect(await page.run<boolean>(there)).toBe(false);
+    lost = false;
+    await expect.poll(() => page.run<boolean>(there), { timeout: 6000 }).toBe(true);
+    await page.press(plus);
+    await expect.poll(() => sent().at(-1), { timeout: 10_000 }).toEqual({ ...flat, 's.red.autoFuel': 4 });
+  }, 60_000);
+
+  it('a scorer tablet opens for a season that has no pack here', async () => {
+    const shown = Object.assign(desk({ at: 70, state: 'running', crew: false, station: { ...scorer, fields: ['autoFuel', 'teleopFuel'] }, flat: { 's.red.autoFuel': 34, 's.red.teleopFuel': 118 } }), { season: { pack: null, profile: null } });
+    await page.open(shown, { width: 1280, height: 720 }, '&station=redScorer', 'score');
+    await expect.poll(() => page.run<boolean>("Boolean(document.querySelector('.cnt .act.one'))"), { timeout: 10_000 }).toBe(true);
+  }, 60_000);
+
   it.each<Page>(['display', 'pit', 'timer'])('%s draws the state all the same, follows it, and says that the link is lost', async (at) => {
     const shown = { state: stateWith([]) as any, season: { pack: null, profile: null }, noLink: true };
     // Longer than open() waits: a link gets 8 s to say hello.

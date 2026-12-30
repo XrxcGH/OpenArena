@@ -17,7 +17,7 @@
  * of all fields. Pure: the display draws it, and the desk's words come from it.
  */
 
-import { isPractice } from './model.js';
+import { isFun, isPractice } from './model.js';
 import { publicTimes } from './next-rows.js';
 
 /**
@@ -73,6 +73,8 @@ export function breakNow(state, nowMs) {
 function needsScreen(r, state, nowMs) {
   if (!(r.state in RANK)) return false;
   if (!isPractice(r.match) || r.state === 'running') return true;
+  // The thank you of a fun match nobody counted shows for the result time.
+  if (r.endedAt) return nowMs - ms(r.endedAt) < (state.screens?.resultSec ?? 30) * 1000;
   // A saved practice score counts as posted: it shows for its result time.
   if (r.state === 'committed' && state.results[r.match.matchKey]) return false;
   const over = [ms(r.stopped?.at), ms(r.since), ms(r.startedAt)].find(Number.isFinite);
@@ -123,6 +125,8 @@ function due(r, state, nowMs) {
   const at = publicTimes(state, clock, r.match.fieldId).find((u) => u.record.match.matchKey === r.match.matchKey)?.atMs ?? clock;
   if (state.screens?.crowd?.match === r.match.matchKey) return { clock, start: at, takes: -Infinity };
   if (ceremonyOn(state)) return null;
+  // The desk loads a fun match to show it at once, mostly in a break. Only a delay goes first.
+  if (isFun(r.match) && (!card || BREAK_CARDS.has(card.kind))) return { clock, start: at, takes: -Infinity };
   if (set === null && !pause && !card) return { clock, start: at, takes: -Infinity };
   // Nobody knows when play goes on: the card stays.
   if (card && !card.returnAt) return null;
@@ -228,7 +232,7 @@ export function screenOrder(state, nowMs, opts = {}) {
   if (card && !rests) return out('card');
   if (own) return out('item');
   if (pause && crowdOn(state, 'breakClock')) return out('break');
-  const last = (!auto || IN_PLAY.has(auto.part)) && state.screens?.untilNext && typeof (/** @type {any} */ (state.playoffs)?.bracket?.champion) !== 'number' ? times[0]?.r : undefined;
+  const last = (!auto || IN_PLAY.has(auto.part)) && state.screens?.untilNext && typeof (/** @type {any} */ (state.playoffs)?.bracket?.champion) !== 'number' ? times.find((t) => !isFun(t.r.match))?.r : undefined;
   const since = last ? ms(isPractice(last.match) ? last.savedAt ?? last.postedAt : last.postedAt) : NaN;
   if (last && !Object.values(byKey).some((r) => here(r) && ms(r.startedAt) > since)) return out('result', last, true);
   return out('turns');

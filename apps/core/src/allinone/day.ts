@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readDayPlan, runDay, says, screenBreak, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState, type ScreenBreak } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readCrowd, readDayPlan, runDay, says, screenBreak, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState, type ScreenBreak, type ScreenFun } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 import type { PlanParts } from '../auto-facts.js';
 import { runInSlices } from './slices.js';
@@ -53,6 +53,8 @@ export function plannedPlayoffStart(e: Engine, seriesId: string, now: number): n
 
 /** How long a worked-out break holds while nothing happens at the event. */
 const BREAK_LOOK_MS = 5000;
+/** How long before its start the screens tell of a fun match. */
+const FUN_SOON_MS = 60 * 60_000;
 
 export class Day {
   /** The last break worked out for the screens. */
@@ -68,6 +70,14 @@ export class Day {
     const now = this.d.now().getTime();
     const { on } = this.#look(now);
     return on && now < on.to ? on : null;
+  }
+
+  /** The fun match with robots that starts within the hour or is on, for the screens, while a format is on. */
+  funNow(): ScreenFun | null {
+    const now = this.d.now().getTime();
+    const next = this.#look(now).parts?.fun.find((f) => f.count > 0 && now >= f.from - FUN_SOON_MS && now < f.to);
+    if (!next || !readCrowd(this.d.state().event.settings?.crowd).fun?.length) return null;
+    return { title: next.title, from: next.from, to: next.to };
   }
 
   /** The parts of the day for the autopilot, from the same look. */
@@ -90,11 +100,13 @@ export class Day {
     const plan = planOf(this.e, season);
     if (!plan || !season) return none;
     // No time of the plan is public before the schedule is.
-    if (!this.#published()) return { on: null, parts: { matches: true, breaks: [], selectionAt: null } };
+    if (!this.#published()) return { on: null, parts: { matches: true, breaks: [], selectionAt: null, fun: [] } };
     const run = runDay(plan, season, this.#facts());
     if ('problem' in run) return none;
     const breaks = [...run.blocks.filter((b) => (b.kind === 'lunch' || b.kind === 'break') && !b.inside).map((b) => ({ from: b.start, to: b.end })), ...run.playoffs.flatMap((m) => (m.breakFrom === undefined ? [] : [{ from: m.breakFrom, to: m.start }]))];
-    return { on: screenBreak(run, now), parts: { matches: true, breaks, selectionAt: run.blocks.find((b) => b.kind === 'selection')?.start ?? null } };
+    const counts = new Map(plan.blocks.flatMap((b) => (b.fun?.who === 'robots' ? [[b.id, b.fun.count] as const] : [])));
+    const fun = run.blocks.flatMap((b) => (counts.has(b.id) && b.end > now ? [{ title: b.title, count: counts.get(b.id)!, from: b.start, to: b.end }] : []));
+    return { on: screenBreak(run, now), parts: { matches: true, breaks, selectionAt: run.blocks.find((b) => b.kind === 'selection')?.start ?? null, fun } };
   }
 
   #write(type: 'desk.day.saved' | 'desk.day.times', data: object, by: string): AnyEnvelope {

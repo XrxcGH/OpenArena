@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { initialState, type DeskInfo, type MatchRecord, type OpenArenaState } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { PAGES } from '../src/pages/index.js';
+import { RobotsLeft } from '../src/pages/allinone/Fun.js';
 import { PracticeDialog } from '../src/pages/allinone/Practice.js';
 
 const SETTINGS = {
@@ -128,5 +129,16 @@ describe('practice matches at the desk', () => {
     expect(html).toContain('Blue 3');
     expect(html).toContain('Pick up to 6 teams. Every slot is optional: leave one open to run without that robot.');
     expect(html).toContain('Load on the field');
+  });
+});
+
+describe('after a fun match, on the Robot control page', () => {
+  it('asks for each field whether its robots are away', () => {
+    const s = practiceState();
+    expect(renderToString(<RobotsLeft state={s} />)).toBe('');
+    s.robot = { ...s.robot, left: { '1': 'Mentor match' } };
+    const html = renderToString(<RobotsLeft state={s} />);
+    expect(html).toContain('The robots of the mentor match may still be on Field 1. Robot control stays off until they are away.');
+    expect(html).toContain('Robots are off the field');
   });
 });

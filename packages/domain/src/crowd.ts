@@ -4,6 +4,7 @@
  * An event that saved nothing here shows the screens it always had.
  */
 
+import { FUN_FORMATS, funFormat, type FunId } from './fun.js';
 import type { CrowdAuto } from './autopilot.js';
 import type { ScreenSeen } from './desk.js';
 import type { ScreenBreak } from './screen-times.js';
@@ -86,6 +87,8 @@ export interface CrowdSettings {
   screens?: NamedScreen[];
   /** AUTOPILOT is on. Absent: the screens turn by themselves, as they did before there was one. */
   autopilot?: true;
+  /** The fun matches that are on. Absent or empty: none. */
+  fun?: FunId[];
   /** When each of these was pressed last, in ms. They end by themselves too (apps/core/src/autopilot.ts). */
   pausedAt?: number;
   resumedAt?: number;
@@ -129,6 +132,7 @@ export function readCrowd(v: unknown): CrowdSettings {
   const on = isObject(v.on) ? Object.fromEntries(CROWD_FEATURES.flatMap((f) => (typeof (v.on as Record<string, unknown>)[f.id] === 'boolean' ? [[f.id, (v.on as Record<string, unknown>)[f.id]]] : []))) : {};
   const wasOn = Array.isArray(v.wasOn) ? CROWD_FEATURES.map((f) => f.id).filter((id) => (v.wasOn as unknown[]).includes(id)) : [];
   const thanks = list(v.thanks).flatMap((c): ThanksCard[] => (typeof c.id === 'string' && oneLine(c.title) ? [{ id: c.id, title: oneLine(c.title).slice(0, THANKS_TITLE_MAX), line: oneLine(c.line).slice(0, THANKS_LINE_MAX), ...(c.off === true ? { off: true } : {}) }] : []));
+  const fun = Array.isArray(v.fun) ? FUN_FORMATS.map((f) => f.id).filter((id) => (v.fun as unknown[]).includes(id)) : [];
   const screens = list(v.screens).flatMap((s): NamedScreen[] => (typeof s.id === 'string' && SCREEN_ID.test(s.id) && typeof s.name === 'string' && SCREEN_NAME.test(s.name) && ALL.includes(s.group as ScreenGroup) ? [{ id: s.id, name: s.name, group: s.group as ScreenGroup }] : []));
   return {
     ...(Object.keys(on).length > 0 ? { on } : {}),
@@ -138,6 +142,7 @@ export function readCrowd(v: unknown): CrowdSettings {
     ...(v.teamTimes === false ? { teamTimes: false } : {}),
     ...(screens.length > 0 ? { screens: screens.slice(0, SCREENS_MOST) } : {}),
     ...(v.autopilot === true ? { autopilot: true } : {}),
+    ...(fun.length > 0 ? { fun } : {}),
     ...Object.fromEntries(PRESSED.flatMap((k) => (typeof v[k] === 'number' && Number.isFinite(v[k]) ? [[k, v[k]]] : []))),
   };
 }
@@ -236,6 +241,8 @@ export type CrowdChange =
   /** A name of null takes the name away. */
   | { screen: { id: string; name: string | null; group?: ScreenGroup } }
   | { autopilot: boolean }
+  /** The fun matches the desk can load. */
+  | { fun: Partial<Record<FunId, boolean>> }
   /** PAUSE SCREENS and RESUME. */
   | { pause: boolean }
   /** SCREENS HELD BY DESK and RELEASE. */
@@ -273,6 +280,13 @@ export function changeCrowd(saved: unknown, change: unknown, now = Date.now(), s
   if (typeof change.minutesLate === 'boolean') return yes({ ...s, minutesLate: change.minutesLate });
   if (typeof change.teamTimes === 'boolean') return yes({ ...s, teamTimes: change.teamTimes });
   if (typeof change.autopilot === 'boolean') return yes({ ...s, autopilot: change.autopilot || undefined } as CrowdSettings);
+  if (isObject(change.fun)) {
+    const wanted = Object.entries(change.fun);
+    if (wanted.length === 0 || wanted.some(([id, v]) => !funFormat(id) || typeof v !== 'boolean')) return no('OpenArena does not know that fun match.');
+    const next = new Set<string>(s.fun ?? []);
+    for (const [id, v] of wanted) if (v) next.add(id); else next.delete(id);
+    return yes({ ...s, fun: [...next] as FunId[] });
+  }
   if (typeof change.pause === 'boolean') {
     const [mine, other] = change.pause ? (['pausedAt', 'resumedAt'] as const) : (['resumedAt', 'pausedAt'] as const);
     // One from before the clock was set back would lie ahead of every press until then.

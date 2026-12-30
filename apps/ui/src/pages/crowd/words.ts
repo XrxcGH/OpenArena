@@ -1,6 +1,6 @@
 /** What the CROWD page says and counts, apart from how it looks. */
 
-import { CROWD_FEATURES, READY_THANKS, crowdFeature, crowdOn, type CrowdChange, type CrowdFeature, type CrowdGroup, type CrowdId, type CrowdNow, type CrowdScreenNow, type CrowdSettings, type ScreenSeen } from '@openarena/domain';
+import { CROWD_FEATURES, READY_THANKS, crowdFeature, crowdOn, funFormat, type CrowdChange, type CrowdFeature, type CrowdGroup, type CrowdId, type CrowdNow, type CrowdScreenNow, type CrowdSettings, type ScreenSeen } from '@openarena/domain';
 
 export const clock = (sec: number): string => `${Math.floor(Math.max(0, sec) / 60)}:${String(Math.max(0, Math.round(sec)) % 60).padStart(2, '0')}`;
 
@@ -57,7 +57,7 @@ export function screensWith(now: CrowdNow, id: CrowdId): string[] {
   return crowdOn(now.settings, id) ? [...new Set(screenList(now.seen).filter(has).map(KIND_NAME))] : [];
 }
 
-export type ListPick = CrowdGroup | 'on' | 'needs' | 'changed';
+export type ListPick = CrowdGroup | 'fun' | 'on' | 'needs' | 'changed';
 
 /** Switched on, with nothing it could show until the host does something. */
 export const needsSetup = (now: CrowdNow, f: CrowdFeature): boolean => f.id === 'thanks' && crowdOn(now.settings, 'thanks') && now.settings.thanks !== undefined && now.settings.thanks.every((c) => c.off);
@@ -90,6 +90,10 @@ export function undoOf(s: CrowdSettings, change: CrowdChange): Undo | null {
   if ('minutesLate' in change) return { words: `MINUTES ${change.minutesLate ? 'SHOWN' : 'HIDDEN'}`, change: { minutesLate: !change.minutesLate } };
   if ('teamTimes' in change) return { words: `TIMES ${change.teamTimes ? 'SHOWN' : 'HIDDEN'}`, change: { teamTimes: !change.teamTimes } };
   if ('autopilot' in change) return { words: `AUTOPILOT ${onOff(change.autopilot)}`, change: { autopilot: !change.autopilot } };
+  if ('fun' in change) {
+    const [id, on] = Object.entries(change.fun)[0]!;
+    return { words: `${funFormat(id)!.title.toUpperCase()} ${onOff(on)}`, change: { fun: { [id]: !on } } };
+  }
   if ('pause' in change || 'hold' in change || 'ceremony' in change) return null;
   if ('card' in change) {
     const cards = s.thanks ?? READY_THANKS;

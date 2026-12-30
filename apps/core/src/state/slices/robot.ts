@@ -1,4 +1,4 @@
-import type { AnyEnvelope, DeskRobotEnable, DeskRobotFtcState, DeskRobotFtcTeamStop, DeskRobotLink, DeskRobotSetting } from '@openarena/event-log';
+import type { AnyEnvelope, DeskFunCleared, DeskRobotEnable, DeskRobotFtcState, DeskRobotFtcTeamStop, DeskRobotLink, DeskRobotSetting, MatchScheduled } from '@openarena/event-log';
 import type { RobotSlice, RobotStationState } from '@openarena/domain';
 
 function station(slice: RobotSlice, id: string, team: string | null): RobotStationState {
@@ -35,6 +35,14 @@ export function robotSlice(slice: RobotSlice, ev: AnyEnvelope): RobotSlice {
     const prev = station(slice, data.station, data.team);
     const latch = data.period === 'auto' && prev.latch !== 'match' ? 'untilTeleop' : 'match';
     return put(slice, { ...prev, latch });
+  }
+  if (ev.type === 'match.scheduled') {
+    const { fun, fieldId } = ev.data as unknown as MatchScheduled;
+    return fun ? { ...slice, left: { ...slice.left, [fieldId]: fun.title } } : slice;
+  }
+  if (ev.type === 'desk.fun.cleared') {
+    const { [(ev.data as unknown as DeskFunCleared).fieldId]: _gone, ...left } = slice.left ?? {};
+    return { ...slice, left };
   }
   if (ev.type === 'match.loaded') {
     // Latches and enables are per match: a newly loaded match starts clear.

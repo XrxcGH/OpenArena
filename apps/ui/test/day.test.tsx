@@ -1,7 +1,7 @@
 // The Day plan page: the questions, the ways through a late day, and the printed sheets, rendered without a browser.
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { addBlock, daySeason, firstDayPlan, lateWays, placeAwards, runDay, solveDay, type DayFacts, type DayRun } from '@openarena/domain';
+import { addBlock, daySeason, firstDayPlan, setFunCount, lateWays, placeAwards, runDay, solveDay, type DayFacts, type DayRun, type ScheduledMatch } from '@openarena/domain';
 import { loadPack } from '../../../packages/domain/test/data.js';
 import { dayPrintUrl, daySheet, printPage, printRequest } from '../src/lib/printTab.js';
 import { Questions } from '../src/pages/day/Questions.js';
@@ -60,5 +60,17 @@ describe('the printed sheets', () => {
     expect(sheet('day')).toContain('Plan 4.');
     expect(sheet('day')).not.toContain('Draft.');
     expect(sheet('day', false)).toContain('Draft.');
+  });
+  it('puts a shaded line for a fun match at its time in the match list, and only in a list with matches', () => {
+    const withFun = setFunCount(plan, s, 'robots', 1);
+    const solved = solveDay(withFun, s);
+    const block = solved.blocks.find((b) => withFun.blocks.some((p) => p.id === b.id && p.fun?.who === 'robots'))!;
+    const match = (number: number, at: number) => ({ matchKey: `q${number}`, number, fieldId: '1', scheduledStart: new Date(at).toISOString(), sides: [] }) as unknown as ScheduledMatch;
+    const page = html(<Sheet sheet="matches" plan={withFun} season={s} result={solved} matches={[match(1, block.start - MIN), match(2, block.end)]} published version={4} event="Shop" times={times} now={block.start} />);
+    const line = `About ${times.full(block.start)}, fun match, does not count`;
+    expect(page.indexOf('>Q1<')).toBeGreaterThan(0);
+    expect(page.indexOf('>Q1<')).toBeLessThan(page.indexOf(line));
+    expect(page.indexOf(line)).toBeLessThan(page.indexOf('>Q2<'));
+    expect(sheet('matches')).not.toContain('fun match');
   });
 });

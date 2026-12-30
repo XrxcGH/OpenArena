@@ -59,7 +59,15 @@ export function crowdStand() {
       await stand.until(desk, find);
       // A button that just came up drops a press (shell/Settle.tsx). A person is slower than that.
       if (await desk.run<boolean>(`${find}.closest('.settle') !== null`)) await wait(700);
-      const p = await desk.run<{ x: number; y: number }>(`(() => { const el = ${find}; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      const at = (scroll: string) => desk.run<{ x: number; y: number }>(`(() => { const el = ${find}; ${scroll} const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      let p = await at("el.scrollIntoView({ block: 'center' });");
+      // The page can still scroll or slide by itself just after a change, and the press then lands beside the button.
+      for (let still = 0, left = 40; still < 2 && left > 0; left -= 1) {
+        await wait(50);
+        const next = await at('');
+        still = Math.abs(next.x - p.x) < 1 && Math.abs(next.y - p.y) < 1 ? still + 1 : 0;
+        p = next;
+      }
       await desk.mouse(p.x, p.y, times);
     },
     /** The part that is open, at each size: every word whole, and STOP and EMERGENCY in view. */
@@ -108,8 +116,11 @@ export function crowdStand() {
       );
       const admin = (stand.admin = new Device(() => stand.url('')));
       await ok(admin.post('/api/wizard/admin-code', { code: CODE, confirm: CODE }));
-      const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(Date.now());
-      await ok(admin.post('/api/event/settings', { settings: { eventKey: 'crowd-desk', name: 'Fern Hollow Scrimmage', shortName: 'Fern Hollow', startDate: day, endDate: day, timeZone: 'America/Los_Angeles', programId: id, seasonPackId: pack, eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'otherHost', hostName: 'A Host', fields: Array.from({ length: fields }, (_, i) => ({ fieldId: String(i + 1), label: `Field ${i + 1}` })), ...settings } }));
+      // An event where it is about 10:00 now: near midnight the matches would be on the next day.
+      const ahead = ((10 - new Date().getUTCHours() + 36) % 24) - 12;
+      const timeZone = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
+      const day = new Intl.DateTimeFormat('en-CA', { timeZone }).format(Date.now());
+      await ok(admin.post('/api/event/settings', { settings: { eventKey: 'crowd-desk', name: 'Fern Hollow Scrimmage', shortName: 'Fern Hollow', startDate: day, endDate: day, timeZone, programId: id, seasonPackId: pack, eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'otherHost', hostName: 'A Host', fields: Array.from({ length: fields }, (_, i) => ({ fieldId: String(i + 1), label: `Field ${i + 1}` })), ...settings } }));
       await ok(admin.post('/api/wizard/finish'));
       await ok(admin.post('/api/teams/import', { csv: ['number,displayName', ...Array.from({ length: each * 8 }, (_, i) => `${25501 + i},Fixture Team ${i + 1}`)].join('\n') }));
       const gen = await ok(admin.post('/api/schedule/generate', { matchesPerTeam: 3, minGapMatches: 0, seed: 'fixture', startAt: new Date(Date.now() + startsInMin * 60_000).toISOString(), iterations: 200 }));
