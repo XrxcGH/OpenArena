@@ -48,6 +48,10 @@
 
 /* Best of the day: two plates, the matches of the score in the color of their side. */
 .brd .best { position: fixed; left: var(--edge); right: var(--edge); top: calc(150 * var(--px)); bottom: calc(80 * var(--px)); display: grid; grid-template-columns: 1fr 1fr; gap: calc(40 * var(--px)); }
+/* A delay card has its line under the plates. */
+.brd :has(~ #page-note:not(:empty)) .best { top: calc(130 * var(--px)); bottom: calc(190 * var(--px)); }
+.brd :has(~ #page-note:not(:empty)) .best section { grid-template-rows: calc(116 * var(--px)) calc(220 * var(--px)) minmax(0, 1fr) calc(66 * var(--px)); }
+.brd :has(~ #page-note:not(:empty)) .best b { font-size: calc(200 * var(--px)); }
 .brd .best[data-one] { grid-template-columns: calc(1200 * var(--px)); justify-content: center; }
 .best section { min-width: 0; display: grid; grid-template-rows: calc(116 * var(--px)) calc(300 * var(--px)) minmax(0, 1fr) calc(72 * var(--px)); background: var(--b-paper); box-shadow: var(--b-shade); }
 .best h2 { margin: 0; display: flex; align-items: center; justify-content: center; gap: calc(22 * var(--px)); background: var(--b-ink); color: var(--b-gold); font-size: calc(62 * var(--px)); white-space: nowrap; }

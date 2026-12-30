@@ -51,7 +51,7 @@ function shots(each: number): Record<string, () => Shot> {
     const show = { part: 'between', base, since: now, item: item && { n: 2, starts: 0, from: now - 1000, until: now + 600_000, ...item } };
     return { auto: { main: { '': show }, side: show, time: null, first: { what: 'match', day: 'tomorrow', at: now + 20 * 60 * MIN, about: false }, selectionAt: null, ...more } };
   };
-  const best = (sides: number, climb = true) => ({ best: { day: { from: 0, to: 0 }, high: { score: 512, playoff: sides > 1, more: sides > 2 ? 2 : 0, sides: Array.from({ length: sides }, (_, i) => ({ matchKey: `q${25 + i}`, side: i % 2 ? 'blue' : 'red', teams: Array.from({ length: each }, (_, t) => team(t + i * 3)) })) }, climb: climb ? { team: team(8), from: 31, to: 4 } : null } });
+  const best = (sides: number, climb = true) => ({ best: { day: { from: 0, to: 9e15 }, high: { score: 512, playoff: sides > 1, more: sides > 2 ? 2 : 0, sides: Array.from({ length: sides }, (_, i) => ({ matchKey: `q${25 + i}`, side: i % 2 ? 'blue' : 'red', teams: Array.from({ length: each }, (_, t) => team(t + i * 3)) })) }, climb: climb ? { team: team(8), from: 31, to: 4 } : null } });
   const only = (id: string) => ({ crowd: { on: { upNext: false, rankings: false, teamsNext: false, thanks: false, breakClock: true, [id]: true } } });
   return {
     'thanks': () => ({ state: make(coming, { item: { id: 'thanks', card: 'crew' } }), has: /THANK YOU[^]*FIELD CREW[^]*every reset/ }),
@@ -74,6 +74,8 @@ function shots(each: number): Record<string, () => Shot> {
     'all off': () => ({ state: make(coming, { crowd: { on: { upNext: false, rankings: false } } }), has: /Fern Hollow Scrimmage/ }),
     'best of the day': () => ({ state: make(coming, { live: { ...best(1), ...auto('upNext', {}, { id: 'bestOfDay' }) } }), has: /BEST OF THE DAY[^]*HIGHEST SCORE[^]*512[^]*BIGGEST CLIMB[^]*25509/ }),
     'best of the day, a tie': () => ({ state: make(coming, { live: best(3), item: { id: 'bestOfDay' } }), has: /512[^]*AND 2 MORE/ }),
+    'best of the day, a tie in a delay': () => ({ state: make(coming, { live: best(3), item: { id: 'bestOfDay' } }, { alerts: { emergency: null, statusCard: { kind: 'technicalDelay', message: 'The field needs a new part. We start again as soon as it is in.', returnAt: iso(now + 20 * MIN) } } as never }), has: /AND 2 MORE[^]*TECHNICAL DELAY/ }),
+    'ceremony in a delay': () => ({ state: make(coming, { live: { ceremony: { starts: 0 } } }, { event: { name: 'The Fern Hollow Valley Autumn Robotics Scrimmage and Open House', fields: [{ fieldId: '1', label: 'Field 1' }] }, alerts: { emergency: null, statusCard: { kind: 'technicalDelay', message: '', returnAt: null } } } as never), has: /Open House[^]*TECHNICAL DELAY/ }),
     'best of the day, no climb': () => ({ state: make(coming, { live: best(1, false), item: { id: 'bestOfDay' } }), has: /^(?![^]*CLIMB)[^]*512/ }),
     'autopilot, up next about': () => ({ state: make(late, { live: auto('upNext', { time: { key: 'q25', at: now + 8 * MIN } }) }), has: /UP NEXT[^]*ABOUT/ }),
     'autopilot, times follow': () => ({ state: make(late, { live: auto('upNext', { time: { key: 'q25', at: null } }) }), has: /TIMES WILL FOLLOW/ }),
