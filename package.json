@@ -41,9 +41,15 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.1",
-    "esbuild": "^0.24.2",
+    "esbuild": "^0.25.0",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.4",
-    "vite": "^5.4.21"
+    "vitest": "^4.1.12",
+    "vite": "^6.4.6"
+  },
+  "overrides": {
+    "tar": "^8.2.1",
+    "node-gyp@^12.2.0": "^13.2.0",
+    "minimatch@^9.0.3": "^11.0.25",
+    "minimatch@^10.2.5": "^11.0.25"
   }
 }
