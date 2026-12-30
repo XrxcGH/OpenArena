@@ -258,17 +258,6 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     expect(out).toEqual([]);
   });
 
-  it('says what to do about a robot, and never that saving works, once the core is gone', async () => {
-    await open('Matches');
-    await core.close();
-    await wait(4000);
-    const says = await page.run<string>('document.body.innerText');
-    expect(says).toContain('cannot reach its core');
-    expect(says).toContain('If a robot must stop, stop it by hand now.');
-    expect(says).not.toContain('Saving works');
-    expect(says).toContain('Saving is not confirmed');
-  });
-
   it('warns at the desk of wrong codes while the Overview is open', async () => {
     const shot = async (name: string) => {
       await page.run(`[...document.querySelectorAll('.ready-item, .cd-callout')].find((e) => e.textContent.includes('wrong codes'))?.scrollIntoView({ block: 'center' })`);
@@ -285,5 +274,16 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     await open('Roles and access');
     expect(await page.run<string>('document.body.innerText')).toContain('wrong codes in the last 10 minutes');
     await shot('roles-wrong-codes');
+  });
+
+  it('says what to do about a robot, and never that saving works, once the core is gone', async () => {
+    await open('Matches');
+    await core.close();
+    await wait(4000);
+    const says = await page.run<string>('document.body.innerText');
+    expect(says).toContain('cannot reach its core');
+    expect(says).toContain('If a robot must stop, stop it by hand now.');
+    expect(says).not.toContain('Saving works');
+    expect(says).toContain('Saving is not confirmed');
   });
 });
