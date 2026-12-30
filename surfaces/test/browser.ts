@@ -161,22 +161,19 @@ export async function startDisplay(browser: string): Promise<Display> {
   const hours = ((34 - new Date().getUTCHours()) % 24 + 12) % 24 - 12;
   await send('Emulation.setTimezoneOverride', { timezoneId: `Etc/GMT${hours > 0 ? '-' : '+'}${Math.abs(hours)}` });
   const setSize = (size: Size) => send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false });
-  /** Waits until an expression is true in the page, its fonts are in, and it has drawn. A page whose files get no answer loads again after 20 seconds (shared/load-again.js). */
-  const until = (ready: string): Promise<void> =>
+  /** Waits until an expression is true in the page, its fonts are in, and it has drawn. */
+  const until = (ready: string) =>
     run(`new Promise((done, fail) => {
       const from = Date.now();
       const look = async () => {
         if (${ready}) {
           await document.fonts.ready;
           requestAnimationFrame(() => requestAnimationFrame(done));
-        } else if (Date.now() - from > 30000) fail(new Error('The page never drew: ' + location.href + ' ' + document.body?.innerText + ' ' + document.readyState + ' ' + performance.getEntriesByType('resource').map((r) => r.name.replace(location.origin, '') + ' ' + Math.round(r.startTime) + '+' + Math.round(r.duration)).join(', ')));
+        } else if (Date.now() - from > 10000) fail(new Error('The page never drew: ' + location.href + ' ' + document.body?.innerText + ' ' + document.readyState + ' ' + performance.getEntriesByType('resource').map((r) => r.name.replace(location.origin, '') + ' ' + Math.round(r.startTime) + '+' + Math.round(r.duration)).join(', ')));
         else setTimeout(look, 20);
       };
       look();
-    })`).catch((e: Error) => {
-      if (/navigated/.test(e.message)) return until(ready);
-      throw e;
-    });
+    })`);
 
   return {
     run,
