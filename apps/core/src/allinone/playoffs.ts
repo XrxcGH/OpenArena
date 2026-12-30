@@ -19,7 +19,6 @@ import {
   correctionInTheWay,
   emptyPlayoffs,
   matchName,
-  openFunMatch,
   newPlayoffStart,
   nextClock,
   playoffBreaks,
@@ -126,14 +125,15 @@ export class Playoffs {
     });
   }
 
-  startSelection(actor: Actor, input: { allianceCount?: unknown; formatId?: unknown; confirmOpenMatches?: unknown; restart?: unknown }): CommandResult {
+  startSelection(actor: Actor, input: { allianceCount?: unknown; formatId?: unknown; confirmOpenMatches?: unknown; restart?: unknown; cancelFun?: unknown }): CommandResult {
     const gate = this.#gate(actor);
     if (gate) return gate;
     const slice = this.#slice;
     if (slice.bracket.published) return refuse(PLAYOFF_SAYS.locked);
     const restarting = slice.selection.status !== 'none';
     if (restarting && input.restart !== true) return refuse(PLAYOFF_SAYS.alreadyStarted);
-    const fun = openFunMatch(this.d.state());
+    const cancel = input.cancelFun === true;
+    const fun = this.e.funInTheWay(cancel)?.match;
     if (fun) return refuse(`${matchName(fun)} is still on ${this.e.fieldLabel(fun.fieldId)}. End it, then discard it first.`);
     // The captains are public at once, so every ranked result is posted first.
     const waiting = [...unpostedMatches(this.d.state())].map((k) => this.d.state().matches.byKey[k]!.match).find((m) => m.level === 'qualification');
@@ -177,6 +177,7 @@ export class Playoffs {
     const run = { size: set.size, playing: this.e.pack()!.alliances!.playing ?? this.e.pack()!.alliances!.size, count, down: set.down, skippedCaptains: set.skippedCaptains, absent: seedOrder.filter((t) => out.includes(t)) };
     const at = this.d.now().toISOString();
     const clock = nextClock(runView(seedOrder, { ...run, steps: [], clock: { mode: 'off', leftMs: 0, ofMs: 0, at }, invite: null, rev: 0 }), set, at);
+    this.e.clearFuns(actor, cancel);
     const ev = this.#write(actor, 'alliances.selection.started', {
       run: { ...run, clock },
       allianceCount: count,

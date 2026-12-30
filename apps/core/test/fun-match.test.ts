@@ -12,7 +12,7 @@ import { Device } from './device.js';
 const CODE = 'gw-admin-71x';
 const SETTINGS = {
   eventKey: 'shop-fun', name: 'Shop fun', shortName: 'Shop fun', startDate: '2027-02-06', endDate: '2027-02-06', timeZone: 'America/Los_Angeles', programId: 'ftc', seasonPackId: 'demo-fictional-ftc',
-  eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }],
+  eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }, { fieldId: '3', label: 'Field 3' }],
 };
 const sides = (red: string[], blue: string[]) => [{ id: 'red', teams: red }, { id: 'blue', teams: blue }];
 const lineup = sides(['99901', '99902'], ['99903', '99904']);
@@ -298,19 +298,56 @@ describe('a fun match with robots', () => {
     const gen = await desk.post('/api/schedule/generate', { matchesPerTeam: 1, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
     expect((await desk.post('/api/schedule/publish', { draftId: gen.body.result.draftId, acceptFailedChecks: true })).status).toBe(200);
     expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
-    const [first, second] = core.state().matches.order.map((k) => record(k)!.match).filter((m) => m.level === 'qualification');
+    const [first] = core.state().matches.order.map((k) => record(k)!.match).filter((m) => m.level === 'qualification');
     const teams = (m: typeof first) => m!.sides.map((x) => ({ id: x.id, teams: [...x.teams] }));
-    const open = () => post('/api/fun/open', { format: 'mentor', sides: teams(first) });
+    const open = (fieldId: string) => post('/api/fun/open', { format: 'mentor', fieldId, sides: teams(first) });
     for (const { matchKey } of Object.values(core.state().matches.byKey).map((r) => r.match).filter((m) => m.fun)) await post('/api/practice/discard', { matchKey });
-    const early = await open();
-    expect(early.status, String(early.problems)).toBe(200);
-    await post('/api/practice/discard', { matchKey: early.key });
-    aheadMs += (3 * 60 - 4) * 60_000;
-    const late = await open();
-    expect(late.status).toBe(422);
-    expect(late.problems).toContain(`Team ${first!.sides[0]!.teams[0]} plays in Q1 before it had its rest.`);
-    expect(late.problems).toHaveLength(4);
-    expect(second).toBeDefined();
+    const at = Date.parse(first!.scheduledStart);
+    const goTo = (ms: number) => void (aheadMs = ms - Date.now());
+
+    // 0:30 for the result, 1:00 to clear, 5:00 to spare, 4:00 to set up, and the match itself.
+    const latest = core.engine.funLatest(first!.fieldId)!;
+    expect(latest).toMatchObject({ name: 'Qualification 1', at });
+    expect(at - latest.load).toBe((158 + 30 + 10 * 60) * 1000);
+    expect(latest.start - latest.load).toBe(4 * 60_000);
+
+    goTo(latest.load - 60_000);
+    const early = await open(first!.fieldId);
+    expect(early.status, early.says).toBe(200);
+    // Loaded in time, never started: the start is refused, and a minute later the field is free.
+    await drivers(early.key);
+    goTo(latest.start + 5000);
+    expect((await post('/api/match/start', { matchKey: early.key, stops: core.state().stops })).says).toBe('It is too late for a fun match on Field 1. Qualification 1 is next, and a fun match could start until 8:50 AM.');
+    core.engine.tickFun();
+    expect(record(early.key)).toBeDefined();
+    // LOAD of the next match offers to cancel it.
+    expect((await post('/api/match/load', { matchKey: first!.matchKey })).status).toBe(409);
+    expect((await post('/api/match/load', { matchKey: first!.matchKey, cancelFun: true })).status).toBe(200);
+    expect(record(early.key)).toBeUndefined();
+    expect(record(first!.matchKey)).toMatchObject({ state: 'loaded' });
+    expect((await desk.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
+    expect((await post('/api/match/unload', { matchKey: first!.matchKey })).status).toBe(200);
+    expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
+    expect((await open(first!.fieldId)).says).toContain('a fun match could load until 8:46 AM.');
+
+    // Where there is time, a team that plays soon on another field is still refused.
+    expect(core.engine.funLatest('3')).toBeNull();
+    goTo(at - 4 * 60_000);
+    const rest = await open('3');
+    expect(rest.status).toBe(422);
+    expect(rest.problems).toContain(`Team ${first!.sides[0]!.teams[0]} plays in Q1 before it had its rest.`);
+    expect(rest.problems).toHaveLength(4);
+
+    // Nobody came back to it: a minute after the latest start OpenArena takes it off, but not during a hold.
+    goTo(latest.load - 60_000);
+    const { key } = await open(first!.fieldId);
+    core.engine.writeDesk('desk.hold.set', { heldBy: 'desk', reason: null }, 'desk');
+    goTo(latest.start + 61_000);
+    core.engine.tickFun();
+    expect(record(key)).toBeDefined();
+    core.engine.writeDesk('desk.hold.ended', { byRole: 'desk' }, 'desk');
+    core.engine.tickFun();
+    expect(record(key)).toBeUndefined();
   });
 });
 

@@ -38,11 +38,13 @@ import {
   driversMissing,
   funDone,
   funEndsAt,
+  funLatest,
   funFormat,
   funLabel,
   funTeamProblems,
   isFunMatch,
   readCrowd,
+  type FixedThing,
   type FunLabel,
   matchName,
   matchShort,
@@ -142,6 +144,8 @@ export interface EngineDeps {
   robotsActive?: () => boolean;
   /** The matches still to play with their expected starts, as the screens show them. Null: nobody knows. */
   comingStarts?: () => ReadonlyArray<{ record: MatchRecord; atMs: number | null }>;
+  /** When the day plan expects the alliance selection, or null. */
+  selectionAt?: () => number | null;
   /** Why a start with this value came after a stop, or null (stop-count.ts). */
   late?: (value: unknown, matchKey: string) => string | null;
   /** Every running match was stopped, and there was none: a start on its way is still from before the stop. */
@@ -735,7 +739,7 @@ export class Engine {
     return (this.d.closing?.() ? refuse(says('events.closingNoMatch')) : null) ?? this.#scoringGate() ?? this.#restoreGate() ?? this.#holdGate();
   }
 
-  loadMatch(actor: Actor, input: { matchKey?: unknown; fieldId?: unknown }): CommandResult {
+  loadMatch(actor: Actor, input: { matchKey?: unknown; fieldId?: unknown; cancelFun?: unknown }): CommandResult {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
     const gate = this.#fieldGate();
     if (gate) return gate;
@@ -745,8 +749,9 @@ export class Engine {
     if (why) return refuse(why);
     const fieldId = typeof input.fieldId === 'string' ? input.fieldId : record.match.fieldId;
     if (!this.settings()!.fields.some((f) => f.fieldId === fieldId)) return refuse(`Field "${fieldId}" is not in the event settings.`, 422);
+    const cancel = input.cancelFun === true;
     const busy = this.#fieldBusy(fieldId, record.match.matchKey);
-    if (busy) return refuse(busy);
+    if (busy && !this.#leavingFun(fieldId, cancel)) return refuse(busy);
     // Loading shows both lineups, and with them who won the match this one follows.
     const waiting = [...unpostedMatches(this.state)].find((k) => unpostedPlayoffMatches(this.state, new Set([k])).has(record.match.matchKey));
     if (waiting) return refuse(PLAYOFF_SAYS.loadAfterPost(matchName(record.match), matchName(this.state.matches.byKey[waiting]!.match)));
@@ -755,7 +760,7 @@ export class Engine {
     // A match that ran before (aborted, then unloaded) is a replay too, so the first attempt's entries never merge in.
     const isReplay = record.state === 'replayPending' || wasStarted(record);
     // A move whose write failed after the last post: the referees stand at their new places before this match is loaded.
-    const moved = [...this.#clearFun(actor, fieldId), ...(this.crew?.moveIfDue(fieldId) ?? [])];
+    const moved = [...this.#clearFun(actor, fieldId, cancel), ...(this.crew?.moveIfDue(fieldId) ?? [])];
     const ev = this.#write(
       'match.loaded',
       { matchKey: record.match.matchKey, fieldId, sides: record.match.sides, isReplay },
@@ -829,6 +834,8 @@ export class Engine {
     this.#askDriversAgain();
     const alone = driversMissing(this.#match(record.match.matchKey)!);
     if (alone.length > 0) return refuse(noDriver(alone));
+    const tooLate = isFunMatch(record.match) ? this.#funTooLate(record.match.fieldId, 'start') : null;
+    if (tooLate) return refuse(tooLate);
     const late = this.d.late?.(input.stops, record.match.matchKey);
     if (late) return refuse(late);
     const missing = this.startCheck(record.match.matchKey).missing;
@@ -1862,9 +1869,48 @@ export class Engine {
   }
 
   /** The fun match that is done on a field leaves it for the next match. */
-  #clearFun(actor: Actor, fieldId: string): AnyEnvelope[] {
+  #clearFun(actor: Actor, fieldId: string, cancel = false): AnyEnvelope[] {
+    const record = this.#leavingFun(fieldId, cancel);
+    return record ? this.#closePractice(actor, record, 'discarded') : [];
+  }
+
+  /** The fun match on this field that makes room: one that is over, or with `cancel` any that does not run. */
+  #leavingFun(fieldId: string, cancel: boolean): MatchRecord | null {
     const record = this.#match(this.state.matches.onField[fieldId]);
-    return record && isFunMatch(record.match) && funDone(record) ? this.#closePractice(actor, record, 'discarded') : [];
+    return record && isFunMatch(record.match) && (funDone(record) || (cancel && record.state !== 'running')) ? record : null;
+  }
+
+  /** The fun match that holds up the alliance selection, on any field. One that is over does not, nor with `cancel` one that does not run. */
+  funInTheWay(cancel: boolean): MatchRecord | null {
+    return Object.entries(this.state.matches.onField).flatMap(([f, k]) => (k && isFunMatch(this.#match(k)!.match) && !this.#leavingFun(f, cancel) ? [this.#match(k)!] : []))[0] ?? null;
+  }
+
+  /** Takes every fun match off that is not in the way. */
+  clearFuns(actor: Actor, cancel: boolean): AnyEnvelope[] {
+    return Object.keys(this.state.matches.onField).flatMap((f) => this.#clearFun(actor, f, cancel));
+  }
+
+  /** What a fun match on this field must be over for, with its latest load and start, or null with nothing after it. */
+  funLatest(fieldId: string): (FixedThing & { load: number; start: number }) | null {
+    const playMs = (matchLengthSec(this.pack()!) + (this.settings()?.resultSec ?? RESULT_SEC)) * 1000;
+    const match = (this.d.comingStarts?.() ?? []).find((u) => u.atMs !== null && u.record.match.fieldId === fieldId && !isPracticeMatch(u.record.match));
+    const selectionAt = this.state.playoffs?.selection.status === 'final' ? null : (this.d.selectionAt?.() ?? null);
+    const all = [
+      ...(match ? [{ next: { name: matchName(match.record.match), at: match.atMs! }, selection: false }] : []),
+      ...(selectionAt !== null ? [{ next: { name: 'The alliance selection', at: selectionAt }, selection: true }] : []),
+    ].map(({ next, selection }) => ({ ...next, ...funLatest(next, playMs, selection) }));
+    return all.sort((a, b) => a.start - b.start)[0] ?? null;
+  }
+
+  /** Why it is too late for a fun match to be loaded or started here, or null. */
+  #funTooLate(fieldId: string, what: 'load' | 'start'): string | null {
+    const latest = this.funLatest(fieldId);
+    if (!latest || this.d.now().getTime() <= latest[what]) return null;
+    return `It is too late for a fun match on ${this.fieldLabel(fieldId)}. ${latest.name} is next, and a fun match could ${what} until ${this.#clock(latest[what])}.`;
+  }
+
+  #clock(ms: number): string {
+    return new Intl.DateTimeFormat('en-US', { timeZone: this.settings()!.timeZone, hour: 'numeric', minute: '2-digit' }).format(ms);
   }
 
   #closePractice(actor: Actor | null, record: MatchRecord, outcome: 'kept' | 'discarded'): AnyEnvelope[] {
@@ -1914,6 +1960,8 @@ export class Engine {
     const plan = this.#planPractice(input);
     if ('ok' in plan) return plan;
     if (plan.sides.some((s) => s.teams.length === 0)) return refuse('The fun match was not loaded.', 422, ['Each side needs at least one robot.']);
+    const late = this.#funTooLate(plan.fieldId, 'load');
+    if (late) return refuse(late);
     const notInPool = Array.isArray(input.notInPool) ? input.notInPool.map(String) : [];
     const problems = funTeamProblems(this.state, plan.sides.flatMap((s) => s.teams), notInPool, this.#playsSoon());
     if (problems.length > 0) return refuse('The fun match was not loaded.', 422, problems);
@@ -2019,9 +2067,11 @@ export class Engine {
     const emergency = this.state.alerts.emergency !== null;
     for (const record of open) {
       const { matchKey } = record.match;
-      const ends = this.funEndsAt(record);
+      // Its start is over: one more minute, and the next match has its field. Not in a hold, where all times stand still.
+      const latest = record.state === 'loaded' && !this.state.hold ? this.funLatest(record.match.fieldId) : null;
+      const ends = Math.min(this.funEndsAt(record) ?? Infinity, latest ? latest.start + 60_000 : Infinity);
       if (emergency && record.state === 'running') this.#write('match.aborted', { matchKey, stoppedBy: { role: 'openarena', device: 'EMERGENCY' } }, { visibility: 'public', by: 'openarena', matchKey, safety: true });
-      else if ((emergency && record.state !== 'aborted') || (ends !== null && this.d.now().getTime() >= ends)) this.#closePractice(null, record, 'discarded');
+      else if ((emergency && record.state !== 'aborted') || this.d.now().getTime() >= ends) this.#closePractice(null, record, 'discarded');
     }
   }
 

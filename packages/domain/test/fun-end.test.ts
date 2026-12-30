@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FUN_LOADED_MS, FUN_SCORE_MS, FUN_STOPPED_MS, afterHold, funEndsAt, type MatchRecord } from '../src/index.js';
+import { FUN_LOADED_MS, FUN_SCORE_MS, FUN_STOPPED_MS, afterHold, funEndsAt, funLatest, type MatchRecord } from '../src/index.js';
 
 const T = Date.parse('2027-02-06T12:00:00.000Z');
 const iso = (min: number) => new Date(T + min * 60_000).toISOString();
@@ -31,5 +31,15 @@ describe('the clocks of a fun match', () => {
     expect(at({ state: 'committed' })).toBe(T + 30_000);
     // The thank you counts from the press.
     expect(at({ state: 'scoring', endedAt: iso(2) })).toBe(T + 150_000);
+  });
+});
+
+describe('the latest load and start', () => {
+  it('leave time for the set-up, the match and the clearing, and two minutes more before the selection', () => {
+    const next = { name: 'Q14', at: T };
+    // FRC: 2:43 and 0:30 for the result. LOAD needs 13:13, START 9:13.
+    const play = (163 + 30) * 1000;
+    expect(funLatest(next, play)).toEqual({ load: T - (13 * 60 + 13) * 1000, start: T - (9 * 60 + 13) * 1000 });
+    expect(funLatest(next, play, true)).toEqual({ load: T - (15 * 60 + 13) * 1000, start: T - (11 * 60 + 13) * 1000 });
   });
 });

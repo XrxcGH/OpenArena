@@ -15,6 +15,25 @@ export const FUN_SCORE_MS = 3 * MIN;
 /** How long a stopped one stays. */
 export const FUN_STOPPED_MS = MIN;
 
+/** Setting up the robots, from LOAD to START. */
+export const FUN_SETUP_MS = 4 * MIN;
+/** Getting the robots off, and what may go wrong. The next match's robots come onto the field in it too. */
+const FUN_AFTER_MS = (1 + 5) * MIN;
+/** Selection waits for nobody: a fun match is over this long before it. */
+const BEFORE_SELECTION_MS = 2 * MIN;
+
+/** What comes next on the field and cannot wait: a counted match, or the alliance selection. */
+export interface FixedThing {
+  name: string;
+  at: number;
+}
+
+/** The latest load and the latest start of a fun match before that. A match loaded in time can still start. @param playMs The match and its result. */
+export function funLatest(next: FixedThing, playMs: number, selection = false): { load: number; start: number } {
+  const start = next.at - (selection ? BEFORE_SELECTION_MS : 0) - playMs - FUN_AFTER_MS;
+  return { load: start - FUN_SETUP_MS, start };
+}
+
 /** Shown its score, ended without one, or stopped: the next match may load, and that clears it. */
 export const funDone = (r: MatchRecord): boolean => r.state === 'committed' || r.state === 'aborted' || r.endedAt !== undefined;
 

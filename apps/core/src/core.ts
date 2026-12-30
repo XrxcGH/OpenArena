@@ -554,6 +554,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     closing: () => switching(),
     late: (value, matchKey) => stopCount.late(value, matchKey),
     robotsActive: (): boolean => robot.active(),
+    selectionAt: (): number | null => apiDeps.day.parts()?.selectionAt ?? null,
     comingStarts: (): Array<{ record: MatchRecord; atMs: number | null }> => (publicTimes as (s: object, now: number, field: null) => Array<{ record: MatchRecord; atMs: number | null }>)(publicState(readable(), {}, engine.pack()), nowFn().getTime(), null),
     stoppedNone: () => stopCount.stopped('match'),
     resultGuard: (k, n) => playoffs?.correctionProblem(k, n) ?? null,
