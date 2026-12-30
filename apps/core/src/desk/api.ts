@@ -43,7 +43,7 @@ export function createDeskApi(deps: DeskDeps) {
   ruleRoutes(kit);
   settingsRoutes(kit);
   alertRoutes(kit);
-  const crowdFirst = crowdRoutes(kit);
+  const crowdFirst = crowdRoutes(kit, eventFiles);
 
   return {
     handles(method: string, path: string): boolean {

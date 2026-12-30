@@ -211,7 +211,7 @@ function draw(live) {
     renderThanks(byId('thanks'), thanksCard(state, from, id));
     renderNote(byId('thanks-note'), card, now, state);
   };
-  const best = bestView(state);
+  const best = bestView(state, now);
   // A delay card stays in view under whatever the desk or the autopilot chose.
   const { item } = order;
   if (item) {

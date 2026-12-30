@@ -71,7 +71,7 @@ function draw(ctx) {
   const teams = crowdOn(state, 'teamsNext') ? teamPages(state, now, labels) : [];
   const extra = [...(teams.length ? ['teams'] : []), ...(crowdOn(state, 'thanks') && state.screens?.crowd?.thanks.length ? ['thanks'] : [])];
   const side = state.screens?.crowd?.auto?.side;
-  const best = crowdOn(state, 'bestOfDay') ? bestView(state) : null;
+  const best = crowdOn(state, 'bestOfDay') ? bestView(state, now) : null;
   const item = side?.item && now < side.item.until ? side.item : null;
   // A page of the core's own, or '' for the one with the next matches and the rankings.
   const picked = (/** @type {string} */ id) => (id === 'teamsNext' && teams.length ? 'teams' : id === 'thanks' && extra.includes('thanks') ? 'thanks' : id === 'bestOfDay' && best ? 'best' : id === 'first' ? 'first' : '');

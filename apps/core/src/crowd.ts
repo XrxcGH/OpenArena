@@ -7,7 +7,7 @@
  * shown, here and on every screen.
  */
 
-import { CROWD_FEATURES, changeCrowd, crowdFeature, crowdOn, matchShort, rankPassSec, readCrowd, BEST_FROM_MATCHES, isPracticeMatch, newestStart, thanksCards, type CrowdId, type CrowdItem, type CrowdLive, type CrowdNow, type CrowdScreenNow, type CrowdStrip, type CrowdSettings, type MatchRecord, type OpenArenaState, type ScreenBreak, type ScreenGroup, type ScreenSeen } from '@openarena/domain';
+import { CROWD_FEATURES, bestIsToday, changeCrowd, crowdFeature, crowdOn, matchShort, rankPassSec, readCrowd, BEST_FROM_MATCHES, isPracticeMatch, newestStart, thanksCards, type BestOfDay, type CrowdId, type CrowdItem, type CrowdLive, type CrowdNow, type CrowdScreenNow, type CrowdStrip, type CrowdSettings, type MatchRecord, type OpenArenaState, type ScreenBreak, type ScreenGroup, type ScreenSeen } from '@openarena/domain';
 import type { AnyEnvelope } from '@openarena/event-log';
 import { LastRaised, eventDay, marksOn, type EventDay, type Marks } from './auto-marks.js';
 import type { PlanParts } from './auto-facts.js';
@@ -48,6 +48,8 @@ export interface CrowdDeps {
   plan?: () => PlanParts | null;
   /** A clock that nobody sets. Without one a jump of the clock is not seen. */
   steady?: () => number;
+  /** The limit for one look of the autopilot, for tests. */
+  lookMs?: number;
 }
 
 /** The clock was set, by more than anybody would to keep it right. */
@@ -101,6 +103,7 @@ export class Crowd {
       now: () => this.#now(),
       card: () => this.#nextCard(),
       tell: () => this.#tell(),
+      ...(d.lookMs ? { lookMs: d.lookMs } : {}),
     });
   }
 
@@ -467,7 +470,7 @@ export class Crowd {
     if (id === 'rankings' && !this.d.state().rankings.standings?.rows.length) return 'NO RANKINGS YET';
     if (id === 'thanks' && this.#cards().length === 0) return 'EVERY CARD IS OFF';
     if (id === 'breakClock' && !this.d.plannedBreak()) return 'NO BREAK IS ON';
-    if (id === 'bestOfDay' && !((shown ?? this.#bare()) as { screens: { crowd: { best?: unknown } } }).screens.crowd.best) return `AFTER ${BEST_FROM_MATCHES} MATCHES`;
+    if (id === 'bestOfDay' && !bestIsToday(((shown ?? this.#bare()) as { screens: { crowd: { best?: BestOfDay | null } } }).screens.crowd.best, this.#now())) return `AFTER ${BEST_FROM_MATCHES} MATCHES`;
     return null;
   }
 

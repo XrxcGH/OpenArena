@@ -95,10 +95,10 @@ export function firstWords(state, nowMs) {
 /** The still page of a ceremony: only the name of the event. @param {PublicState} state */
 export const stillWords = (state) => ({ event: '', words: state.event?.name ?? 'OpenArena', time: '', about: false });
 
-/** Best of the day for its page, or null while there is none. @param {PublicState} state */
-export function bestView(state) {
+/** Best of the day for its page, or null while today has none. @param {PublicState} state @param {number} nowMs */
+export function bestView(state, nowMs) {
   const best = state.screens?.crowd?.best;
-  if (!best) return null;
+  if (!best || nowMs < best.day.from || nowMs >= best.day.to) return null;
   const { score, playoff, sides, more } = best.high;
   return {
     score: String(score),

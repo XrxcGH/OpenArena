@@ -26,13 +26,15 @@ export interface Marks {
 export function marksOn(s: CrowdSettings, state: Pick<OpenArenaState, 'matches' | 'playoffs'>, raisedAt: number | null, day: EventDay): Marks {
   const today = (at: number | null | undefined): number | null => (at != null && at >= day.from && at < day.to ? at : null);
   const last = newestStart(state.matches.byKey);
+  // One of a later day is from before the clock was set back.
+  const resumed = s.resumedAt != null && s.resumedAt < day.to ? s.resumedAt : -Infinity;
   const untilStart = (at: number | null, starts = 0) => (last > starts ? null : at);
   const stopped = Math.max(today(s.pausedAt) ?? -Infinity, today(raisedAt) ?? -Infinity);
   const selection = state.playoffs?.selection;
   const ceremony = untilStart(today(s.ceremonyAt), s.ceremonyStarts);
   const picked = ceremony !== null && (selection?.status === 'open' || (selection?.finalEventId != null && ulidTime(selection.finalEventId) >= ceremony));
   return {
-    paused: s.autopilot && stopped > (s.resumedAt ?? -Infinity) ? stopped : null,
+    paused: s.autopilot && stopped > resumed ? stopped : null,
     held: untilStart(today(s.heldAt), s.heldStarts),
     ceremony: picked ? null : ceremony,
   };

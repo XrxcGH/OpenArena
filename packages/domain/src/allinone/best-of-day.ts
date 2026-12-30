@@ -17,6 +17,9 @@ export interface BestOfDay {
   climb: { team: string; from: number; to: number } | null;
 }
 
+/** Whether this is about the day it is now: in the morning the one of the day before is over. */
+export const bestIsToday = (best: Pick<BestOfDay, 'day'> | null | undefined, now: number): boolean => best != null && now >= best.day.from && now < best.day.to;
+
 /** `state` holds posted results only (withoutUnposted). Null while there is too little to say. */
 export function bestOfDay(state: OpenArenaState, pack: SeasonPack | null, day: { from: number; to: number }): BestOfDay | null {
   const { results, disputes } = state.scoring;

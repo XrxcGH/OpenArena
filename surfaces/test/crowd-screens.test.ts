@@ -3,7 +3,7 @@ import { changeCrowd, crowdView, startingCrowd } from '@openarena/domain';
 import { describe, expect, it } from 'vitest';
 import { crowdOn } from '../shared/screen-order.js';
 import { publicTimes } from '../shared/next-rows.js';
-import { TEAMS_PAGE, crowdTurn, firstWords, teamPages, thanksCard, withCrowd, withoutItem } from '../shared/crowd.js';
+import { TEAMS_PAGE, bestView, crowdTurn, firstWords, teamPages, thanksCard, withCrowd, withoutItem } from '../shared/crowd.js';
 import type { MatchRecord, PublicState } from '../shared/model.js';
 import { AGAIN_MS, teller } from '../shared/teller.js';
 import { Rotator } from '../shared/views.js';
@@ -77,6 +77,35 @@ describe('the autopilot on a screen', () => {
     const second = (at: number | null) => publicTimes(withCrowd(world(records), { ...live, auto: auto({ time: { key, at } }) as never }), T0 + MIN)[1]!;
     expect(second(null)).toMatchObject({ shown: null, about: false });
     expect(second(T0 + 60 * MIN)).toMatchObject({ shown: T0 + 60 * MIN, about: true });
+  });
+
+  it('leaves the given time of a match that the late one does not move: on another field, or not yet due', () => {
+    const on = (n: number, fieldId: string, at: number) => {
+      const r = record(n, 'scheduled', [`999${n}1`], [`999${n}2`]);
+      Object.assign(r.match, { fieldId, scheduledStart: iso(at) });
+      return r;
+    };
+    const times = (records: MatchRecord[], at: number | null, nowMs: number, field?: string) => {
+      const s = withCrowd(world(records), { ...live, auto: auto({ time: { key: records[0]!.match.matchKey, at } }) as never });
+      return publicTimes(s, nowMs, field).map((u) => [u.record.match.number, u.shown, u.about]);
+    };
+    // Field 1 waits, field 2 is on time.
+    const two = [on(1, '1', T0), on(2, '2', T0 + 30 * MIN), on(3, '1', T0 + 7 * MIN)];
+    for (const at of [null, T0 + 15 * MIN]) expect(times(two, at, T0 + 12 * MIN, '2')).toEqual([[2, T0 + 30 * MIN, false]]);
+    expect(times(two, null, T0 + 12 * MIN, '1')).toEqual([[1, null, false], [3, null, false]]);
+    // One left over from the day before, and this morning on time.
+    const next = [on(1, '1', T0 - 17 * 60 * MIN), ...[60, 67, 74].map((m, i) => on(i + 2, '1', T0 + m * MIN))];
+    for (const at of [null, T0 + 5 * MIN]) expect(times(next, at, T0).slice(1)).toEqual([[2, T0 + 60 * MIN, false], [3, T0 + 67 * MIN, false], [4, T0 + 74 * MIN, false]]);
+    // Those behind their own time have none either.
+    expect(times(next, null, T0 + 70 * MIN).slice(1).map((t) => t[1])).toEqual([null, null, null]);
+  });
+
+  it('shows the best of today only', () => {
+    const day = { from: T0 - 60 * MIN, to: T0 + 60 * MIN };
+    const s = world([]);
+    s.screens!.crowd!.best = { day, high: { score: 90, playoff: false, sides: [], more: 0 }, climb: null } as never;
+    expect(bestView(s, T0)).toMatchObject({ score: '90' });
+    expect(bestView(s, day.to)).toBeNull();
   });
 
   it('has the words of the first thing that comes', () => {

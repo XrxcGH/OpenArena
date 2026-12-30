@@ -167,7 +167,7 @@ describe('a chooser that fails', () => {
 
   it('never holds up a match when it hangs: one short look, and then it waits for the end of the match', () => {
     const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const x = playing();
+    const x = playing({ lookMs: LOOK_MS });
     x.load(x.keys[1]!);
     x.step();
     let looks = 0;
@@ -330,6 +330,28 @@ describe('a ceremony', () => {
 });
 
 describe('a clock that is set back', () => {
+  it('leaves PAUSE working, also when RESUME was pressed a day ahead, and an emergency still pauses', () => {
+    for (const back of [24 * 60 * MIN, 2 * 60 * MIN]) {
+      const x = playing();
+      x.w.now += back;
+      x.mark({ pause: true });
+      x.mark({ pause: false });
+      x.w.now -= back;
+      x.mark({ pause: true });
+      expect(x.crowd.marks().paused).toBe(x.w.now);
+      x.step(5);
+      x.mark({ pause: false });
+      expect(x.crowd.marks().paused).toBeNull();
+    }
+    const y = playing();
+    y.w.now += 24 * 60 * MIN;
+    y.mark({ pause: false });
+    y.w.now -= 24 * 60 * MIN;
+    y.raise();
+    y.clear();
+    expect(y.crowd.marks().paused).toBe(y.w.now);
+  });
+
   it('leaves HELD and a ceremony in place, and the next start still ends them', () => {
     const x = playing();
     x.play(x.keys[0]!);

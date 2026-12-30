@@ -3,12 +3,13 @@
 import { blankEvent, changeCrowd, isMark, type CrowdSettings } from '@openarena/domain';
 import type { Pressed } from '../crowd.js';
 import type { DeskKit } from './kit.js';
+import type { Line } from '../folder.js';
 import { json, refuse, type Ctx } from './request.js';
 
 export const CROWD_SETTINGS = '/api/event/crowd';
 
 /** Returns what runs before a change waits for its turn to be saved: what goes off leaves the screens now. False when it refused. */
-export function crowdRoutes({ deps, on, needDesk, noEventOpen, configChanged, setupChanged }: DeskKit): (ctx: Ctx) => boolean {
+export function crowdRoutes({ deps, on, needDesk, noEventOpen, configChanged, setupChanged }: DeskKit, eventFiles: Line): (ctx: Ctx) => boolean {
   const { crowd } = deps;
 
   on('GET', '/api/crowd', (ctx) => {
@@ -20,8 +21,8 @@ export function crowdRoutes({ deps, on, needDesk, noEventOpen, configChanged, se
       if (noEventOpen(ctx) || !needDesk(ctx)) return;
       const r = run(ctx.body);
       if (!r.ok) return refuse(ctx, r.status, r.says);
-      // A mark that this press ended. It is over on the screens, whatever the disk says.
-      if (r.save) void save(crowd.base()).then((problems) => problems.length === 0 && changed(ctx)).catch(() => undefined);
+      // A mark that this press ended. It is over on the screens, whatever the disk says. Its save waits for the one before it.
+      if (r.save) void eventFiles.add(() => save(crowd.base())).then((problems) => problems.length === 0 && changed(ctx)).catch(() => undefined);
       json(ctx, 200, { ...r, view: crowd.view() });
     });
   press('show', (body) => crowd.show(body));

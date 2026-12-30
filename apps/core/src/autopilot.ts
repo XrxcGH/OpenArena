@@ -7,7 +7,7 @@
  */
 
 import { runInThisContext } from 'node:vm';
-import { aboutTime, autoMain, autoSide, autoSkip, dayPart, firstView, newestStart, type AboutState, type AutoFacts, type AutoNow, type AutoScreen, type AutoShow, type CrowdAuto, type CrowdId, type CrowdLive, type CrowdSettings, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { aboutTime, autoMain, autoSide, autoSkip, bestIsToday, dayPart, firstView, newestStart, type AboutState, type AutoFacts, type AutoNow, type AutoScreen, type AutoShow, type BestOfDay, type CrowdAuto, type CrowdId, type CrowdLive, type CrowdSettings, type MatchRecord, type OpenArenaState } from '@openarena/domain';
 // @ts-ignore The screens are plain JavaScript; the core asks their own order.
 import { screenOrder, waitingLoaded } from '../../../surfaces/shared/screen-order.js';
 // @ts-ignore The pace of play, as on the screens.
@@ -36,11 +36,13 @@ export interface AutoDeps {
   /** The next thank-you card. */
   card: () => string | undefined;
   tell: () => void;
+  /** Another limit for one look, for tests on a busy computer. */
+  lookMs?: number;
 }
 
 interface Shown extends ShownState {
   hold?: unknown;
-  screens: ShownState['screens'] & { leadSec: number | null; crowd: { on: Record<CrowdId, boolean>; sec: Partial<Record<CrowdId, number>>; thanks: unknown[]; best?: unknown } };
+  screens: ShownState['screens'] & { leadSec: number | null; crowd: { on: Record<CrowdId, boolean>; sec: Partial<Record<CrowdId, number>>; thanks: unknown[]; best?: BestOfDay | null } };
   rankings: OpenArenaState['rankings'];
 }
 type Order = (state: object, nowMs: number, opts: { fieldId: string | null }) => { kind: string; base: boolean };
@@ -89,7 +91,7 @@ export class Autopilot {
       if (this.d.state().mode.fieldMode === 'linked' || !(this.d.settings().autopilot || this.d.marks().held !== null)) return this.#stop();
       // One look that took too long is enough while a match runs.
       if (this.#over > 0 && Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running')) return;
-      within(this.#look, LOOK_MS);
+      within(this.#look, this.d.lookMs ?? LOOK_MS);
       this.#over = 0;
     } catch (err) {
       if ((err as { code?: string }).code === 'ERR_SCRIPT_EXECUTION_TIMEOUT' && (this.#over += 1) < LOOKS) return;
@@ -171,7 +173,7 @@ export class Autopilot {
     if (n && (marked || now >= n.until || facts.results > n.results || partOf(facts) !== n.part)) this.#normal = null;
 
     const coming = (upcomingMatches as (s: object, f: null) => MatchRecord[])(shown, null).length > 0;
-    const has: Record<CrowdId, boolean> = { upNext: coming, rankings: (shown.rankings.standings?.rows.length ?? 0) > 0, teamsNext: coming, breakClock: facts.break !== null, thanks: crowd.thanks.length > 0, bestOfDay: Boolean(crowd.best) };
+    const has: Record<CrowdId, boolean> = { upNext: coming, rankings: (shown.rankings.standings?.rows.length ?? 0) > 0, teamsNext: coming, breakClock: facts.break !== null, thanks: crowd.thanks.length > 0, bestOfDay: bestIsToday(crowd.best, now) };
     const ready = Object.fromEntries((Object.keys(has) as CrowdId[]).filter((id) => has[id] && crowd.on[id]).map((id) => [id, crowd.sec[id] ?? 0])) as AutoNow['ready'];
     const leadMs = (shown.screens.leadSec ?? 0) * 1000;
     const with_ = (part: string) => ({ ...shown, screens: { ...shown.screens, crowd: { ...crowd, auto: { main: { '': { part, base: 'upNext', since: 0, item: null } } } } } });

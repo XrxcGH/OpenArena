@@ -273,7 +273,12 @@ export function changeCrowd(saved: unknown, change: unknown, now = Date.now(), s
   if (typeof change.minutesLate === 'boolean') return yes({ ...s, minutesLate: change.minutesLate });
   if (typeof change.teamTimes === 'boolean') return yes({ ...s, teamTimes: change.teamTimes });
   if (typeof change.autopilot === 'boolean') return yes({ ...s, autopilot: change.autopilot || undefined } as CrowdSettings);
-  if (typeof change.pause === 'boolean') return yes({ ...s, [change.pause ? 'pausedAt' : 'resumedAt']: Math.max(now, ((change.pause ? s.resumedAt : s.pausedAt) ?? 0) + (change.pause ? 1 : 0)) });
+  if (typeof change.pause === 'boolean') {
+    const [mine, other] = change.pause ? (['pausedAt', 'resumedAt'] as const) : (['resumedAt', 'pausedAt'] as const);
+    // One from before the clock was set back would lie ahead of every press until then.
+    const last = (s[other] ?? 0) > now + 1000 ? undefined : s[other];
+    return yes({ ...s, [other]: last, [mine]: Math.max(now, (last ?? 0) + (change.pause ? 1 : 0)) } as CrowdSettings);
+  }
   if (typeof change.hold === 'boolean') return yes({ ...s, heldAt: change.hold ? now : undefined, heldStarts: change.hold ? starts : undefined } as CrowdSettings);
   if (typeof change.ceremony === 'boolean') return yes({ ...s, ceremonyAt: change.ceremony ? now : undefined, ceremonyStarts: change.ceremony ? starts : undefined } as CrowdSettings);
 

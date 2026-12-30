@@ -56,10 +56,14 @@ export function publicTimes(state, nowMs, fieldId) {
   const late = list.some((u) => behind(u) >= LATE_FROM_MIN * MIN);
   // The autopilot counts how often the time of the next match moved. After the second time it says that times will follow.
   const time = state.screens?.crowd?.auto?.time;
-  return list.map(({ at, ...u }) => {
+  const field = time && (state.matches.byKey[time.key]?.match.fieldId ?? null);
+  /** Whether the late match moves this one: on the same field, and with a time that does not hold, or would come before the late one's. @param {{ at: number | null, given: number | null, record: MatchRecord }} u */
+  const moved = (u) => (u.record.match.fieldId ?? null) === field && (u.given === null || behind(u) > 0 || u.given < (time?.at ?? 0));
+  return list.map((row) => {
+    const { at, ...u } = row;
     if (time && u.record.match.matchKey === time.key) return { ...u, about: time.at !== null, shown: time.at, late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
     // With no time for the next one there is none for those behind it, and none of them comes before it.
-    if (time && at !== null && !laterDay(at, nowMs)) return { ...u, about: time.at !== null, shown: time.at === null ? null : Math.max(roundUp(at), time.at), late: u.given === null ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    if (time && at !== null && !laterDay(at, nowMs) && moved(row)) return { ...u, about: time.at !== null, shown: time.at === null ? null : Math.max(roundUp(at), time.at), late: u.given === null ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
     const about = at !== null && (u.given === null || (late && behind({ at, given: u.given }) > 0));
     return { ...u, about, shown: about ? roundUp(/** @type {number} */ (at)) : at === null ? null : u.given, late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
   });
