@@ -2,16 +2,21 @@ name: Build
 
 on:
   push:
-    branches: ['**']
+    branches: ['**', '!sim-day/**']
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A newer run of a branch replaces the older one. Every run on main finishes.
+concurrency:
+  group: build-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
-    name: Name check, typecheck, test, and build
+    name: Name check, typecheck, and build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,14 +38,35 @@ jobs:
           fi
           node scripts/check-banned-names.mjs --commits "$RANGE"
       - run: npm run typecheck
-      - run: npm test
       - run: npm run build
       - name: Packs and golden logs with the compiled packages
         run: npm run check:data
 
-  windows:
-    name: Windows tests and installer
-    needs: check
+  test:
+    name: Tests, ${{ matrix.os }}, part ${{ matrix.part }} of 4
+    strategy:
+      # One failed part does not hide what the others find.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        part: [1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
+      - run: npm test -- --shard=${{ matrix.part }}/4
+
+  # Branch pushes run the tests only; the installer is built for main, pull requests, and manual runs.
+  installer:
+    name: Windows installer
+    needs: [check, test]
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,15 +75,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm test
-      # Branch pushes run the tests only; the installer is built for main, pull requests, and manual runs.
       - name: Build the unsigned installer and checksums
-        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
         run: npm run dist:win
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
         with:
           name: openarena-windows
           path: |
