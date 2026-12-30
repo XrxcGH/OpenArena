@@ -287,8 +287,8 @@ await group('stop-all', async () => {
   await start();
   await setUp(99, '2027-02-07');
   const k = (await must('/api/practice/open', { fieldId: '1', sides: [{ id: 'red', teams: ['20001', '20002'] }, { id: 'blue', teams: ['20003', '20004'] }] })).result.matchKey;
+  // A practice match is loaded as it is opened.
   await presence();
-  await must('/api/match/load', { matchKey: k });
   await must('/api/match/start', { matchKey: k, confirm: true });
   // The largest schedule the core takes, with enough search steps to last on a fast machine.
   let done = 0;
@@ -415,6 +415,10 @@ await group('correction', async () => {
 await group('changed-asar', async () => {
   const copy = join(dir, 'app');
   cpSync(dirname(resolve(exe)), copy, { recursive: true });
+  // The unchanged copy starts, so what refuses the changed one below is the change.
+  app = launch(join(copy, basename(exe)));
+  await up();
+  await stop();
   const file = join(copy, 'resources', 'app.asar');
   const asar = readFileSync(file);
   const header = JSON.parse(asar.toString('utf8', 16, 16 + asar.readUInt32LE(12)));
