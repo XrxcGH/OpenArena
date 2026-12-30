@@ -254,6 +254,7 @@ describe('bench tests in the core', () => {
     expect((await svc.act('bench-start', { test: 'B3', variant: '', trials: 2 }, FL)).ok).toBe(true);
     expect(bound).toEqual(['192.168.43.5']);
     expect(svc.active()).toBe(true);
+    expect(svc.driving()).toBe(true);
     expect(svc.view().bench!.run).toMatchObject({ test: 'B3', running: true });
     const twice = await svc.act('bench-start', { test: 'B3', variant: '' }, FL);
     expect(!twice.ok && twice.says).toMatch(/A bench test is running/);
@@ -263,6 +264,7 @@ describe('bench tests in the core', () => {
     expect(log.filter((e) => e.type === 'desk.robot.stopAll').at(-1)!.data).toMatchObject({ byRole: 'desk' });
     pumpUntil(svc, () => !svc.active(), 10_000);
     expect(svc.active()).toBe(false);
+    expect(svc.driving()).toBe(false);
     expect(svc.view().bench!.lastRun).toMatchObject({ test: 'B3', aborted: true });
     svc.shutdown();
   });

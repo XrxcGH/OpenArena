@@ -22,10 +22,11 @@ export interface World {
   best: boolean;
   /** Runs inside each look of the autopilot. */
   inLook: (() => void) | null;
+  robot: { on: boolean; driving: boolean };
 }
 
 export function autoWorld(start: number, more: { fields?: number; teams?: number; crowd?: CrowdSettings; leadSec?: number | null; lookMs?: number } = {}) {
-  const w: World = { now: start, steady: 0, settings: more.crowd ?? { on: EVERY_ON, autopilot: true }, pause: null, plan: null, leadSec: more.leadSec === undefined ? 60 : more.leadSec, best: true, inLook: null };
+  const w: World = { now: start, steady: 0, settings: more.crowd ?? { on: EVERY_ON, autopilot: true }, pause: null, plan: null, leadSec: more.leadSec === undefined ? 60 : more.leadSec, best: true, inLook: null, robot: { on: false, driving: false } };
   const fields = Array.from({ length: more.fields ?? 1 }, (_, i) => ({ fieldId: String(i + 1), label: `Field ${i + 1}` }));
   let seq = 1;
   let starts = 0;
@@ -41,7 +42,7 @@ export function autoWorld(start: number, more: { fields?: number; teams?: number
     const crowd = { ...crowdView(w.settings, { teams: more.teams ?? 24, ranked: more.teams ?? 24 }), best: w.best ? BEST : null, ...live };
     return { ...state, results: state.scoring.results, playoffs: state.playoffs && { selection, bracket: bracket ?? null, ...(selection.status === 'open' ? { screen: {} } : {}) }, screens: { ...screenTimes(state), leadSec: w.leadSec, crowd: { ...crowd, on: { ...crowd.on, ...Object.fromEntries(live.off.map((id: string) => [id, false])) } }, ...(w.pause ? { break: w.pause } : {}) } };
   };
-  const make = () => new Crowd({ state: () => state, shown, settings: () => w.settings, plannedBreak: () => w.pause, plan: () => w.plan, screens: () => [], recent: () => events, now: () => new Date(w.now), steady: () => w.steady, lookMs: more.lookMs ?? 10_000 });
+  const make = () => new Crowd({ state: () => state, shown, settings: () => w.settings, plannedBreak: () => w.pause, plan: () => w.plan, screens: () => [], recent: () => events, now: () => new Date(w.now), steady: () => w.steady, robot: () => w.robot, lookMs: more.lookMs ?? 10_000 });
   const box = { crowd: make() };
   const say = (type: string, data: object = {}) => {
     const ev = { type, seq: (seq += 1), at: iso(w.now), data };

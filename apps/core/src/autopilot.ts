@@ -3,7 +3,8 @@
  * each event, away from the work of a match. What it chose is kept and sent
  * with each beat, so nobody ever waits for it. A chooser that fails is switched
  * off, and the screens turn by themselves. One that takes too long three times
- * is off too, and tries again by itself after a minute, never during a match.
+ * is off too, and tries again by itself after a minute, never during a match or
+ * while a robot is driven.
  * Its memory is gone after a restart: each rest then starts again.
  */
 
@@ -16,9 +17,9 @@ import { cycleSeconds, upcomingMatches } from '../../../surfaces/shared/model.js
 import { autoFacts, type PlanParts, type ShownState } from './auto-facts.js';
 import type { EventDay, Marks } from './auto-marks.js';
 
-/** One look may take this long while a match runs. */
+/** One look may take this long while a match runs or robot control is on. */
 export const LOOK_MS = 100;
-/** And this long between matches, so that a slow computer keeps the autopilot. Stop All waits no longer than this, even for a look that hangs. */
+/** And this long when nothing can move, so that a slow computer keeps the autopilot. */
 export const LOOK_FREE_MS = 500;
 const LOOKS = 3;
 /** After it stopped because looks took too long, it tries again after this long. */
@@ -41,6 +42,8 @@ export interface AutoDeps {
   /** The next thank-you card. */
   card: () => string | undefined;
   tell: () => void;
+  /** `driving`: it may move with no match running. `on`: robot control is on, and Stop All must never wait long. */
+  robot?: () => { on: boolean; driving: boolean };
   /** Another limit for one look, for tests on a busy computer. */
   lookMs?: number;
 }
@@ -97,10 +100,11 @@ export class Autopilot {
     if (this.failed && (this.#slowAt === null || Math.abs(this.d.now() - this.#slowAt) < AGAIN_MS)) return;
     try {
       if (this.d.state().mode.fieldMode === 'linked' || !(this.d.settings().autopilot || this.d.marks().held !== null)) return this.#stop();
-      // One look that took too long is enough while a match runs.
-      const running = Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running');
-      if (this.#over > 0 && running) return;
-      within(this.#look, this.d.lookMs ?? (running ? LOOK_MS : LOOK_FREE_MS));
+      const robot = this.d.robot?.() ?? { on: false, driving: false };
+      // One look that took too long is enough while a match runs or a robot is driven.
+      const busy = robot.driving || Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running');
+      if (this.#over > 0 && busy) return;
+      within(this.#look, this.d.lookMs ?? (busy || robot.on ? LOOK_MS : LOOK_FREE_MS));
       this.#over = 0;
       if (!this.failed) return;
       this.failed = false;

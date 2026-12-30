@@ -1,7 +1,7 @@
 /** The autopilot next to the desk: the marks, a restart, a chooser that fails, a ceremony, and a delay. */
 
 import { describe, expect, it, vi } from 'vitest';
-import { AGAIN_MS, LOOK_MS, NORMAL_MS } from '../src/autopilot.js';
+import { AGAIN_MS, LOOK_FREE_MS, LOOK_MS, NORMAL_MS } from '../src/autopilot.js';
 import { EVERY_ON, MIN, autoWorld } from './auto-world.js';
 
 const T = Date.parse('2027-03-13T10:00:00-08:00');
@@ -249,6 +249,38 @@ describe('a chooser that fails', () => {
     expect(told).not.toHaveBeenCalled();
     x.w.inLook = null;
     expect(x.crowd.live().auto).toBeDefined();
+    told.mockRestore();
+  });
+
+  it('never holds up a robot: the short limit while robot control is on, and one slow look while one is driven', () => {
+    const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const x = playing({ lookMs: 0 });
+    let looks = 0;
+    x.w.inLook = () => {
+      looks += 1;
+      for (;;);
+    };
+    // A bench test, with no match running.
+    x.w.robot = { on: true, driving: true };
+    const from = performance.now();
+    x.step(AGAIN_MS / 1000 + 30);
+    expect(looks).toBe(1);
+    expect(performance.now() - from).toBeLessThan(LOOK_FREE_MS);
+    // It is over, and robot control stays on: two more short looks, then off.
+    x.w.robot = { on: true, driving: false };
+    const then = performance.now();
+    x.step(10);
+    expect(looks).toBe(3);
+    expect(x.crowd.auto.failed).toBe(true);
+    expect(performance.now() - then).toBeLessThan(LOOK_FREE_MS * 2);
+    // Another bench test: no try to come back. After it, it comes back while robot control is on.
+    x.w.inLook = () => void (looks += 1);
+    x.w.robot = { on: true, driving: true };
+    x.step(AGAIN_MS / 1000 + 30);
+    expect(looks).toBe(3);
+    x.w.robot = { on: true, driving: false };
+    x.step(2);
+    expect(x.crowd.auto.failed).toBe(false);
     told.mockRestore();
   });
 

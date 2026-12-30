@@ -469,6 +469,11 @@ export class RobotService {
     return this.engine !== null || this.retiring !== null || (this.bench?.running() ?? false);
   }
 
+  /** True while a robot may move with no match running: a bench run, or an engine still finishing its STOP. */
+  driving(): boolean {
+    return this.retiring !== null || this.benchRunning();
+  }
+
   /** True while a bench run drives a hub. An event switch is refused then. */
   benchRunning(): boolean {
     return this.bench?.running() ?? false;
