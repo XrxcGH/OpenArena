@@ -13,6 +13,13 @@ describe.skipIf(!browser)('a page that gets no link', () => {
   const words = () => page.run<string>("document.body?.innerText ?? ''").catch(() => '');
   const band = () => page.run<boolean>("document.getElementById('reconnect')?.classList.contains('fs-hidden') === false").catch(() => false);
 
+  it('a scorer tablet with nothing saved opens the page of its season', async () => {
+    const shown = { state: stateWith([], { event: { name: 'Demo', seasonPackId: 'frc-2026-rebuilt' } } as any), season: { pack: null, profile: null }, noLink: true };
+    await page.open(shown, { width: 1280, height: 720 }, '&station=redScorer', 'score').catch(() => undefined);
+    const asked = () => page.run<string[]>("performance.getEntriesByType('resource').map((r) => new URL(r.name).pathname).filter((p) => /score\\/(hand|scorer)\\.js$/.test(p))");
+    await expect.poll(asked, { timeout: 15_000 }).toEqual(['/s/score/hand.js']);
+  }, 60_000);
+
   it.each<Page>(['display', 'pit', 'timer'])('%s draws the state all the same, follows it, and says that the link is lost', async (at) => {
     const shown = { state: stateWith([]) as any, season: { pack: null, profile: null }, noLink: true };
     // Longer than open() waits: a link gets 8 s to say hello.
