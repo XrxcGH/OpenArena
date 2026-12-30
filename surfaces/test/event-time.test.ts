@@ -54,7 +54,10 @@ describe('the times of a whole day', () => {
   it('make a formatter once, not for every match: the desk and every screen ask each second', () => {
     setEventZone('America/Denver');
     const state = stateWith(Array.from({ length: 80 }, (_, i) => record(i + 1, 'scheduled', ['99901'], ['99902'])));
-    const made = vi.spyOn(Intl, 'DateTimeFormat');
+    const Real = Intl.DateTimeFormat;
+    const made = vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(function (...args) {
+      return new Real(...args);
+    });
     try {
       expect(publicTimes(state, T0)).toHaveLength(80);
       expect(made.mock.calls.length).toBeLessThan(3);
