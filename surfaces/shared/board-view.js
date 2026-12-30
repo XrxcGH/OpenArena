@@ -13,7 +13,7 @@
 import { clockView, formatClock, startMs } from './clock.js';
 import { goalAt } from './goal-shifts.js';
 import { laterDay, timeText } from './event-time.js';
-import { allianceTeams, fieldLabel, halfWord, hasStarted, isPlayoff, isPractice, matchShort, matchTitle, plainSides, railView, sideLabel, breakdownView, teamName } from './model.js';
+import { allianceTeams, fieldLabel, halfWord, hasStarted, isFun, isPlayoff, isPractice, matchShort, matchTitle, plainSides, railView, sideLabel, breakdownView, teamName } from './model.js';
 import { BRACKETS, bracketBoard } from './bracket-view.js';
 import { STATUS_CARD_LABELS } from './says.js';
 
@@ -37,6 +37,7 @@ import { STATUS_CARD_LABELS } from './says.js';
 
 /** The match's short name with no "replay": "Q14", "M13", "F1", "P3". A replay is said beside it. @param {import('./model.js').Match} match */
 export function codeOf(match) {
+  if (isFun(match)) return 'FUN';
   return isPractice(match) ? `P${match.number}` : (matchShort(match).split(' ')[0] ?? '');
 }
 
@@ -150,7 +151,7 @@ export function boardSides(state, record, labels, scores = null, given = null) {
     const teams = hidden ? all.map((number) => ({ number, name: teamName(state, number) })) : side.teams;
     return {
       id: side.id,
-      word: sideLabel(side.id, labels).toUpperCase(),
+      word: record.match.fun?.sideNames[side.id] ?? sideLabel(side.id, labels).toUpperCase(),
       alliance,
       ...card((given ?? []).filter((c) => c.side === side.id && c.team === null), alliance === null ? null : state.cards?.alliances[alliance]),
       score: scores?.find((s) => s.id === side.id)?.score ?? null,

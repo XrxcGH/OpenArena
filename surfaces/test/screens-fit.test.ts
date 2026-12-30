@@ -195,6 +195,9 @@ function states(each: number, pack: any): Record<string, Shown> {
   };
   const every = { cards: { teams: Object.fromEntries(Array.from({ length: 24 }, (_, i) => [String(99900 + i), 'yellow' as const])), alliances: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((a) => [a, 'yellow' as const])) } };
   const mid = (p: any) => (p.startSec + p.endSec) / 2;
+  const practice = { level: 'practice' };
+  /** The longest names a fun match has. */
+  const fun = (r: MatchRecord, [red, blue] = ['NEW DRIVERS RED', 'NEW DRIVERS BLUE']): MatchRecord => ({ ...r, match: { ...r.match, fun: { format: 'volunteers', title: 'Volunteers against teams', sideNames: { red, blue } } } }) as MatchRecord;
   const out: Record<string, Shown> = {
     'before the first match': show(later(40 * MIN)),
     'before the first match, late': show(later(-60 * MIN)),
@@ -252,6 +255,15 @@ function states(each: number, pack: any): Record<string, Shown> {
     'status card': show([rec('now', 'posted', started(300)), ...later(7 * MIN)], { ...result(287, 264), ...card }),
     'practice, live': show([rec('now', 'running', { ...started(5), level: 'practice' }), ...later(7 * MIN)], live()),
     'practice, final': show([rec('now', 'committed', { ...started(300), level: 'practice' }), ...later(7 * MIN)], result(287, 264)),
+    'fun match, title card': show([fun(rec('now', 'loaded', practice)), ...later(7 * MIN)]),
+    'fun match, title card, one word': show([fun(rec('now', 'loaded', practice), ['VOLUNTEERS', 'TEAMS']), ...later(7 * MIN)], two),
+    'live, fun match': show([fun(rec('now', 'running', { ...started(5), ...practice })), ...later(7 * MIN)], live()),
+    'live, fun match, four digits': show([fun(rec('now', 'running', { ...started(5), ...practice })), ...later(7 * MIN)], live(1287, 1264)),
+    'stopped, fun match': show([fun(rec('now', 'aborted', { ...started(60), ...practice })), ...later(7 * MIN)], live(), [{ type: 'match.aborted', at: w.iso(w.now - 5000), data: { matchKey: 'now' } }]),
+    'fun match, final': show([fun(rec('now', 'committed', { ...started(300), ...practice })), ...later(7 * MIN)], result(264, 287)),
+    'fun match, final, status card': show([fun(rec('now', 'committed', { ...started(300), ...practice })), ...later(7 * MIN)], { ...result(264, 287), ...card }),
+    'fun match, tie': show([fun(rec('now', 'committed', { ...started(300), ...practice })), ...later(7 * MIN)], result(287, 287)),
+    'fun match, thank you': show([fun(rec('now', 'scoring', { ...started(300), ...practice, endedAt: w.iso(w.now - 1000) })), ...later(7 * MIN)]),
     'copy of a field system': show([rec('now', 'running', started(5)), ...later(7 * MIN)], { ...live(), mode: { fieldMode: 'linked', fieldSystem: 'FTC Live', official: false } }),
     'live, four digits': show([rec('now', 'running', started(5)), ...later(7 * MIN)], live(1287, 1264)),
     'final, four digits': show([rec('now', 'posted', posted), ...later(7 * MIN)], result(1287, 1264)),

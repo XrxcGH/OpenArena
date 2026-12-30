@@ -12,7 +12,7 @@
 
 import { afterMatch, barView, boardSides, cardFrame, codeOf, countsWins, finalWords, isAgain, numbersFinals, partOf, plateOf, AGAIN } from '../shared/board-view.js';
 import { laterDay, wholeMinute } from '../shared/event-time.js';
-import { allianceTeams, deckRows, halfWord, isPlayoff, isPractice, lastResult, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
+import { allianceTeams, deckRows, halfWord, isFun, isPlayoff, isPractice, lastResult, pages, rankingsView, scoreView, sideLabel, teamName } from '../shared/model.js';
 import { LATE_FROM_MIN, nextRows } from '../shared/next-rows.js';
 
 /** Rankings rows on a page, matches in the schedule, and teams in a column of the pit list. */
@@ -60,7 +60,7 @@ export function pitStrip(state, nowMs, opts) {
     const lost = Boolean(opts.lost) && record.state === 'running';
     const plate = plateOf(opts.timing ?? null, record, nowMs, { stoppedAt, lost });
     if (record.state === 'aborted' && !plate.dead) Object.assign(plate, { per: 'STOPPED', sec: '' });
-    return { kind: 'field', small: isAgain(record) ? AGAIN : isPractice(record.match) ? 'PRACTICE' : 'ON FIELD', code: code(record.match), sides: boardSides(state, record, labels).map((s) => inPickOrder(state, s)), plate, bar: barView(opts.timing ?? null, record, nowMs, stoppedAt), lost };
+    return { kind: 'field', small: isAgain(record) ? AGAIN : isFun(record.match) ? 'FUN MATCH' : isPractice(record.match) ? 'PRACTICE' : 'ON FIELD', code: code(record.match), sides: boardSides(state, record, labels).map((s) => inPickOrder(state, s)), plate, bar: barView(opts.timing ?? null, record, nowMs, stoppedAt), lost };
   }
 
   const pause = opts.breaks ? state.screens?.break : null;

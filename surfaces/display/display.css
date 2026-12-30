@@ -274,3 +274,41 @@
 
 /* With no link during a match the wide band says it, so the thin one at the foot would only cover the period bar. */
 body:has(#arena[data-offline]) #reconnect { display: none; }
+
+/* A fun match: the band over the picture from the title card to the last second. Its stripes never move. */
+.fun { display: none; }
+.brd[data-fun] .fun { position: absolute; left: 0; right: 0; top: calc(84 * var(--px)); height: calc(64 * var(--px)); display: flex; align-items: center; justify-content: space-between; padding: 0 calc(60 * var(--px)); background: repeating-linear-gradient(118deg, var(--b-vio) 0 calc(44 * var(--px)), var(--b-vio-l) calc(44 * var(--px)) calc(88 * var(--px))); }
+.fun b { display: inline-flex; align-items: center; gap: calc(14 * var(--px)); height: 100%; padding: 0 calc(28 * var(--px)); background: var(--b-ink); color: var(--b-paper); font-size: calc(40 * var(--px)); font-weight: 900; letter-spacing: 0.03em; white-space: nowrap; }
+.fun .ic { width: calc(42 * var(--px)); height: calc(42 * var(--px)); color: var(--b-gold); }
+:root[data-over-video] #fun-band { display: none; }
+.brd[data-fun] .strip .fun { top: auto; bottom: 100%; height: calc(56 * var(--px)); padding: 0 calc(12 * var(--px)); z-index: 0; }
+.strip .fun b { font-size: calc(38 * var(--px)); padding: 0 calc(18 * var(--px)); }
+.strip .fun .ic { width: calc(36 * var(--px)); height: calc(36 * var(--px)); }
+.brd[data-fun] .strip .tabx { display: none; }
+.brd[data-fun] .strip .plate { z-index: 3; }
+.brd[data-fun] .big { top: calc(196 * var(--px)); height: calc(700 * var(--px)); }
+.brd[data-fun] .big[data-small] { top: calc(178 * var(--px)); height: calc(540 * var(--px)); }
+.brd[data-fun] .big .side { font-size: calc(36 * var(--px)); gap: calc(18 * var(--px)); }
+.brd[data-fun] .big[data-small] .side { font-size: calc(34 * var(--px)); top: calc(28 * var(--px)); }
+.brd[data-fun] .blocks { top: calc(190 * var(--px)); height: calc(640 * var(--px)); }
+.brd[data-fun] .blocks .rb { height: calc(550 * var(--px)); }
+.brd[data-fun] .blocks .rb[data-won] { height: calc(640 * var(--px)); }
+.brd[data-fun] .blocks .rb[data-won] .hd { padding-top: calc(20 * var(--px)); }
+.brd[data-fun] .blocks .rb .pts { font-size: calc(220 * var(--px)); }
+.brd[data-fun] .blocks .rb[data-won] .pts { font-size: calc(320 * var(--px)); }
+.funwin { display: none; }
+.brd[data-fun] .funwin:not(:empty) { position: absolute; left: 50%; top: calc(868 * var(--px)); transform: translateX(-50%); display: block; white-space: nowrap; padding: calc(18 * var(--px)) calc(48 * var(--px)); background: var(--b-ink); color: var(--b-paper); font-size: calc(70 * var(--px)); font-weight: 900; }
+.funtitle { position: absolute; left: calc(90 * var(--px)); right: calc(90 * var(--px)); top: calc(212 * var(--px)); height: calc(740 * var(--px)); display: flex; box-shadow: 0 0 0 calc(10 * var(--px)) var(--b-paper), var(--b-shade); color: var(--b-paper); font-weight: 900; }
+.funtitle section { flex: 0 0 50%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; padding: calc(56 * var(--px)); background: var(--c); }
+.funtitle section[data-at='right'] { align-items: flex-end; text-align: right; }
+.funtitle h2 { margin: 0; font-size: calc(124 * var(--px)); font-weight: 900; line-height: 1; letter-spacing: -0.02em; }
+.funtitle[data-long] h2 { font-size: calc(86 * var(--px)); }
+.funtitle h2 span { display: block; white-space: nowrap; }
+.funtitle p { margin: 0; display: flex; gap: calc(40 * var(--px)); font-size: calc(54 * var(--px)); }
+.funtitle .hex { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: calc(400 * var(--px)); height: calc(300 * var(--px)); display: grid; place-content: center; background: var(--b-ink); clip-path: polygon(20% 0, 80% 0, 100% 50%, 80% 100%, 20% 100%, 0 50%); }
+.funtitle .hex i { width: calc(376 * var(--px)); height: calc(280 * var(--px)); display: grid; place-content: center; background: var(--b-paper); color: var(--b-vio); clip-path: inherit; }
+.funtitle .hex .ic { width: calc(190 * var(--px)); height: calc(190 * var(--px)); }
+.funthanks { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: calc(50 * var(--px)); color: var(--b-paper); font-weight: 900; }
+.funthanks h1 { margin: 0; font-size: calc(230 * var(--px)); font-weight: 900; line-height: 1; letter-spacing: -0.03em; word-spacing: 0.1em; }
+.funthanks div { display: flex; font-size: calc(62 * var(--px)); }
+.funthanks b { padding: calc(24 * var(--px)) calc(44 * var(--px)); background: var(--c); white-space: nowrap; }

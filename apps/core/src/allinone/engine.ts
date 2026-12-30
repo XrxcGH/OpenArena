@@ -826,7 +826,8 @@ export class Engine {
     if (why) return refuse(why);
     if (waitsForEarlier(this.state, record.match.matchKey)) return refuse(PLAYOFF_SAYS.startsTooEarly(matchName(record.match)));
     if (this.state.alerts.emergency) return refuse(says('emergency.blocksStart'));
-    const alone = driversMissing(record);
+    this.#askDriversAgain();
+    const alone = driversMissing(this.#match(record.match.matchKey)!);
     if (alone.length > 0) return refuse(noDriver(alone));
     const late = this.d.late?.(input.stops, record.match.matchKey);
     if (late) return refuse(late);
@@ -1921,17 +1922,16 @@ export class Engine {
     return { ok: true, events: [...cleared, ...events], body: { matchKey: (events[0]!.data as { matchKey: string }).matchKey } };
   }
 
-  /** The teams that play a counted match before a fun match and their rest after it are over, with the name of that match. */
+  /** The teams whose robot is in a match on a field, or plays a counted match before a fun match and the rest after it are over, with the name of that match. */
   #playsSoon(): Map<string, string> {
     const pack = this.pack()!;
     const rule = this.state.event.rules?.['schedule.restMin'];
     const restMin = typeof rule === 'number' ? rule : pack.schedule.minTurnaroundMin;
     const until = this.d.now().getTime() + (matchLengthSec(pack) + restMin * 60) * 1000;
-    const onField = Object.values(this.state.matches.onField).flatMap((k) => (k ? [this.#match(k)!] : [])).filter((r) => r && r.state !== 'committed' && r.state !== 'posted');
-    const coming = (this.d.comingStarts?.() ?? []).filter((u) => u.atMs !== null && u.atMs < until).map((u) => u.record);
+    const onField = Object.values(this.state.matches.onField).flatMap((k) => (k ? [this.#match(k)!] : [])).filter((r) => r && r.state !== 'committed' && r.state !== 'posted' && !(isFunMatch(r.match) && funDone(r)));
+    const coming = (this.d.comingStarts?.() ?? []).filter((u) => u.atMs !== null && u.atMs < until && !isPracticeMatch(u.record.match)).map((u) => u.record);
     const soon = new Map<string, string>();
     for (const { match } of [...onField, ...coming]) {
-      if (isPracticeMatch(match)) continue;
       for (const t of match.sides.flatMap((s) => s.teams)) if (!soon.has(t)) soon.set(t, matchShort(match));
     }
     return soon;
@@ -1959,7 +1959,8 @@ export class Engine {
     const teams = sides.flatMap((s) => s.teams);
     const team = teams.find((t) => t === input.team);
     if (!team) return refuse(`That robot is not in ${matchName(record.match)}.`, 422);
-    const seen = new Set(record.drivers ?? []);
+    this.#askDriversAgain();
+    const seen = new Set(this.#match(matchKey)?.drivers ?? []);
     if (input.there) seen.add(team);
     else seen.delete(team);
     const by = byOf(actor, ['desk']);
@@ -2001,15 +2002,20 @@ export class Engine {
 
   #asksAgain = true;
 
+  /** The core started again: whoever stood at the robots may be gone. Once, before anything counts a tick. */
+  #askDriversAgain(): void {
+    if (!this.#asksAgain) return;
+    for (const { state, drivers, match } of Object.values(this.state.matches.byKey)) {
+      if (state === 'loaded' && drivers?.length) this.#write('desk.fun.drivers', { matchKey: match.matchKey, teams: [], byRole: 'openarena' }, { visibility: 'private', by: 'openarena', matchKey: match.matchKey });
+    }
+    this.#asksAgain = false;
+  }
+
   /** Called each second: ends what nobody ended. An emergency ends a fun match for good, as a stop does. */
   tickFun(): void {
     const open = Object.values(this.state.matches.byKey).filter((r) => isFunMatch(r.match) && r.state !== 'posted');
     if (this.#scoringGate()) return;
-    // The core started again: whoever stood at the robots may be gone.
-    if (this.#asksAgain) {
-      for (const { state, drivers, match } of open) if (state === 'loaded' && drivers?.length) this.#write('desk.fun.drivers', { matchKey: match.matchKey, teams: [], byRole: 'openarena' }, { visibility: 'private', by: 'openarena', matchKey: match.matchKey });
-      this.#asksAgain = false;
-    }
+    this.#askDriversAgain();
     const emergency = this.state.alerts.emergency !== null;
     for (const record of open) {
       const { matchKey } = record.match;

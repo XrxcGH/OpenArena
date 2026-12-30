@@ -12,7 +12,7 @@ import { Device } from './device.js';
 const CODE = 'gw-admin-71x';
 const SETTINGS = {
   eventKey: 'shop-fun', name: 'Shop fun', shortName: 'Shop fun', startDate: '2027-02-06', endDate: '2027-02-06', timeZone: 'America/Los_Angeles', programId: 'ftc', seasonPackId: 'demo-fictional-ftc',
-  eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }],
+  eventTier: 'standard', fieldSystemMode: 'allInOne', official: false, hostKind: 'groundworkInHouse', hostName: 'Groundwork Robotics', fields: [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }],
 };
 const sides = (red: string[], blue: string[]) => [{ id: 'red', teams: red }, { id: 'blue', teams: blue }];
 const lineup = sides(['99901', '99902'], ['99903', '99904']);
@@ -269,12 +269,23 @@ describe('a fun match with robots', () => {
     expect((await on()).status).toBe(409);
   });
 
+  it('takes no robot that is in a match on another field', async () => {
+    const { key } = await post('/api/practice/open', { fieldId: '2', sides: lineup });
+    const r = await post('/api/fun/open', { format: 'mentor', fieldId: '1', sides: lineup });
+    expect(r.status).toBe(422);
+    expect(r.problems).toHaveLength(4);
+    await post('/api/practice/discard', { matchKey: key });
+  });
+
   it('asks for the drivers again after a restart of the core', async () => {
     const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
     await drivers(key);
     await core.close();
     core = await start();
-    await expect.poll(() => record(key)?.drivers, { timeout: 5000 }).toEqual([]);
+    // At once, before the first look each second.
+    const early = core.engine.startMatch({ roles: ['desk'] } as never, { matchKey: key, stops: core.state().stops });
+    expect(early).toMatchObject({ ok: false, says: expect.stringContaining('Not ticked yet') });
+    expect(record(key)!.drivers).toEqual([]);
     // Only once: a tick given after it stays.
     core.engine.funDriver({ roles: ['desk'] } as never, { matchKey: key, team: '99901', there: true });
     core.engine.tickFun();
