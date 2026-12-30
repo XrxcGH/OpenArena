@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 
@@ -36,6 +37,8 @@ export interface Shown {
   loses?(path: string): boolean;
   /** Files whose request gets no answer now, and no error; a number is how many ms the answer takes. */
   holds?(path: string): boolean | number;
+  /** True: a page's link gets no answer, as in a browser that stopped opening links. Its requests are answered. */
+  noLink?: boolean;
   /** Scripts that arrive and fail while they are first read. */
   breaks?(path: string): boolean;
 }
@@ -108,7 +111,13 @@ export async function startDisplay(browser: string): Promise<Display> {
     if (held) setTimeout(send, held);
     else send();
   });
-  const feed = new WebSocketServer({ server });
+  const feed = new WebSocketServer({ noServer: true });
+  const unanswered = new Set<Duplex>();
+  server.on('upgrade', (req, socket, head) => {
+    if (!shown.noLink) return feed.handleUpgrade(req, socket, head, (ws) => feed.emit('connection', ws));
+    unanswered.add(socket);
+    socket.on('error', () => undefined).once('close', () => unanswered.delete(socket));
+  });
   feed.on('connection', (ws) => {
     if (cut) return ws.terminate();
     const { events = [] } = shown;
@@ -160,6 +169,21 @@ export async function startDisplay(browser: string): Promise<Display> {
   // Ten in the morning wherever this runs, so every start time has a two-digit hour.
   const hours = ((34 - new Date().getUTCHours()) % 24 + 12) % 24 - 12;
   await send('Emulation.setTimezoneOverride', { timezoneId: `Etc/GMT${hours > 0 ? '-' : '+'}${Math.abs(hours)}` });
+  // A page that goes away in the middle of connecting can stop Chrome from opening any link to this address again.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const links = [];
+    const Link = WebSocket;
+    let leaving = false;
+    window.WebSocket = class extends Link { constructor(...a) { if (leaving) throw new Error('The page is leaving'); super(...a); links.push(this); } };
+    window.leaves = async () => { leaving = true; for (const from = Date.now(); Date.now() - from < 5000 && links.some((l) => l.readyState === 0); ) await new Promise((done) => setTimeout(done, 5)); };
+  })()` });
+  /** Ends the open page once it is not connecting. */
+  const leave = async () => {
+    for (const s of unanswered) s.destroy();
+    await run('window.leaves?.()').catch(() => undefined);
+    await send('Page.navigate', { url: 'about:blank' });
+    await until("location.href === 'about:blank'");
+  };
   const setSize = (size: Size) => send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: 1, mobile: false });
   /** Waits until an expression is true in the page, its fonts are in, and it has drawn. */
   const until = (ready: string) =>
@@ -181,8 +205,7 @@ export async function startDisplay(browser: string): Promise<Display> {
       // The page before goes first: on the answers of the next desk it could move on by itself.
       // A tablet sends and keeps its last taps when it goes, and they belong to the desk before.
       await run('window.fetch = () => new Promise(() => undefined); Storage.prototype.setItem = () => undefined; true');
-      await send('Page.navigate', { url: 'about:blank' });
-      await until("location.href === 'about:blank'");
+      await leave();
       shown = next;
       cut = false;
       await setSize(size);
@@ -191,8 +214,7 @@ export async function startDisplay(browser: string): Promise<Display> {
       await until(`location.pathname === '/s/${page}/' && (location.search.includes('over=video') ? document.getElementById('standby')?.classList.contains('fs-hidden') : [...document.querySelectorAll('${ready}')].some((el) => !el.classList.contains('fs-hidden')))`);
     },
     async visit(url, size, ready, cookies) {
-      await send('Page.navigate', { url: 'about:blank' });
-      await until("location.href === 'about:blank'");
+      await leave();
       // The core's own certificate, which this browser was never set up for.
       if (url.startsWith('https:')) await send('Security.setIgnoreCertificateErrors', { ignore: true });
       await send('Network.clearBrowserCookies');
@@ -279,6 +301,7 @@ export async function startDisplay(browser: string): Promise<Display> {
       clearTimeout(slow);
       link.terminate();
       for (const ws of feed.clients) ws.terminate();
+      for (const s of unanswered) s.destroy();
       server.closeAllConnections();
       await new Promise((done) => server.close(done));
       rmSync(profile, { recursive: true, force: true, maxRetries: 25, retryDelay: 200 });

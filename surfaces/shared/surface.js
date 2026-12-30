@@ -89,7 +89,9 @@ export function startSurface(options) {
   const stopped = {};
   /** @type {'connecting' | 'live' | 'reconnecting'} */
   let status = 'connecting';
-  let lostAt = 0;
+  let lostAt = Date.now();
+  /** When a state was last read with no link. 0: not since the link was lost. */
+  let readAt = 0;
   /** When a beat that was not late last came, on this device's steady clock. Null until the first of this link, and with a core that numbers none. @type {number | null} */
   let goodBeat = null;
   /** What the last beat had that this screen did not, and what the state was last loaded again for. */
@@ -131,7 +133,7 @@ export function startSurface(options) {
     if (!strip) return;
     const c = ctx();
     strip.classList.toggle('fs-hidden', !c || !showReconnecting(c));
-    const words = c && options.lastUpdated?.(c) ? `LAST UPDATED ${timeText(now() - c.lostForMs)}` : SAYS.reconnectingScores.what;
+    const words = c && options.lastUpdated?.(c) ? `LAST UPDATED ${timeText(now() - (readAt ? Date.now() - readAt : c.lostForMs))}` : SAYS.reconnectingScores.what;
     if (strip.textContent !== words) strip.textContent = words;
   };
 
@@ -244,10 +246,16 @@ export function startSurface(options) {
         draw();
       } else if (options.emergency) showEmergency(options.emergency, change({}).alerts?.emergency ?? null);
     },
+    onRead: () => {
+      const first = !readAt;
+      readAt = Date.now();
+      if (first || !season.pack) void sync();
+      syncReconnect();
+    },
     onStatus: (s, silentMs = 0) => {
       // A link that went silent was lost when it was last heard, not when the page noticed.
       if (s !== 'live' && status === 'live') lostAt = Date.now() - silentMs;
-      if (s === 'connecting') lostAt = Date.now();
+      if (s === 'live') readAt = 0;
       status = s;
       goodBeat = null;
       chosen = null;
