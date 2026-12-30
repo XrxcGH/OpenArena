@@ -40,6 +40,16 @@ const roundUp = (ms) => Math.ceil(ms / (5 * MIN)) * 5 * MIN;
  * @returns {TimedMatch[]}
  */
 export function publicTimes(state, nowMs, fieldId) {
+  const list = timesOf(state, nowMs, fieldId);
+  const fields = new Set(list.map((u) => u.record.match.fieldId));
+  if (fieldId || fields.size < 2) return list;
+  // Each field runs on its own: a late one moves nothing on another, and every screen says the same time.
+  const own = new Map([...fields].flatMap((f) => (f ? timesOf(state, nowMs, f) : [])).map((u) => [u.record.match.matchKey, u]));
+  return list.map((u) => own.get(u.record.match.matchKey) ?? u);
+}
+
+/** The times of one field, or of all matches as one line. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {TimedMatch[]} */
+function timesOf(state, nowMs, fieldId) {
   /** @type {{ at: number, given: number } | null} */
   let before = null;
   const list = upcomingWithTimes(state, nowMs, fieldId).map((u) => {

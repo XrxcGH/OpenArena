@@ -93,6 +93,12 @@ describe('the autopilot on a screen', () => {
     const two = [on(1, '1', T0), on(2, '2', T0 + 30 * MIN), on(3, '1', T0 + 7 * MIN)];
     for (const at of [null, T0 + 15 * MIN]) expect(times(two, at, T0 + 12 * MIN, '2')).toEqual([[2, T0 + 30 * MIN, false]]);
     expect(times(two, null, T0 + 12 * MIN, '1')).toEqual([[1, null, false], [3, null, false]]);
+    // A screen for all fields says the same, also with the autopilot off.
+    expect(times(two, null, T0 + 12 * MIN)).toEqual([[1, null, false], [2, T0 + 30 * MIN, false], [3, null, false]]);
+    const near = [on(1, '1', T0), on(2, '2', T0 + 20 * MIN)];
+    const all = publicTimes(world(near), T0 + 15 * MIN);
+    expect(all.map((u) => [u.record.match.number, u.shown])).toEqual([1, 2].map((n) => [n, publicTimes(world(near), T0 + 15 * MIN, String(n))[0]!.shown]));
+    expect(all[1]).toMatchObject({ shown: T0 + 20 * MIN, about: false });
     // One left over from the day before, and this morning on time.
     const next = [on(1, '1', T0 - 17 * 60 * MIN), ...[60, 67, 74].map((m, i) => on(i + 2, '1', T0 + m * MIN))];
     for (const at of [null, T0 + 5 * MIN]) expect(times(next, at, T0).slice(1)).toEqual([[2, T0 + 60 * MIN, false], [3, T0 + 67 * MIN, false], [4, T0 + 74 * MIN, false]]);
