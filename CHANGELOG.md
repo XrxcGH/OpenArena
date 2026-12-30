@@ -2,6 +2,22 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.15
+
+Not released yet. No lockouts for wrong codes, and fun matches with robots.
+
+**Before you update**
+
+- **Beta 12, 13, and 14 can install this version by themselves**, when you close them or start them with no event in progress. Beta 11.1 and older cannot: install it by hand.
+- **Do not go back to beta 14 in the middle of an event.** It does not know the new fun matches.
+
+**What changed**
+
+- **OpenArena never locks anyone out for wrong codes**: tries are unlimited, for the admin code and the head referee PIN, and the Locked-out devices list is gone. This also means that nothing stops a person or a program that keeps guessing. On a network that others can join, use a longer code.
+- **Wrong codes at the desk**: Roles and access says how many came in during the last 10 minutes, and from how many addresses. From 30 on, the Ready check says that someone may be guessing.
+- **Fun matches with robots**: mentors, new drivers, alumni, or volunteers drive the robots of teams that lend them. There are also swapped seats and lucky draw alliances. Turn on each kind on the CROWD page, and load one at the desk. It starts only after the desk said yes for each team and saw the team's own driver beside each robot. It never counts, every screen says so, and it keeps clear of the next match and the alliance selection. Each kind is off until you turn it on.
+- **The autopilot and robots**: a robot that runs outside a match now also keeps the autopilot from using time that Stop All may need.
+
 ## 0.1.0-beta.14
 
 Released 2026-12-30. The screens for the crowd: switches for what they show, one page to run them, and an autopilot that can do it for you.

@@ -469,7 +469,7 @@ export class RobotService {
     return this.engine !== null || this.retiring !== null || (this.bench?.running() ?? false);
   }
 
-  /** True while a robot may move with no match running: a bench run, an engine still finishing its STOP, or an OpMode in INIT or running. */
+  /** True while a robot may move with no match running: a bench run, an engine still finishing its STOP, or an OpMode in INIT or running. It stays true for a robot that lost its link, as that one may still move. */
   driving(): boolean {
     const op = this.engine?.controller.runner.state.opMode?.state;
     return this.retiring !== null || this.benchRunning() || op === 'init' || op === 'running';
