@@ -158,7 +158,9 @@ describe('client.js in a browser that opens no link', () => {
 
   it('reads the state by itself and goes on, never calls that live, and stops once a link is there', async () => {
     const p = alone();
-    await vi.advanceTimersByTimeAsync(9000);
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(drawn(p)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(600);
     expect(drawn(p)).toEqual(['state 10']);
     p.seq = 12;
     await vi.advanceTimersByTimeAsync(5000);
@@ -173,6 +175,9 @@ describe('client.js in a browser that opens no link', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(p.asked).toBeGreaterThan(14);
     expect(p.asked).toBeLessThan(31);
+    // A link that was just opened, not one that was given up on.
+    const old = last();
+    while (last() === old) await vi.advanceTimersByTimeAsync(100);
     last().receive({ ...hello(), lastSeq: 3 });
     await vi.advanceTimersByTimeAsync(100);
     expect(p.log.slice(-2)).toEqual(['state 3', 'live']);

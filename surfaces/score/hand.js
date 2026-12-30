@@ -13,7 +13,7 @@ import { followSeason, restartOnError } from '../shared/client.js';
 import { goalAt } from '../shared/goal-shifts.js';
 import { matchShort, matchTitle } from '../shared/model.js';
 import { onTabletState, tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
-import { load, robotPaths, save, startEntry } from './entry.js';
+import { READING_SAYS, load, robotPaths, save, startEntry } from './entry.js';
 
 const KNOWN = ['autoFuel', 'teleopFuel', 'autoTower', 'towerLevel', 'autoLeave', 'autoPark', 'autoTips', 'teleopTips', 'cellElements', 'gardenElements', 'teleopPark', 'flowerOwner', 'flowerElements', 'flowerBottomNectar'];
 
@@ -431,9 +431,9 @@ export function startHand() {
       // The HUB question covers nothing: the count goes on under it.
       box: ui.box && ui.box.kind !== 'switch' ? ui.box.kind : '',
       cls: p === 'fuel' || p === 'tips' ? `side ${side} scr${off ? ' off' : ''}${p === 'fuel' && !shape().climbs ? ' nob' : ''}` : side,
-      key: [entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, stoppedNow(), m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], m && first(), c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
+      key: [Boolean(tabletState()), entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, stoppedNow(), m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], m && first(), c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
       body: () => [
-        ...(p === 'station' ? stationPage() : p === 'noPlace' ? noPlacePage() : p === 'wait' ? waitPage(...(stoppedNow() ?? /** @type {[string, string]} */ ([m ? 'READY' : 'NO MATCH YET', entry.context?.says ?? (m ? 'It opens when the match starts.' : 'The desk loads the next match.')]))) : p === 'sent' ? sentPage() : p === 'fuel' ? frcPage() : p === 'tips' ? ftcPage() : flowersPage()),
+        ...(p === 'station' ? stationPage() : p === 'noPlace' ? noPlacePage() : p === 'wait' ? waitPage(...(stoppedNow() ?? /** @type {[string, string]} */ (!tabletState() ? ['READING THE MATCH', READING_SAYS] : [m ? 'READY' : 'NO MATCH YET', entry.context?.says ?? (m ? 'It opens when the match starts.' : 'The desk loads the next match.')]))) : p === 'sent' ? sentPage() : p === 'fuel' ? frcPage() : p === 'tips' ? ftcPage() : flowersPage()),
         // The line would lie over the buttons of its own box.
         ui.box?.kind === 'held' ? null : entry.held.length ? toast({ bad: true, text: `Not taken: ${entry.held[0]?.title}. ${entry.held[0]?.says}`, more: [btn('', () => { ui.box = { kind: 'held' }; redraw(); }, 'LOOK')], close: () => { ui.box = { kind: 'held' }; redraw(); } })
           : entry.taken ? h('div', { class: 'toast bad1', role: 'alert' }, icon('warn'), h('span', {}, entry.taken))

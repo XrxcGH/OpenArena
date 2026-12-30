@@ -194,6 +194,9 @@ const HELLO_MS = 8000;
 /** This many links in a row that end with no hello, or one that got no answer at all, and the page reads the state itself. */
 const MISSES = 3;
 
+/** A page that opens reads the state itself when no link said hello by then. */
+const FIRST_READ_MS = 3000;
+
 /** How often it reads then, and the longest wait after reads that failed. */
 const READ_EVERY_MS = 4000;
 const READ_LONGEST_MS = 20_000;
@@ -505,6 +508,7 @@ export function connect(options) {
   };
 
   open();
+  reading = setTimeout(readAlone, FIRST_READ_MS);
   return {
     reload: reloadState,
     tell: (msg) => {

@@ -87,7 +87,7 @@ export async function startDisplay(browser: string): Promise<Display> {
   const server = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
     const json = (body: unknown) => void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
-    if (path === '/api/public-state') return json(shown.state);
+    if (path === '/api/public-state') return shown.holds?.(path) === true ? undefined : json(shown.state);
     if (path === '/api/public-season') return json(shown.season);
     if (path === '/api/time') return json({ now: Date.now() });
     if (path.startsWith('/api/') && shown.api) {

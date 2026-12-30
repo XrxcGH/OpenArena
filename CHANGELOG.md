@@ -24,6 +24,8 @@ Released 2026-12-29. The screens for the crowd: switches for what they show, one
 **What changed**
 
 - **A screen that stayed on "Connecting to OpenArena"**: the browser can stop opening live links after a page was left while it connected. Screens and tablets now read the event every few seconds then, and say that the link is lost. Close the browser and open it again to get the live link back.
+- **A tablet opened again during a match keeps its count**: when it did not know yet which match was running, the first tap could replace the saved count, and count as AUTO. It now says that the count is kept, and takes taps only once it knows the match.
+- **Pit screen with two fields**: a late match on one field no longer moves the times of the matches on the other field.
 - **Late second taps on a tablet**: for one second after a box closes, a button that sends, such as READY or SUBMIT, takes no press where the box was. A second tap on UNDO takes back only one foul. Counting is never held back.
 - **Larger tablet buttons**: at least 44 pixels high, also on an upright tablet.
 - **Two matches at once**: the stop button says "Stop 2 matches" when it stops both.

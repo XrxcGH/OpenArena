@@ -29,6 +29,9 @@ export function save(key, value) {
   }
 }
 
+/** Shown while the desk has not said which run of the match is on. */
+export const READING_SAYS = 'Your count is kept. It opens in a moment.';
+
 /** How long a tap waits for the next ones before the values are sent. Taps that never stop are sent this often. */
 export const SEND_MS = 800;
 
@@ -211,8 +214,9 @@ export function startEntry(o) {
       station = id;
       context = null;
     },
+    /** Null too while the run of a match is unknown: a value entered then would belong to no run, and push the saved ones out. */
     get context() {
-      return context;
+      return o.pub() ? context : null;
     },
     get offline() {
       return offline;
@@ -223,10 +227,11 @@ export function startEntry(o) {
     get held() {
       return held;
     },
-    match: (/** @type {string} */ key) => matches().find((m) => m.matchKey === key) ?? null,
+    match: (/** @type {string} */ key) => (o.pub() ? (matches().find((m) => m.matchKey === key) ?? null) : null),
     values,
     /** @param {string} key @param {Record<string, unknown>} change */
     set(key, change) {
+      if (!o.pub()) return;
       const at = attempt(key);
       const prev = drafts[key];
       const same = prev && sameAttempt(prev.attempt, at);
@@ -242,6 +247,7 @@ export function startEntry(o) {
     },
     /** This tablet is done with a match. True once the desk has it. @param {string} key @param {Record<string, unknown>} fill values nobody touched, as they are shown */
     async final(key, fill) {
+      if (!o.pub()) return false;
       clearTimeout(timer);
       timer = undefined;
       if (pending && pending !== key) push(pending);
