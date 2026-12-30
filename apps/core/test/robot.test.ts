@@ -138,12 +138,14 @@ describe('experimental FTC robot control in the core', () => {
     expect((await post('bench-mark', { mark: 'stop', pressedAt: old })).json.says).not.toMatch(/too late/);
     run(100);
     expect(station().opMode?.name).toBe('$Stop$Robot$');
+    expect(core.robot.driving()).toBe(false);
     expect((await post('init-auto', { name: 'Auto Near', pressedAt: Date.now() })).status).toBe(200);
     run(500);
     expect(station().opMode).toEqual({ name: 'Auto Near', state: 'init' });
     await post('go', {});
     run(1000);
     expect(station().opMode).toEqual({ name: 'Auto Near', state: 'running' });
+    expect(core.robot.driving()).toBe(true);
     // A new match is refused while this one is in play.
     const early = await post('new-match', { matchKey: 'P2' });
     expect(early.status).toBe(409);
@@ -153,6 +155,7 @@ describe('experimental FTC robot control in the core', () => {
     expect(logged(core).filter((e) => e.type === 'desk.robot.stopAll').at(-1)!.data).toMatchObject({ byRole: 'fieldLead' });
     run(500);
     expect(station()).toMatchObject({ latch: 'match', stopReceived: true, opModeEnded: true });
+    expect(core.robot.driving()).toBe(false);
     expect(core.state().robot.stations.S1).toMatchObject({ latch: 'match', enabled: false });
     for (const t of ['desk.robot.setting', 'desk.robot.link', 'desk.robot.ftc.command', 'desk.robot.ftc.state']) expect(types()).toContain(t);
     // Nothing restarts it this match.
