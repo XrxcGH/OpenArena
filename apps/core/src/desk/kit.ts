@@ -1,7 +1,7 @@
 /** What every desk route file shares: the dependencies, the route table, the refusals, and the log writes. */
 
 import type { AnyEnvelope, EnvelopeInput, EventType, Visibility } from '@openarena/event-log';
-import { DEFAULT_ADMIN_CODE, cleanCode, isEasyCode, says, type InterfaceInfo, type LockoutInfo, type LogDamage, type OpenArenaState, type Role, type ScreenBreak, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
+import { DEFAULT_ADMIN_CODE, cleanCode, isEasyCode, says, type InterfaceInfo, type LogDamage, type OpenArenaState, type Role, type ScreenBreak, type ScreenSeen, type StoredEvent, type Team } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { asking } from '../answers.js';
 import { codeDevice, type AccessStore } from './access.js';
@@ -24,8 +24,6 @@ export interface DeskDeps {
   eventKey: () => string;
   machine: MachineStore;
   access: AccessStore;
-  /** The locks of the head referee PIN, counted apart from those of the admin code. */
-  pinDoor: { lockouts: () => LockoutInfo[]; clearLockouts: (deviceRef?: string) => number };
   events: EventStore;
   state: () => OpenArenaState;
   recent: () => readonly AnyEnvelope[];

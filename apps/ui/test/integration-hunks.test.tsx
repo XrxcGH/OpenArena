@@ -1,5 +1,5 @@
 // The cross-lane hunks the integration pass applied: the status bar's backup fault,
-// the abort and danger button looks, and the Roles lockout rows in words.
+// and the abort and danger button looks.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { renderToString } from 'react-dom/server';
@@ -49,14 +49,5 @@ describe('button looks from the type lane', () => {
 
   it('a failed backup after a commit is a warning toast on Matches', () => {
     expect(src('pages', 'Matches.tsx')).toContain('Committed, but the backup failed: ');
-  });
-});
-
-describe('Roles lockout rows', () => {
-  it('names the network and this computer in words and explains the counts', () => {
-    const r = src('pages', 'Roles.tsx');
-    expect(r).toContain("network: 'New devices on the network (slowed, not locked)'");
-    expect(r).toContain("'this-computer': 'This computer'");
-    expect(r).toContain('Signed-in devices and this computer keep working.');
   });
 });

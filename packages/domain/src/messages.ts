@@ -241,8 +241,7 @@ export const MESSAGES = {
   'access.adminCodeFirst': m('access.adminCodeFirst', 'Set the admin code first.', 'The admin code is step 1 of the first-run wizard.'),
   'access.adminCodeExists': m('access.adminCodeExists', 'The admin code is already set.', 'Change it on the Roles and access page, with the current admin code.'),
   'access.signInNeeded': m('access.signInNeeded', 'This needs a signed-in role.', 'Sign in as that role with the admin code.'),
-  'access.wrongCode': m('access.wrongCode', 'That code is not right.', 'Check the code and try again. Five wrong tries lock this device for a while.'),
-  'access.lockedOut': m('access.lockedOut', 'This device is locked out for now, after too many wrong codes.', 'Wait for the lock to end, or ask the admin to clear it on the Roles and access page.'),
+  'access.wrongCode': m('access.wrongCode', 'That code is not right.', 'Check the code and try again.'),
   'access.defaultCode': m('access.defaultCode', `Still the default, ${DEFAULT_ADMIN_CODE}. That is fine while only this computer is used.`, 'To change it, open Roles and access.'),
   'access.defaultCodeHere': m('access.defaultCodeHere', `The admin code is still the default, ${DEFAULT_ADMIN_CODE}.`, 'Change it here if you want one that only your crew knows.'),
   'access.defaultCodeServed': m('access.defaultCodeServed', `The admin code is still ${DEFAULT_ADMIN_CODE}, which is public, so anyone on this network can sign in and change scores.`, 'To change it, press Change code on the Roles and access page.'),
@@ -340,7 +339,6 @@ export const MESSAGES = {
 
   // Sign-in.
   'auth.firstRun': m('auth.firstRun', 'No admin code is set yet.', 'Set it in setup on the OpenArena computer first.'),
-  'auth.locked': m('auth.locked', 'Too many wrong codes from this device.', 'Wait for the lock to end, or ask the admin to clear it on the Roles page.'),
   'auth.needRole': m('auth.needRole', 'This needs a role this device has not signed in with.', 'Sign in as that role with the admin code.'),
   'auth.wrongCode': m('auth.wrongCode', 'That is not the admin code.', 'Check the code and try again.'),
 

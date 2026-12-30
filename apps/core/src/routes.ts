@@ -72,7 +72,6 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/update/check', role: 'admin', ...secondNever('Updates run in the OpenArena window.'), says: 'Whether an admin may start an update of OpenArena now, or change how it updates. Changes nothing.' },
   { method: 'POST', path: '/api/codes/change', role: 'admin', ...secondNever('The admin code is changed only there.'), says: 'Change the admin code, with the current one typed again.' },
   { method: 'POST', path: '/api/codes/sign-out', role: 'admin', ...secondMay('Signs devices out, with the admin sign-in. It gives nobody a right.'), says: 'Sign out a session or every session of a role.' },
-  { method: 'POST', path: '/api/codes/clear-lockouts', role: 'admin', ...secondMay('A tablet with a wrong code waits for this, with the admin sign-in.'), says: 'Clear device lockouts.' },
   { method: 'POST', path: '/api/settings/network', role: 'admin', ...secondNever('Networks and the port are set where the cable is.'), says: 'Pick the networks and port to serve on.' },
   { method: 'POST', path: '/api/settings/devices-set-up', role: 'desk', ...secondNever('Certificates are handled only there.'), says: 'Every device has the new certificate, so its notice goes.' },
   { method: 'POST', path: '/api/settings/desk-trust', role: 'admin', ...secondNever('It is about the browsers of that computer.'), says: 'Whether every browser on this computer acts as the desk, or only the OpenArena window.' },

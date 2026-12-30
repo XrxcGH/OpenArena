@@ -58,7 +58,7 @@ export interface RobotActor {
   roles: Role[];
   /** What the log records: the session's highest role, or `loopback` for this computer with no session. */
   label: string;
-  /** The device a wrong admin code here counts against, with its wrong codes at every other door (see codeDevice). */
+  /** The device an admin code typed here is checked for, the same as at every other door (see codeDevice). */
   device?: string;
   /** The desk of a second computer. */
   second?: boolean;
@@ -117,7 +117,7 @@ export interface RobotServiceDeps {
   getState: () => OpenArenaState;
   /** True when this program's profile lists the FTC Driver Station link. */
   programAllowsFtcDs: () => boolean;
-  /** Checks the admin code; a refusal may bring its own sentence, such as a lockout. Absent: no admin code is set on this computer, so the switch stays off. */
+  /** Checks the admin code; a refusal may bring its own sentence, such as a busy one. Absent: no admin code is set on this computer, so the switch stays off. */
   verifyAdminCode?: ((code: string, device: string) => CodeVerdict | Promise<CodeVerdict>) | null;
   /** Whether an admin code is set; when absent, having a verifier counts as set. */
   adminCodeSet?: () => boolean;

@@ -1,7 +1,7 @@
-/** Sign-in, the admin code, sessions, and lockouts. Codes arrive only in POST bodies. */
+/** Sign-in, the admin code, and sessions. Codes arrive only in POST bodies. */
 
 import { CODED_ROLES, NO_QR_SIGN_IN, ROLES, ROLE_LABELS, cleanCode, says, type Role } from '@openarena/domain';
-import { NETWORK_DEVICES, codeDevice, rolesOf } from './access.js';
+import { codeDevice, rolesOf } from './access.js';
 import type { DeskKit } from './kit.js';
 import { cleanDeskName } from './second-desk.js';
 import { clearSessionCookie, deviceCookie, json, refuse, sessionCookie, str, type Ctx, type Handler } from './request.js';
@@ -33,7 +33,7 @@ export function sessionRoutes({ deps, on, needAdmin, stepUp, codeBlocked, config
     const closed = () => second && !(ctx.secure && deps.secondDesk.isOpen());
     if (closed()) return refuse(ctx, 403, says('second.off'));
     const r = await deps.access.check(codeDevice(ctx.req), str(ctx.body.code, 256), ctx.source);
-    if (!r.ok) return refuse(ctx, 403, r.says, r.lockedUntil ? { lockedUntil: r.lockedUntil } : {});
+    if (!r.ok) return refuse(ctx, 403, r.says);
     if (second) {
       if (closed()) return refuse(ctx, 403, says('second.off'));
       // Always a new session, so what a tablet signed in as never opens the desk.
@@ -111,21 +111,5 @@ export function sessionRoutes({ deps, on, needAdmin, stepUp, codeBlocked, config
     const role = ctx.body.role;
     if (typeof role !== 'string' || !ROLES.includes(role as Role)) return refuse(ctx, 400, 'Choose a session or a role.');
     json(ctx, 200, { ok: true, ended: deps.access.endSessionsOf(role as Role) });
-  });
-
-  on('POST', '/api/codes/clear-lockouts', (ctx) => {
-    const device = typeof ctx.body.device === 'string' ? ctx.body.device : undefined;
-    if (ctx.session?.roles.includes('admin')) {
-      const n = deps.access.clearLockouts(device) + deps.pinDoor.clearLockouts(device);
-      configChanged('lockouts', 'admin');
-      return json(ctx, 200, { ok: true, cleared: n });
-    }
-    // The desk window can open the door to the network again; device and this-computer locks stay for the admin.
-    if (ctx.deskWindow || ctx.deskTrusted) {
-      const n = deps.access.clearLockouts(device ?? NETWORK_DEVICES, { lanOnly: true });
-      configChanged('lockouts', 'desk');
-      return json(ctx, 200, { ok: true, cleared: n });
-    }
-    needAdmin(ctx);
   });
 }

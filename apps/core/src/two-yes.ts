@@ -277,7 +277,7 @@ export class TwoYes {
       const code = typeof c.body.adminCode === 'string' ? c.body.adminCode.slice(0, 256) : '';
       if (!code) return no(says('access.adminCodeNeeded'), 403);
       const r = await d.access.check(codeDevice(c.req), code, source(c));
-      if (!r.ok) return no(r.says, 403, r.lockedUntil ? { lockedUntil: r.lockedUntil } : {});
+      if (!r.ok) return no(r.says, 403);
       mine = { at, how: 'adminCode', device };
     } else if (typeof c.body.pin === 'string' && c.body.pin !== '') {
       const r = await d.crewAccess!.pinRefusal(codeDevice(c.req), c.body.pin, source(c));

@@ -739,9 +739,6 @@ describe('desk trust, codes file, and staged restores', () => {
       expect((await call('/api/desk')).json.deskAccess.trusted).toBe(false);
       expect((await call('/api/desk', undefined, { window: true })).json.deskAccess).toMatchObject({ trusted: true, window: true });
       expect((await call('/api/session')).json.roles).toEqual([]);
-      // The window clears network locks without the admin; a plain browser cannot.
-      expect((await call('/api/codes/clear-lockouts', {}, { window: true })).status).toBe(200);
-      expect((await call('/api/codes/clear-lockouts', {})).status).toBe(401);
       // Trusting browsers needs the admin code typed again; turning it off does not.
       expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true }, { cookie: admin })).status).toBe(403);
       const on = await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true, adminCode: ADMIN }, { cookie: admin });

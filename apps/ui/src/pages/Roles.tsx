@@ -1,17 +1,13 @@
 import { useState } from 'react';
 import { ADULT_ONLY_ROLES, NO_QR_SIGN_IN, MIN_CODE_LENGTH, ROLE_LABELS, cleanCode, codeProblems, says, type Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
-import { stampOf, timeOf } from '../lib/time.js';
+import { timeOf } from '../lib/time.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
-import { Icon } from '../shell/icons.js';
 import { MainOnly, useSecondDesk } from '../shell/MainOnly.js';
 import { Modal, Problems } from '../shell/Modal.js';
 import { Card, TableBox } from '../shell/pageKit.js';
 import { useSettling } from '../shell/Settle.js';
 import type { PageProps } from './index.js';
-
-/** The core's whole-network and this-computer lockout rows, in words. */
-const LOCKOUT_DEVICE_WORDS: Record<string, string> = { network: 'New devices on the network (slowed, not locked)', 'this-computer': 'This computer' };
 
 export function RolesPage(_props: PageProps) {
   return (
@@ -121,47 +117,6 @@ function RolesBody() {
                         Sign out
                       </button>
                     </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableBox>
-        )}
-      </Card>
-      <Card
-        title="Locked-out devices"
-        actions={
-          desk.lockouts.length > 0 ? (
-            <button type="button" className="btn small" onClick={async () => {
-              const r = await post<{ cleared: number }>('/api/codes/clear-lockouts', {});
-              if (r.ok) toast(`Cleared ${r.cleared} locks.`);
-              else toast(r.says, 'err');
-              await refresh();
-            }}>
-              <Icon name="x" size={14} />
-              Clear all
-            </button>
-          ) : null
-        }
-      >
-        {desk.lockouts.length === 0 ? (
-          <p className="muted">No device is locked out. After 5 wrong codes a device must wait a minute, and longer each time. Signed-in devices and this computer keep working.</p>
-        ) : (
-          <TableBox>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Device</th>
-                  <th>Wrong codes</th>
-                  <th>Until</th>
-                </tr>
-              </thead>
-              <tbody>
-                {desk.lockouts.map((l) => (
-                  <tr key={`${l.device} ${l.pin ? 'pin' : ''}`}>
-                    {Object.prototype.hasOwnProperty.call(LOCKOUT_DEVICE_WORDS, l.device) ? <td>{LOCKOUT_DEVICE_WORDS[l.device]}</td> : <td className="mono">{l.device}</td>}
-                    <td>{l.misses}{l.pin ? ' (head referee PIN)' : ''}</td>
-                    <td>{stampOf(l.until, desk.event?.timeZone)}</td>
                   </tr>
                 ))}
               </tbody>

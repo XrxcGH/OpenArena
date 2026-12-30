@@ -1,18 +1,17 @@
-// Wrong codes from the network slow new devices down and never lock the whole crew out (F16, access-4),
+// Wrong codes from the network never lock anyone out (F16, access-4),
 // and a code is the same code with or without spaces at its ends (access-5).
 import { scryptSync } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { AccessStore, DOOR_CONCURRENT_CHECKS, DOOR_MISS_LIMIT, FIRST_TRY_LIMIT, NETWORK_DEVICES, SLOW_GAP_MS } from '../src/desk/access.js';
+import { AccessStore, DOOR_CONCURRENT_CHECKS } from '../src/desk/access.js';
 import { MachineStore } from '../src/desk/machine.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'openarena-access-fair-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const CODE = 'Kestrel-Harbor-42';
-const HOUR = 3600_000;
 const lan = (address: string) => ({ address, loopback: false });
 
 /** A store on its own clock: every wait passes at once and moves the clock by its length. */
@@ -22,84 +21,70 @@ async function door(name: string, code = CODE) {
   const make = () => new AccessStore(machine, () => new Date(clock.t), async (ms) => void (clock.t += ms));
   const store = make();
   expect(await store.setCode(code)).toEqual({ ok: true });
-  return { store, clock, machine, make };
+  return { store, make };
 }
 
-let fresh = 0;
-/** One wrong code, with a new device cookie as a script would send. True when OpenArena checked it. */
-async function guess(store: AccessStore, address: string): Promise<boolean> {
-  const r = await store.check(`script-${(fresh += 1)}-xxxxxxxxxxxxxx`, `wrong-${fresh}`, lan(address));
-  return !r.ok && /That code is not right/.test(r.says);
+/** Every wrong code stays in its slot until it is let go. */
+function held() {
+  const waiting: Array<() => void> = [];
+  return { waiting, sleep: () => new Promise<void>((r) => void waiting.push(r)) };
 }
+const slotsFull = async (waiting: unknown[]) => {
+  while (waiting.length < DOOR_CONCURRENT_CHECKS) await new Promise((r) => setTimeout(r, 10));
+};
+const fill = (store: AccessStore, addresses: string[]) => addresses.flatMap((a) => [0, 1].map((i) => store.check(`script-${a}-${i}-xxxxxxxxxxxxxx`, 'wrong', lan(a))));
 
 describe('wrong codes from a few addresses', () => {
-  it('never lock out a new tablet, which goes ahead of the addresses that missed', async () => {
-    const { store, clock } = await door('few');
-    for (const a of ['192.0.2.20', '192.0.2.21', '192.0.2.22']) for (let i = 0; i < 12; i += 1) await guess(store, a);
-    expect(store.lockouts()).toContainEqual(expect.objectContaining({ device: NETWORK_DEVICES }));
-    const from = clock.t;
-    const order: string[] = [];
-    const attack = ['192.0.2.20', '192.0.2.21', '192.0.2.22'].flatMap((a) => [0, 1].map(() => guess(store, a).then(() => order.push('guess'))));
-    const tablet = store.check('new-tablet-xxxxxxxxxxxx', CODE, lan('192.0.2.99')).then((r) => {
-      order.push('tablet');
-      return r;
-    });
+  it('never keep out a tablet, also one that mistyped before', async () => {
+    const machine = new MachineStore(join(dir, 'few'));
+    const gate = held();
+    let hold = false;
+    const store = new AccessStore(machine, undefined, () => (hold ? gate.sleep() : Promise.resolve()));
+    expect(await store.setCode(CODE)).toEqual({ ok: true });
+    const addresses = ['192.0.2.20', '192.0.2.21', '192.0.2.22'];
+    await Promise.all(fill(store, [...addresses, '192.0.2.99']));
+    hold = true;
+    const attack = fill(store, addresses);
+    const tablet = store.check('new-tablet-xxxxxxxxxxxx', CODE, lan('192.0.2.99'));
+    await slotsFull(gate.waiting);
+    // Two guesses came before it and take the first two free slots. Guesses that come later wait behind it.
+    const later = fill(store, ['192.0.2.23', '192.0.2.24']);
+    for (let i = 0; i < 3; i += 1) gate.waiting.shift()!();
     expect(await tablet).toEqual({ ok: true });
-    // At most the one check that was already next.
-    expect(order.indexOf('tablet')).toBeLessThanOrEqual(1);
-    expect(clock.t - from).toBeLessThanOrEqual(2 * SLOW_GAP_MS + 1000);
-    await Promise.all(attack);
+    hold = false;
+    for (const go of gate.waiting.splice(0)) go();
+    await Promise.all([...attack, ...later]);
   }, 30_000);
 
-  it('never reach a device that is signed in, or this computer', async () => {
-    const { store, clock, make } = await door('signed-in');
-    store.startSession('scorer', 'signed-tablet-xxxxxxxxx', '192.0.2.20');
-    for (let i = 0; i < 15; i += 1) await guess(store, '192.0.2.20');
-    for (let i = 0; i < 15; i += 1) await guess(store, '192.0.2.21');
-    const from = clock.t;
-    // It shares the address that is locked, and still goes straight in.
+  it('never make a device that is signed in wait, or this computer, and a device cannot claim to be one', async () => {
+    const machine = new MachineStore(join(dir, 'signed-in'));
+    const first = new AccessStore(machine, undefined, async () => {});
+    expect(await first.setCode(CODE)).toEqual({ ok: true });
+    first.startSession('scorer', 'signed-tablet-xxxxxxxxx', '192.0.2.20');
+    await machine.line.empty();
+    // A restart keeps it: the session is on disk.
+    const gate = held();
+    const store = new AccessStore(machine, undefined, gate.sleep);
+    const attack = fill(store, ['192.0.2.20', '192.0.2.21']);
+    await slotsFull(gate.waiting);
     expect(await store.check('signed-tablet-xxxxxxxxx', CODE, lan('192.0.2.20'))).toEqual({ ok: true });
     expect(await store.check('desk-window-xxxxxxxxxx', CODE, { address: '127.0.0.1', loopback: true })).toEqual({ ok: true });
-    expect(clock.t).toBe(from);
-    // A restart keeps it: the session is on disk.
-    const again = make();
-    for (let i = 0; i < 15; i += 1) await guess(again, '192.0.2.20');
-    expect(await again.check('signed-tablet-xxxxxxxxx', CODE, lan('192.0.2.20'))).toEqual({ ok: true });
-  }, 30_000);
-
-  it('a device that only claims to be another one gets nothing from it, and a code change makes every device new', async () => {
-    const { store } = await door('claims');
-    store.startSession('scorer', 'signed-tablet-xxxxxxxxx', '192.0.2.20');
-    for (let i = 0; i < 15; i += 1) await guess(store, '192.0.2.30');
-    expect(await store.check('signed-tablet', CODE, lan('192.0.2.30'))).toMatchObject({ ok: false });
+    let claimed = false;
+    const claim = store.check('signed-tablet', CODE, lan('192.0.2.30')).finally(() => (claimed = true));
     await store.setCode('Otter-Pine-5');
-    expect(await store.check('signed-tablet-xxxxxxxxx', 'Otter-Pine-5', lan('192.0.2.30'))).toMatchObject({ ok: false, says: expect.stringMatching(/192\.0\.2\.30/) });
+    // A code change makes every device new.
+    let changed = false;
+    const again = store.check('signed-tablet-xxxxxxxxx', 'Otter-Pine-5', lan('192.0.2.31')).finally(() => (changed = true));
+    await new Promise((r) => setTimeout(r, 300));
+    expect([claimed, changed]).toEqual([false, false]);
+    store.close();
+    await Promise.all([claim, again]);
+    for (const go of gate.waiting.splice(0)) go();
+    await Promise.all(attack);
   }, 30_000);
 });
 
 describe('guessing from many addresses', () => {
-  it('gets at most 30 quick checks, 50 first ones, and then one each 45 seconds, whatever addresses and cookies it uses', async () => {
-    const { store, clock } = await door('many');
-    const end = clock.t + HOUR;
-    let checked = 0;
-    let n = 0;
-    const worker = async () => {
-      while (clock.t < end) {
-        if (await guess(store, `198.51.100.${(n += 1) % 250}`)) {
-          if (clock.t <= end) checked += 1;
-        } else {
-          // Refused at once: a script tries again straight away.
-          clock.t += 5;
-          await new Promise((r) => setImmediate(r));
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: 12 }, worker));
-    expect(checked).toBeGreaterThanOrEqual(DOOR_MISS_LIMIT);
-    expect(checked).toBeLessThanOrEqual(DOOR_MISS_LIMIT + FIRST_TRY_LIMIT + HOUR / SLOW_GAP_MS + 2);
-    expect(DOOR_MISS_LIMIT + FIRST_TRY_LIMIT + HOUR / SLOW_GAP_MS + 2).toBeLessThanOrEqual(162);
-  }, 60_000);
-
   it('one address cannot hold every check slot', async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => (release = r));

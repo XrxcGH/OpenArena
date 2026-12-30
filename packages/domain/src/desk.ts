@@ -56,14 +56,6 @@ export interface SecondDeskInfo {
   here: string | null;
 }
 
-export interface LockoutInfo {
-  device: string;
-  until: string;
-  misses: number;
-  /** Locked out of the head referee PIN, not of the admin code. */
-  pin?: true;
-}
-
 export interface LanEndpoint {
   address: string;
   category: NetworkCategory;
@@ -234,7 +226,6 @@ export interface DeskInfo {
   /** The role this browser is signed in as, if any. */
   session: { role: Role; expiresAt: string } | null;
   sessions: SessionInfo[];
-  lockouts: LockoutInfo[];
   lan: LanInfo;
   sources: SourceHealthRow[];
   health: CoreHealth;

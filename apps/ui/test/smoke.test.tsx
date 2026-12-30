@@ -33,7 +33,6 @@ function stubDesk(over: Partial<DeskInfo> = {}): DeskInfo {
     roles: [{ role: 'admin', label: 'Admin', sessions: 1 }],
     session: { role: 'admin', expiresAt: '2026-01-02T00:00:00Z' },
     sessions: [],
-    lockouts: [],
     lan: {
       port: 8720,
       loopbackUrl: 'http://127.0.0.1:8720/',

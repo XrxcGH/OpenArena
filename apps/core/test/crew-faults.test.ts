@@ -198,14 +198,9 @@ describe('a crew with a head referee tablet', () => {
     await e.join('ref4');
   });
 
-  it('opens a locked head referee PIN from the list of locks', async () => {
+  it('never locks the head referee PIN after wrong tries', async () => {
     const late = await e.signIn('late', 'official');
-    for (let i = 0; i < 5; i += 1) no(await claim(e, 'late', { pin: '11111', takeOver: true }), 'pinWrong');
-    no(await claim(e, 'late', { takeOver: true }), 'pinWrong');
-    const admin = e.on('admin');
-    expect(ok(await admin.get('/api/desk')).lockouts).toMatchObject([{ pin: true }]);
-    expect(ok(await admin.post('/api/codes/clear-lockouts')).cleared).toBe(1);
-    expect(ok(await admin.get('/api/desk')).lockouts).toEqual([]);
+    for (let i = 0; i < 8; i += 1) no(await claim(e, 'late', { pin: '11111', takeOver: true }), 'pinWrong');
     ok(await claim(e, 'late', { takeOver: true }));
     no(await e.on('head').post('/api/crew/rotation', { fieldId: '1', qualification: 2, playoff: 2 }), 'headElsewhere');
     ok(await late.post('/api/head-referee/release', { fieldId: '1' }));

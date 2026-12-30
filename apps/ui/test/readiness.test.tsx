@@ -31,7 +31,6 @@ function stubDesk(over: Partial<DeskInfo> = {}): DeskInfo {
     ],
     session: { role: 'admin', expiresAt: '2026-01-02T00:00:00Z' },
     sessions: [],
-    lockouts: [],
     lan: {
       port: 8720,
       loopbackUrl: 'http://127.0.0.1:8720/',
@@ -177,11 +176,10 @@ describe('wizard steps', () => {
 
   it('Roles and access shows its times by the event clock', () => {
     const session = { ref: 'a', role: 'scorer', device: 'd', address: '10.0.0.5', startedAt: '2027-01-17T12:00:00.000Z', expiresAt: '2027-01-17T13:00:00.000Z' };
-    const over = { sessions: [session], lockouts: [{ device: '10.0.0.9', misses: 5, until: '2027-01-17T12:01:00.000Z' }], event: { timeZone: 'Asia/Kolkata' } } as unknown as Partial<DeskInfo>;
+    const over = { sessions: [session], event: { timeZone: 'Asia/Kolkata' } } as unknown as Partial<DeskInfo>;
     const html = render(<RolesPage {...({} as Parameters<typeof RolesPage>[0])} />, stubDesk(over));
     expect(html).toMatch(/>5:30\sPM</);
     expect(html).toMatch(/>6:30\sPM</);
-    expect(html).toMatch(/>5:31:00\sPM</);
   });
 
   it('the ready check step finishes setup with no Go to buttons', () => {

@@ -39,7 +39,7 @@ function given(at: MatchRecord['state'], replies: Record<string, unknown> = {}) 
     version: 'test', dataDir: 'data', event: { ...blankEvent(), ...settings, wizardCompletedAt: '2026-01-01T00:00:00Z' }, teams: Object.values(state.teams.byNumber),
     programs: [{ programId: 'ftc', displayName: 'FTC', fieldSystems: [], teamNumberRule: 'digits', teamNumberPattern: '^\\d+$' }], packs: [],
     app: { port: 8911, bindings: [], experimental: { ftcRobotControlUnverified: false } }, adminCode: { set: true, isDefault: false },
-    roles: [], session: { role: 'admin', roles: ['admin', 'desk', 'official'], expiresAt: '2099-01-01T00:00:00Z' }, sessions: [], lockouts: [], screens: [{ kind: 'display' }, { kind: 'score' }, { kind: 'ref' }],
+    roles: [], session: { role: 'admin', roles: ['admin', 'desk', 'official'], expiresAt: '2099-01-01T00:00:00Z' }, sessions: [], screens: [{ kind: 'display' }, { kind: 'score' }, { kind: 'ref' }],
     lan: { port: 8911, loopbackUrl: 'http://127.0.0.1:8911/', endpoints: [], interfaces: [], tls: null, restartNeeded: false, restartReasons: [] }, sources: [],
     health: { startedAt: '2026-01-01T00:00:00Z', lastSeq: 10, logOk: true, loopLagMs: 1, maxLoopLagMs: 4, diskFreeBytes: 50 * GIB, diskTotalBytes: 100 * GIB, screensConnected: 3, lastBackupAt: null, restarts: 0 },
     wizard: { needed: false, missing: [] },

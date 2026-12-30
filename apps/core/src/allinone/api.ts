@@ -40,7 +40,7 @@ import type { PackRegistry } from './packs.js';
 export interface ApiDeps {
   engine: Engine;
   packs: PackRegistry;
-  /** Codes, sessions, and lockouts, shared with the setup dashboard (desk/access.ts). */
+  /** Codes and sessions, shared with the setup dashboard (desk/access.ts). */
   access: AccessStore;
   /** Plain HTTP from this computer counts as the desk role (see desk/api.ts). */
   loopbackIsDesk: boolean;
@@ -135,7 +135,7 @@ function startMatch(d: ApiDeps, c: Ctx): Reply {
 
 /** Every all-in-one route. The core's route table includes these. */
 export const API_ROUTES: readonly ApiRoute[] = [
-  // Sign-in, codes, lockouts, event settings, the mode switch, and teams are the setup dashboard's (desk/api.ts).
+  // Sign-in, codes, event settings, the mode switch, and teams are the setup dashboard's (desk/api.ts).
   {
     method: 'GET',
     path: '/api/packs',

@@ -1,12 +1,12 @@
 /**
  * The head referee PIN and the join links of the crew. Both are kept as hashes
  * in a folder of this event inside the machine folder, never in the event
- * folder, a log, or a backup. The PIN has the rules and the lockouts of the
- * admin code (desk/access.ts), counted apart from it.
+ * folder, a log, or a backup. The PIN has the rules of the admin code
+ * (desk/access.ts): tries are unlimited.
  */
 
 import { createHash, randomBytes } from 'node:crypto';
-import { cleanCode, crewRefusal, type LockoutInfo } from '@openarena/domain';
+import { cleanCode, crewRefusal } from '@openarena/domain';
 import { AccessStore, type CodeSource } from '../desk/access.js';
 import { MachineStore } from '../desk/machine.js';
 
@@ -75,18 +75,7 @@ export class CrewAccess {
   async setPin(typed: string): Promise<{ ok: true } | { ok: false; problems: string[] }> {
     const { pin } = this.#event();
     const r = await pin.setCode(typed);
-    // An admin who sets it again also opens it for a device that is locked out.
-    if (r.ok) pin.clearLockouts();
     return r.ok ? r : { ok: false, problems: r.problems.map((p) => p.replace(/^The admin code/, 'The PIN').replace(/^(That|A) code/, '$1 PIN').replace('list of codes', 'list of PINs')) };
-  }
-
-  /** The locks of this event's PIN. They live in memory, so with nothing open yet there are none. */
-  lockouts(): LockoutInfo[] {
-    return this.#open?.event === this.d.eventKey() ? this.#open.pin.lockouts() : [];
-  }
-
-  clearLockouts(deviceRef?: string): number {
-    return this.#open?.event === this.d.eventKey() ? this.#open.pin.clearLockouts(deviceRef) : 0;
   }
 
   /** Null when the PIN is right. */
@@ -96,9 +85,9 @@ export class CrewAccess {
     if (typeof pin !== 'string' || cleanCode(pin) === '') return crewRefusal('pinNeeded');
     const r = await this.#event().pin.check(device, cleanCode(pin.slice(0, 256)), source);
     if (r.ok) return null;
-    // A lock says how long it lasts, and a busy door never reads as a wrong PIN.
+    // A busy door never reads as a wrong PIN.
     const plain = r.says.startsWith('That code is not right. Check');
-    return { ...crewRefusal('pinWrong'), ...(plain ? {} : { says: r.says.replace('That code', 'That PIN').replace('wrong codes', 'wrong PINs').replace('other codes', 'other PINs') }) };
+    return { ...crewRefusal('pinWrong'), ...(plain ? {} : { says: r.says.replace('other codes', 'other PINs') }) };
   }
 
   #joins(): Record<string, Join> {

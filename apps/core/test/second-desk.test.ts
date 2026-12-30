@@ -57,7 +57,6 @@ const CHOICES: Record<string, 'page' | 'yes' | 'stop' | 'no'> = {
   'POST /api/update/check': 'no',
   'POST /api/codes/change': 'no',
   'POST /api/codes/sign-out': 'yes',
-  'POST /api/codes/clear-lockouts': 'yes',
   'POST /api/settings/network': 'no',
   'POST /api/settings/devices-set-up': 'no',
   'POST /api/settings/desk-trust': 'no',
@@ -270,14 +269,11 @@ describe('while it is on', () => {
     for (const may of ['page', 'yes', 'stop', 'no'] as const) expect(door.refusal(from(false), { may, why: '' }), may).toMatchObject({ status: 403, mayStop: false });
   });
 
-  it('refuses wrong codes with the same limits as every tablet', async () => {
+  it('refuses wrong codes, and never locks the second desk out', async () => {
     const d = new Away();
-    // The first try had no cookie yet, and counts with the ones after it.
-    for (let i = 0; i < 4; i += 1) expect((await d.signIn('Guess', `wrong-code-${i}`)).body.lockedUntil).toBeUndefined();
-    expect((await d.signIn('Guess', 'wrong-code-4')).body.lockedUntil).toBeTruthy();
-    expect((await d.signIn('Guess')).status).toBe(403);
+    for (let i = 0; i < 8; i += 1) expect((await d.signIn('Guess', `wrong-code-${i}`)).status).toBe(403);
     expect((await d.get('/api/desk')).status).toBe(401);
-    good(await main.post('/api/codes/clear-lockouts'));
+    good(await d.signIn('Guess'));
   }, 30_000);
 
   it('refuses the sign-in of a tablet, whatever its roles', async () => {

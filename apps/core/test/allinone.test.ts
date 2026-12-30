@@ -163,14 +163,12 @@ describe('roles and the admin code on the scoring routes', () => {
     expect((await d.get('/api/review')).status).toBe(401);
   });
 
-  it('counts wrong codes across every door together', async () => {
+  it('never locks a device out for wrong codes, at any door', async () => {
     const d = new Device(() => `http://127.0.0.1:${core.port}`);
     await d.get('/api/session');
     const tries = ['desk', 'scorer', 'official', 'fieldLead', 'admin'];
     for (const role of tries) expect((await d.post('/api/session/sign-in', { role, code: 'wrong' })).status).toBe(403);
-    const locked = await d.post('/api/session/sign-in', { role: 'talent', code: CODE });
-    expect(locked.status).toBe(403);
-    expect(locked.body.says).toMatch(/This device is locked out until/);
+    expect((await d.post('/api/session/sign-in', { role: 'talent', code: CODE })).status).toBe(200);
   });
 
   it('refuses a scoring action from another site', async () => {

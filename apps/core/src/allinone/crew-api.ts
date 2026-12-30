@@ -31,7 +31,7 @@ function reply(r: CommandResult<unknown>): Reply {
   return { status: 200, body: { ok: true, seq: r.events.at(-1)?.seq ?? null, ...(r.says ? { says: r.says } : {}), ...((r.body as object | undefined) ?? {}) } };
 }
 
-export const source = (c: Ctx) => ({ address: (c.req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback: c.loopback, issued: c.device });
+export const source = (c: Ctx) => ({ address: (c.req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback: c.loopback });
 
 function withCrew(d: ApiDeps, run: (crew: Crew) => Reply | Promise<Reply>): Reply | Promise<Reply> {
   return d.engine.crew ? run(d.engine.crew) : no(crewRefusal('noCrew'));
@@ -109,7 +109,7 @@ async function setPin(d: ApiDeps, c: Ctx): Promise<Reply> {
   if (cleanCode(pin) !== cleanCode(typeof c.body.confirm === 'string' ? c.body.confirm : '')) return { status: 400, body: { ok: false, says: 'The two PINs do not match. Type the same PIN twice.' } };
   const code = typeof c.body.code === 'string' ? c.body.code.slice(0, 256) : '';
   const r = await d.access.check(codeDevice(c.req), code, source(c));
-  if (!r.ok) return { status: 403, body: { ok: false, says: r.says, ...(r.lockedUntil ? { lockedUntil: r.lockedUntil } : {}) } };
+  if (!r.ok) return { status: 403, body: { ok: false, says: r.says } };
   if (cleanCode(pin) === cleanCode(code)) return { status: 400, body: { ok: false, says: 'Choose a PIN that is not the admin code.' } };
   const replaced = d.crewAccess!.pinSet();
   const set = await d.crewAccess!.setPin(pin);

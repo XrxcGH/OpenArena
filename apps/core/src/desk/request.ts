@@ -126,7 +126,7 @@ export function requestContext(req: IncomingMessage, res: ServerResponse, url: U
     token,
     deskTrusted: trust.isDesk(req),
     deskWindow: trust.window(req),
-    source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback, gone: gone.signal, issued: device },
+    source: { address: (req.socket.remoteAddress ?? '').replace(/^::ffff:/, ''), loopback, gone: gone.signal },
     second: secondDesk.of(req),
   };
   if (!cookies.fs_device) res.setHeader('Set-Cookie', deviceCookie(ctx));
