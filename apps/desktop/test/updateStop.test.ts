@@ -15,7 +15,7 @@ const fake = vi.hoisted(() => ({
   updater: {} as {
     onClose: () => string | null;
     readyVersion: string | null;
-    set: ReturnType<typeof vi.fn>;
+    set: ReturnType<typeof vi.fn<(patch: unknown) => unknown>>;
     run: (stop: () => Promise<string | null>, byPerson?: boolean) => Promise<{ ok: boolean; says: string; stopped: boolean }>;
   },
 }));
