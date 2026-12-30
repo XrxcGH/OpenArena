@@ -390,7 +390,10 @@ export function App() {
           {lost ? null : (
             <>
               <ToastHost />
-              <AutoStrip page={page.id} onScreens={() => go('crowd')} onDelay={() => setCardOpen(true)} />
+              {/* The strip runs only the screens of the crowd, so an error in it takes nothing else away. Another page tries it again. */}
+              <Fault key={page.id} fallback={() => null}>
+                <AutoStrip page={page.id} onScreens={() => go('crowd')} onDelay={() => setCardOpen(true)} />
+              </Fault>
               <StatusBar status={status} desk={desk} />
             </>
           )}

@@ -885,6 +885,14 @@ describe.skipIf(!browser)('the desk window', () => {
     expect((await posts()).slice(1).map((x) => [x.path, x.body.screens])).toEqual([['/api/recount/told', true]]);
   });
 
+  it('keeps the match and Stop All when the strip of the screens fails', { timeout: 60_000 }, async () => {
+    const data = given('running', { '/api/crowd/strip': { ok: true } });
+    await open(data);
+    await wait(1500);
+    expect(await page.run("Boolean(document.querySelector('.mb-foot')) && document.querySelector('.autostrip') === null")).toBe(true);
+    await spot('Stop All');
+  });
+
   it('a double tap in setup goes one step on, and never finishes it', { timeout: 90_000 }, async () => {
     const g = given('loaded');
     Object.assign(g.desk, { wizard: { needed: true, missing: [] }, teams: [] });
