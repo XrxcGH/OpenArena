@@ -195,6 +195,8 @@ export function FunActions({ state, record, blockers }: { state: OpenArenaState;
   const emergency = Boolean(state.alerts.emergency);
   const over = funDone(record);
   const missing = driversMissing(record);
+  const yes = lenders(state);
+  const no = record.state === 'loaded' ? sides.flatMap((s) => s.teams).filter((t) => !yes.includes(t)) : [];
   const result = state.scoring.results[key];
   const winner = result?.result?.winner;
   const latest = field?.latest;
@@ -229,7 +231,7 @@ export function FunActions({ state, record, blockers }: { state: OpenArenaState;
         <div className="aio-actions">
           {record.state === 'loaded' ? (
             <>
-              {button('Start match', '/api/match/start', true, emergency || missing.length > 0)}
+              {button('Start match', '/api/match/start', true, emergency || missing.length > 0 || no.length > 0)}
               {button('Cancel the fun match', '/api/practice/discard')}
             </>
           ) : null}
@@ -251,6 +253,9 @@ export function FunActions({ state, record, blockers }: { state: OpenArenaState;
         </div>
       </Settle>
       {record.state === 'loaded' && emergency ? <p className="aio-check fail">{says('emergency.blocksStart')}</p> : null}
+      {no.map((t) => (
+        <p key={t} className="aio-check fail">{`Team ${t} does not lend its robot any more. Cancel the fun match.`}</p>
+      ))}
       {record.state === 'loaded' && latest ? <p className="aio-muted">{`Start by ${timeOf(latest.start, zone)}. ${latest.name} is next here.`}</p> : null}
       {record.state === 'running' ? <p className="aio-muted">Stop the match stops the clock and the screens. It does not stop the robots: their own drivers do.</p> : null}
       {!over && blockers.length > 0 && record.state !== 'loaded' && record.state !== 'running'

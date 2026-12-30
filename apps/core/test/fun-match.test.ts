@@ -279,6 +279,20 @@ describe('a fun match with robots', () => {
     expect((await on()).status).toBe(409);
   });
 
+  it('does not start with a team that took its yes back', async () => {
+    const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
+    await drivers(key);
+    const go = () => post('/api/match/start', { matchKey: key, stops: core.state().stops });
+    await post('/api/fun/lends', { team: '99901', lends: false });
+    expect(await go()).toMatchObject({ status: 409, says: 'Team 99901 does not lend its robot any more. Cancel the fun match, and load one without it.' });
+    await post('/api/fun/lends', { team: '99902', lends: false });
+    expect((await go()).says).toBe('Teams 99901, 99902 do not lend their robots any more. Cancel the fun match, and load one without them.');
+    for (const team of ['99901', '99902']) await post('/api/fun/lends', { team, lends: true });
+    expect((await go()).status).toBe(200);
+    await post('/api/match/abort', { matchKey: key });
+    await post('/api/practice/discard', { matchKey: key });
+  });
+
   it('takes no robot that is in a match on another field', async () => {
     const { key } = await post('/api/practice/open', { fieldId: '2', sides: lineup });
     const r = await post('/api/fun/open', { format: 'mentor', fieldId: '1', sides: lineup });
