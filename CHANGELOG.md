@@ -4,7 +4,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## 0.1.0-beta.14
 
-Released 2026-12-29. The screens for the crowd: switches for what they show, one page to run them, and an autopilot that can do it for you.
+Released 2026-12-30. The screens for the crowd: switches for what they show, one page to run them, and an autopilot that can do it for you.
 
 **Before you update**
 
