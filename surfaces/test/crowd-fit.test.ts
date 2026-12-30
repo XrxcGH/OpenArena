@@ -139,12 +139,15 @@ describe.skipIf(!browser)('the pages of the crowd features', () => {
         if (shot.query) await page.run(`new Promise((done, fail) => { const from = Date.now(); const look = () => (/EVERY TEAM|THANK YOU/.test(document.body.innerText) ? done() : Date.now() - from > 15000 ? fail(new Error('Its turn never came')) : setTimeout(look, 50)); look(); })`);
         for (const size of SIZES) {
           await page.resize(size);
-          // The item goes a moment after the band comes, so each size starts again.
-          if (shot.lost) {
+          const settle = () => page.run('new Promise((done) => setTimeout(done, 300))');
+          // The item goes a moment after the band comes, so each size starts again, and once more where a slow computer missed that moment.
+          for (let tries = 0; shot.lost && tries < 5; tries += 1) {
             await page.open({ state: shot.state, season }, size);
             await page.drop();
+            await settle();
+            if (shot.has.test(await page.run<string>('document.body.innerText'))) break;
           }
-          await page.run('new Promise((done) => setTimeout(done, 300))');
+          if (!shot.lost) await settle();
           expect(await page.run('document.body.innerText'), name).toMatch(shot.has);
           const dir = process.env.LAYOUT_SHOTS;
           if (dir) {

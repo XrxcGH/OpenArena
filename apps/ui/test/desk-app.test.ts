@@ -48,6 +48,7 @@ function given(at: MatchRecord['state'], replies: Record<string, unknown> = {}) 
     state, desk,
     replies: {
       '/api/pack': { ok: true, pack: readPack('ftc-2026-27-biobuzz'), stations: [] },
+      '/api/crowd/strip': { ok: true, now: Date.now(), autopilot: false, failed: false, clock: false, busy: true, on: { kind: 'match', id: null, base: null, match: 'qm1', until: null }, then: null, paused: null, held: null, hold: false, ceremony: null, normalUntil: null, waits: null, next: null, late: null },
       '/api/agree': { ok: true, questions: [], no: {}, tablet: 'none', pinSet: true },
       '/api/recount': { ok: true, waits: null, choices: [], alliances: null, behind: false },
       '/api/review': { ok: true, matchKey: 'qm1', view, stations, restoredAwaitingConfirm: false, nextUnplayed: 'qm2' },
