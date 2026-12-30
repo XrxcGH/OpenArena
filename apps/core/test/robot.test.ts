@@ -6,6 +6,7 @@ import { blankEvent, type EventSettings } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { ROBOT_STOPPED_AT_RESTART, adminCodeVerifierFor, hubNetworkAddress, type RobotPanelView } from '../src/robot.js';
 import { Device } from './device.js';
+import { logged } from './logged.js';
 
 const CODE = 'bench-only-test-code-7319';
 let dir: string;
@@ -73,7 +74,7 @@ describe('experimental FTC robot control in the core', () => {
     const r = await post('stop-all', { byRole: 'admin' }, {}, null);
     expect(r.status).toBe(200);
     expect(r.json.stops).toEqual([]);
-    const last = core.log.events.filter((e) => e.type === 'desk.robot.stopAll').at(-1)!;
+    const last = logged(core).filter((e) => e.type === 'desk.robot.stopAll').at(-1)!;
     expect(last.data).toMatchObject({ byRole: 'loopback' });
   });
 
@@ -90,7 +91,7 @@ describe('experimental FTC robot control in the core', () => {
     }
     expect((await post('go', { byRole: 'fieldLead' }, {}, null)).status).toBe(403);
     expect((await post('stop-all', {}, {}, desk)).status).toBe(200);
-    expect(core.log.events.filter((e) => e.type === 'desk.robot.stopAll').at(-1)!.data).toMatchObject({ byRole: 'desk' });
+    expect(logged(core).filter((e) => e.type === 'desk.robot.stopAll').at(-1)!.data).toMatchObject({ byRole: 'desk' });
     expect((await lead.post('/api/session', { role: 'fieldLead', code: CODE })).status).toBe(200);
   });
 
@@ -149,7 +150,7 @@ describe('experimental FTC robot control in the core', () => {
     expect(early.json.says).toMatch(/still in play/);
     const stop = await post('stop-all', { byRole: 'admin' });
     expect(stop.json.stops).toEqual([expect.objectContaining({ queued: true, says: expect.stringMatching(/Watch its tile for STOP received and OpMode ended/) })]);
-    expect(core.log.events.filter((e) => e.type === 'desk.robot.stopAll').at(-1)!.data).toMatchObject({ byRole: 'fieldLead' });
+    expect(logged(core).filter((e) => e.type === 'desk.robot.stopAll').at(-1)!.data).toMatchObject({ byRole: 'fieldLead' });
     run(500);
     expect(station()).toMatchObject({ latch: 'match', stopReceived: true, opModeEnded: true });
     expect(core.state().robot.stations.S1).toMatchObject({ latch: 'match', enabled: false });

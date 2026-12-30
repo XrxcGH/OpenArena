@@ -12,6 +12,7 @@ import { CODE, Event, PIN, ok, useRoot } from './crew-event.js';
 import type { Device } from './device.js';
 import { disk, until, useHeldDisk, within } from './held-disk.js';
 import { everyoneHere } from './roll-call.js';
+import { logged } from './logged.js';
 
 useRoot();
 let undo: () => void;
@@ -86,7 +87,7 @@ describe('a press that the disk refuses', () => {
     disk.reset();
     await until(() => e.core.log.held.length === 0, 8000);
     expect(digest()).not.toBe(before);
-    expect(e.core.log.events.at(-1)!.type).toBe('desk.robot.stopAll');
+    expect(logged(e.core).at(-1)!.type).toBe('desk.robot.stopAll');
     expect(selectionView(e.state.playoffs)!.onClock).toBeNull();
     e.sound();
     await twice(desk, '/api/playoffs/selection/finish');
