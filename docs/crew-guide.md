@@ -44,7 +44,7 @@ You cannot make the schedule again after you publish it. For a no-show, a withdr
 7. Press **Publish the schedule**. If a check failed, read it first. You can then still publish.
 8. Open **Print** for the match schedule, the day plan, the playoff schedule, and the award order. Two copies of a page can differ: use the one with the higher plan number.
 
-After you publish, the teams, the days, and the first match of each day stay as they are. A block that has started cannot change. OpenArena leaves time for fun matches, but it does not run them yet.
+After you publish, the teams, the days, and the first match of each day stay as they are. A block that has started cannot change. To play a fun match with robots, turn its kind on under **Crowd**, then press **Load a fun match** at the desk. Human player matches only get their time in the plan; OpenArena does not run them yet.
 
 ## Place the teams in the pits
 

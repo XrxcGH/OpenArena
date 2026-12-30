@@ -29,7 +29,7 @@ OpenArena runs on one laptop at the event. It keeps an append-only event log, se
 Not in this beta:
 
 - **Linked mode reads nothing yet.** There is no adapter for FTC Live, Cheesy Arena, or any other field system, so linked screens stay on standby for matches, schedule, and scores. The emergency banner and status cards still work. Official events run linked only.
-- **Fun matches are only planned.** The day plan leaves time for mentor and human player matches, but OpenArena does not run them yet.
+- **Human player matches are only planned.** The day plan leaves time for them, but OpenArena does not run them yet. Fun matches with robots run, each kind off by default.
 - **Multi-division events are not supported.** Each event has one set of teams, one schedule, one ranking list, and one playoff bracket.
 
 Running an event? Read the [crew guide](docs/crew-guide.md).

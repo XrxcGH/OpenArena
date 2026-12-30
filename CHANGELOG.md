@@ -4,7 +4,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## 0.1.0-beta.15
 
-Not released yet. No lockouts for wrong codes, and fun matches with robots.
+Released 2026-12-30. No lockouts for wrong codes, and fun matches with robots.
 
 **Before you update**
 
