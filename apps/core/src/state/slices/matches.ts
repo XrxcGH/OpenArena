@@ -18,7 +18,7 @@ const REVIEW: Record<ScoreReviewDecided['decision'], MatchAction> = { approved: 
 function schedule(slice: MatchesSlice, m: MatchScheduled, inBracket = false, format: PlayoffFormat | null = null): MatchesSlice {
   const existing = slice.byKey[m.matchKey];
   const record: MatchRecord = {
-    match: { matchKey: m.matchKey, level: m.level as MatchLevel, number: m.number, ...(m.set !== undefined ? { set: m.set } : {}), fieldId: m.fieldId, scheduledStart: m.scheduledStart, sides: m.sides },
+    match: { matchKey: m.matchKey, level: m.level as MatchLevel, number: m.number, ...(m.set !== undefined ? { set: m.set } : {}), fieldId: m.fieldId, scheduledStart: m.scheduledStart, sides: m.sides, ...(m.fun ?? existing?.match.fun ? { fun: (m.fun ?? existing?.match.fun)! } : {}) },
     state: existing?.state ?? 'scheduled',
     isReplay: existing?.isReplay ?? false,
     period: existing?.period ?? null,

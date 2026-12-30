@@ -40,7 +40,7 @@ import {
 
 /**
  * @typedef {{ id: string, teams: string[], surrogates?: string[], noShows?: Array<{ team: string }> }} Side
- * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[] }} Match
+ * @typedef {{ matchKey: string, level: string, number: number, set?: number, fieldId: string, scheduledStart: string, sides: Side[], fun?: { format: string, title: string, sideNames: Record<string, string> } }} Match
  * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, startedSeq?: number, since?: string, savedAt?: string, stopped?: { at: string }, goalFirst?: { side: string, by: string } }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
  * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string, cards?: Array<{ side: string, team: string | null, card: 'yellow' | 'red' }> }} MatchResult
@@ -119,6 +119,7 @@ const LAST_FINAL = 3;
 
 /** "Qualification 12", "Playoff match 3", or "Final 1". @param {Match} match */
 export function matchTitle(match) {
+  if (match.fun) return match.fun.title;
   const word = LEVEL_WORDS[match.level] ?? 'Match';
   if (match.set !== undefined && match.level === 'playoff') return bracketName('Playoff match', match.set, match.number);
   if (match.set !== undefined && match.level === 'final') return match.set > LAST_FINAL ? bracketName('Overtime', match.set - LAST_FINAL, match.number) : bracketName('Final', match.set, match.number);

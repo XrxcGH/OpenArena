@@ -21,7 +21,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import type { DeskRobotSetting, EnvelopeInput, StopVia } from '@openarena/event-log';
-import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, robotControlBadge, robotControlRefusals, says as line, type BenchGate, type MatchRecord, type OpenArenaState, type Role } from '@openarena/domain';
+import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, matchName, openFunMatch, robotControlBadge, robotControlRefusals, says as line, type BenchGate, type MatchRecord, type OpenArenaState, type Role } from '@openarena/domain';
 import {
   BenchRun,
   MODE_D_TEST2_NOTE,
@@ -728,6 +728,8 @@ export class RobotService {
       ftcEnrollmentComplete: true,
     });
     if (refusals.length > 0) return this.no(refusals.join(' '));
+    const fun = openFunMatch(state);
+    if (fun) return this.no(`${matchName(fun)} is on a field. Robot control stays off until it is discarded.`);
     if (!this.deps.verifyAdminCode || !this.adminCodeReady()) return this.no('No admin code is set on this computer, so the experimental switch cannot be turned on.');
     if (this.deps.adminCodeIsDefault?.()) return this.no(line('robot.defaultCode'));
     // The admin code typed here is what makes this the admin's action in the log.

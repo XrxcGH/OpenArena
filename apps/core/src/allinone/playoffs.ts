@@ -19,6 +19,7 @@ import {
   correctionInTheWay,
   emptyPlayoffs,
   matchName,
+  openFunMatch,
   newPlayoffStart,
   nextClock,
   playoffBreaks,
@@ -132,6 +133,8 @@ export class Playoffs {
     if (slice.bracket.published) return refuse(PLAYOFF_SAYS.locked);
     const restarting = slice.selection.status !== 'none';
     if (restarting && input.restart !== true) return refuse(PLAYOFF_SAYS.alreadyStarted);
+    const fun = openFunMatch(this.d.state());
+    if (fun) return refuse(`${matchName(fun)} is still on ${this.e.fieldLabel(fun.fieldId)}. End it, then discard it first.`);
     // The captains are public at once, so every ranked result is posted first.
     const waiting = [...unpostedMatches(this.d.state())].map((k) => this.d.state().matches.byKey[k]!.match).find((m) => m.level === 'qualification');
     if (waiting) return refuse(PLAYOFF_SAYS.unposted(matchName(waiting)));

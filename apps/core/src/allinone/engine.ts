@@ -34,6 +34,12 @@ import {
   isInProgress,
   isPracticeMatch,
   lostPartWords,
+  funFormat,
+  funLabel,
+  funTeamProblems,
+  isFunMatch,
+  readCrowd,
+  type FunLabel,
   matchName,
   mergeEntries,
   newerThanSeen,
@@ -1001,6 +1007,7 @@ export class Engine {
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'resume');
     if (why) return refuse(why);
+    if (isFunMatch(record.match)) return refuse('A stopped fun match gets no score. Discard it instead.');
     if (record.startedAt === null) return refuse(says(this.#practice(record) ? 'match.neverStartedPractice' : 'match.neverStarted'));
     const role = byOf(actor, ['official', 'desk']);
     return {
@@ -1759,6 +1766,7 @@ export class Engine {
     // A match waiting for a replay does not hold the field: other matches load, and the replay loads when the field is free.
     if (busy.state === 'replayPending') return null;
     const name = matchName(busy.match);
+    if (isFunMatch(busy.match)) return `${name} is still on ${this.fieldLabel(fieldId)}. End it, then discard it first.`;
     if (this.#practice(busy)) return `${name} is still on ${this.fieldLabel(fieldId)}. Keep it, discard it, or run it again first.`;
     if (busy.state === 'aborted') return `${name} is stopped on this field. ${this.#deskDecidesReplays(busy) ? 'The desk' : 'An Official'} decides: replay, score what was played, or unload.`;
     if (busy.state === 'loaded') return `${name} is still loaded on this field. Unload it first.`;
@@ -1816,13 +1824,13 @@ export class Engine {
     return { fieldId, sides: shape.sides.map((x) => ({ id: x.id, teams: given.get(x.id) ?? [] })), unlisted: [...seen].filter((t) => !known.has(t)) };
   }
 
-  #writePractice(actor: Actor, plan: { fieldId: string; sides: Side[]; unlisted: string[] }, repeatOf: string | null): AnyEnvelope[] {
+  #writePractice(actor: Actor, plan: { fieldId: string; sides: Side[]; unlisted: string[] }, repeatOf: string | null, fun?: FunLabel): AnyEnvelope[] {
     let number = (this.state.practice?.lastNumber ?? 0) + 1;
     while (this.state.matches.byKey[formatMatchKey({ level: 'practice', number })]) number += 1;
     const matchKey = formatMatchKey({ level: 'practice', number });
     const byRole = byOf(actor, ['desk']);
     return [
-      this.#write('match.scheduled', { matchKey, level: 'practice', number, fieldId: plan.fieldId, scheduledStart: this.nowIso(), sides: plan.sides }, { visibility: 'public', by: 'desk', matchKey }),
+      this.#write('match.scheduled', { matchKey, level: 'practice', number, fieldId: plan.fieldId, scheduledStart: this.nowIso(), sides: plan.sides, ...(fun ? { fun } : {}) }, { visibility: 'public', by: 'desk', matchKey }),
       this.#write('desk.practice.opened', { matchKey, byRole, unlisted: plan.unlisted, repeatOf }, { visibility: 'private', by: byRole, matchKey }),
       this.#write('match.loaded', { matchKey, fieldId: plan.fieldId, sides: plan.sides, isReplay: false }, { visibility: 'public', by: 'desk', matchKey }),
     ];
@@ -1855,6 +1863,31 @@ export class Engine {
     return { ok: true, events, body: { matchKey: (events[0]!.data as { matchKey: string }).matchKey } };
   }
 
+  /**
+   * Loads a fun match with robots: a practice match whose first log line says
+   * that it is one. Only a format the host turned on, and only robots whose team
+   * is not needed. Robot control stays out of it.
+   */
+  openFun(actor: Actor, input: { format?: unknown; fieldId?: unknown; sides?: unknown; notInPool?: unknown }): CommandResult<{ matchKey: string }> {
+    if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
+    const gate = this.#fieldGate();
+    if (gate) return gate;
+    const format = funFormat(input.format);
+    if (!format) return refuse('OpenArena does not know that fun match.', 422);
+    if (!readCrowd(this.settings()!.crowd).fun?.includes(format.id)) return refuse(`${format.title} is turned off for this event.`);
+    if (this.state.robot.setting.value !== 'off') return refuse('Turn robot control off first. In a fun match only the drivers start the robots.');
+    const { playoffs } = this.state;
+    if (playoffs && playoffs.selection.status !== 'none' && !playoffs.bracket.published) return refuse('Alliance selection is on. A fun match can load after the bracket is out.');
+    const plan = this.#planPractice(input);
+    if ('ok' in plan) return plan;
+    if (plan.sides.some((s) => s.teams.length === 0)) return refuse('The fun match was not loaded.', 422, ['Each side needs at least one robot.']);
+    const notInPool = Array.isArray(input.notInPool) ? input.notInPool.map(String) : [];
+    const problems = funTeamProblems(this.state, plan.sides.flatMap((s) => s.teams), notInPool);
+    if (problems.length > 0) return refuse('The fun match was not loaded.', 422, problems);
+    const events = this.#writePractice(actor, plan, null, funLabel(format, this.practiceShape().sides));
+    return { ok: true, events, body: { matchKey: (events[0]!.data as { matchKey: string }).matchKey } };
+  }
+
   /** Closes a practice match (kept from a final score, discarded when stopped) and loads the same teams as the next one. */
   practiceAgain(actor: Actor, input: { matchKey?: unknown }): CommandResult<{ matchKey: string }> {
     if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
@@ -1863,6 +1896,8 @@ export class Engine {
     const record = this.#practiceRecord(input.matchKey);
     if ('ok' in record) return record;
     const name = matchName(record.match);
+    // The new match would have no label.
+    if (isFunMatch(record.match)) return refuse(`${name} is a fun match. Load a new one instead.`);
     if (record.state === 'loaded') return refuse(`${name} has not run yet. Start it, or discard it.`);
     if (record.state === 'running') return refuse(`${name} is running. End it or stop it first.`);
     if (record.state === 'scoring' || record.state === 'underReview') return refuse(`${name} is waiting for its final score. Show the final score first, or discard it.`);
@@ -1883,6 +1918,7 @@ export class Engine {
     if (gate) return gate;
     const record = this.#practiceRecord(input.matchKey);
     if ('ok' in record) return record;
+    if (isFunMatch(record.match)) return refuse('The score of a fun match is not kept. Discard it instead.');
     if (record.state !== 'committed') return refuse(`${matchName(record.match)} has no final score yet. Show the final score first, or discard it.`);
     return { ok: true, events: this.#closePractice(actor, record, 'kept') };
   }
@@ -2024,6 +2060,7 @@ export class Engine {
     if (!has(actor, 'official')) return needOfficial('Recording a request for review needs an Official. Sign in as Official with the admin code.');
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
+    if (this.#practice(record)) return refuse(`${matchName(record.match)} does not count, so there is nothing to review.`, 422);
     if (typeof input.team !== 'string' || !record.match.sides.some((s) => s.teams.includes(input.team as string))) return refuse(`That team is not in ${matchName(record.match)}.`, 422);
     if (input.state !== 'disputed' && input.state !== 'upheld' && input.state !== 'corrected') return refuse('A dispute is disputed, upheld, or corrected.', 422);
     return { ok: true, events: [this.#write('desk.score.dispute', { matchKey: record.match.matchKey, team: input.team, state: input.state }, { visibility: 'private', by: 'official', matchKey: record.match.matchKey })] };

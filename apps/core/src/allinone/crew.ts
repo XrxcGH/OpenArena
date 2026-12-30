@@ -36,6 +36,7 @@ import {
   foulRecordOf,
   formatClock,
   isPlayoffLevel,
+  isFunMatch,
   isPracticeMatch,
   matchName,
   matchShort,
@@ -1069,6 +1070,7 @@ export class Crew {
     if ('ok' in m) return m;
     const refused = this.headRefusal(actor, m.field.fieldId);
     if (refused) return refused;
+    if (isFunMatch(m.record.match)) return no('badInput', { problem: 'A fun match has no cards. Stop the match and talk to the team.' });
     const problem = cardProblem(input, this.#cardSides(m.record), this.#wholeAlliance(m.record));
     if (problem) return no('badInput', { problem });
     const { matchKey } = m.record.match;

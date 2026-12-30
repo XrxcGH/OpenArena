@@ -96,6 +96,8 @@ export interface MatchScheduled {
   fieldId: string;
   scheduledStart: string;
   sides: SideTeams[];
+  /** A fun match with robots: a practice match with this label. An older version reads it as plain practice. */
+  fun?: { format: string; title: string; sideNames: Record<string, string> };
 }
 
 export interface MatchLoaded {
