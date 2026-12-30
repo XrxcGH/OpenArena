@@ -173,6 +173,8 @@ export function startSurface(options) {
         if (isLate(beat, now())) return;
         goodBeat = performance.now();
       }
+      // Before the first state there is no page yet, but the plate needs none.
+      if (!state && beat.emergency && options.emergency) showEmergency(options.emergency, beat.emergency);
       const missed = state && missedEmergency(state, beat);
       if (state && missed) {
         state = { ...state, alerts: { ...state.alerts, emergency: missed } };

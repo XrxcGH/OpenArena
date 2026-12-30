@@ -279,3 +279,17 @@ describe('the emergency plate and the rest of the page', () => {
     expect(p.scores.at(-1)).toEqual({ 'demo:qm1': score });
   });
 });
+
+it('shows the emergency of a beat on a screen that has no state yet, and lets the state take it away', async () => {
+  const p = await open('surface');
+  FakeSocket.last.receive(hello(10));
+  await p.ask();
+  expect(p.shown()).toBeNull();
+  FakeSocket.last.receive({ t: 'beat', now: T0, emergency: { kind: EVACUATE.kind, message: EVACUATE.message } });
+  expect(p.shown()).toContain(EVACUATE.message);
+  expect(p.drawn).toEqual([]);
+  FakeSocket.last.receive({ t: 'beat', now: T0, emergency: null });
+  expect(p.shown()).toContain(EVACUATE.message);
+  await p.land(12);
+  expect(p.shown()).toBeNull();
+});
