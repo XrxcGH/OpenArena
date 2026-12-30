@@ -7,7 +7,8 @@ import { firstDayPlan } from '@openarena/domain';
 import { seasonOf } from '../../core/src/allinone/day.js';
 import { CODE, PROGRAMS, TV, browser, crowdStand, ok, wait } from './crowd-stand.js';
 
-const DRAWN = 'document.body.innerText.length > 5';
+// The words before the first state are not the page yet.
+const DRAWN = "document.body.innerText.length > 5 && !/connecting to openarena/i.test(document.body.innerText)";
 const NO_FETCH = '(() => { window.fetch = () => new Promise(() => {}); })()';
 
 describe.skipIf(!browser)('the crowd features beside an event', () => {
@@ -141,13 +142,26 @@ describe.skipIf(!browser)('the crowd features beside an event', () => {
   it('puts the emergency plate over an item while nothing can be fetched', { timeout: 120_000 }, async () => {
     await stand.open({ name: 'emergency', program: PROGRAMS[0] });
     const { tv, pit, admin } = stand;
-    for (const [page, path] of [[tv, '/s/display/'], [pit, '/s/pit/']] as const) await page.visit(url(path), TV, DRAWN, new Map());
+    const pages = [[tv, 'display'], [pit, 'pit']] as const;
+    const linked = async (kind: string) => ((await admin.get('/api/desk')).body.screens as Array<{ kind: string }>).some((s) => s.kind === kind);
+    for (const [page, kind] of pages) {
+      // With no request answered, only the live link is left to bring the emergency. A browser can fail to open one, so the page is opened again then.
+      for (let tries = 0; tries < 3 && !(await linked(kind)); tries += 1) {
+        await page.visit(url(`/s/${kind}/`), TV, DRAWN, new Map());
+        for (const end = performance.now() + 5000; performance.now() < end && !(await linked(kind)); ) await wait(100);
+      }
+      expect(await linked(kind), `${kind} has a live link`).toBe(true);
+    }
     await ok(admin.post('/api/crowd/show', { id: 'thanks', seq: (await view()).seq }));
     await says(tv, 'THANK YOU');
     for (const page of [tv, pit]) await page.run(NO_FETCH);
     const from = performance.now();
     const up = await ok(admin.post('/api/emergency/raise', { kind: 'medical', confirm: true }));
-    for (const page of [tv, pit]) await until(page, `(() => { const e = document.getElementById('emergency'); return e.checkVisibility() && e.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2)); })()`);
+    for (const [page, kind] of pages) {
+      await until(page, `(() => { const e = document.getElementById('emergency'); return e.checkVisibility() && e.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2)); })()`).catch(async (err: Error) => {
+        throw new Error(`${kind}, ${(await linked(kind)) ? 'with' : 'without'} a live link. ${err.message}`);
+      });
+    }
     expect(performance.now() - from).toBeLessThan(2000);
     // FIND A SCREEN never lies on the plate.
     await ok(admin.post('/api/crowd/find'));
