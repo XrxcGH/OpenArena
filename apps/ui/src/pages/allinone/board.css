@@ -169,7 +169,7 @@
 }
 .mb-teams span {
   padding: 16px 13px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: rgba(0, 0, 0, 0.28);
   font: 800 25px/1 var(--font-head);
   white-space: nowrap;
@@ -295,7 +295,7 @@
   display: grid;
   place-items: center;
   border: 4px solid var(--side);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--paper);
   color: var(--side);
 }
@@ -452,7 +452,7 @@
   height: 134px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--gold);
   color: var(--graphite);
   font: 800 72px/1 var(--font-head);
