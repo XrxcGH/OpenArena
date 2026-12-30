@@ -35,6 +35,9 @@
 .pnow p[data-long] { font-size: calc(34 * var(--px)); white-space: normal; text-wrap: balance; }
 .pnow > span { font-size: calc(46 * var(--px)); margin-left: auto; }
 
+/* A fun match of the day plan: a line of its own between the strip and the panels, which start lower for it. */
+.pit .pfun { position: absolute; left: calc(60 * var(--px)); right: calc(60 * var(--px)); top: calc(304 * var(--px)); height: calc(52 * var(--px)); margin: 0; padding: 0 calc(24 * var(--px)); background: var(--b-vio); color: var(--b-paper); font-size: calc(34 * var(--px)); font-weight: 800; line-height: calc(52 * var(--px)); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 .sch { left: calc(60 * var(--px)); width: calc(1200 * var(--px)); top: calc(318 * var(--px)); bottom: calc(124 * var(--px)); padding: calc(14 * var(--px)) calc(22 * var(--px)) calc(22 * var(--px)); display: grid; grid-template-rows: calc(32 * var(--px)) repeat(5, minmax(0, 1fr)); gap: calc(10 * var(--px)); white-space: nowrap; --stripe: calc(12 * var(--px)); }
 .sch .r { display: grid; grid-template-columns: calc(124 * var(--px)) calc(136 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); gap: calc(12 * var(--px)); }
 .sch .r > div { display: flex; align-items: center; justify-content: center; min-width: 0; }
@@ -111,6 +114,8 @@
   .sch[data-late] ~ .rnk:not([data-alliances]) { width: calc(490 * var(--px)); }
 }
 
+.pit [data-fun] :is(.sch, .rnk) { top: calc(374 * var(--px)); }
+
 /* The next matches or the rankings are off: the other one has the whole width. */
 [data-no-ranks] .rnk, [data-no-next] .sch { display: none; }
 [data-no-ranks] .sch { right: calc(60 * var(--px)); width: auto; }
@@ -120,7 +125,7 @@
 .pit:not([data-stale]) .fb:has(#bar.fs-hidden) { display: none; }
 .pit:not([data-stale]):has(#bar.fs-hidden) :is(.sch, .rnk) { bottom: calc(40 * var(--px)); }
 /* No link: what the screen shows may be old. The band takes the place of the period bar. */
-.pit[data-stale] :is(.back, .pnow, .sheet, .plist) { filter: grayscale(1) brightness(0.62); }
+.pit[data-stale] :is(.back, .pnow, .pfun, .sheet, .plist) { filter: grayscale(1) brightness(0.62); }
 body:has(.pit[data-stale]) .fs-reconnect { min-height: calc(96 * var(--px)); display: flex; align-items: center; padding: 0 var(--d-margin); }
 
 /* The pit list: where every team is. */
@@ -187,6 +192,9 @@ body:has(.pit[data-stale]) .fs-reconnect { min-height: calc(96 * var(--px)); dis
   .pnow[data-kind='card'] p { flex: none; }
   .pnow > span { margin-left: 0; }
   .sch { left: calc(40 * var(--px)); width: calc(1000 * var(--px)); top: calc(410 * var(--px)); bottom: auto; height: calc(670 * var(--px)); }
+  .pit .pfun { left: calc(40 * var(--px)); right: calc(40 * var(--px)); top: calc(400 * var(--px)); font-size: calc(30 * var(--px)); }
+  .pit [data-fun] .sch { top: calc(474 * var(--px)); height: calc(606 * var(--px)); }
+  .pit [data-fun] .rnk { top: calc(1106 * var(--px)); }
   .rnk { right: calc(40 * var(--px)); width: calc(1000 * var(--px)); top: calc(1106 * var(--px)); bottom: calc(124 * var(--px)); }
   .sch .r { grid-template-columns: calc(108 * var(--px)) calc(116 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); gap: calc(8 * var(--px)); }
   .sch[data-late] .r { grid-template-columns: calc(108 * var(--px)) calc(116 * var(--px)) calc(96 * var(--px)) minmax(0, 1fr) minmax(0, 1fr); }

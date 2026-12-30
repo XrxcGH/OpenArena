@@ -52,7 +52,7 @@ import {
  *   results: Record<string, MatchResult>,
  *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null, moves?: { matchKey: string, before: Record<string, number> } },
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null, fieldId?: string | null } | null },
- *   screens?: { resultSec: number, leadSec: number | null, results: Array<{ matchKey: string, from: number | null, until: number | null, strip?: number }>, again: Array<{ matchKey: string, until: number }>, untilNext?: true, crowd?: CrowdScreens, heldAt?: number, break?: { kind: string, title: string, from: number, to: number } | null },
+ *   screens?: { resultSec: number, leadSec: number | null, results: Array<{ matchKey: string, from: number | null, until: number | null, strip?: number }>, again: Array<{ matchKey: string, until: number }>, untilNext?: true, crowd?: CrowdScreens, heldAt?: number, break?: { kind: string, title: string, from: number, to: number } | null, fun?: { title: string, from: number, to: number } | null },
  *   simulation?: boolean,
  *   teams?: Record<string, string>,
  *   event?: { name: string, shortName?: string, timeZone?: string, fields?: unknown, rulesSeq?: number } | null,

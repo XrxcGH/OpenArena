@@ -46,22 +46,32 @@ export function Sheet(p: Props) {
     const fields = s.fieldIds.length > 1;
     const sides = p.matches[0]?.sides ?? [];
     head = ['Match', 'Time', ...(fields ? ['Field'] : []), ...sides.map((x) => x.id)];
-    const dayOf = (m: ScheduledMatch) => dateOf(m.scheduledStart, s.timeZone);
-    rows = p.matches.map((m, i) => (
-      <SheetRows key={m.matchKey}>
-        {i === 0 || dayOf(m) !== dayOf(p.matches[i - 1]!) ? (
+    // The fun matches with robots of the plan stand at their time between the matches. They have no number and no teams.
+    const robots = new Set(plan.blocks.flatMap((b) => (b.fun?.who === 'robots' && b.fun.count > 0 ? [b.id] : [])));
+    const fun = p.matches.length === 0 ? [] : result.blocks.filter((b) => robots.has(b.id)).map((b) => ({ at: b.start, m: null }));
+    const lines: Array<{ at: number; m: ScheduledMatch | null }> = [...fun, ...p.matches.map((m) => ({ at: Date.parse(m.scheduledStart), m }))].sort((a, b) => a.at - b.at);
+    const dayOf = (at: number) => dateOf(at, s.timeZone);
+    rows = lines.map(({ at, m }, i) => (
+      <SheetRows key={m?.matchKey ?? `fun-${at}`}>
+        {i === 0 || dayOf(at) !== dayOf(lines[i - 1]!.at) ? (
           <tr className="line">
-            <th colSpan={head.length}>{dayOf(m)}</th>
+            <th colSpan={head.length}>{dayOf(at)}</th>
           </tr>
         ) : null}
-        <tr>
-          <td>Q{m.number}</td>
-          <td>{times.full(Date.parse(m.scheduledStart))}</td>
-          {fields ? <td>{m.fieldId}</td> : null}
-          {m.sides.map((x) => (
-            <td key={x.id}>{x.teams.map((t) => `${t}${x.surrogates?.includes(t) ? '*' : ''}`).join('   ')}</td>
-          ))}
-        </tr>
+        {m ? (
+          <tr>
+            <td>Q{m.number}</td>
+            <td>{times.full(at)}</td>
+            {fields ? <td>{m.fieldId}</td> : null}
+            {m.sides.map((x) => (
+              <td key={x.id}>{x.teams.map((t) => `${t}${x.surrogates?.includes(t) ? '*' : ''}`).join('   ')}</td>
+            ))}
+          </tr>
+        ) : (
+          <tr className="line">
+            <th colSpan={head.length}>About {times.full(at)}, fun match, does not count</th>
+          </tr>
+        )}
       </SheetRows>
     ));
     note = p.matches.length === 0 ? 'Make the schedule first.' : p.matches.some((m) => m.sides.some((x) => x.surrogates?.length)) ? '* This match does not count for that team.' : null;

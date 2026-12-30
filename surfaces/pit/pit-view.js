@@ -77,6 +77,18 @@ export function pitStrip(state, nowMs, opts) {
   return { kind: 'none' };
 }
 
+/**
+ * The line that calls people to a fun match of the day plan, or '' without one. The core sends it from an hour before.
+ * @param {PublicState} state
+ * @param {number} nowMs
+ * @param {Pick<PitOptions, 'clockText'>} opts
+ */
+export function pitFun(state, nowMs, opts) {
+  const fun = state.screens?.fun;
+  if (!fun || nowMs >= fun.to || state.alerts.emergency) return '';
+  return `${fun.title.toUpperCase()}, MEET AT THE FIELD, ABOUT ${opts.clockText(fun.from)}`;
+}
+
 /** After a match a side is its whole alliance, with the team that sat out in its place. @param {PublicState} state @param {BoardSide} side @returns {BoardSide} */
 function wholeSide(state, side) {
   if (!side.out) return side;

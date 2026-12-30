@@ -29,7 +29,7 @@ import { PIT_WORDS } from '../shared/says.js';
 import { byId, startSurface } from '../shared/surface.js';
 import { teller } from '../shared/teller.js';
 import { Rotator } from '../shared/views.js';
-import { PIT_LIST_COLUMNS, PIT_LIST_ROWS, lateTag, pitAlliances, noneLeft, pitListPages, pitNext, pitStrip, pitTurns, rankingsPages } from './pit-view.js';
+import { PIT_LIST_COLUMNS, PIT_LIST_ROWS, lateTag, pitAlliances, noneLeft, pitFun, pitListPages, pitNext, pitStrip, pitTurns, rankingsPages } from './pit-view.js';
 
 /** Seconds each page of rankings or pits stays up; `dwell=<seconds>` in the URL changes it (5 to 60). */
 const DWELL_MS = Math.min(Math.max(Number(new URLSearchParams(location.search).get('dwell')) || 14, 5), 60) * 1000;
@@ -131,6 +131,10 @@ function draw(ctx) {
     return 'pits';
   }
   renderStrip(byId('strip'), strip);
+  const fun = pitFun(state, now, opts);
+  byId('now-view').toggleAttribute('data-fun', Boolean(fun));
+  byId('funnote').classList.toggle('fs-hidden', !fun);
+  setText(byId('funnote'), fun);
   // A feature that is off leaves its place to the other one. The alliances and the champions have no switch.
   byId('now-view').toggleAttribute('data-no-ranks', !alliances.length && !crowdOn(state, 'rankings'));
   byId('now-view').toggleAttribute('data-no-next', !champion && !crowdOn(state, 'upNext'));

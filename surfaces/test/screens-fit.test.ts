@@ -558,6 +558,23 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
     }
   });
 
+  it('calls people to a fun match between the strip and the panels of the pit', { timeout: 60_000 }, async () => {
+    const all = states(3, readSeason('frc-2026-rebuilt'));
+    for (const name of ['live, goal about to close', 'setting up, status card']) {
+      const shown = structuredClone(all[name]!);
+      const from = Date.now() + 40 * MIN;
+      (shown.state as any).screens = { resultSec: 8, leadSec: null, results: [], again: [], ...(shown.state as any).screens, fun: { title: 'Mentor matches', from, to: from + 10 * MIN } };
+      for (const size of [HD, { width: 1080, height: 1920 }]) {
+        await page.open(shown, size, '', 'pit');
+        expect(await check(`fun note, pit, ${name}`, [], [size]), name).toEqual([]);
+        // The strip, the line and the next matches stand under each other with room between.
+        const [strip, top, foot, next] = (await page.run("['#strip', '#funnote', '#funnote', '#next'].map((id, i) => document.querySelector(id).getBoundingClientRect()[['bottom', 'top', 'bottom', 'top'][i]])")) as [number, number, number, number];
+        expect(top - strip, `${name} ${size.width}`).toBeGreaterThan(6);
+        expect(next - foot, `${name} ${size.width}`).toBeGreaterThan(6);
+      }
+    }
+  });
+
   it('draws the calm ground of a delay card over the lines of the background', { timeout: 60_000 }, async () => {
     await page.open(states(3, readSeason('frc-2026-rebuilt'))['status card']!, HD);
     // A ground with a negative z-index falls behind the page's background when the card is no layer of its own.

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
 import type { Timing } from '../shared/clock.js';
 import type { MatchResult } from '../shared/model.js';
-import { PIT_NEXT, PIT_RANKS, lateTag, noneLeft, pitAlliances, pitListPages, pitNext, pitStrip, pitTurns, rankingsPages } from '../pit/pit-view.js';
+import { PIT_NEXT, PIT_RANKS, lateTag, noneLeft, pitAlliances, pitFun, pitListPages, pitNext, pitStrip, pitTurns, rankingsPages } from '../pit/pit-view.js';
 import { stationView, timerView } from '../timer/timer-view.js';
 import { T0, iso, record, stateWith } from './fixtures.js';
 
@@ -42,6 +42,25 @@ function schedule(n: number, state: string, extra: Record<string, unknown> = {})
   });
   return stateWith(recs, { results: { 'demo:qm1': result('demo:qm1', 87, 64) }, event: { name: 'Demo Regional', fields: [{ fieldId: '1', label: 'Field 1' }] } });
 }
+
+describe('the fun match line of the pit screen', () => {
+  const fun = { title: 'Mentor matches', from: start, to: start + 10 * 60_000 };
+  const near = stateWith([], { screens: { resultSec: 8, leadSec: null, results: [], again: [], fun } });
+
+  it('calls people to the field until the block is over', () => {
+    expect(pitFun(near, T0 + 10 * 60_000, opts)).toBe('MENTOR MATCHES, MEET AT THE FIELD, ABOUT t+60');
+    expect(pitFun(near, fun.to, opts)).toBe('');
+    expect(pitFun(stateWith([]), T0, opts)).toBe('');
+  });
+
+  it('gives way to an emergency, and leaves a status card in the strip', () => {
+    const alerts = near.alerts;
+    expect(pitFun({ ...near, alerts: { ...alerts, emergency: { kind: 'fire', message: 'Leave' } } }, T0, opts)).toBe('');
+    const delayed = { ...near, alerts: { ...alerts, statusCard: { kind: 'lunch', message: 'Lunch' } } } as unknown as typeof near;
+    expect(pitStrip(delayed, T0, opts).kind).toBe('card');
+    expect(pitFun(delayed, T0, opts)).not.toBe('');
+  });
+});
 
 describe('the turns of the pit screen', () => {
   it('shows the pit list after every page of rankings, not after all of them', () => {

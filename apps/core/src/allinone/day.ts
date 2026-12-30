@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readDayPlan, runDay, says, screenBreak, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState, type ScreenBreak } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readCrowd, readDayPlan, runDay, says, screenBreak, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState, type ScreenBreak, type ScreenFun } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 import type { PlanParts } from '../auto-facts.js';
 import { runInSlices } from './slices.js';
@@ -53,6 +53,8 @@ export function plannedPlayoffStart(e: Engine, seriesId: string, now: number): n
 
 /** How long a worked-out break holds while nothing happens at the event. */
 const BREAK_LOOK_MS = 5000;
+/** How long before its start the screens tell of a fun match. */
+const FUN_SOON_MS = 60 * 60_000;
 
 export class Day {
   /** The last break worked out for the screens. */
@@ -68,6 +70,14 @@ export class Day {
     const now = this.d.now().getTime();
     const { on } = this.#look(now);
     return on && now < on.to ? on : null;
+  }
+
+  /** The fun match with robots that starts within the hour or is on, for the screens, while a format is on. */
+  funNow(): ScreenFun | null {
+    const now = this.d.now().getTime();
+    const next = this.#look(now).parts?.fun.find((f) => f.count > 0 && now >= f.from - FUN_SOON_MS && now < f.to);
+    if (!next || !readCrowd(this.d.state().event.settings?.crowd).fun?.length) return null;
+    return { title: next.title, from: next.from, to: next.to };
   }
 
   /** The parts of the day for the autopilot, from the same look. */

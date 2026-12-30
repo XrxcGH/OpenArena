@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { basename, dirname, join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import { ProgramRegistry, type AnyEnvelope, type EnvelopeInput, type EventModeSet, type FieldMode, type StopVia } from '@openarena/event-log';
-import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenBreak, type ScreenSeen } from '@openarena/domain';
+import { DEFAULT_PORT, andList, initialState, matchName, packWithRules, says, type LogDamage, type MatchRecord, type OpenArenaState, type Role, type ScreenBreak, type ScreenFun, type ScreenSeen } from '@openarena/domain';
 import { matchLengthSec, type SeasonPack } from '@openarena/schemas';
 import { EventBus } from './bus.js';
 import type { CoreConfig } from './config.js';
@@ -915,6 +915,13 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       return null;
     }
   };
+  const funNow = (): ScreenFun | null => {
+    try {
+      return apiDeps.day.funNow();
+    } catch {
+      return null;
+    }
+  };
   const apiDeps = {
     engine,
     packs,
@@ -1181,6 +1188,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     // The pack the event scores with, so public results carry points by period.
     getPack: () => engine.pack(),
     getBreak: () => breakNow(),
+    getFun: () => funNow(),
     crowd,
     getMoved: () => clockSet.moved(),
     ...(options.now ? { now: options.now } : {}),

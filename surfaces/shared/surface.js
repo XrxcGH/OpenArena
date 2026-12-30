@@ -189,6 +189,7 @@ export function startSurface(options) {
       }
       // A planned break begins and ends with no event, so the core says it with each beat.
       if (beat.break !== undefined && state?.screens) state = { ...state, screens: { ...state.screens, break: beat.break } };
+      if (beat.fun !== undefined && state?.screens) state = { ...state, screens: { ...state.screens, fun: beat.fun } };
       nameUntil = beat.find?.until ?? 0;
       inLobby = beat.group === 'lobby';
       if (nameTag && beat.find) nameTag.textContent = beat.find.name;

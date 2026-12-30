@@ -105,6 +105,13 @@ export interface ScreenBreak {
   to: number;
 }
 
+/** A fun match of the day plan that starts soon or is on, as the pit screen needs it: no teams. */
+export interface ScreenFun {
+  title: string;
+  from: number;
+  to: number;
+}
+
 /** The lunch or break of the plan that is on at `nowMs`, by how the day really goes, or null. */
 export function screenBreak(run: Pick<DayRun, 'blocks' | 'playoffs'>, nowMs: number): ScreenBreak | null {
   const breaks = [
