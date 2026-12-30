@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, cardMark, clockOf, draftRule, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, some, stays, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
+import { ask, band, bar, btn, cardMark, clockOf, draftRule, enterBtn, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, sends, some, stays, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
 import { tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
 import { sawValues } from './review-words.js';
 import { load, save } from '../score/entry.js';
@@ -374,7 +374,7 @@ export function startHead(app, o) {
     const st = offline ? 'link' : stopped ? 'stop' : '';
     const half = (/** @type {any} */ s) => {
       const name = sideName(match, s);
-      const flag = (/** @type {'minor' | 'major'} */ kind) => stays(`${s.id} ${kind}`, btn(kind === 'major' ? 'maj' : '', begun() ? () => { if (!newPress(`${s.id} ${kind}`)) return; addFoul(s.id, kind, ui.pick[s.id] ?? null, null); redraw(); } : null, icon(begun() ? 'flag' : 'lock'), kind.toUpperCase()));
+      const flag = (/** @type {'minor' | 'major'} */ kind) => stays(`${s.id} ${kind}`, enterBtn(kind === 'major' ? 'maj' : '', begun() ? () => { if (!newPress(`${s.id} ${kind}`)) return; addFoul(s.id, kind, ui.pick[s.id] ?? null, null); redraw(); } : null, icon(begun() ? 'flag' : 'lock'), kind.toUpperCase()));
       return h(
         'section',
         { class: `hh ${tone(s.id)}` },
@@ -517,7 +517,7 @@ export function startHead(app, o) {
     // Two rows stand still over the list; more of them go into it.
     const fixed = asks.slice(0, 2);
     const inside = asks.slice(2);
-    const at = 314 + fixed.length * 68;
+    const at = `calc(314px + ${fixed.length} * var(--row))`;
     const list = fouls();
     const none = list.length === 0 && !only();
     const n = liveFouls().length;
@@ -526,14 +526,14 @@ export function startHead(app, o) {
     if (only()) {
       const total = withCount();
       middle = [
-        h('section', { class: 'tl2', style: `--top:${at}px` }, ...m().sides.map((/** @type {any} */ s) => {
+        h('section', { class: 'tl2', style: `--top:${at}` }, ...m().sides.map((/** @type {any} */ s) => {
           const t = { minor: (total[s.id]?.minor ?? 0) + onWay(s.id, 'minor'), major: (total[s.id]?.major ?? 0) + onWay(s.id, 'major') };
           const no = busy && busy !== 'total';
           return h('div', { class: tone(s.id) }, h('h2', { class: 'num' }, h('span', {}, `FOULS BY ${s.id.toUpperCase()}`), h('span', { class: 'gv' }, `+${t.minor * m().points.minor + t.major * m().points.major} ${other(s.id).toUpperCase()}`)), ...(/** @type {const} */ (['minor', 'major'])).map((k) => h('div', { class: 'k4' }, h('span', { class: 'lab' }, k.toUpperCase()), repeats(named('One less', btn('gh', no || t[k] < 1 ? null : () => void addTotal(s.id, k, -1), icon('minus'))), `${s.id} ${k} -1`), h('b', { class: 'num' }, String(t[k])), repeats(named('One more', btn('act', no ? null : () => void addTotal(s.id, k, 1), icon('plus'))), `${s.id} ${k} +1`))));
         })),
       ];
     } else if (none && !inside.length) {
-      middle = [h('section', { class: `nof${fixed.length > 1 ? ' lo' : ''}`, style: `--top:${at}px` }, icon('flag'), h('div', { class: 'num' }, 'NO FOULS'), allSeen() ? h('span', { class: 'lab', style: 'color:var(--go);font-size:26px' }, 'CHECKED') : btn('go', sawAll, 'NO FOULS IS RIGHT'))];
+      middle = [h('section', { class: `nof${fixed.length > 1 ? ' lo' : ''}`, style: `--top:${at}` }, icon('flag'), h('div', { class: 'num' }, 'NO FOULS'), allSeen() ? h('span', { class: 'lab', style: 'color:var(--go);font-size:26px' }, 'CHECKED') : btn('go', sawAll, 'NO FOULS IS RIGHT'))];
     } else {
       const box = scrollList('rv', 'rs', [...inside, ...list.map(rowOf), ...(none ? [h('div', { class: 'r' }, h('span', { style: 'grid-column:1/-1' }, 'No fouls.'))] : [])], (below) => {
         if (below === 0 && !allSeen() && !ui.box) return sawAll();
@@ -541,7 +541,7 @@ export function startHead(app, o) {
         ui.below = below;
         redraw();
       });
-      middle = [h('section', { class: `log rvl${fixed.length > 1 ? ' s2' : ''}`, style: `--top:${at}px` }, btn('all', () => box.more(), h('b', { class: 'num' }, String(n)), h('span', { class: 'lab' }, n === 1 ? 'FOUL' : 'FOULS'), ui.below > 0 ? h('span', { class: 'mo' }, `${ui.below} MORE`, icon('dnar')) : h('span', { class: 'mo sn' }, icon('check'), 'ALL SEEN')), box.el)];
+      middle = [h('section', { class: `log rvl${fixed.length > 1 ? ' s2' : ''}`, style: `--top:${at}` }, btn('all', () => box.more(), h('b', { class: 'num' }, String(n)), h('span', { class: 'lab' }, n === 1 ? 'FOUL' : 'FOULS'), ui.below > 0 ? h('span', { class: 'mo' }, `${ui.below} MORE`, icon('dnar')) : h('span', { class: 'mo sn' }, icon('check'), 'ALL SEEN')), box.el)];
     }
     const seen = only() || allSeen();
     const blocks = c.submit.blockers;
@@ -556,8 +556,8 @@ export function startHead(app, o) {
       endPlate(),
       ...peopleParts(people),
       ...(only() && inside.length
-        ? [h('section', { class: 'cards', 'data-scroll': 'asks', style: 'top:314px;height:128px;overflow-y:auto;display:grid;gap:8px;align-content:start' }, ...asks)]
-        : fixed.map((r, i) => h('section', { class: 'cards', style: `top:${314 + i * 68}px` }, r))),
+        ? [h('section', { class: 'cards', 'data-scroll': 'asks', style: 'top:314px;height:calc(2 * var(--row) - 8px);overflow-y:auto;display:grid;gap:8px;align-content:start' }, ...asks)]
+        : fixed.map((r, i) => h('section', { class: 'cards', style: `top:calc(314px + ${i} * var(--row))` }, r))),
       ...middle,
       h('section', { class: `tools${only() ? ' t2' : ''}` }, only() ? null : btn('', () => openFoul(null), icon('plus'), 'ADD FOUL'), btn('', () => openCard(null), h('i', { class: 'crd' }), 'CARD'), btn('', () => open({ kind: 'scores' }), icon('list'), 'ALL SCORES')),
       foot(
@@ -569,7 +569,7 @@ export function startHead(app, o) {
           c.count && !c.count.agrees ? note('warn', 'COUNTS DIFFER', 'bad') : null,
           blocks.length > 2 ? null : redCards(),
         ],
-        [free && !busy && !taps.length ? btn('go', submit, icon('send'), 'SUBMIT TO DESK') : locked(busy === 'submit' ? 'SENDING' : 'SUBMIT TO DESK')],
+        [free && !busy && !taps.length ? sends(stays('submit', btn('go', submit, icon('send'), 'SUBMIT TO DESK'))) : busy === 'submit' ? stays('submit', locked('SENDING')) : locked('SUBMIT TO DESK')],
       ),
     ];
   };
@@ -734,7 +734,7 @@ export function startHead(app, o) {
           withPin('TAKE BACK THE CARD', '/api/card/take-back', body, () => calls.add('/api/card/take-back', body, `Take back the card of ${b.card.team ?? b.card.side.toUpperCase()}`));
         }, icon('undo'), 'TAKE BACK THE CARD')));
       case 'pin':
-        return ask('Type the head referee PIN', m().short, b.line ? h('p', { role: 'alert', style: 'font:600 24px/1.3 var(--body);text-align:center' }, b.line) : null, h('div', { class: 'pinb' }, b.input), two(cancel, btn('go', busy || offline ? null : () => void sendPin(), b.go)));
+        return ask('Type the head referee PIN', m().short, b.line ? h('p', { role: 'alert', style: 'font:600 24px/1.3 var(--body);text-align:center' }, b.line) : null, h('div', { class: 'pinb' }, b.input), two(cancel, stays(`pin ${b.go}`, btn('go', busy || offline ? null : () => void sendPin(), b.go))));
       case 'without': {
         const p = b.who;
         return ask(`Go without ${p.label}?`, '', h('div', { class: 'hv' }, p.scorer
@@ -756,7 +756,7 @@ export function startHead(app, o) {
       }
       case 'places': {
         const f = fieldOf() ?? { fieldId: m()?.fieldId ?? '1', now: crew().now, next: crew().next, rotation: crew().rotation, closed: 'Places change between matches.' };
-        return ask('Places', f.label ?? '', ...placesParts(f), h('div', { class: 'da' }, btn('go', close, 'DONE')));
+        return ask('Places', f.label ?? '', ...placesParts(f), h('div', { class: 'da' }, stays('places done', btn('go', close, 'DONE'))));
       }
       case 'all':
         // High enough that CLOSE never lies over MINOR and MAJOR.
@@ -818,7 +818,7 @@ export function startHead(app, o) {
         b.typed ? typed('The rule in a few words', b.text, 60, (t) => { b.text = t; }) : null,
         known?.cardNeedsMajor && !only() && b.side ? h('div', { class: 'mf' }, h('span', {}, icon('flag'), 'THIS RULE IS ALSO A MAJOR FOUL'), major ? h('span', { class: 'en' }, icon('check'), `${major.clock ? `${major.clock} ` : ''}ENTERED`) : btn('en ad', () => { addFoul(b.side, 'major', b.team, b.rule); redraw(); }, icon('plus'), `ADD IT, +${match.points.major} ${other(b.side).toUpperCase()}`)) : null,
         h('div', { class: 'eq num' }, ...(e ? [...[pic].flat(), h('div', {}, h('div', { class: 'num' }, e.head), h('p', {}, e.says))] : [h('div', {}, h('p', {}, lockd ? `${lockd[0]}${lockd.slice(1).toLowerCase()}.` : ''))])),
-        h('div', { class: 'da two2' }, cancel, lockd ? btn('lockd', null, icon('lock'), lockd) : btn('go', saveCard, e?.button ?? '')),
+        h('div', { class: 'da two2' }, cancel, lockd ? btn('lockd', null, icon('lock'), lockd) : stays(`give ${b.id} ${b.side} ${b.team} ${rule} ${e?.button}`, btn('go', saveCard, e?.button ?? ''))),
       ),
     ];
   };

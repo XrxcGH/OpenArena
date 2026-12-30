@@ -9,13 +9,18 @@
  * @typedef {{ status: number, ok: boolean, says?: string, problems?: string[], [key: string]: any }} Reply
  */
 
+/** Whether a request ended because its answer did not come in time. @param {unknown} err */
+const isLate = (err) => /** @type {any} */ (err)?.name === 'AbortError';
+
 /** @param {Response} res @returns {Promise<Reply>} */
 async function read(res) {
   /** @type {any} */
   let body = {};
   try {
     body = await res.json();
-  } catch {
+  } catch (err) {
+    // The answer broke off: it says nothing.
+    if (isLate(err)) throw err;
     body = {};
   }
   return { ...body, status: res.status, ok: res.ok && body.ok !== false };
@@ -26,6 +31,8 @@ export const READ_MS = 4000;
 
 /** How long an action may go unanswered: longer, since the core may still be doing it. */
 const ACT_MS = 10_000;
+/** After many wrong ones the core keeps a PIN or a code up to 50 s for its turn. */
+const CODE_MS = 65_000;
 
 /**
  * Sends a request and reads its answer, and throws after `ms` with no answer.
@@ -53,8 +60,8 @@ export async function fetchWithin(path, init, ms, take) {
 async function ask(path, init, ms) {
   try {
     return await fetchWithin(path, init, ms, read);
-  } catch {
-    return { status: 0, ok: false, says: 'OpenArena did not answer.' };
+  } catch (err) {
+    return { status: 0, ok: false, says: 'OpenArena did not answer.', ...(isLate(err) ? { late: true } : {}) };
   }
 }
 
@@ -64,8 +71,10 @@ export function get(path) {
 }
 
 /** @param {string} path @param {unknown} [body] @param {boolean} [keep] it goes on when the page closes @returns {Promise<Reply>} */
-export function post(path, body = {}, keep = false) {
-  return ask(path, { method: 'POST', keepalive: keep, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, ACT_MS);
+export async function post(path, body = {}, keep = false) {
+  const typed = /** @type {any} */ (body);
+  const r = await ask(path, { method: 'POST', keepalive: keep, credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, typeof (typed?.pin ?? typed?.code) === 'string' ? CODE_MS : ACT_MS);
+  return r.late ? { status: 0, ok: false, says: 'OpenArena did not answer. It is not known whether this worked. Look at the page before you press again.' } : r;
 }
 
 /**

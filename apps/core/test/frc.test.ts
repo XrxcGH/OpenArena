@@ -138,6 +138,30 @@ describe('an FRC event on the REBUILT pack', () => {
     expect(stop.ok).toBe(true);
   });
 
+  it('stops both matches when two run, from one press', async () => {
+    const two = await boot('two-fields');
+    try {
+      const desk = new Device(() => `http://127.0.0.1:${two.port}`);
+      const ok = async (path: string, body: unknown = {}) => {
+        const r = await desk.post(path, body);
+        expect(r.status, `${path}: ${JSON.stringify(r.body)}`).toBe(200);
+        return r.body;
+      };
+      await ok('/api/wizard/admin-code', { code: CODE, confirm: CODE });
+      await ok('/api/event/settings', { settings: { ...eventSettings('frc-2026-rebuilt'), fields: [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }] } });
+      await ok('/api/wizard/finish');
+      await ok('/api/teams/import', { csv: teamsCsv(12) });
+      for (const role of ['desk', 'official']) await ok('/api/session/sign-in', { role, code: CODE });
+      const keys: string[] = [];
+      for (const fieldId of ['1', '2']) keys.push((await ok('/api/practice/open', { fieldId })).result.matchKey);
+      for (const matchKey of keys) await ok('/api/match/start', { matchKey, override: true });
+      expect((await ok('/api/robot/stop-all')).aborted).toEqual(keys);
+      expect(keys.map((k) => two.state().matches.byKey[k]!.state)).toEqual(['aborted', 'aborted']);
+    } finally {
+      await two.close();
+    }
+  });
+
   it('tells the UI that FRC robot control is not offered, and how each pack ranks', async () => {
     const desk = await d.desk.get('/api/desk');
     expect(desk.status).toBe(200);

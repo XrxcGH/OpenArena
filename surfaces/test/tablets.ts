@@ -62,7 +62,7 @@ export const seasonOf = (p: any) => ({
 export function desk(o: Setup): Desk {
   const p = o.pack ?? FRC;
   const startedAt = o.at === null ? null : new Date(Date.now() - o.at * 1000).toISOString();
-  const view = copy(o.referee ?? o.head ?? {}) as Any;
+  const view = copy(o.referee ?? o.head ?? o.plain ?? {}) as Any;
   if (view.match) Object.assign(view.match, { startedAt }, o.match);
   const sides = view.match?.sides ?? o.match?.sides ?? [{ id: 'red', teams: ['25501', '25502', '25503'].slice(0, p === FTC ? 2 : 3) }, { id: 'blue', teams: ['25511', '25512', '25513'].slice(0, p === FTC ? 2 : 3) }];
   if (o.head) view.rotation = { direction: 'clockwise', ...view.rotation };
@@ -109,7 +109,7 @@ export function desk(o: Setup): Desk {
       if (path === '/api/referee/context') return o.referee ? { status: 200, body: { ...view, now: new Date().toISOString() } } : no;
       if (path === '/api/score/context') return st ? ok({ packName: 'Demo', stations: [st], station: st, matches: view.match === null || o.unlisted ? [] : [{ ...match, state: o.state, paths, myEntry: entry, sentBack: o.entry?.sentBack ?? null, revs: {}, returns: 0 }], says: null, stationClaim: 'you', stationSays: null }) : no;
       if (path === '/api/crew') return o.head ? ok({ now: '', foulRecord: 'full', setup: { headReferee: 'tablet' }, pinSet: true, seats: [], referees: [], fields: [{ fieldId: '1', label: 'Field 1', now: view.now, next: view.next, rotation: view.rotation, closed: view.match?.state === 'running' ? 'Places change between matches.' : null, head: view.head }] }) : no;
-      if (path === '/api/review' && o.plain) return ok(plainReview(p, match, o));
+      if (path === '/api/review' && o.plain) return ok(plainReview(p, match, { ...o, plain: view }));
       if (path === '/api/review') return o.head ? ok({ mode: 'manual', candidates: [], matchKey: view.match?.matchKey ?? null, view: view.match ? reviewOf(p, match, o.review) : null, stations: o.review?.stations ?? stationsOf(p), crew: view }) : no;
       return no;
     },
@@ -241,6 +241,9 @@ export const SCENES: Scene[] = [
   { name: '01j-scorer-stopped', page: 'score', make: () => ({ at: 60, state: 'aborted', station: scorer('red'), unlisted: true }) },
   { name: '01k-scorer-replay', page: 'score', make: () => ({ at: 60, state: 'replayPending', station: scorer('red'), unlisted: true }) },
   { name: '01l-scorer-no-match', page: 'score', make: () => ({ at: null, state: 'scheduled', station: scorer('red'), unlisted: true }) },
+  { name: '01m-scorer-frc-4-teams', page: 'score', make: () => ({ at: 40, state: 'running', station: scorer('red', true), flat: { 's.red.teleopFuel': 118, ...climbs }, live: [122, 135], match: { sides: four(ex.aCard!.headReferee.match).sides } }), tap: ['RED'] },
+  { name: '05j-referee-change-climbs', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { fouls: [] }), station: NEAR, flat: climbs }), tap: ['CHANGE'] },
+  { name: '05k-referee-change-climbs-4-teams', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { fouls: [], match: four(ex.afterTheMatch!.referee.match) }), station: NEAR, flat: climbs }), tap: ['CHANGE'] },
   { name: '05g-referee-went-without', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'without', next: { inMatches: 3, placeId: 'blueNear', label: 'BLUE NEAR' } }), station: NEAR, flat: climbs }) },
   { name: '05h-referee-with-the-desk', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'ready', submit: 'submitted' }), station: NEAR, flat: climbs }) },
   { name: '05i-referee-change-after-submit', page: 'ref', make: () => ({ at: 180, state: 'underReview', referee: ref('afterTheMatch', { vote: 'ready', submit: 'submitted' }), station: NEAR, flat: climbs }), tap: ['CHANGE MY CALLS'] },

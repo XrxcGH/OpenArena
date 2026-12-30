@@ -8,7 +8,7 @@
  */
 
 import { post, signInForm } from '../shared/act.js';
-import { ask, bar, btn, climbs, clockOf, crewLook, foot, h, icon, inAuto, live, locked, mountStage, named, note, numberBox, plate, repeats, some, stays, strip, tabs, toast, tone } from '../shared/crew-parts.js';
+import { ask, bar, btn, climbs, clockOf, crewLook, enterBtn, foot, h, icon, inAuto, live, locked, mountStage, named, note, numberBox, plate, repeats, sends, some, stays, strip, tabs, toast, tone } from '../shared/crew-parts.js';
 import { followSeason, restartOnError } from '../shared/client.js';
 import { goalAt } from '../shared/goal-shifts.js';
 import { matchShort, matchTitle } from '../shared/model.js';
@@ -177,9 +177,9 @@ export function startHand() {
   };
   const doneBtn = () => {
     if (!over()) return locked('DONE', 'AFTER MATCH');
-    if (ui.busy) return locked('SENDING');
+    if (ui.busy) return stays('done', locked('SENDING'));
     const left = toCheck().length;
-    return left ? btn('more2', () => { ui.box = { kind: 'left' }; redraw(); }, 'DONE', h('span', { class: 'at' }, `${left} TO CHECK`)) : btn('go', () => void done(), 'DONE');
+    return left ? stays('done asks', btn('more2', () => { ui.box = { kind: 'left' }; redraw(); }, 'DONE', h('span', { class: 'at' }, `${left} TO CHECK`))) : sends(stays('done', btn('go', () => void done(), 'DONE')));
   };
   const trouble = () => (entry.offline ? 'link' : stateOf(match()) === 'aborted' ? 'stop' : '');
   const label = () => (entry.context?.station?.label ?? entry.station ?? 'SCORER').toUpperCase();
@@ -298,7 +298,7 @@ export function startHand() {
           };
           const v = values()[p];
           const on = v === true;
-          return h('div', { class: 'yn', role: 'group', 'aria-label': `${t} ${word}` }, h('span', { class: 'lab' }, word), stays(`${p} no`, btn(on ? '' : v === false ? 'act' : 'un1', pick(false), 'NO')), stays(`${p} yes`, btn(on ? 'act' : '', pick(true), 'YES')));
+          return h('div', { class: 'yn', role: 'group', 'aria-label': `${t} ${word}` }, h('span', { class: 'lab' }, word), stays(`${p} no`, enterBtn(on ? '' : v === false ? 'act' : 'un1', pick(false), 'NO')), stays(`${p} yes`, enterBtn(on ? 'act' : '', pick(true), 'YES')));
         })));
       })),
       foot([status(), score()], [undoBtn(), doneBtn()]),
@@ -318,7 +318,7 @@ export function startHand() {
       const p = `f.flowerElements.${i}`;
       const whose = (/** @type {string} */ word, /** @type {string} */ path) => h('div', { class: 'ow', role: 'group', 'aria-label': `${name} ${word} NECTAR` }, h('span', { class: 'lab' }, word, h('br'), 'NECTAR'), ...['red', 'none', 'blue'].map((x) => {
         const on = String(v[path] ?? 'none') === x;
-        return stays(`${path} ${x}`, btn(on ? `on ${x}` : '', () => set(path, x, name), x.toUpperCase()));
+        return stays(`${path} ${x}`, enterBtn(on ? `on ${x}` : '', () => set(path, x, name), x.toUpperCase()));
       }));
       return h('div', { class: `pan fw f${k}` }, h('div', { class: 'hd num' }, name), h('div', { class: 'fc' }, repeats(named('Take one off', btn('gh', n(i) > 0 ? () => set(p, n(i) - 1, name) : null, icon('minus'))), `${p} -1`), named('Type the number', btn('val num', () => pad(p, name), String(n(i)))), repeats(named('Add one', btn('dk', () => set(p, n(i) + 1, name), icon('plus'))), `${p} +1`)), whose('TOP', `f.flowerOwner.${i}`), whose('BOTTOM', `f.flowerBottomNectar.${i}`));
     };
@@ -407,12 +407,12 @@ export function startHand() {
     }
     if (b?.kind === 'left') {
       const left = toCheck();
-      return ask(`${some(left.length, 'box', 'boxes')} not checked`, '', h('div', { class: 'nc2' }, ...left.map(([, name, v]) => h('div', {}, h('span', { class: 'lab' }, name), h('b', { class: 'num', style: v.length > 4 ? 'font-size:28px' : '' }, v)))), h('div', { class: 'da half2' }, btn('gh', () => { ui.box = null; redraw(); }, 'GO BACK'), btn('go', () => void done(), 'COUNT IS RIGHT')));
+      return ask(`${some(left.length, 'box', 'boxes')} not checked`, '', h('div', { class: 'nc2' }, ...left.map(([, name, v]) => h('div', {}, h('span', { class: 'lab' }, name), h('b', { class: 'num', style: v.length > 4 ? 'font-size:28px' : '' }, v)))), h('div', { class: 'da half2' }, btn('gh', () => { ui.box = null; redraw(); }, 'GO BACK'), stays(`right ${left}`, btn('go', () => void done(), 'COUNT IS RIGHT'))));
     }
     if (b?.kind === 'held') {
       const x = entry.held[0];
       if (!x) return [];
-      return ask('The desk did not take this', x.title, h('p', { style: 'font:600 26px/1.3 var(--body)' }, [x.says, ...x.problems].join(' ')), h('div', { class: 'lst' }, ...x.lines.map(([l, v]) => h('div', { class: 'vl' }, h('span', {}, l), h('b', {}, v)))), h('div', { class: 'da ed3' }, btn('gh', () => { ui.box = null; redraw(); }, 'CLOSE'), btn('rm', () => { ui.box = null; entry.discard(x); }, 'THROW AWAY'), entry.canRetry(x) ? btn('go', () => { ui.box = null; entry.retry(x); }, 'SEND AGAIN') : btn('lockd', null, icon('lock'), 'FROM AN EARLIER RUN')));
+      return ask('The desk did not take this', x.title, h('p', { style: 'font:600 26px/1.3 var(--body)' }, [x.says, ...x.problems].join(' ')), h('div', { class: 'lst' }, ...x.lines.map(([l, v]) => h('div', { class: 'vl' }, h('span', {}, l), h('b', {}, v)))), h('div', { class: 'da ed3' }, btn('gh', () => { ui.box = null; redraw(); }, 'CLOSE'), btn('rm', () => { ui.box = null; entry.discard(x); }, 'THROW AWAY'), entry.canRetry(x) ? stays(`again ${x.item.seq}`, btn('go', () => { ui.box = null; entry.retry(x); }, 'SEND AGAIN')) : btn('lockd', null, icon('lock'), 'FROM AN EARLIER RUN')));
     }
     return [];
   };

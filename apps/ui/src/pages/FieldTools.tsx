@@ -6,7 +6,7 @@ import { coreNow } from '../lib/coreClock.js';
 import { useStore } from '../lib/store.js';
 import { stampOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
-import { KeyTable, useStopKeyLine, useStopLabel } from '../shell/FieldKeys.js';
+import { KeyTable, useStopKeyLine, useStopLabel, useStopNow } from '../shell/FieldKeys.js';
 import { Settle } from '../shell/Settle.js';
 import { Callout, Card, Switch } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
@@ -18,7 +18,8 @@ export function FieldToolsPage({ state }: PageProps) {
   const fields = keyFields(state);
   const field = keyField(state, settings.fieldId);
   const line = useStopKeyLine();
-  const label = useStopLabel(state);
+  const label = useStopNow(state);
+  const one = useStopLabel(state);
   return (
     <>
       <PageHeader title="Field tools" sub="Keys and buttons for the field. Check them before the first match." />
@@ -47,7 +48,7 @@ export function FieldToolsPage({ state }: PageProps) {
         <p className="hint">
           {label === 'Stop All'
             ? 'Always use the Stop All button at the top right first. A key is only an extra.'
-            : 'On this event the key is the same press as the Stop match button at the top right: it stops the match clock only. It does not stop robots.'}
+            : `On this event the key is the same press as the ${label} button at the top right: it stops the match ${label === one ? 'clock' : 'clocks'} only. It does not stop robots.`}
         </p>
       </Card>
       <Card title="Gamepad or USB button box">

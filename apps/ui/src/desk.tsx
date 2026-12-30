@@ -28,7 +28,7 @@ export async function post<T = Record<string, unknown>>(path: string, body: unkn
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body ?? {}),
-        signal: limitMs ? endAfter(limitMs, saveSignal()) : saveSignal(),
+        signal: endAfter(limitMs, saveSignal()),
       });
       const data = (await res.json().catch((err) => {
         // The answer broke off: it says nothing.
@@ -60,6 +60,8 @@ export interface DeskContextValue {
   go: (pageId: string) => void;
   /** A match clock is running: the restart controls wait until it ends, so Stop All keeps its path to the core. */
   matchRunning: boolean;
+  /** How many matches run now. Null or absent: not known. */
+  running?: number | null;
 }
 
 export const DeskContext = createContext<DeskContextValue | null>(null);

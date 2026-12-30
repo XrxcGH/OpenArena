@@ -565,7 +565,7 @@ function draw() {
   const refereeRow = (what, small, saw, why) => {
     const row = [h('span', { class: 'fl' }, [what, h('small', {}, [small])])];
     if (open) {
-      const b = h('button', { type: 'button', 'aria-label': `Drop the head referee's value: ${what}` }, ['Drop']);
+      const b = h('button', { type: 'button', 'data-stays': `drop ${what}`, 'aria-label': `Drop the head referee's value: ${what}` }, ['Drop']);
       b.addEventListener('click', () => {
         b.disabled = true;
         void record('/api/review/adjust', { matchKey: r.matchKey, values: Object.fromEntries(Object.keys(saw).map((p) => [p, null])), saw, reason: why });
@@ -628,7 +628,7 @@ function draw() {
     if (open) {
       const done = v.foulsChecked;
       const words = PANEL_SAYS[done ? 'review.foulsDone' : 'review.foulsAsk'];
-      const b = h('button', { type: 'button', ...(done ? {} : { class: 'primary' }) }, [done ? 'Undo' : 'Mark fouls as checked']);
+      const b = h('button', { type: 'button', 'data-stays': done ? 'fouls undo' : 'fouls checked', ...(done ? {} : { class: 'primary' }) }, [done ? 'Undo' : 'Mark fouls as checked']);
       if (done) b.setAttribute('aria-label', 'Undo Fouls checked');
       b.disabled = confirming !== null || Object.keys(inflight).length + Object.keys(marking).length > 0;
       b.addEventListener('click', () => void record('/api/review/fouls-checked', { matchKey: r.matchKey, checked: !done }));
@@ -715,7 +715,7 @@ function draw() {
     /** @type {Node[]} */
     const body = [];
     if (!shown) {
-      const b = h('button', { type: 'button' }, ['Set a value']);
+      const b = h('button', { type: 'button', 'data-stays': 'set' }, ['Set a value']);
       b.addEventListener('click', () => {
         editing = true;
         lastShape = '';
@@ -736,7 +736,7 @@ function draw() {
       reasonInput.addEventListener('input', () => {
         setReason = reasonInput.value;
       });
-      const saveBtn = h('button', { type: 'button', class: 'primary' }, ['Save changes']);
+      const saveBtn = h('button', { type: 'button', 'data-stays': 'save', class: 'primary' }, ['Save changes']);
       saveBtn.disabled = staged === 0;
       saveBtn.addEventListener('click', () => {
         const sent = post('/api/review/adjust', { matchKey: r.matchKey, values: pending, saw: stagedOver, reason: setReason });
@@ -746,7 +746,7 @@ function draw() {
           else if ((await sent).code === 'newerValue') stagedOver = sawValues(Object.keys(pending), last?.view?.entries ?? {});
         });
       });
-      const close = h('button', { type: 'button' }, [staged ? 'Undo changes' : 'Close']);
+      const close = h('button', { type: 'button', 'data-stays': staged ? 'undo changes' : 'close' }, [staged ? 'Undo changes' : 'Close']);
       close.addEventListener('click', () => {
         pending = {};
         editing = false;
@@ -861,7 +861,7 @@ function draw() {
 
 /** Asks again before a team is disqualified, as a sheet like the commit one. @param {string} matchKey @param {string} team */
 function dqSheet(matchKey, team) {
-  const yes = h('button', { type: 'button', class: 'primary big' }, [DQ_WORDS.yes(team)]);
+  const yes = h('button', { type: 'button', 'data-stays': `dq ${team}`, class: 'primary big' }, [DQ_WORDS.yes(team)]);
   yes.addEventListener('click', () => {
     dqStep = null;
     void mark(matchKey, team, true);
@@ -870,7 +870,7 @@ function dqSheet(matchKey, team) {
     dqStep = { step: 'pick' };
     render();
   };
-  const back = h('button', { type: 'button', class: 'big' }, [DQ_WORDS.back]);
+  const back = h('button', { type: 'button', 'data-stays': 'dq back', class: 'big' }, [DQ_WORDS.back]);
   back.addEventListener('click', cancel);
   const scrim = h('div', { class: 'scrim', 'aria-hidden': 'true' });
   scrim.addEventListener('click', cancel);
@@ -910,7 +910,7 @@ function returnSheet(matchKey, title) {
   input.addEventListener('input', () => {
     backReason = input.value;
   });
-  const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
+  const yes = h('button', { type: 'button', 'data-stays': 'return', class: 'primary big' }, [words.yes]);
   yes.addEventListener('click', () => {
     const reason = backReason.trim();
     returning = null;
@@ -925,7 +925,7 @@ function returnSheet(matchKey, title) {
     lastShape = '';
     render();
   };
-  const back = h('button', { type: 'button', class: 'big' }, [words.back]);
+  const back = h('button', { type: 'button', 'data-stays': 'return back', class: 'big' }, [words.back]);
   back.addEventListener('click', cancel);
   const scrim = h('div', { class: 'scrim', 'aria-hidden': 'true' });
   scrim.addEventListener('click', cancel);
@@ -966,7 +966,7 @@ commitBtn.addEventListener('click', () => {
 function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak, refereeSet) {
   const words = commitSummary(title, totals, sideWord, dqList, losing, noShows, tiebreak, Boolean(last?.view?.practice));
   const heading = h('h2', { id: 'commit-title', tabindex: '-1' }, [words.title]);
-  const yes = h('button', { type: 'button', class: 'primary big' }, [words.yes]);
+  const yes = h('button', { type: 'button', 'data-stays': 'commit', class: 'primary big' }, [words.yes]);
   yes.addEventListener('click', () => {
     const list = confirming?.dq ?? dqList;
     confirming = null;
@@ -977,7 +977,7 @@ function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak,
     lastShape = '';
     render();
   };
-  const back = h('button', { type: 'button', class: 'big' }, [words.back]);
+  const back = h('button', { type: 'button', 'data-stays': 'commit back', class: 'big' }, [words.back]);
   back.addEventListener('click', cancel);
   const scrim = h('div', { class: 'scrim', 'aria-hidden': 'true' });
   scrim.addEventListener('click', cancel);

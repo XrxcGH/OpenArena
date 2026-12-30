@@ -78,15 +78,39 @@ const ROLL_MS = 150;
 
 /** On the steady clock, so a tablet that sets its clock back does not ignore taps for an hour. */
 let shutUntil = 0;
-/** Ignores every tap for a while, except STOP and EMERGENCY. @param {number} ms */
-export function shut(ms) {
+/** The same for the buttons that enter something. */
+let entriesUntil = 0;
+/** Ignores every tap for a while, except STOP and EMERGENCY. @param {number} ms @param {boolean} [entries] false: a counter, MINOR and MAJOR still take each tap */
+export function shut(ms, entries = true) {
   shutUntil = Math.max(shutUntil, performance.now() + ms);
+  if (entries) entriesUntil = Math.max(entriesUntil, performance.now() + ms);
 }
-/** Whether a tap counts now. */
-export const tapOk = () => performance.now() >= shutUntil;
+/** From when a button takes taps. @param {Element | null} [b] */
+const opensAt = (b) => Math.max(b?.matches?.('[data-repeat], [data-enters]') ? entriesUntil : shutUntil, Number(b?.getAttribute?.('data-held') ?? 0));
+/** Whether a tap counts now. @param {Element | null} [b] the button */
+export const tapOk = (b) => performance.now() >= opensAt(b);
+/** Marks a button that enters something, as MINOR does. @template {HTMLElement} T @param {T} b */
+export function enters(b) {
+  b.setAttribute('data-enters', '');
+  return b;
+}
+/** A button that takes no tap until then, and looks so. @template {HTMLElement} T @param {T} b @param {number} until on the steady clock */
+export function holds(b, until) {
+  const ms = until - performance.now();
+  if (ms <= 0) return b;
+  b.setAttribute('data-held', String(until));
+  b.classList.add('held');
+  setTimeout(() => b.classList.remove('held'), ms);
+  return b;
+}
+/** When the last question closed. */
+let closedAt = -Infinity;
+export const questionClosed = () => {
+  closedAt = performance.now();
+};
 /** For tests. */
 export const openTaps = () => {
-  shutUntil = 0;
+  shutUntil = entriesUntil = 0;
 };
 
 /** When a finger or the mouse last came down, on the steady clock. */
@@ -166,11 +190,14 @@ export function guardPresses(doc) {
   let stops = false;
   /** When the finger lifted whose press is sent from here now. @type {number | null} */
   let sent = null;
+  /** When a finger lifted that came down on a question that is closed now. The browser may make a click of it on what lay behind. */
+  let stale = -Infinity;
 
   const lift = (/** @type {any} */ e) => {
     const f = fingers.get(e.pointerId);
     fingers.delete(e.pointerId);
     if (f && e.type === 'pointercancel') taken = true;
+    if (f && f.at < closedAt) stale = e.timeStamp;
     if (!f || e.type !== 'pointerup' || e.button > 0) return;
     // STOP acted when the finger came down.
     if (!f.again && (!f.many || e.timeStamp - f.at >= REST_MS || f.el.matches('.stm'))) return;
@@ -205,6 +232,7 @@ export function guardPresses(doc) {
     pressedAt = performance.now();
     if (!byLift(e)) return;
     downAt = e.timeStamp;
+    stale = -Infinity;
     // The first finger: one that is still here never told that it lifted.
     if (e.isPrimary) {
       fingers.clear();
@@ -244,7 +272,7 @@ export function guardPresses(doc) {
     const stands = Boolean(last?.again) && (doc.elementFromPoint(last?.x ?? 0, last?.y ?? 0)?.closest('[data-repeat]')?.getAttribute('data-repeat') === last?.again || Boolean(el.closest('.stage') && !doc.querySelector(`[data-repeat="${CSS.escape(last?.again ?? '')}"]`)));
     const looks = el.matches('button') ? looksOf(el, before) : null;
     const double = isDouble(last, now, stands) && !(looks && before.all.includes(looks));
-    const ok = at >= shutUntil;
+    const ok = at >= opensAt(el) && !(e.isTrusted && e.detail !== 0 && at - stale < TWICE_MS);
     if (!double && ok) before = { x, y, all: around(doc, now) };
     // A tap that came too soon after the page moved did nothing, so the next one is no second half.
     if (double || ok) last = now;

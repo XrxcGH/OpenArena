@@ -15,7 +15,9 @@ import { useRef } from 'react';
 import { MATCH_STATE_LABELS, MATCH_STATE_TONE, matchName, matchShort, modeBadge, robotControlBadge, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import { KEPT_COPY, keptCopySays } from '../lib/backupCompare.js';
 import { fieldSystemLabel, modeWord } from '../lib/labels.js';
-import { STOP_MATCH_DONE, STOP_MATCH_LABEL, STOP_MATCH_SAYS, robotUiShown } from '../lib/program.js';
+import { linkDown } from '../lib/link.js';
+import { STOP_MATCH_LABEL, robotUiShown, runningMatches, stopMatchWords } from '../lib/program.js';
+import { useStore } from '../lib/store.js';
 import { timeOf } from '../lib/time.js';
 import { HoldButton } from './Hold.js';
 import { Icon } from './icons.js';
@@ -45,6 +47,7 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
   const level = useFitLevel(ref, MAX_LEVEL, key);
   // A program with no robot control (FRC): no robot badge, and the stop slot says what it does. Same slot, same press, no confirm.
   const robotUi = robotUiShown(desk, state);
+  const stop = stopMatchWords(useStore(linkDown) ? null : runningMatches(state));
 
   return (
     <div className="connbar" aria-label="Event bar">
@@ -119,14 +122,14 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
           type="button"
           className="btn stop connbar-stop-all"
           data-live={onField.some(([, k]) => state.matches.byKey[k]?.state === 'running') ? '' : undefined}
-          {...(robotUi ? {} : { title: STOP_MATCH_SAYS, 'aria-describedby': 'connbar-stop-says' })}
-          onClick={() => pressStopAll(robotUi ? undefined : STOP_MATCH_DONE)}
+          {...(robotUi ? {} : { title: stop.says, 'aria-describedby': 'connbar-stop-says' })}
+          onClick={() => pressStopAll(robotUi ? undefined : (n) => stopMatchWords(n).done)}
         >
-          <Icon name="stop" size={18} /> {robotUi ? 'Stop All' : STOP_MATCH_LABEL}
+          <Icon name="stop" size={18} /> {robotUi ? 'Stop All' : stop.label === STOP_MATCH_LABEL ? STOP_MATCH_LABEL : <span className="connbar-stop-many" data-one={STOP_MATCH_LABEL}>{stop.label}</span>}
         </button>
         {robotUi ? null : (
           <span id="connbar-stop-says" className="sr-only">
-            {STOP_MATCH_SAYS}
+            {stop.says}
           </span>
         )}
       </div>
