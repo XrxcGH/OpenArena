@@ -196,6 +196,7 @@ function states(each: number, pack: any): Record<string, Shown> {
   const every = { cards: { teams: Object.fromEntries(Array.from({ length: 24 }, (_, i) => [String(99900 + i), 'yellow' as const])), alliances: Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((a) => [a, 'yellow' as const])) } };
   const mid = (p: any) => (p.startSec + p.endSec) / 2;
   const practice = { level: 'practice' };
+  const lunch = { alerts: { emergency: null, statusCard: { kind: 'lunch', message: null, returnAt: null } } };
   /** The longest names a fun match has. */
   const fun = (r: MatchRecord, [red, blue] = ['NEW DRIVERS RED', 'NEW DRIVERS BLUE']): MatchRecord => ({ ...r, match: { ...r.match, fun: { format: 'volunteers', title: 'Volunteers against teams', sideNames: { red, blue } } } }) as MatchRecord;
   const out: Record<string, Shown> = {
@@ -262,7 +263,10 @@ function states(each: number, pack: any): Record<string, Shown> {
     'stopped, fun match': show([fun(rec('now', 'aborted', { ...started(60), ...practice })), ...later(7 * MIN)], live(), [{ type: 'match.aborted', at: w.iso(w.now - 5000), data: { matchKey: 'now' } }]),
     'fun match, final': show([fun(rec('now', 'committed', { ...started(300), ...practice })), ...later(7 * MIN)], result(264, 287)),
     'fun match, final, status card': show([fun(rec('now', 'committed', { ...started(300), ...practice })), ...later(7 * MIN)], { ...result(264, 287), ...card }),
+    'fun match, title card, lunch': show([fun(rec('now', 'loaded', practice)), ...later(7 * MIN)], lunch),
+    'live, fun match, nobody counts': show([fun(rec('now', 'running', { ...started(5), ...practice })), ...later(7 * MIN)]),
     'fun match, tie': show([fun(rec('now', 'committed', { ...started(300), ...practice })), ...later(7 * MIN)], result(287, 287)),
+    'fun match, thank you, lunch': show([fun(rec('now', 'scoring', { ...started(300), ...practice, endedAt: w.iso(w.now - 1000) })), ...later(7 * MIN)], lunch),
     'fun match, thank you': show([fun(rec('now', 'scoring', { ...started(300), ...practice, endedAt: w.iso(w.now - 1000) })), ...later(7 * MIN)]),
     'copy of a field system': show([rec('now', 'running', started(5)), ...later(7 * MIN)], { ...live(), mode: { fieldMode: 'linked', fieldSystem: 'FTC Live', official: false } }),
     'live, four digits': show([rec('now', 'running', started(5)), ...later(7 * MIN)], live(1287, 1264)),
@@ -542,6 +546,15 @@ describe.skipIf(!browser)('every line of text on the venue screens', () => {
         await page.open(shown, HD, '', at);
         expect(await page.run("['.tn .cd', '.tn[data-yellow]'].map((s) => [...document.querySelectorAll(s)].filter((e) => e.checkVisibility()).length)"), `${id}, ${at}`).toEqual(marks);
       }
+    }
+  });
+
+  it('ends the title card of a fun match above a strip at the foot', { timeout: 60_000 }, async () => {
+    for (const name of ['fun match, title card, lunch', 'fun match, thank you, lunch']) {
+      await page.open(states(3, readSeason('frc-2026-rebuilt'))[name]!, HD, '', 'display');
+      const [end, strip] = (await page.run(`[document.querySelector('#fun').matches('.funthanks') ? document.querySelector('#fun > div').getBoundingClientRect().bottom : document.querySelector('#fun').getBoundingClientRect().bottom, document.querySelector('#fun-note').getBoundingClientRect().top]`)) as [number, number];
+      expect(strip, name).toBeGreaterThan(500);
+      expect(strip - end, name).toBeGreaterThanOrEqual(20);
     }
   });
 

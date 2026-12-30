@@ -274,6 +274,7 @@ describe('a fun match with robots', () => {
     const r = await post('/api/fun/open', { format: 'mentor', fieldId: '1', sides: lineup });
     expect(r.status).toBe(422);
     expect(r.problems).toHaveLength(4);
+    expect(r.problems![0]).toMatch(/^Team \d+ is in Practice \d+ on Field 2\.$/);
     await post('/api/practice/discard', { matchKey: key });
   });
 

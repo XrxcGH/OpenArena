@@ -16,7 +16,7 @@ export function openFunMatch(state: OpenArenaState): ScheduledMatch | null {
  * Why these teams may not lend a robot now, one sentence each. Between the
  * bracket and the champion every team that may still be needed is refused: the
  * alliances that are not out, and where the season has backups every unpicked team, but for the teams the
- * desk says are not in it. `soon`: the teams that play again before they had their rest, and in which match.
+ * desk says are not in it. `soon`: the teams that play again before they had their rest or are on a field, and the words that say so.
  */
 export function funTeamProblems(state: OpenArenaState, teams: readonly string[], notInPool: readonly string[] = [], soon: ReadonlyMap<string, string> = new Map()): string[] {
   const bracket = bracketView(state);
@@ -33,7 +33,7 @@ export function funTeamProblems(state: OpenArenaState, teams: readonly string[],
   }
   return teams.flatMap((t) => {
     if (!state.teams.order.includes(t)) return [`Team ${t} is not on the team list. Only a team of this event lends its robot.`];
-    if (soon.has(t)) return [`Team ${t} plays in ${soon.get(t)} before it had its rest.`];
+    if (soon.has(t)) return [`Team ${t} ${soon.get(t)}.`];
     if (playing.has(t)) return [`Team ${t} is still in the playoffs.`];
     if (bracket && bracket.champion === null && state.playoffs!.selection.backupsAllowed && !picked.has(t) && !notInPool.includes(t)) return [`Team ${t} can still be called as a backup.`];
     return [];

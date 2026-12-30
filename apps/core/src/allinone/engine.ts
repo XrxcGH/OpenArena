@@ -1970,7 +1970,7 @@ export class Engine {
     return { ok: true, events: [...cleared, ...events], body: { matchKey: (events[0]!.data as { matchKey: string }).matchKey } };
   }
 
-  /** The teams whose robot is in a match on a field, or plays a counted match before a fun match and the rest after it are over, with the name of that match. */
+  /** The teams whose robot is in a match on a field, or plays a counted match before a fun match and the rest after it are over, as the words that say so. */
   #playsSoon(): Map<string, string> {
     const pack = this.pack()!;
     const rule = this.state.event.rules?.['schedule.restMin'];
@@ -1978,9 +1978,10 @@ export class Engine {
     const until = this.d.now().getTime() + (matchLengthSec(pack) + restMin * 60) * 1000;
     const onField = Object.values(this.state.matches.onField).flatMap((k) => (k ? [this.#match(k)!] : [])).filter((r) => r && r.state !== 'committed' && r.state !== 'posted' && !(isFunMatch(r.match) && funDone(r)));
     const coming = (this.d.comingStarts?.() ?? []).filter((u) => u.atMs !== null && u.atMs < until && !isPracticeMatch(u.record.match)).map((u) => u.record);
+    const words = [...onField.map((r) => ({ r, says: `is in ${matchName(r.match)} on ${this.fieldLabel(r.match.fieldId)}` })), ...coming.map((r) => ({ r, says: `plays in ${matchShort(r.match)} before it had its rest` }))];
     const soon = new Map<string, string>();
-    for (const { match } of [...onField, ...coming]) {
-      for (const t of match.sides.flatMap((s) => s.teams)) if (!soon.has(t)) soon.set(t, matchShort(match));
+    for (const { r, says } of words) {
+      for (const t of r.match.sides.flatMap((s) => s.teams)) if (!soon.has(t)) soon.set(t, says);
     }
     return soon;
   }

@@ -31,6 +31,12 @@ describe('a fun match on the audience screen', () => {
     expect(frame({ ...fun('running', { startedAt: iso(T0) }), match: { ...fun('running').match, fun: undefined } } as never).head).toMatchObject({ tag: { word: 'PRACTICE' } });
   });
 
+  it('shows no score until somebody counts', () => {
+    const f = frame(fun('running', { startedAt: iso(T0) }));
+    expect(f.sides.map((s: any) => s.score)).toEqual([null, null]);
+    expect(f.sides.every((s: any) => !s.pieces)).toBe(true);
+  });
+
   it('says who won in one sentence, a tie stays a tie, and a side nobody counted makes it a thank you', () => {
     expect(frame(fun('committed'), result(64, 87))).toMatchObject({ kind: 'result', sentence: 'MENTORS BLUE WIN THE FUN MATCH', view: { cards: [], rp: null } });
     expect(frame(fun('committed'), result(64, 64))).toMatchObject({ kind: 'result', sentence: '', view: { band: { word: 'TIE' } } });

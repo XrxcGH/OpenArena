@@ -299,6 +299,7 @@ body:has(#arena[data-offline]) #reconnect { display: none; }
 .funwin { display: none; }
 .brd[data-fun] .funwin:not(:empty) { position: absolute; left: 50%; top: calc(868 * var(--px)); transform: translateX(-50%); display: block; white-space: nowrap; padding: calc(18 * var(--px)) calc(48 * var(--px)); background: var(--b-ink); color: var(--b-paper); font-size: calc(70 * var(--px)); font-weight: 900; }
 .funtitle { position: absolute; left: calc(90 * var(--px)); right: calc(90 * var(--px)); top: calc(212 * var(--px)); height: calc(740 * var(--px)); display: flex; box-shadow: 0 0 0 calc(10 * var(--px)) var(--b-paper), var(--b-shade); color: var(--b-paper); font-weight: 900; }
+#fun-view:has(#fun-note:not(:empty)) .funtitle { height: calc(640 * var(--px)); }
 .funtitle section { flex: 0 0 50%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; padding: calc(56 * var(--px)); background: var(--c); }
 .funtitle section[data-at='right'] { align-items: flex-end; text-align: right; }
 .funtitle h2 { margin: 0; font-size: calc(124 * var(--px)); font-weight: 900; line-height: 1; letter-spacing: -0.02em; }
