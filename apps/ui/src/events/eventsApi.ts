@@ -83,8 +83,9 @@ export async function restartForSwitch(): Promise<boolean> {
       notify(says('events.switchCalledOff'), 'err', 0);
       return false;
     }
-    await bridge.restartCore();
-    return true;
+    const r = await bridge.restartCore();
+    if (!r.ok) notify(r.says, 'err', 0);
+    return r.ok;
   }
   return restartFromBrowser();
 }

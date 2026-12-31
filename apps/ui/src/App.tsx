@@ -195,8 +195,9 @@ export function App() {
     }
     const bridge = window.openarena?.desktop;
     if (bridge?.restartCore) {
-      toast('OpenArena restarts. Screens keep their last picture.', 'info');
-      await bridge.restartCore();
+      const r = await bridge.restartCore();
+      if (r.ok) toast('OpenArena restarts. Screens keep their last picture.', 'info');
+      else toast(r.says, 'err');
     } else {
       await restartFromBrowser();
     }

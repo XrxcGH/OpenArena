@@ -218,6 +218,23 @@ describe('a planned break and the times on the screens', () => {
     expect(publicTimes(withCrowd(world([at(1, 0)]), { ...live, breaks: [lunch] } as never), T0 + 7.5 * MIN)[0]!.shown).toBe(lunch.to);
   });
 
+  it.each(['qualification', 'playoff'] as const)('keeps the matches after it as far apart as they were given: %s', (level) => {
+    const long = { from: T0 + 45 * MIN, to: T0 + 105 * MIN };
+    const shown = (...mins: number[]) => {
+      const list = mins.map((min, i) => ((r) => ({ ...r, match: { ...r.match, level } }))(at(i + 1, min)) as MatchRecord);
+      return publicTimes(withCrowd(world(list), { ...live, breaks: [long] } as never), T0).map((u) => (u.shown! - T0) / MIN);
+    };
+    expect(shown(50, 60, 70)).toEqual([105, 115, 125]);
+    expect(shown(30, 40, 50, 60)).toEqual([30, 40, 105, 115]);
+    // Given on both sides of the break: nothing moves.
+    expect(shown(30, 40, 105, 115)).toEqual([30, 40, 105, 115]);
+    expect(shown(100, 110)).toEqual([105, 115]);
+    // The first runs late into the break, and the break itself is not a gap between the two.
+    expect(shown(40, 110).slice(0, 1)).toEqual([40]);
+    const late = [at(1, 40), at(2, 110)].map((r) => ({ ...r, match: { ...r.match, level: 'playoff' } }) as MatchRecord);
+    expect(publicTimes(withCrowd(world(late), { ...live, breaks: [long] } as never), T0 + 55 * MIN).map((u) => (u.shown! - T0) / MIN)).toEqual([105, 115]);
+  });
+
   it('is forgotten when the core sends none any more', () => {
     const had = withCrowd(world([at(1, 9)]), { ...live, breaks: [lunch] } as never);
     expect(publicTimes(withCrowd(had, live), T0)[0]!.shown).toBe(T0 + 9 * MIN);

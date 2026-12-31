@@ -277,6 +277,16 @@ export function outOfBreaks(breaks, ms) {
   return ms;
 }
 
+/** How far apart two matches were given, without a break between them. From a time inside a break, one match at most. @param {Array<{ from: number, to: number }> | undefined} breaks @param {number} from @param {number} to */
+export function playGap(breaks, from, to) {
+  let gap = to - from;
+  for (const b of breaks ?? []) {
+    if (from < b.from && to >= b.to) gap -= b.to - b.from;
+    else if (from >= b.from && from < b.to) gap = Math.min(gap, PACE.maxCycleSec * 1000);
+  }
+  return Math.max(0, gap);
+}
+
 /** `upcomingWithTimes` before a status card moves them. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {ReturnType<typeof upcomingWithTimes>} */
 function plannedWithTimes(state, nowMs, fieldId) {
   const upcoming = upcomingMatches(state, fieldId);
@@ -294,6 +304,8 @@ function plannedWithTimes(state, nowMs, fieldId) {
   /** The playoff match listed before. @type {{ scheduled: number, atMs: number, fieldId: string } | null} */
   let before = null;
   const breaks = state.screens?.crowd?.breaks;
+  /** Without a pace: the last match that a break moved. @type {{ scheduled: number, atMs: number } | null} */
+  let moved = null;
   /** @param {MatchRecord} record @param {number} at */
   const outside = (record, at) => (record.state === 'loaded' ? at : outOfBreaks(breaks, at));
   return upcoming.map((record) => {
@@ -304,11 +316,13 @@ function plannedWithTimes(state, nowMs, fieldId) {
     const late = nowMs - scheduled >= 60_000;
     let least = own && late ? nowMs : scheduled;
     if (own) {
-      if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
-      before = { scheduled, atMs: record.state === 'loaded' ? nowMs : least, fieldId: record.match.fieldId };
+      if (before) least = Math.max(least, before.atMs + Math.max(playGap(breaks, before.scheduled, scheduled), before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
+      before = { scheduled, atMs: record.state === 'loaded' ? nowMs : outOfBreaks(breaks, least), fieldId: record.match.fieldId };
     }
     if (cycle === null || prev === null) {
-      const at = outside(record, own ? least : scheduled);
+      if (!own && moved) least = Math.max(least, moved.atMs + Math.min(playGap(breaks, moved.scheduled, scheduled), PACE.maxCycleSec * 1000));
+      const at = outside(record, least);
+      if (!own && at > scheduled) moved = { scheduled, atMs: at };
       if (Number.isFinite(scheduled) && at > scheduled) return { record, atMs: at, label: ESTIMATE };
       return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: late ? LATE : SCHEDULED };
     }

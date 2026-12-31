@@ -135,23 +135,31 @@ let lastState = null;
 /** Seasons counted by hand on pages drawn for them. */
 const DRAWN = ['frc-2026-rebuilt', 'ftc-2026-27-biobuzz'];
 let live = false;
+/** Two fields and no crew: one scorer serves both, so the list that shows every open match. */
+let list = load('list', false);
+/** @param {any} state */
+function openFor(state) {
+  const pack = state.event?.seasonPackId ?? '';
+  const now = (state.event?.fields?.length ?? 0) > 1 && !state.cards;
+  save('list', now);
+  // Opened from what was saved before the desk answered: the drawn page would count into either field's match.
+  if (live && now !== list && DRAWN.includes(pack) && params.get('look') !== 'list') return location.reload();
+  list = now;
+  openLive(pack);
+}
 /** Opens entry: the drawn pages for a season that has them, else the list of values. @param {string} pack */
 function openLive(pack) {
   if (live) return;
   live = true;
   save('pack', pack);
-  // Two fields and no crew: one scorer serves both, so the list that shows every open match.
-  if (DRAWN.includes(pack) && params.get('look') !== 'list' && !load('list', false)) opens(import('./hand.js').then((m) => m.startHand()));
+  if (DRAWN.includes(pack) && params.get('look') !== 'list' && !list) opens(import('./hand.js').then((m) => m.startHand()));
   else opens(import('./scorer.js'));
 }
 
 /** @param {any} state */
 function paint(state) {
   lastState = state;
-  if (!preview) {
-    save('list', (state.event?.settings?.fields?.length ?? 0) > 1 && !state.cards);
-    openLive(state.event?.seasonPackId ?? '');
-  }
+  if (!preview) openFor(state);
   const labels = season.profile?.sides ?? [];
   const record = matchOnField(state, params.get('field'));
   setBar({ ...(preview ? { station } : {}), match: record ? matchShort(record.match) : null, labels });
@@ -192,6 +200,9 @@ else if (!preview) {
   // A page that never hears from the desk still opens what was saved on it. With nothing saved it asks once, as only its live link may be missing.
   else setTimeout(async () => {
     const kept = load('pack', '');
-    openLive(kept || (await fetchPublicState().catch(() => null))?.event?.seasonPackId || '');
+    if (kept) return openLive(kept);
+    const state = await fetchPublicState().catch(() => null);
+    if (state) openFor(state);
+    else openLive('');
   }, 4000);
 }

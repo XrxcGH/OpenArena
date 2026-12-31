@@ -271,7 +271,7 @@ describe('the delete dialog', () => {
   });
 
   it('in the desktop app, does not restart the core when an emergency kept this event open', async () => {
-    const restartCore = vi.fn(async () => undefined);
+    const restartCore = vi.fn(async (): Promise<{ ok: boolean; says?: string }> => ({ ok: true }));
     vi.stubGlobal('window', { openarena: { desktop: { restartCore } } });
     const answer = (info: Partial<EventLibraryInfo>) => vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => ({ library: library(info) }) }));
     answer({ switchCalledOff: true });
@@ -283,6 +283,8 @@ describe('the delete dialog', () => {
     answer({ restartPending: false });
     expect(await restartForSwitch()).toBe(true);
     expect(restartCore).toHaveBeenCalledTimes(2);
+    restartCore.mockResolvedValueOnce({ ok: false, says: 'The emergency banner is up.' });
+    expect(await restartForSwitch()).toBe(false);
   });
 
   it('the Events home says why the event of this start did not open', () => {

@@ -3,7 +3,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { bracketColumn } from '@openarena/domain';
 import { describe, expect, it } from 'vitest';
 import { BOX, bracketBoard } from '../shared/bracket-view.js';
-import { stateWith } from './fixtures.js';
+import { crowdView, startingCrowd } from '@openarena/domain';
+import { nextRows } from '../shared/next-rows.js';
+import { T0, iso, record, stateWith } from './fixtures.js';
 
 const DIR = new URL('../../packages/schemas/data/packs/', import.meta.url);
 const formats = new Map<string, any>();
@@ -89,4 +91,15 @@ describe('the bracket as it is played', () => {
     expect(bracketBoard(state(format, won)).champion).toBeNull();
     expect(bracketBoard(state(format, won, 1))).toMatchObject({ champion: { alliance: 1, teams: ['99901'], side: 'red' }, cup: null });
   });
+});
+
+it('keeps the open matches behind a planned break as far apart as before', () => {
+  const MIN = 60_000;
+  const format = [...formats.values()].find((f) => f.matches.length >= 13);
+  const given: Record<string, number> = { M1: 30, M2: 40, M7: 130 };
+  const base = state(format, (s) => (s.seriesId in given ? { matchKeys: [s.seriesId], red: 1, blue: 2 } : {}));
+  const known = Object.entries(given).map(([id, min], i) => ((r) => ({ ...r, match: { ...r.match, matchKey: id, level: 'playoff', scheduledStart: iso(T0 + min * MIN) } }))(record(i + 1, 'scheduled', [`9990${i * 2 + 1}`], [`9990${i * 2 + 2}`])) as never);
+  const breaks = [{ from: T0 + 45 * MIN, to: T0 + 105 * MIN }];
+  const s = { ...stateWith(known), playoffs: base.playoffs, screens: { resultSec: 30, leadSec: null, results: [], again: [], crowd: { ...crowdView(startingCrowd('offSeason'), { teams: 8, ranked: 8 }), breaks } } } as never;
+  expect(nextRows(s, T0).rows.slice(0, 7).map((r) => [r.key, (r.shown! - T0) / MIN])).toEqual([['M1', 30], ['M2', 40], ['M3', 105], ['M4', 115], ['M5', 125], ['M6', 135], ['M7', 145]]);
 });

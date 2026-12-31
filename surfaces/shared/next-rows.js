@@ -11,7 +11,7 @@
 import { codeOf, isAgain, seriesOf } from './board-view.js';
 import { F, bracketBoard } from './bracket-view.js';
 import { laterDay } from './event-time.js';
-import { PACE, allianceTeams, outOfBreaks, upcomingWithTimes } from './model.js';
+import { PACE, allianceTeams, outOfBreaks, playGap, upcomingWithTimes } from './model.js';
 import { ESTIMATE } from './says.js';
 
 /**
@@ -59,7 +59,7 @@ function timesOf(state, nowMs, fieldId) {
     const given = Number.isFinite(planned) ? planned : null;
     if (u.atMs === null) return { ...u, given, at: null };
     let at = Math.max(u.atMs, nowMs);
-    if (before) at = Math.max(u.atMs, before.at + (u.label === ESTIMATE || given === null ? 0 : Math.min(Math.max(0, given - before.given), PACE.maxCycleSec * 1000)));
+    if (before) at = Math.max(u.atMs, before.at + (u.label === ESTIMATE || given === null ? 0 : Math.min(playGap(breaks, before.given, given), PACE.maxCycleSec * 1000)));
     if (u.record.state !== 'loaded') at = out(at);
     // A loaded match goes on now, also one played before its turn.
     before = { at: u.record.state === 'loaded' ? nowMs : at, given: given ?? at };
@@ -146,7 +146,11 @@ export function nextRows(state, nowMs, opts = {}) {
     const r = /** @type {NextRow} */ (rows[i]);
     const next = at === null ? (rows.slice(i).find((x) => x.shown !== null)?.shown ?? null) : at + step;
     at = next === null || !Number.isFinite(step) ? null : Math.max(next, r.shown ?? 0);
-    Object.assign(r, { shown: at === null ? null : outOfBreaks(state.screens?.crowd?.breaks, roundUp(at)), about: at !== null });
+    const up = at === null ? null : roundUp(at);
+    const shown = up === null ? null : outOfBreaks(state.screens?.crowd?.breaks, up);
+    // The ones behind a match that a break moved stay as far apart as before.
+    if (shown !== up) at = shown;
+    Object.assign(r, { shown, about: at !== null });
   }
   return { rows, ...first };
 }

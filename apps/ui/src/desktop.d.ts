@@ -3,8 +3,8 @@ interface OpenArenaDesktopBridge {
   version: string;
   platform: string;
   stop(): Promise<void>;
-  /** Restarts the core between matches (setup changes); does not count against the crash budget. */
-  restartCore?(): Promise<void>;
+  /** Restarts the core between matches (setup changes); does not count against the crash budget. A refusal says why. */
+  restartCore?(): Promise<{ ok: true } | { ok: false; says: string }>;
   /** Keeps the native title bar buttons in step with the theme (mode) and the color theme. */
   setTheme?(theme: 'dark' | 'light', colors?: 'iris' | 'graphite'): Promise<void>;
   /** The desktop Stop All key (F13 to F24), read by the main process even when OpenArena is not in front. */

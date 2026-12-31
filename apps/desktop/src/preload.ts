@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('openarena', {
     version: versionArg ? versionArg.slice('--openarena-version='.length) : 'unknown',
     platform: process.platform,
     stop: () => ipcRenderer.invoke('openarena:stop') as Promise<void>,
-    restartCore: () => ipcRenderer.invoke('openarena:restart-core') as Promise<void>,
+    restartCore: () => ipcRenderer.invoke('openarena:restart-core') as Promise<{ ok: true } | { ok: false; says: string }>,
     setTheme: (theme: 'dark' | 'light', colors?: 'iris' | 'graphite') => ipcRenderer.invoke('openarena:set-theme', theme, colors) as Promise<void>,
     // Opens a /s/ screen in an app window, full screen on a picked display. The main process checks the path.
     openSurface: (path: string, displayId?: number | null) => ipcRenderer.invoke('openarena:open-surface', path, displayId ?? null) as Promise<{ ok: boolean; says?: string }>,
