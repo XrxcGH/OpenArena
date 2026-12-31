@@ -485,7 +485,7 @@
   font: 800 13px/1 var(--font-head);
   background: var(--go-btn);
   color: var(--on-go);
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   padding: 5px 6px;
 }
 .ps-yesno,
@@ -571,7 +571,7 @@
 .ps-next {
   background: var(--btn-primary-bg);
   color: var(--btn-primary-text);
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   padding: 5px 12px;
 }
 .ps-later {
@@ -834,7 +834,7 @@
   font: 800 12px/1 var(--font-head);
   background: var(--btn-primary-bg);
   color: var(--btn-primary-text);
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   padding: 5px 7px;
 }
 .ps-set button,
@@ -892,7 +892,7 @@
   height: 32px;
   display: grid;
   place-items: center;
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   border: 2px solid currentColor;
   font-size: 15px;
 }

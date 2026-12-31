@@ -150,7 +150,7 @@
 .connbar .connbar-stop-all {
   border: 2px solid color-mix(in srgb, var(--alliance-red) 50%, var(--bar-ink));
   background: transparent;
-  color: color-mix(in srgb, var(--alliance-red) 35%, var(--bar-ink));
+  color: var(--bar-ink);
 }
 .connbar .connbar-stop-all:hover,
 .connbar .connbar-stop-all[data-live] {

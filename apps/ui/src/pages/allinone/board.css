@@ -358,7 +358,7 @@
 }
 .mb-wait em {
   padding: 8px 10px;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--panel-hover);
   font: 800 18px/1 var(--font-head);
 }
