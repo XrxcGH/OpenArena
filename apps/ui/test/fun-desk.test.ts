@@ -47,7 +47,7 @@ describe.skipIf(!browser)('a fun match at the desk', () => {
       await press('FEATURES');
       // The page draws itself again each second. The buttons stay the same ones, or a press during that is lost.
       await until(desk, `document.querySelector('.cr-list nav button')`);
-      await desk.run(`window.kept = [...document.querySelectorAll('.cr-list nav button')]`);
+      await desk.run(`void (window.kept = [...document.querySelectorAll('.cr-list nav button')])`);
       await wait(2500);
       expect(await desk.run('window.kept.length > 5 && window.kept.every((b) => b.isConnected)')).toBe(true);
       await press('FUN MATCHES');
