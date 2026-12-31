@@ -313,9 +313,10 @@ describe('sent again, or in a crowd', () => {
   it('Stop All gets a connection when strangers took every one there is', async () => {
     const d = await deskAway('127.0.0.5');
     const all: Socket[] = [];
-    for (const localAddress of ['127.0.0.7', '127.0.0.8', '127.0.0.9']) {
+    // Each address gets 300, so it takes seven of them.
+    for (const localAddress of Array.from({ length: 7 }, (_, i) => `127.0.0.${i + 7}`)) {
       // Each batch connects before the next is dialed, as in feed-flood.test.ts.
-      for (let i = 0; i < 900; i += 20) {
+      for (let i = 0; i < 300; i += 20) {
         const batch = Array.from({ length: 20 }, () => connect({ port, host: AWAY, localAddress }).on('error', () => undefined).resume());
         all.push(...batch);
         await Promise.all(batch.map((s) => new Promise((r) => s.once('connect', r).once('close', r))));

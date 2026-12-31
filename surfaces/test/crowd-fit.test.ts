@@ -94,7 +94,7 @@ function shots(each: number): Record<string, () => Shot> {
     'pit, thanks': () => ({ state: make(coming, only('thanks')), page: 'pit', query: '&dwell=5', has: /THANK YOU/ }),
     'pit, no rankings': () => ({ state: make(coming, { crowd: { on: { rankings: false } } }), page: 'pit', has: /^(?![^]*RANK)[^]*Q25/ }),
     'pit, no next': () => ({ state: make(coming, { crowd: { on: { upNext: false } } }), page: 'pit', has: /^(?![^]*Q26)[^]*RANK/ }),
-    'pit, thanks, the scorekeepers': () => ({ state: make(coming, { ...only('thanks'), item: { id: 'thanks', card: 'scorekeepers' } }), page: 'pit', has: /SCOREKEEPERS/ }),
+    'pit, thanks, the scorekeepers': () => ({ state: make(coming, { crowd: { on: { thanks: true }, thanks: [{ id: 'a', title: 'SCOREKEEPERS', line: 'Thank you for every count' }] }, live: auto('board', {}, { id: 'thanks' }) }), page: 'pit', has: /SCOREKEEPERS/ }),
     'pit, teams at a long name': () => ({ state: make(coming, only('teamsNext'), { event: { name: 'The Fern Hollow Valley Autumn Robotics Scrimmage and Open House', fields: [{ fieldId: '1', label: 'Field 1' }] } }), page: 'pit', query: '&dwell=5', has: /EVERY TEAM'S NEXT MATCH/ }),
     // The longest title of a fun match.
     'pit, a fun match that is not now': () => ({ state: make(coming, { fun: { title: 'Volunteers against teams', from: now, to: now + 10 * MIN, notNow: true } }), page: 'pit', has: /VOLUNTEERS AGAINST TEAMS: NOT NOW/ }),

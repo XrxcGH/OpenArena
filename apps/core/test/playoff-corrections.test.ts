@@ -48,11 +48,11 @@ const alliances = (key: string) => {
 const teams = (key: string) => state().matches.byKey[key]!.match.sides.map((s) => s.teams);
 const lineups = (key: string) => alliances(key).map((n) => selectionView(state().playoffs)!.alliances.find((a) => a.alliance === n)!.lineup);
 const pub = async () => (await new Device(() => `http://127.0.0.1:${core.port}`).get('/api/public-state')).body;
-/** The kinds of events since `mark` that a viewer with no sign-in reads from the feed. */
-const heard = async (mark: number): Promise<string[]> => {
+/** The kinds of events since `mark` that a viewer with no sign-in reads from the feed, or only those of one match. */
+const heard = async (mark: number, matchKey?: string): Promise<string[]> => {
   const r = await new Device(() => `http://127.0.0.1:${core.port}`).get(`/api/feed?stream=${encodeURIComponent(state().meta.stream!)}&afterSeq=${mark}`);
   expect(r.body.ok, JSON.stringify(r.body)).toBe(true);
-  return r.body.events.map((e: AnyEnvelope) => e.type);
+  return r.body.events.filter((e: AnyEnvelope) => !matchKey || (e.data as { matchKey?: string }).matchKey === matchKey).map((e: AnyEnvelope) => e.type);
 };
 const text = async (name: string): Promise<string> => (await desk.get(`/api/export/${name}`)).text;
 const ok = (r: { status: number; body: any }) => expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -125,8 +125,9 @@ describe('a correction that changes who won a playoff match', () => {
     expect(state().matches.byKey.sf2m2).toBeUndefined();
     expect((await pub()).playoffs).toEqual(before.playoffs);
     // The replay's own event would say that the match was first committed as a tie.
+    // A waiting match may get a new time meanwhile, and that is public.
     expect(since(mark).map((e) => e.type)).toContain('match.scheduled');
-    expect(await heard(mark)).not.toContain('match.scheduled');
+    expect(await heard(mark, 'sf2m2')).toEqual([]);
     sound();
   });
 

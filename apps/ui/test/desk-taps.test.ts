@@ -47,9 +47,20 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     await wait(1500);
   };
 
-  /** With the page at its top: a main press that needs a scroll, and any button in the window that another thing lies over. */
+  /**
+   * A main press that needs a scroll, with the page at its top, and any other button that something lies over also after
+   * a scroll to it: teams may start out under START SELECTION, which stays in view.
+   */
   const outOfReach = () =>
-    page.run<string[]>(`[...document.querySelectorAll('.ps button')].filter((e) => e.checkVisibility()).flatMap((e) => { const r = e.getBoundingClientRect(); const hit = (y) => e.contains(document.elementFromPoint(r.left + r.width / 2, y)); const inside = r.top >= 0 && r.bottom <= innerHeight; if (!inside && !e.matches('.ps-big, .ps-btns button')) return []; return inside && hit(r.top + 6) && hit(r.bottom - 6) ? [] : [e.innerText + ' at ' + Math.round(r.top) + ' to ' + Math.round(r.bottom) + ' of ' + innerHeight]; })`);
+    page.run<string[]>(`(() => {
+      const bad = (e) => { const r = e.getBoundingClientRect(); const hit = (y) => e.contains(document.elementFromPoint(r.left + r.width / 2, y)); return r.top >= 0 && r.bottom <= innerHeight && hit(r.top + 6) && hit(r.bottom - 6) ? [] : [e.innerText + ' at ' + Math.round(r.top) + ' to ' + Math.round(r.bottom) + ' of ' + innerHeight]; };
+      const all = [...document.querySelectorAll('.ps button')].filter((e) => e.checkVisibility());
+      const main = all.filter((e) => e.matches('.ps-big, .ps-btns button'));
+      const out = main.flatMap(bad);
+      for (const e of all) if (!main.includes(e)) { e.scrollIntoView({ block: 'center', behavior: 'instant' }); out.push(...bad(e)); }
+      for (const e of document.querySelectorAll('*')) if (e.scrollTop) e.scrollTop = 0;
+      return out;
+    })()`);
 
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), 'openarena-desk-taps-'));
