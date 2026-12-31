@@ -154,6 +154,66 @@ async function callBackup(sim, matchKey) {
   sim.say('Desk', r.says);
 }
 
+/** What no fun match may change. */
+async function countedScores(sim) {
+  const { matches, scoring, rankings } = await sim.state();
+  return JSON.stringify([rankings.standings, Object.entries(scoring.results).filter(([k]) => matches.byKey[k]?.match.level === 'qualification')]);
+}
+
+/** Lunch starts with fun matches on lent robots: one is canceled, one shows its score, and one ends without a score. */
+async function funMatches(sim) {
+  sim.kept.lunchFrom ??= sim.pace.now();
+  const kept = (sim.kept.fun ??= { keys: {}, done: [], before: await countedScores(sim) });
+  const { sides, teamsPerSide } = sim.shape;
+  const { fieldId } = sim.crew;
+  // Any team will do: while the field still has time for a fun match, no robot plays soon enough to be refused.
+  const lineup = sides.map((s, i) => ({ id: s.id, teams: sim.teams.slice(i * teamsPerSide, (i + 1) * teamsPerSide) }));
+  const teams = lineup.flatMap((s) => s.teams);
+  await sim.desk.must('/api/event/crowd', { change: { fun: { mentor: true } } });
+  for (const team of teams) await sim.desk.must('/api/fun/lends', { team, lends: true });
+  for (const how of ['cancel', 'score', 'end']) {
+    if (kept.done.includes(how)) continue;
+    let matchKey = kept.keys[how];
+    if (!matchKey) {
+      const { matches } = await sim.state();
+      const on = matches.byKey[matches.onField[fieldId]];
+      // One whose answer was lost is on the field already.
+      if (on?.match.fun && !Object.values(kept.keys).includes(on.match.matchKey)) matchKey = on.match.matchKey;
+      else {
+        // The core's own time, not the event's: the core refuses by it.
+        const { latest } = (await sim.desk.get('/api/fun')).fields[fieldId];
+        if (latest && Date.now() > latest.load - 60_000) {
+          sim.say('Desk', `No room for a fun match: ${latest.name} is next.`);
+          break;
+        }
+        matchKey = (await sim.desk.must('/api/fun/open', { format: 'mentor', fieldId, sides: lineup })).result.matchKey;
+      }
+      kept.keys[how] = matchKey;
+    }
+    const record = (await sim.state()).matches.byKey[matchKey];
+    if (record?.state === 'loaded') for (const team of teams) await sim.desk.must('/api/fun/drivers', { matchKey, team, there: true });
+    if (how === 'cancel') {
+      if (record) {
+        await sim.pace.wait({ seconds: 30, min: 900, label: 'A fun match is loaded' });
+        await sim.desk.must('/api/practice/discard', { matchKey });
+      }
+      if ((await sim.viewer.get('/api/public-state')).screens.fun?.notNow !== true) throw new Error('The screens do not say NOT NOW after the fun match was canceled.');
+      await sim.pace.wait({ seconds: 30, min: 1400, label: 'The pit screen says that the fun match is not now' });
+    } else await playMatch(sim, matchKey, { practice: true, fun: how });
+    kept.done.push(how);
+  }
+  // Robot control stays off until somebody says that the robots are gone.
+  if ((await sim.state()).robot.left?.[fieldId] !== undefined) await sim.desk.must('/api/fun/cleared', { fieldId });
+  if ((await countedScores(sim)) !== kept.before) throw new Error('A fun match changed the rankings or a counted result.');
+  if (JSON.stringify((await sim.viewer.get('/api/public-state')).teams).includes('"lends"')) throw new Error('The public state names which teams lend their robots.');
+}
+
+/** The lunch card stays to the end of lunch, which the fun matches are a part of. */
+function lunch(sim) {
+  const from = (sim.kept.lunchFrom ??= sim.pace.now());
+  return sim.card('lunch', '', { until: Math.max(sim.pace.now() + 60_000, from + (sim.lunchMin * 60 - 180) * 1000), min: 2500, label: 'Lunch' });
+}
+
 export const STEPS = [
   // Set up
   { id: 'event', part: 'setup', title: 'Make the test event and its teams', run: (sim) => sim.setUpEvent() },
@@ -185,9 +245,10 @@ export const STEPS = [
 
   // Qualification and lunch
   { id: 'quals-1', part: 'morning', title: 'Qualification matches before lunch', run: (sim) => qualification(sim, 0, sim.lunchAfter) },
-  { id: 'lunch', part: 'lunch', title: 'Lunch', needs: '/api/status-card', run: (sim) => sim.card('lunch', '', { seconds: sim.lunchMin * 60 - 180, min: 2500, label: 'Lunch' }) },
+  // Before the lunch card: the screens show the fun matches, and the card asks for the drivers again.
+  { id: 'fun', part: 'lunch', title: 'Fun match', needs: '/api/fun/open', run: funMatches },
+  { id: 'lunch', part: 'lunch', title: 'Lunch', needs: '/api/status-card', run: lunch },
   { id: 'crowd', part: 'lunch', title: 'Crowd features', needs: /\/api\/(crowd|trivia|cheer|vote|poll)/ },
-  { id: 'fun', part: 'lunch', title: 'Fun match', needs: /\/api\/fun/ },
   { id: 'people', part: 'lunch', title: 'People match, with the field locked for robots', needs: /\/api\/people/ },
   { id: 'quals-2', part: 'afternoon', title: 'Qualification matches after lunch', run: (sim) => qualification(sim, sim.lunchAfter, Infinity) },
 

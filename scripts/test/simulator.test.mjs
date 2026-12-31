@@ -339,7 +339,8 @@ describe('one small event', () => {
     expect(quals).toHaveLength(8);
     for (const k of quals) expect(s.matches.byKey[k].state).toBe('posted');
     expect(sim.incidents.sort()).toEqual(INCIDENTS.map((x) => x.id).sort());
-    expect(sim.counts).toMatchObject({ stops: 1, replays: 1 });
+    expect(sim.counts).toMatchObject({ stops: 1, replays: 1, fun: 2 });
+    expect(core.log.events.filter((e) => e.type === 'desk.fun.ended')).toHaveLength(1);
     expect(bracketView(s).champion).toBe(sim.champion.alliance);
     expect(s.alerts.emergency).toBeNull();
     // The crew's own way: tablets with a seat, a thumb from each, cards, a plan that made the schedule, and roll call.
@@ -389,7 +390,9 @@ describe('one small event', () => {
     expect(sim.incidents.sort()).toEqual(INCIDENTS.map((x) => x.id).sort());
     expect(sim.counts).toMatchObject({ stops: 1, replays: 1 });
     expect(core.log.events.filter((e) => e.type === 'card.issued').map((e) => e.data.card)).toEqual(['yellow', 'red']);
-    expect(core.log.events.filter((e) => e.type === 'desk.practice.opened')).toHaveLength(1);
+    // The practice match and the three fun matches.
+    expect(core.log.events.filter((e) => e.type === 'desk.practice.opened')).toHaveLength(4);
+    expect(core.log.events.filter((e) => e.type === 'desk.fun.ended')).toHaveLength(1);
     expect(core.log.events.filter((e) => e.type === 'alliances.final' && e.data.backup)).toHaveLength(program === 'frc' ? 1 : 0);
     expect(lost.length).toBeGreaterThan(40);
   }, 400_000);

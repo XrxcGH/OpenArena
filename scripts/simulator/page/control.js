@@ -75,6 +75,7 @@ follow((s) => {
     ['Matches played', s.counts.matches],
     ['Stops', s.counts.stops],
     ['Replays', s.counts.replays],
+    ['Fun matches', s.counts.fun],
     ['Errors', s.errorCount],
     ['Seed', s.seed],
     ...(s.champion ? [['Champion', `Alliance ${s.champion.alliance}: ${s.champion.teams.join(', ')}`]] : []),

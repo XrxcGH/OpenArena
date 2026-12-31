@@ -63,7 +63,8 @@ const fault = (text) => {
   say('FAULT', text);
   wrong.push(text);
 };
-const count = { looks: 0, stops: 0, back: 0, resumed: 0, slow: 0, shown: {} };
+const count = { looks: 0, stops: 0, back: 0, resumed: 0, slow: 0, fun: 0, notNow: false, shown: {} };
+const funSeen = new Set();
 
 async function turnOn() {
   const code = /Admin code of this test event: (\S+)/.exec(readFileSync(join(folder, 'SIMULATION.txt'), 'utf8'))[1];
@@ -97,6 +98,9 @@ while (over === null) {
   count.looks += 1;
   const matches = Object.values(state.matches.byKey);
   const running = matches.some((m) => m.state === 'running');
+  for (const m of matches) if (m.match.fun) funSeen.add(m.match.matchKey);
+  count.fun = funSeen.size;
+  count.notNow ||= state.screens.fun?.notNow === true;
 
   if (strip.failed && failedAt === null) {
     failedAt = now;

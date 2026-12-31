@@ -37,7 +37,7 @@ export const eventKeyOf = (program) => `simulation-${program}`;
 export class Simulation {
   lines = [];
   errors = [];
-  counts = { matches: 0, stops: 0, replays: 0 };
+  counts = { matches: 0, stops: 0, replays: 0, fun: 0 };
   incidents = [];
   /** The match that is being played, so a step that is tried again goes on with it. */
   playing = null;
@@ -313,7 +313,7 @@ export class Simulation {
       this.step = null;
       this.pace.jump(null);
       this.finished = true;
-      this.say('Simulation', `The day is over: ${this.counts.matches} matches, ${this.errors.length} errors.`);
+      this.say('Simulation', `The day is over: ${this.counts.matches} matches, ${this.counts.fun} fun matches, ${this.errors.length} errors.`);
     } finally {
       clearInterval(this.#here);
     }

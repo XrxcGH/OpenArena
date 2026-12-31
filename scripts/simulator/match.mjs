@@ -117,6 +117,15 @@ async function practiceReview(sim, m) {
   await sim.ref.must('/api/review/commit', { matchKey: m.matchKey, screen: 'headReferee', dq: [] });
 }
 
+/** A fun match has no review: the desk shows its score (`score`), or ends it without one (`end`). */
+async function funOver(sim, m, how) {
+  await sim.pace.wait({ seconds: 12, min: 300, label: `${m.name}: the scorers finish` });
+  // A try whose answer was lost ended it already.
+  if ((await sim.state()).matches.byKey[m.matchKey].endedAt) return;
+  if (how === 'score') await finals(sim, m);
+  await sim.desk.must(`/api/fun/${how}`, { matchKey: m.matchKey });
+}
+
 const LONGEST_REVIEW_MS = 20_000;
 
 /** The crew's review: last counts, a thumb from every referee, SUBMIT by the head referee, a card read aloud, POST at the desk. */
@@ -167,9 +176,10 @@ async function review(sim, m) {
 
 /**
  * Plays one match to its post. `nth`: its place among the qualification
- * matches, for what happens on purpose; null for others.
+ * matches, for what happens on purpose; null for others. `fun`: a fun match, a
+ * practice match that ends as funOver says.
  */
-export async function playMatch(sim, matchKey, { nth = null, startAt = null, practice = false } = {}) {
+export async function playMatch(sim, matchKey, { nth = null, startAt = null, practice = false, fun = null } = {}) {
   const { pace } = sim;
   let before = sim.playing?.matchKey === matchKey ? sim.playing : null;
   for (let attempt = before?.attempt ?? 1; ; attempt += 1) {
@@ -231,16 +241,18 @@ export async function playMatch(sim, matchKey, { nth = null, startAt = null, pra
       sim.counts.replays += 1;
       continue;
     }
-    if (state === 'scoring' || state === 'underReview') await (practice ? practiceReview : review)(sim, m);
-    if (practice && (await stateOf(sim, matchKey)) !== 'posted') {
+    if (state === 'scoring' || state === 'underReview') await (fun ? funOver(sim, m, fun) : (practice ? practiceReview : review)(sim, m));
+    if (practice && !fun && (await stateOf(sim, matchKey)) !== 'posted') {
       await pace.wait({ seconds: 15, min: 600, label: `${m.name}: the score is on the screens` });
       await sim.desk.must('/api/practice/keep', { matchKey });
     }
     if (!m.counted) {
-      m.counted = true;
-      sim.counts.matches += 1;
       const result = (await sim.state()).scoring.results[matchKey];
-      sim.say('Desk', `${m.name}: ${(result?.sides ?? []).map((s) => `${sim.sideLabel(s.id)} ${s.score}`).join(', ')}.`);
+      if (fun === 'score' && result?.official !== false) throw new Error(`${m.name} shows no score of a match that does not count.`);
+      if (fun === 'end' && result) throw new Error(`${m.name} ended without a score, and the core has one.`);
+      m.counted = true;
+      sim.counts[fun ? 'fun' : 'matches'] += 1;
+      sim.say('Desk', `${m.name}: ${(result?.sides ?? []).map((s) => `${sim.sideLabel(s.id)} ${s.score}`).join(', ') || 'no score'}.`);
     }
     await incident(sim, nth, 'after', m);
     await pace.wait({ seconds: 40, min: 1400, label: `${m.name}: the result is on the screens` });
