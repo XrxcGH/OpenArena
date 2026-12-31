@@ -2,6 +2,38 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.16
+
+Not released yet. Safer robot control, the Stop All button on a busy network, and many small fixes.
+
+**Who needs this update**
+
+- **You use the experimental robot control.** HOLD EVENT did not stop a robot from starting in a new match. A bench test could start just after Stop All, when the disk was slow. A bench test on the simulator could be saved as a pass for the real Control Hub.
+- **Playoffs with referee tablets.** When both alliances got a red card and the match was replayed, the wrong alliance could go on, unless the head referee changed it.
+- **Your event network has devices you do not know.** One of them could delay Stop All by about 5 seconds without signing in.
+- **You restore a backup, or OpenArena starts again while the event log cannot be written, with an emergency banner up.** The restore removed the banner. The start again turned GO TO SHELTER with its place into SHELTER IN PLACE.
+
+**Not tested**: on real robots, or at a real event. Repeat the bench tests before you use robot control with this version.
+
+**What changed**
+
+- **Restore during an emergency**: OpenArena refuses to prepare or run a restore while an emergency banner is up. Clear the banner first.
+- **An emergency during a robot match**: AUTO runs to its end, and TeleOp does not start. A TeleOp that already runs goes on, so press Stop All to stop robots.
+- **Join links for the crew** end with a new admin code, and a used link ends when its tablet signs out. Links from before this update no longer work: make new ones.
+- **A settings file that cannot be read** stops the start and says so. OpenArena no longer goes on with empty settings.
+- **Discarded practice and fun matches**: a ceremony, a HOLD SCREENS, or a best of the day that such a match ended does not come back once the match is discarded.
+- **Fun matches**: the pit screen says NOT NOW when one is canceled. None is offered before its robots play a match that counts. The referee tablets show no cards for one.
+- **Two fields without a referee crew**: a scorer tablet shows every open match to choose from, and the pages with places name the field.
+- **Breaks on the screens**: the times of the next matches keep clear of lunch and breaks in the day plan.
+- **Pit screen on an upright screen**: nothing is cut off, also with long titles.
+- **Public screens load again by themselves after an update**, between matches and never during an emergency. Pages at the desk and on tablets do not: load those again by hand.
+- **Autopilot**: the strip at the desk stays through one missed answer.
+- **Alliances on screens**: the captain comes first. An alliance that is out no longer gets a backup team.
+- **Abort at the desk** asks for no sign-in, as the key for it never did. What happens to the stopped match is still up to the head referee or an Official.
+- **Names with accents in a team list from Excel** come in right, also from a plain CSV file. A second desk is named where the desk says which computer shows what.
+- **A result that stays until the next match** is now said so at the desk. It said 0:30 whatever the setting was.
+- **Automatic updates off**: the update card no longer says that an update installs by itself.
+
 ## 0.1.0-beta.15
 
 Released 2026-12-30. No lockouts for wrong codes, and fun matches with robots.
