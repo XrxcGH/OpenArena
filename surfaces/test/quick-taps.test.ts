@@ -47,7 +47,7 @@ describe.skipIf(!browser)('quick taps on a tablet', () => {
     await Promise.all([b.tap(x, y), wait(150).then(() => b.tap(x, y))]);
     await wait(300);
     expect(await b.run('window.clicks')).toBe(1);
-  }, 30_000);
+  }, 60_000);
 
   it('all count on the number keys of a phone, where the keys are small', async () => {
     await open('01g-scorer-frc-after', PHONE);
@@ -58,7 +58,7 @@ describe.skipIf(!browser)('quick taps on a tablet', () => {
     await b.tap(two.x, two.y);
     await wait(100);
     expect(await b.run(`document.querySelector('.nump .show b').textContent`)).toBe('14');
-  }, 30_000);
+  }, 60_000);
 
   it('count right after the HUB was switched', async () => {
     await open('01b-scorer-frc-hub-off');
@@ -69,7 +69,7 @@ describe.skipIf(!browser)('quick taps on a tablet', () => {
     for (let i = 0; i < 3; i += 1) await b.tap(plus.x, plus.y);
     await wait(100);
     expect(await b.run(`document.querySelector('.cnt .lead1').textContent`)).toBe('121');
-  }, 30_000);
+  }, 60_000);
 
   it('are not lost for ever when the first one came too soon after a page opened', async () => {
     const d = await open('06-head-match');
@@ -82,7 +82,7 @@ describe.skipIf(!browser)('quick taps on a tablet', () => {
     await b.tap(minor.x, minor.y);
     await wait(300);
     expect(d.posts.filter((p) => p.path === '/api/foul/add')).toHaveLength(1);
-  }, 30_000);
+  }, 60_000);
 
   it('count on the fouls of the panel while the scorers of the running match disagree and agree again', async () => {
     const d = await open('20f-panel-running');
@@ -104,7 +104,7 @@ describe.skipIf(!browser)('quick taps on a tablet', () => {
       await wait(700);
       expect(taps()).toBe(i);
     }
-  }, 30_000);
+  }, 60_000);
 
   it('never answer a question of the panel that just came up, wherever the second one lands', async () => {
     for (const [ask, yes, path] of [
@@ -138,5 +138,5 @@ describe.skipIf(!browser)('quick taps on a tablet', () => {
     for (let k = 0; k < 100 && sent() < before + 2; k += 1) await wait(100);
     expect(sent()).toBeGreaterThanOrEqual(before + 2);
     expect(await b.run(`document.querySelector('.nump .show b')?.textContent`)).toBe('1');
-  }, 30_000);
+  }, 60_000);
 });

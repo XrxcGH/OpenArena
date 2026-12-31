@@ -197,7 +197,7 @@ describe('next to matches', () => {
   it('says a fun match in capitals, as the other labels are', () => {
     const w = make();
     const r = w.rec(14, 'loaded');
-    w.put({ ...r, match: { ...r.match, fun: { format: 'volunteers', title: 'Volunteers against teams' } } } as typeof r);
+    w.put({ ...r, match: { ...r.match, level: 'practice', fun: { format: 'volunteers', title: 'Volunteers against teams' } } } as typeof r);
     expect(w.press()).toMatchObject({ says: 'LOCKED: VOLUNTEERS AGAINST TEAMS IS LOADED' });
   });
 

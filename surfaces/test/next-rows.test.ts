@@ -57,15 +57,15 @@ describe('an alliance of four teams', () => {
       return boardSides(s, s.matches.byKey.M1!, opts.labels).map((x) => [x.hidden, x.out, x.teams.map((t) => t.number)]);
     };
     for (const state of ['scheduled', 'loaded']) expect(at(state), state).toEqual([[true, '', all(1)], [true, '', all(8)]]);
-    expect(at('running')).toEqual([[false, team(1, 4), plays(1)], [false, team(8, 4), plays(8)]]);
+    expect(at('running')).toEqual([[false, team(1, 4), all(1).slice(0, 3)], [false, team(8, 4), all(8).slice(0, 3)]]);
   });
 
-  it('keeps the stations of an alliance of two, where nobody can sit out', () => {
+  it('shows an alliance of two captain first too, where nobody can sit out', () => {
     const state = playoff(two);
     for (const a of state.playoffs.selection.alliances) Object.assign(a, { picks: a.picks.slice(0, 1), members: undefined });
     for (const r of Object.values(state.matches.byKey)) r.match.sides.forEach((s) => (s.teams = s.teams.slice(0, 2)));
     for (const m of Object.values(state.playoffs.byMatch) as Array<{ sitsOut?: unknown }>) delete m.sitsOut;
-    expect(boardSides(state, state.matches.byKey.M1!, []).map((s) => [s.hidden, s.teams.map((t) => t.number)])).toEqual([[false, plays(1).slice(0, 2)], [false, plays(8).slice(0, 2)]]);
+    expect(boardSides(state, state.matches.byKey.M1!, []).map((s) => [s.hidden, s.teams.map((t) => t.number)])).toEqual([[false, all(1).slice(0, 2)], [false, all(8).slice(0, 2)]]);
   });
 
   it('is named in full beside the score of the last match', () => {

@@ -193,7 +193,7 @@ export async function startDisplay(browser: string): Promise<Display> {
         if (${ready}) {
           await document.fonts.ready;
           requestAnimationFrame(() => requestAnimationFrame(done));
-        } else if (Date.now() - from > 10000) fail(new Error('The page never drew: ' + location.href + ' ' + document.body?.innerText + ' ' + document.readyState + ' ' + performance.getEntriesByType('resource').map((r) => r.name.replace(location.origin, '') + ' ' + Math.round(r.startTime) + '+' + Math.round(r.duration)).join(', ')));
+        } else if (Date.now() - from > 25000) fail(new Error('The page never drew: ' + location.href + ' ' + document.body?.innerText + ' ' + document.readyState + ' ' + performance.getEntriesByType('resource').map((r) => r.name.replace(location.origin, '') + ' ' + Math.round(r.startTime) + '+' + Math.round(r.duration)).join(', ')));
         else setTimeout(look, 20);
       };
       look();

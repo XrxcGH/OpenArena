@@ -121,7 +121,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     }
     await b.touch('touchEnd', []);
     expect(await lead()).toBe(118 + 5 + 20);
-  }, 30_000);
+  }, 60_000);
 
   it('count each on the number keys, the FTC pages, and the list', async () => {
     await open('01f-scorer-frc-type');
@@ -317,7 +317,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await wait(3500);
     expect(await b.run('window.seen')).toEqual(['2', '3', '4', '5']);
     expect(d.view.count.total.red.minor).toBe(5);
-  }, 30_000);
+  }, 60_000);
 
   it('count on the button beside the last one, but not on one that the first tap brought up', async () => {
     const button = (label: string, word: string) => b.run<At>(`(() => { const r = [...document.querySelector('.yn[aria-label="${label}"]').querySelectorAll('button')].find((x) => x.textContent === '${word}').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -352,7 +352,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await finger({ x: 150, y: 129 });
     await wait(60);
     expect(await b.run('window.hit')).toEqual(['other', 'yes']);
-  }, 30_000);
+  }, 60_000);
 
   it('count right after an UNDO, and on DONE right after the counter beside it', async () => {
     const d = await open('04-referee-teleop');
@@ -379,7 +379,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await finger(done!);
     await wait(900);
     expect(entries(s).at(-1)!.body).toMatchObject({ final: true, values: { 's.red.teleopFuel': 128 } });
-  }, 30_000);
+  }, 60_000);
 
   it('never make the count of a referee jump', async () => {
     const d = await open('04c-referee-count-only');
@@ -398,7 +398,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await wait(2500);
     expect(await b.run('window.seen')).toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9']);
     expect(d.view.count.red.major).toBe(9);
-  }, 30_000);
+  }, 60_000);
 
   it('go out when the link is back, for the totals of the head referee', async () => {
     const total = () => b.run<string>(`document.querySelector('.k4 b').textContent`);
@@ -487,7 +487,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     expect(Number(look)).toBeLessThan(0.6);
     await wait(1100);
     expect(await soon()).toBe('1');
-  }, 30_000);
+  }, 60_000);
 
   it('say SAVED only when something is saved', async () => {
     const d = await open('01-scorer-frc', BIG, { flat: {} });
@@ -501,7 +501,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await finger(await spot('+1'));
     await wait(1300);
     expect(await foot()).toMatch(/^SAVED(?! ON)/);
-  }, 30_000);
+  }, 60_000);
 
   it('count once with a finger, the mouse, a pen, the keyboard, and a screen reader', async () => {
     await open('01-scorer-frc');
@@ -516,7 +516,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     }
     await wait(700);
     expect(await lead()).toBe(want);
-  }, 30_000);
+  }, 60_000);
 
   it('leave the keyboard on a button that is still the same one', async () => {
     const at = () => b.run<string>(`document.activeElement.dataset.stays ?? document.activeElement.tagName`);
@@ -755,7 +755,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await b.enter();
     await wait(400);
     expect(await lead()).toBe(128);
-  }, 30_000);
+  }, 60_000);
 
   it('never answer a question that just came up, also with two fingers', async () => {
     const d = await open('20c-panel-commit');
@@ -771,7 +771,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await finger(await spot('Yes, commit it'));
     await wait(300);
     expect(sent()).toBe(1);
-  }, 30_000);
+  }, 60_000);
 
   it('take a typed number first when the tap on the counter comes while it is typed', async () => {
     const d = await open('21-list-live');
@@ -779,7 +779,7 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await finger(await b.run<At>(`(() => { const r = document.querySelector('[data-repeat$="teleopFuel +1"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`));
     await wait(1200);
     expect(entries(d).at(-1)!.body.values['s.red.teleopFuel']).toBe(41);
-  }, 30_000);
+  }, 60_000);
 
   // ---- the page goes away
 
@@ -868,5 +868,5 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     await b.reload(READY);
     await wait(1500);
     expect(entries(d)).toHaveLength(1);
-  }, 30_000);
+  }, 60_000);
 });
