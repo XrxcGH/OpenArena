@@ -6,6 +6,8 @@
  * question that opened may have no answer where the finger still is, also
  * later, and a question that closed may have none behind it for a second. A
  * new confirm step is found the same way.
+ *
+ * Each page has a test file of its own (double-tap-*.test.ts), so they run side by side.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -49,7 +51,57 @@ window.addEventListener('pointerdown', (e) => T.taps.push(e.timeStamp), true);
 // Runs after the guard: a press that was held back never gets here.
 document.addEventListener('click', () => { T.clicks += 1; }); true`;
 
-describe.skipIf(!browser)('a double tap on a tablet', () => {
+const like = (all: Scene[], re: RegExp) => all.filter((s) => re.test(s.name));
+type Part = [string, Scene[], typeof BIG];
+/** The parts of each test file, and the questions that have to be found there. */
+const FILES = {
+  scorer: {
+    parts: [
+      ['the FRC scorer', like(SCENES, /^01[a-f]?-/), BIG],
+      ['the FRC scorer after it', like(SCENES, /^01[g-z]-/), BIG],
+      ['the FTC scorer', like(SCENES, /^02/), BIG],
+    ],
+    asks: ['DONE1 TO CHECK', 'SWITCH HUB...'],
+  },
+  referee: {
+    parts: [
+      ['the referee in a match', like(SCENES, /^0[34].*-referee-/), BIG],
+      ['the referee in other matches', like(SCENES, /^1[012].*-referee-/), BIG],
+      ['the referee after it', like(SCENES, /^05/), BIG],
+    ],
+    asks: [],
+  },
+  head: {
+    parts: [
+      ['the head referee in a match', like(SCENES, /^06.*-head-/), BIG],
+      ['the head referee in a match that stopped', like(SCENES, /^1[01].*-head-/), BIG],
+      ['the head referee with other teams', like(SCENES, /^12.*-head-/), BIG],
+    ],
+    asks: ['REPLAY...'],
+  },
+  review: {
+    parts: [
+      ['the head referee in the review', like(SCENES, /^07[a-f]?-/), BIG],
+      ['the head referee with other reviews', like(SCENES, /^07[g-z]\d?-/), BIG],
+      ['the head referee who gives a card', like(SCENES, /^08[abeh]?-/), BIG],
+      ['the head referee with cards', like(SCENES, /^(08[cdfgij]|09.?)-/), BIG],
+    ],
+    asks: ['GO WITHOUT', 'TAKE BACK'],
+  },
+  panel: {
+    parts: [
+      ['the panel without a crew', like(PLAIN_SCENES, /^20/), BIG],
+      ['the list scorer and the pages before a match', like(PLAIN_SCENES, /^2[123]/), BIG],
+      ['the panel on a phone', like(PLAIN_SCENES, /^20/), PHONE],
+      ['the list scorer on a phone', like(PLAIN_SCENES, /^21/), PHONE],
+    ],
+    asks: ['Commit score', 'Send back to scorers', '25502', 'Send final', 'Discard', 'START'],
+  },
+} satisfies Record<string, { parts: Part[]; asks: string[] }>;
+
+/** The tests of one page. */
+export const doubleTaps = (file: keyof typeof FILES) => describe.skipIf(!browser)('a double tap on a tablet', () => {
+  const { parts, asks }: { parts: Part[]; asks: string[] } = FILES[file];
   let b: Display;
   let opened = false;
   /** Every kind of button pressed so far, by its screen, and those that opened something else. */
@@ -201,28 +253,8 @@ describe.skipIf(!browser)('a double tap on a tablet', () => {
     return wrong;
   };
 
-  const like = (all: Scene[], re: RegExp) => all.filter((s) => re.test(s.name));
-  const parts: Array<[string, Scene[], typeof BIG]> = [
-    ['the FRC scorer', like(SCENES, /^01[a-f]?-/), BIG],
-    ['the FRC scorer after it', like(SCENES, /^01[g-z]-/), BIG],
-    ['the FTC scorer', like(SCENES, /^02/), BIG],
-    ['the referee in a match', like(SCENES, /^0[34].*-referee-/), BIG],
-    ['the referee in other matches', like(SCENES, /^1[012].*-referee-/), BIG],
-    ['the referee after it', like(SCENES, /^05/), BIG],
-    ['the head referee in a match', like(SCENES, /^06.*-head-/), BIG],
-    ['the head referee in a match that stopped', like(SCENES, /^1[01].*-head-/), BIG],
-    ['the head referee with other teams', like(SCENES, /^12.*-head-/), BIG],
-    ['the head referee in the review', like(SCENES, /^07[a-f]?-/), BIG],
-    ['the head referee with other reviews', like(SCENES, /^07[g-z]\d?-/), BIG],
-    ['the head referee who gives a card', like(SCENES, /^08[abeh]?-/), BIG],
-    ['the head referee with cards', like(SCENES, /^(08[cdfgij]|09.?)-/), BIG],
-    ['the panel without a crew', like(PLAIN_SCENES, /^20/), BIG],
-    ['the list scorer and the pages before a match', like(PLAIN_SCENES, /^2[123]/), BIG],
-    ['the panel on a phone', like(PLAIN_SCENES, /^20/), PHONE],
-    ['the list scorer on a phone', like(PLAIN_SCENES, /^21/), PHONE],
-  ];
   it('opens every state there is', () => {
-    const opened = parts.flatMap(([, scenes]) => scenes);
+    const opened = Object.values(FILES).flatMap((f) => (f.parts as Part[]).flatMap(([, scenes]) => scenes));
     expect([...SCENES, ...PLAIN_SCENES].filter((s) => !opened.includes(s)).map((s) => s.name)).toEqual([]);
   });
   for (const [name, scenes, size] of parts) {
@@ -234,6 +266,7 @@ describe.skipIf(!browser)('a double tap on a tablet', () => {
   }
   it('found the questions it looks for', () => {
     if (only || ran < parts.length) return;
-    for (const q of ['Commit score', 'Send back to scorers', '25502', 'Send final', 'Discard', 'DONE1 TO CHECK', 'SWITCH HUB...', 'GO WITHOUT', 'TAKE BACK', 'REPLAY...', 'START']) expect([...questions].some((x) => x.replace(/\d/g, '#') === q.replace(/\d/g, '#') || x.startsWith(q)), q).toBe(true);
+    const found = [...questions];
+    expect(asks.filter((q) => !found.some((x) => x.replace(/\d/g, '#') === q.replace(/\d/g, '#') || x.startsWith(q))), found.join(' ; ')).toEqual([]);
   });
 });
