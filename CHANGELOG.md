@@ -4,7 +4,7 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## 0.1.0-beta.16
 
-Not released yet. Safer robot control, the Stop All button on a busy network, and many small fixes.
+Released 2026-12-31. Safer robot control, the Stop All button on a busy network, and many small fixes.
 
 **Who needs this update**
 
@@ -14,6 +14,12 @@ Not released yet. Safer robot control, the Stop All button on a busy network, an
 - **You restore a backup, or OpenArena starts again while the event log cannot be written, with an emergency banner up.** The restore removed the banner. The start again turned GO TO SHELTER with its place into SHELTER IN PLACE.
 
 **Not tested**: on real robots, or at a real event. Repeat the bench tests before you use robot control with this version.
+
+**Before you update**
+
+- **Beta 12 to 15 can install this version by themselves**, when you close them or start them with no event in progress. Beta 11.1 and older cannot: install it by hand.
+- **Load every open screen, desk page, and tablet again** once after the update.
+- **Do not go back to beta 15 in the middle of an event.** The faults above come back with it.
 
 **What changed**
 
