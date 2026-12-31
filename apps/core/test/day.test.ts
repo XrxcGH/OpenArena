@@ -388,21 +388,32 @@ const loadFun = async (core: RunningCore, desk: Device) => {
 
 describe('playoffs of an event with a day plan', () => {
   it('begin with a selection that takes a fun match off when the desk says so, without a plan', async () => {
-    const core = await start('ftc-fun', DEMO_EVENT_KEY, 'ftc', () => new Date('2027-03-06T12:00:00-08:00'));
+    let clock = new Date('2027-03-06T12:00:00-08:00');
+    const core = await start('ftc-fun', DEMO_EVENT_KEY, 'ftc', () => clock);
     try {
       await runDemo(core, { adminCode: CODE, playMatches: Number.MAX_SAFE_INTEGER, startAt: '2027-03-06T09:00:00.000-08:00', timeZone: TZ, seed: 'day' });
       const desk = new Device(() => `http://127.0.0.1:${core.port}`);
       expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
       expect((await desk.post('/api/event/crowd', { change: { fun: { mentor: true } } })).status).toBe(200);
       expect(core.engine.funLatest('1')).toBeNull();
+      const shown = async () => (await desk.get('/api/public-state')).body.screens.fun ?? null;
+      expect((await loadFun(core, desk)).status).toBe(200);
+      expect(await shown()).toBeNull();
+      // The screens say that a canceled one is not now, until another one is loaded.
+      expect((await desk.post('/api/practice/discard', { matchKey: core.state().matches.onField['1'] })).status).toBe(200);
+      expect(await shown()).toMatchObject({ title: 'Mentor match', notNow: true });
       const fun = await loadFun(core, desk);
+      expect(await shown()).toBeNull();
       expect(fun.status, JSON.stringify(fun.body)).toBe(200);
       await everyoneHere(desk, () => core.state());
       const refused = await desk.post('/api/playoffs/selection/start', { allianceCount: 4 });
       expect([refused.status, refused.body.says]).toEqual([409, expect.stringContaining('Mentor match is still on')]);
       expect((await desk.post('/api/playoffs/selection/start', { allianceCount: 4, cancelFun: true })).status).toBe(200);
       expect(Object.values(core.state().matches.byKey).filter((r) => r.match.fun)).toEqual([]);
+      expect(await shown()).toMatchObject({ notNow: true });
       expect((await loadFun(core, desk)).body.says).toBe('Alliance selection is on. A fun match can load after the bracket is out.');
+      clock = new Date(clock.getTime() + 10 * 60_000);
+      expect(await shown()).toBeNull();
     } finally {
       await core.close();
     }

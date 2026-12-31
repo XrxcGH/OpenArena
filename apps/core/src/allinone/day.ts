@@ -55,6 +55,8 @@ export function plannedPlayoffStart(e: Engine, seriesId: string, now: number): n
 const BREAK_LOOK_MS = 5000;
 /** How long before its start the screens tell of a fun match. */
 const FUN_SOON_MS = 60 * 60_000;
+/** How long the screens say that a canceled fun match is not now. */
+const NOT_NOW_MS = 10 * 60_000;
 
 export class Day {
   /** The last break worked out for the screens. */
@@ -72,9 +74,12 @@ export class Day {
     return on && now < on.to ? on : null;
   }
 
-  /** The fun match with robots that starts within the hour or is on, for the screens, while a format is on. */
+  /** The fun match with robots that was just canceled, or that starts within the hour or is on, for the screens. A planned one only while a format is on. */
   funNow(): ScreenFun | null {
     const now = this.d.now().getTime();
+    const off = this.d.state().matches.funCanceled;
+    const from = Date.parse(off?.at ?? '');
+    if (off && now < from + NOT_NOW_MS) return { title: off.title, from, to: from + NOT_NOW_MS, notNow: true };
     const next = this.#look(now).parts?.fun.find((f) => f.count > 0 && now >= f.from - FUN_SOON_MS && now < f.to);
     if (!next || !readCrowd(this.d.state().event.settings?.crowd).fun?.length) return null;
     return { title: next.title, from: next.from, to: next.to };

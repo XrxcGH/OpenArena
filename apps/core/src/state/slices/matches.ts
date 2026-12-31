@@ -86,7 +86,8 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       if (moved === slice) return slice;
       const { stopped: _stopped, goalFirst: _goalFirst, savedAt: _savedAt, drivers: _drivers, ...record } = moved.byKey[data.matchKey]!;
       const updated = { ...record, match: { ...record.match, fieldId: data.fieldId, sides: data.sides } };
-      return { ...moved, byKey: { ...moved.byKey, [data.matchKey]: updated }, onField: { ...moved.onField, [data.fieldId]: data.matchKey } };
+      const { funCanceled, ...next } = moved;
+      return { ...next, ...(funCanceled && !record.match.fun ? { funCanceled } : {}), byKey: { ...moved.byKey, [data.matchKey]: updated }, onField: { ...moved.onField, [data.fieldId]: data.matchKey } };
     }
     case 'match.period': {
       const data = ev.data as unknown as MatchPeriod;
@@ -127,10 +128,11 @@ export function matchesSlice(slice: MatchesSlice, ev: AnyEnvelope, format: Playo
       // A discarded practice match leaves every list and screen. The log keeps its events.
       const data = ev.data as unknown as DeskPracticeClosed;
       if (data.outcome !== 'discarded' || !slice.byKey[data.matchKey]) return slice;
+      const { match, startedAt } = slice.byKey[data.matchKey]!;
       const byKey = { ...slice.byKey };
       delete byKey[data.matchKey];
       const onField = Object.fromEntries(Object.entries(slice.onField).map(([f, k]) => [f, k === data.matchKey ? null : k]));
-      return { ...slice, byKey, order: slice.order.filter((k) => k !== data.matchKey), onField };
+      return { ...slice, byKey, order: slice.order.filter((k) => k !== data.matchKey), onField, ...(match.fun && startedAt === null ? { funCanceled: { title: match.fun.title, at: ev.at } } : {}) };
     }
     case 'playoff.match.dropped': {
       // Only a match nobody has played leaves the schedule.

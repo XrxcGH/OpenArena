@@ -81,6 +81,8 @@ export interface MatchesSlice {
   order: string[];
   /** The match currently on each field, by field id. */
   onField: Record<string, string | null>;
+  /** The last fun match that was taken off before it started, until the next one loads. */
+  funCanceled?: { title: string; at: string };
 }
 
 export interface ScoringSlice {

@@ -110,6 +110,8 @@ export interface ScreenFun {
   title: string;
   from: number;
   to: number;
+  /** It was canceled before it started. */
+  notNow?: true;
 }
 
 /** The lunch or break of the plan that is on at `nowMs`, by how the day really goes, or null. */

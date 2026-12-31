@@ -53,6 +53,12 @@ describe('the fun match line of the pit screen', () => {
     expect(pitFun(stateWith([]), T0, opts)).toBe('');
   });
 
+  it('says that a canceled one is not now, and never who canceled it', () => {
+    const off = { ...near, screens: { ...near.screens, fun: { ...fun, notNow: true } } } as unknown as typeof near;
+    expect(pitFun(off, T0, opts)).toBe('MENTOR MATCHES: NOT NOW');
+    expect(pitFun(off, fun.to, opts)).toBe('');
+  });
+
   it('is gone while a fun match is on the field, and stays during another match', () => {
     const on = (own: object) => {
       const r = record(9, 'running', ['99901'], ['99903'], { startedAt: iso(T0) });

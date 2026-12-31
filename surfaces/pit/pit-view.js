@@ -78,7 +78,7 @@ export function pitStrip(state, nowMs, opts) {
 }
 
 /**
- * The line that calls people to a fun match of the day plan, or '' without one. The core sends it from an hour before.
+ * The line that calls people to a fun match of the day plan, or says that one was canceled, or '' without one. The core sends it from an hour before.
  * @param {PublicState} state
  * @param {number} nowMs
  * @param {Pick<PitOptions, 'clockText'>} opts
@@ -88,6 +88,7 @@ export function pitFun(state, nowMs, opts) {
   if (!fun || nowMs >= fun.to || state.alerts.emergency) return '';
   // The strip shows it on the field.
   if (deckRows(state, nowMs, null).some((r) => r.now !== '' && r.record && isFun(r.record.match))) return '';
+  if (fun.notNow) return `${fun.title.toUpperCase()}: NOT NOW`;
   return `${fun.title.toUpperCase()}, MEET AT THE FIELD, ABOUT ${opts.clockText(fun.from)}`;
 }
 
