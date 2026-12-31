@@ -83,7 +83,8 @@ body {
 /* Captions under the swatches and over the motion sweep. */
 .strip-label { position: absolute; left: 8%; margin: 0; font-size: var(--tc-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--theme-accent); }
 #swatch-label { top: calc(var(--a-top) + var(--a-head) + 28 * var(--px) + 5.2vh + 0.6em); left: auto; right: 8%; }
-#sweep-label { bottom: calc(8% + 2.8vmin); }
+/* Over the dashed line of the foot band at any size, never on it. */
+#sweep-label { bottom: calc(var(--a-bottom) + var(--a-foot) + 6px); }
 #sweep { position: absolute; bottom: 8%; left: 8%; width: 4vmin; height: 2vmin; background: var(--theme-accent); }
 @media (prefers-reduced-motion: reduce) { #sweep, #sweep-label { display: none; } }
 /* Inside the border, which must show on all four edges. */

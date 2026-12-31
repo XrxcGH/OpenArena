@@ -58,6 +58,11 @@
   gap: var(--space-4);
   height: clamp(500px, calc(100vh - var(--titlebar-offset) - 334px), 680px);
 }
+/* Seven or eight alliances make the table taller than the stage: it grows, so nothing lies over the footer. */
+.ps-stage:has(.ps-table) {
+  height: auto;
+  min-height: clamp(500px, calc(100vh - var(--titlebar-offset) - 334px), 680px);
+}
 
 /* the dark panel */
 .ps-side {
@@ -587,6 +592,10 @@
   overflow-x: auto;
 }
 .ps .ps-big {
+  /* The main press stays in view on a laptop. */
+  position: sticky;
+  bottom: var(--space-2);
+  z-index: 1;
   flex: none;
   min-height: 78px;
   flex-direction: column;

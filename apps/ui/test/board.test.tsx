@@ -40,6 +40,13 @@ describe('the match board', () => {
     expect(playoff.match(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*Load F/s)).not.toBeNull();
   });
 
+  it('shows no clock and no READY when no match waits', () => {
+    const html = page(record(1, 'posted'), record(2, 'posted'), (s) => void (s.matches.onField = {}));
+    expect(html).toContain('No match waits');
+    expect(html).toContain('<b>-:--</b>');
+    expect(html).not.toContain('>Ready<');
+  });
+
   it('while the event is held: no start and no load, still a post, and the clock of the hold', () => {
     const hold = (s: OpenArenaState) => void (s.hold = { heldBy: 'headReferee', reason: 'question', at: new Date(Date.now() - 190_000).toISOString() });
     const loaded = page(record(1, 'loaded'), record(2, 'scheduled'), hold);

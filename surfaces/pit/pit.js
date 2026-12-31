@@ -137,7 +137,9 @@ function draw(ctx) {
   setText(byId('funnote'), fun);
   // A feature that is off leaves its place to the other one. The alliances and the champions have no switch.
   byId('now-view').toggleAttribute('data-no-ranks', !alliances.length && !crowdOn(state, 'rankings'));
-  byId('now-view').toggleAttribute('data-no-next', !champion && !crowdOn(state, 'upNext'));
+  // Until the bracket is out there is no match to list, so the alliances take the whole width.
+  const picking = alliances.length > 0 && !state.playoffs?.bracket && !next.rows.length;
+  byId('now-view').toggleAttribute('data-no-next', !champion && (picking || !crowdOn(state, 'upNext')));
   renderNext(byId('next'), next, labels, champion, noneLeft(state));
   if (alliances.length) renderAlliances(byId('ranks'), alliances);
   else renderRanks(byId('ranks'), ranks?.pages[page] ?? [], [ranks?.asOf ?? '', (ranks?.pages.length ?? 0) > 1 ? `${page + 1} OF ${ranks?.pages.length}` : '']);

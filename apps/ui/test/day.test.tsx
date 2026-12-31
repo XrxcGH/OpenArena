@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { addBlock, daySeason, firstDayPlan, setFunCount, lateWays, placeAwards, runDay, solveDay, type DayFacts, type DayRun, type ScheduledMatch } from '@openarena/domain';
 import { loadPack } from '../../../packages/domain/test/data.js';
 import { dayPrintUrl, daySheet, printPage, printRequest } from '../src/lib/printTab.js';
+import { bandOf } from '../src/pages/DayPlan.js';
 import { Questions } from '../src/pages/day/Questions.js';
 import { Sheet } from '../src/pages/day/Sheets.js';
 import { Today } from '../src/pages/day/Today.js';
@@ -43,6 +44,15 @@ describe('a late day', () => {
     const page = html(<Today plan={plan} season={s} run={run} ways={ways} times={times} now={now} onChoose={() => {}} />);
     for (const w of ways) expect(page).toContain(times.full(w.run.days[0]!.ends));
     expect(page.match(/>Choose</g)).toHaveLength(ways.length - 1);
+  });
+});
+
+describe('the band of a day that would end past the stop', () => {
+  it('says On time while no minute is late, and Late now once one is', () => {
+    const at = (lateMin: number) => bandOf({ plan, result, run: { today: 0, lateMin, days: [{ ends: 0, stop: 0, roomMin: -47 }] } as unknown as DayRun, late: true, today: true, empty: false, was: null, times, way: null });
+    expect(at(0)[0]).toMatchObject({ value: 'On time', tone: 'good' });
+    expect(at(0)[1]).toMatchObject({ line: '47 min past the stop', tone: 'warn' });
+    expect(at(6)[0]).toMatchObject({ value: '6 min', label: 'Late now' });
   });
 });
 

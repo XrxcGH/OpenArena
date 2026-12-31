@@ -296,7 +296,7 @@ export function DayPlanPage({ state }: PageProps) {
               : ['', 'All 6 answered', 'Nothing is saved before you make the day']
             : published
               ? late
-                ? ['warn', `${run!.lateMin} min late`, 'Teams keep their times until new times are published']
+                ? ['warn', run!.lateMin > 0 ? `${run!.lateMin} min late` : `${-run!.days[run!.today]!.roomMin} min past the stop`, 'Teams keep their times until new times are published']
                 : ['good', `Plan ${day?.rev ?? 1}`, 'Teams have these times']
               : day?.draftId
                 ? ['good', `The schedule is made: ${result?.matches} matches`, 'Nobody sees it before you publish']
@@ -428,14 +428,15 @@ function sheetMatches(state: PageProps['state'], day: SavedDay | undefined) {
   return own.length > 0 ? own : day?.draftId ? (state.schedule.drafts[day.draftId]?.matches ?? []) : [];
 }
 
-function bandOf({ plan, result, run, late, today, empty, was, times, way }: { plan: DayPlan; result: DayResult | null; run: DayRun | null; late: boolean; today: boolean; empty: boolean; was: number | null; times: ReturnType<typeof timesIn>; way: DayRun | null }): BandItem[] {
+export function bandOf({ plan, result, run, late, today, empty, was, times, way }: { plan: DayPlan; result: DayResult | null; run: DayRun | null; late: boolean; today: boolean; empty: boolean; was: number | null; times: ReturnType<typeof timesIn>; way: DayRun | null }): BandItem[] {
   if (empty || !result) return [{ value: '--', label: 'Matches each' }, { value: '--', label: 'Matches' }, ...plan.days.map((_, i) => ({ value: '-:--', label: `Day ${i + 1} ends` }))];
   if (run && today) {
     const r = way ?? run;
     const d = r.days[run.today]!;
     const line = d.roomMin < 0 ? `${-d.roomMin} min past the stop` : way ? `Without this ${times.full(run.days[run.today]!.ends)}` : 'In time';
     return [
-      late ? { value: `${run.lateMin} min`, label: 'Late now', tone: 'warn' } : { value: 'On time', label: 'Now', tone: 'good' },
+      // `late` is also a day that would end past the stop while no match is behind yet.
+      late && run.lateMin > 0 ? { value: `${run.lateMin} min`, label: 'Late now', tone: 'warn' } : { value: 'On time', label: 'Now', tone: 'good' },
       { value: times.full(d.ends), label: `Day ${run.today + 1} ends`, line, ...(d.roomMin < 0 ? { tone: 'warn' as const } : {}) },
       { value: times.full(d.stop), label: 'Stop' },
       d.roomMin < 0 ? { value: times.full(d.ends), label: 'New stop', line: 'If nothing else changes' } : { value: `${d.roomMin} min`, label: 'Room for delay' },

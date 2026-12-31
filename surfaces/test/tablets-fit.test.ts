@@ -197,6 +197,15 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
     expect(out).toEqual([]);
   }, 120_000);
 
+  it.skipIf(Boolean(only))('gives every place a scorer may take a background of its own, in the middle', async () => {
+    const stations = [['redScorer', 'RED SCORER', 'red'], ['fieldScorer', 'FIELD SCORER', 'field']].map(([stationId, label, side]) => ({ stationId, label, side }));
+    await open(desk({ at: null, state: 'loaded', crew: false, answers: { '/api/score/context': { status: 200, body: { ok: true, packName: 'Demo', stations, station: null, matches: [], says: null } } } }), 'score');
+    const got = await b.run<{ bare: string[]; off: number; count: number }>(`(() => { const all = [...document.querySelectorAll('.idle .plc button')]; const r = all.map((x) => x.getBoundingClientRect()); return { count: all.length, bare: all.filter((x) => ['rgba(0, 0, 0, 0)', 'transparent'].includes(getComputedStyle(x).backgroundColor)).map((x) => x.textContent), off: all.length ? Math.abs(r[0].left - (innerWidth - r[r.length - 1].right)) : -1 }; })()`);
+    expect(got.count).toBe(2);
+    expect(got.bare).toEqual([]);
+    expect(got.off).toBeLessThan(20);
+  }, 30_000);
+
   it.skipIf(Boolean(only))('says what happened to a match that a scorer cannot score now', async () => {
     for (const [name, words] of [['01j-scorer-stopped', 'MATCH STOPPED'], ['01k-scorer-replay', 'REPLAY'], ['01l-scorer-no-match', 'NO MATCH YET']] as const) {
       await open(desk(SCENES.find((x) => x.name === name)!.make()), 'score');

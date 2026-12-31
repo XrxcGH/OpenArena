@@ -602,6 +602,8 @@ function FieldConsole({
   const startTime = Number.isFinite(startAt) ? timeOf(new Date(startAt), tz).replace(/\s?[AP]M$/i, '') : '';
   const stoppedClock = record?.state === 'aborted' && record.startedAt && stoppedAt ? consoleClock(pack, { state: 'running', startedAt: record.startedAt }, Date.parse(stoppedAt)) : null;
   const plate = ((): [string, string] => {
+    // No match on the field and none to come: nothing is ready.
+    if (!onBand) return ['-:--', ''];
     if (std?.state === 'running' && clock) return [clock.time, clock.word];
     if (std?.state === 'aborted') return [crew?.match.stopped?.clock ?? stoppedClock?.time ?? '0:00', 'Stopped'];
     if (std?.state === 'scoring' || std?.state === 'underReview') return ['0:00', 'Match over'];

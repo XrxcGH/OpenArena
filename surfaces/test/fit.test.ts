@@ -14,6 +14,7 @@ describe('the test card', () => {
     for (const id of ['arena', 'arena-head', 'arena-foot']) expect(html).toMatch(new RegExp(`<div id="${id}" class="guide"><span class="guide-label">[^<]+</span></div>`));
     for (const name of ['--d-margin', '--a-head', '--a-foot']) expect(token(css, name), name).toBe(token(surface, name));
     expect(css).toMatch(/\.guide \{[^}]*border:\s*2px dashed/);
+    expect(css).toContain('#sweep-label { bottom: calc(var(--a-bottom) + var(--a-foot) + 6px); }');
   });
 
   it('samples venue type at the sizes the match screens use', () => {

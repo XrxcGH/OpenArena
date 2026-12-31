@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { DEFAULT_PORT, NETWORK_CATEGORY_LABELS, isLoopbackAddress, looksLikeFieldNetwork, networkProblems, says, type EventTheme, type NetworkBinding, type NetworkCategory } from '@openarena/domain';
+import { DEFAULT_PORT, NETWORK_CATEGORY_LABELS, isLoopbackAddress, looksLikeFieldNetwork, networkProblems, message, says, type EventTheme, type NetworkBinding, type NetworkCategory } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { encodeQr, qrSvgPath } from '../lib/qr.js';
 import { setupKey, useKept } from '../lib/kept.js';
@@ -33,7 +33,7 @@ export function DisplaysPage(_props: PageProps) {
   return (
     <>
       <PageHeader title="Displays" sub="Screens and tablets on the event network open OpenArena at one of these addresses. This computer keeps the operator view." />
-      {lan.endpoints.length === 0 ? <Callout>{says('net.loopbackOnly')}</Callout> : null}
+      {lan.endpoints.length === 0 ? <Callout>{`${message('net.loopbackOnly').what} Pick the event network under Networks below.`}</Callout> : null}
       {lan.endpoints.length > 0 ? (
       <div className="cards">
         {lan.endpoints.map((e) => (

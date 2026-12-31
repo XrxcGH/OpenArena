@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { RuleValue, SettingArea, SettingRow, StoredEvent } from '@openarena/domain';
+import { isFunMatch, type OpenArenaState, type RuleValue, type SettingArea, type SettingRow, type StoredEvent } from '@openarena/domain';
 import { Icon } from '../../shell/icons.js';
 import { Modal } from '../../shell/Modal.js';
 import { Settle } from '../../shell/Settle.js';
@@ -21,8 +21,19 @@ interface Tile {
   lines: [string, string];
 }
 
+/** How many matches the published qualification schedule has for each team, surrogate matches left out; null before it is published. */
+export function publishedEach(state: Pick<OpenArenaState, 'schedule' | 'matches'>): number | null {
+  if (!state.schedule.publishedLevels.includes('qualification')) return null;
+  const count = new Map<string, number>();
+  for (const { match } of Object.values(state.matches.byKey)) {
+    if (match.level !== 'qualification' || isFunMatch(match)) continue;
+    for (const side of match.sides) for (const t of side.teams) if (!side.surrogates?.includes(t)) count.set(t, (count.get(t) ?? 0) + 1);
+  }
+  return count.size > 0 ? Math.max(...count.values()) : null;
+}
+
 /** What each tile says before it is opened: the values people look for most. */
-export function tilesOf(rows: readonly SettingRow[], event: StoredEvent, system: string): Tile[] {
+export function tilesOf(rows: readonly SettingRow[], event: StoredEvent, system: string, each: number | null = null): Tile[] {
   const goals = rows.filter((r) => r.kind === 'goal');
   const used = goals.filter((g) => typeof g.value === 'number').length;
   const tier = find(rows, 'event.tier');
@@ -32,7 +43,7 @@ export function tilesOf(rows: readonly SettingRow[], event: StoredEvent, system:
     { id: 'times', icon: 'matches', title: 'MATCH TIMES', lines: [`AUTO ${words(rows, 'match.autoSec')}`, `TELEOP ${words(rows, 'match.teleopSec')}`] },
     { id: 'scoring', icon: 'results', title: 'SCORING', lines: [goals.length > 0 ? `${used} of ${goals.length} ranking bonuses` : 'Points and fouls', tier?.words ?? ''] },
     { id: 'alliances', icon: 'teams', title: 'ALLIANCES', lines: [`${words(rows, 'selection.teamsPerAlliance')} teams in each`, words(rows, 'selection.allianceCount') === 'BY TEAMS' ? 'Count by teams' : `${words(rows, 'selection.allianceCount')} alliances`] },
-    { id: 'schedule', icon: 'schedule', title: 'SCHEDULE', lines: [`${words(rows, 'schedule.matchesPerTeam')} matches for each team`, `${words(rows, 'schedule.restMin')} rest`] },
+    { id: 'schedule', icon: 'schedule', title: 'SCHEDULE', lines: [`${each ?? words(rows, 'schedule.matchesPerTeam')} matches for each team`, `${words(rows, 'schedule.restMin')} rest`] },
     { id: 'playoffs', icon: 'clipboard', title: 'PLAYOFFS', lines: [`${words(rows, 'playoffs.restMin')} rest`, plural(breaks.filter((b) => b.value !== 0).length, 'BREAK').toLowerCase()] },
     { id: 'screens', icon: 'displays', title: 'SCREENS', lines: [`${words(rows, 'screens.theme')} colors`, `Pit list ${words(rows, 'screens.pitList').toLowerCase()}`] },
     { id: 'system', icon: 'sources', title: 'FIELD SYSTEM', lines: [system, 'Who runs the matches'] },
@@ -48,11 +59,11 @@ export function breakRows(rows: readonly SettingRow[], event: Pick<StoredEvent, 
   return all.filter((r) => r.break!.alliances === want);
 }
 
-export function Hub({ rows, event, system, open, unsaved, footer }: { rows: readonly SettingRow[]; event: StoredEvent; system: string; open: (id: PageId) => void; unsaved: boolean; footer: ReactNode }) {
+export function Hub({ rows, event, system, each, open, unsaved, footer }: { each?: number | null; rows: readonly SettingRow[]; event: StoredEvent; system: string; open: (id: PageId) => void; unsaved: boolean; footer: ReactNode }) {
   return (
     <>
       <div className="evs-hub">
-        {tilesOf(rows, event, system).map((t) => {
+        {tilesOf(rows, event, system, each).map((t) => {
           const inside = rows.filter((r) => r.area === t.id);
           const changed = inside.filter((r) => r.changed).length;
           const locked = inside.length > 0 && inside.every((r) => !r.lockState.open);

@@ -730,7 +730,11 @@ html[data-link-lost] .modal-backdrop:not(.link-door *) {
   color: var(--graphite);
 }
 /* ---------------------------------------------------------------- team list */
-/* Each column has a width of its own, so a long name reads whole. The number and Remove stay in view. */
+/* Each column has a least width, and together they fit the 1080 px page column at 1366 wide. Narrower, the list goes
+   sideways, and the number and Remove stay in view. A name that is cut shows whole on hover. */
+.team-table :is(th, td) {
+  padding-inline: 6px;
+}
 .team-table .input {
   width: 100%;
   text-overflow: ellipsis;
@@ -739,7 +743,7 @@ html[data-link-lost] .modal-backdrop:not(.link-door *) {
   position: sticky;
   left: 0;
   z-index: 1;
-  min-width: 12ch;
+  min-width: 10ch;
 }
 .team-table td:is(.col-number, .actions) {
   background: var(--panel);
@@ -748,22 +752,22 @@ html[data-link-lost] .modal-backdrop:not(.link-door *) {
   z-index: 2;
 }
 .team-table .col-displayName {
-  min-width: 300px;
+  min-width: 220px;
 }
 .team-table .col-shortName {
-  min-width: 18ch;
+  min-width: 14ch;
 }
 .team-table .col-pronunciation {
-  min-width: 20ch;
+  min-width: 16ch;
 }
 .team-table .col-city {
-  min-width: 18ch;
+  min-width: 14ch;
 }
 .team-table .col-pitLocation {
-  min-width: 11ch;
+  min-width: 9ch;
 }
 .team-table .col-notes {
-  min-width: 24ch;
+  min-width: 16ch;
 }
 .team-table .actions {
   position: sticky;

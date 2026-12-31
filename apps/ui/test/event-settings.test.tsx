@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { blankEvent, initialState, settingRows, type EventRules, type SettingRow } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { newField, typedFields } from '../src/pages/Event.js';
-import { AreaPage, Footer, Hub, breakRows } from '../src/pages/event/EventSettingsPages.js';
+import { AreaPage, Footer, Hub, breakRows, publishedEach } from '../src/pages/event/EventSettingsPages.js';
 import { typedValue } from '../src/pages/event/NumberPad.js';
 import { canUndo, resetList, undoStep, undoWords, withDraft, type Rules } from '../src/pages/event/rules.js';
 import { GoalLine } from '../src/pages/event/SettingLine.js';
@@ -32,6 +32,16 @@ describe('the Event page', () => {
     const html = renderToStaticMarkup(<Hub rows={rowsOf({ 'points.teleopFuel': 2, 'goal.energized': 60 })} event={event} system="All-in-one" open={nothing} unsaved={false} footer={null} />);
     for (const t of ['EVENT DETAILS', 'MATCH TIMES', 'SCORING', 'ALLIANCES', 'SCHEDULE', 'PLAYOFFS', 'SCREENS', 'FIELD SYSTEM', '2 CHANGED', '3 of 3 ranking bonuses']) expect(html).toContain(t);
     expect(html).not.toContain('NOT SAVED');
+  });
+
+  it('counts the published matches of each team, not the setting', () => {
+    const match = (n: number, more = {}) => ({ match: { matchKey: `qm${n}`, level: 'qualification', sides: [{ id: 'red', teams: ['1', '2'] }, { id: 'blue', teams: ['3', '4'], surrogates: n === 3 ? ['4'] : [] }], ...more } });
+    const s = initialState();
+    s.matches.byKey = { qm1: match(1), qm2: match(2), qm3: match(3), f: match(4, { fun: { title: 'x' } }) } as never;
+    expect(publishedEach(s)).toBeNull();
+    s.schedule.publishedLevels = ['qualification'];
+    expect(publishedEach(s)).toBe(3);
+    expect(renderToStaticMarkup(<Hub rows={rowsOf()} event={event} system="All-in-one" each={3} open={nothing} unsaved={false} footer={null} />)).toContain('3 matches for each team');
   });
 
   it('shows a value before it is saved, and says what undo does', () => {

@@ -17,6 +17,9 @@ import { screenOrder, waitingLoaded } from '../../../surfaces/shared/screen-orde
 // @ts-ignore The same times as on the screens.
 import { publicTimes } from '../../../surfaces/shared/next-rows.js';
 
+/** A match as the Crowd page and the strip say it: in capitals, as their labels are, also the title of a fun match. */
+const shortName = (m: Parameters<typeof matchShort>[0]): string => matchShort(m).toUpperCase();
+
 /** An item with no length of its own: the desk is asked at 3:00, and with no answer it goes 20 seconds later. */
 export const ASK_MS = 180_000;
 export const ANSWER_MS = 20_000;
@@ -187,7 +190,7 @@ export class Crowd {
       if (this.#linked()) return 'LOCKED: THE OFFICIAL SYSTEM HAS THE SCREEN';
       if (this.d.state().playoffs?.selection.status === 'open') return 'LOCKED: ALLIANCE SELECTION';
       const r = Object.values(this.d.state().matches.byKey).find((x) => x.state === 'running');
-      if (r) return `NOT STARTED, ${matchShort(r.match)} IS RUNNING`;
+      if (r) return `NOT STARTED, ${shortName(r.match)} IS RUNNING`;
       [this.#item, this.#match] = [null, null];
     }
     this.#marking.set(change, this.#marks);
@@ -283,7 +286,7 @@ export class Crowd {
 
   showMatch(body: Record<string, unknown>): Pressed {
     const r = this.d.state().matches.byKey[String(body.matchKey)];
-    if (r?.state === 'running') return no(`${matchShort(r.match)} STARTED. IT HAS THE SCREEN`);
+    if (r?.state === 'running') return no(`${shortName(r.match)} STARTED. IT HAS THE SCREEN`);
     if (r?.state !== 'loaded') return no('THAT MATCH IS NOT LOADED NOW');
     this.#match = r.match.matchKey;
     const ends = this.marks().ceremony !== null;
@@ -374,7 +377,7 @@ export class Crowd {
     const { matches, hold } = this.d.state();
     const o = (screenOrder as Order)(state, now, { fieldId: null });
     const { then, normalUntil, late } = this.auto.says(now);
-    const name = (key: string) => (matches.byKey[key] ? matchShort(matches.byKey[key]!.match) : '');
+    const name = (key: string) => (matches.byKey[key] ? shortName(matches.byKey[key]!.match) : '');
     const wait = this.#wait(null, state);
     const next = (publicTimes as Times)(state, now, null)[0];
     const { paused, held, ceremony } = this.marks();
@@ -384,15 +387,15 @@ export class Crowd {
       failed: this.auto.failed,
       clock: this.#jumped && paused !== null,
       busy: Object.values(matches.byKey).some((r) => PLAYING.has(r.state) && !(r.state === 'committed' && isPracticeMatch(r.match))),
-      on: { kind: o.kind, id: o.item?.id ?? null, base: o.auto?.base ?? null, match: o.record ? matchShort(o.record.match) : null, until: o.item?.until ?? null },
+      on: { kind: o.kind, id: o.item?.id ?? null, base: o.auto?.base ?? null, match: o.record ? shortName(o.record.match) : null, until: o.item?.until ?? null },
       then,
       paused,
       held,
       hold: Boolean(hold),
       ceremony,
       normalUntil,
-      waits: wait ? { matchKey: wait.record.match.matchKey, name: matchShort(wait.record.match), sec: wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000)) } : null,
-      next: next?.atMs == null ? null : { name: matchShort(next.record.match), at: next.atMs },
+      waits: wait ? { matchKey: wait.record.match.matchKey, name: shortName(wait.record.match), sec: wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000)) } : null,
+      next: next?.atMs == null ? null : { name: shortName(next.record.match), at: next.atMs },
       late: late && !hold && ceremony === null && !this.d.state().alerts.statusCard ? { name: name(late.key), min: late.min } : null,
     };
   }
@@ -409,7 +412,7 @@ export class Crowd {
     const mains = this.d.screens().filter((s) => s.kind === 'display');
     const asked = fields.map((f) => f.fieldId).filter((f) => mains.some((s) => s.field === f));
     const shared = asked.length === 0 || mains.some((s) => s.field === null);
-    const named = (r: MatchRecord) => ({ matchKey: r.match.matchKey, name: matchShort(r.match), fieldId: r.match.fieldId });
+    const named = (r: MatchRecord) => ({ matchKey: r.match.matchKey, name: shortName(r.match), fieldId: r.match.fieldId });
     return {
       now,
       strip: this.strip(state),
@@ -439,7 +442,7 @@ export class Crowd {
           match: o.record ? named(o.record) : null,
           locked: this.#locked(fieldId, under, false),
           anyway: this.#anyway(fieldId, under),
-          takes: wait ? { name: matchShort(wait.record.match), sec: wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000)) } : null,
+          takes: wait ? { name: shortName(wait.record.match), sec: wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000)) } : null,
           long: CROWD_FEATURES.filter((f) => f.show && this.#long(f.id, wait) !== null).map((f) => f.id),
           freeSec: wait ? (wait.takesMs === null ? null : Math.max(0, Math.round(wait.takesMs / 1000))) : next?.atMs == null ? null : Math.max(0, Math.round((next.atMs - now) / 1000)),
         };
@@ -484,7 +487,7 @@ export class Crowd {
     for (let i = events.length - 1; i >= 0 && events[i]!.seq > seq; i -= 1) {
       const ev = events[i]!;
       const r = this.d.state().matches.byKey[(ev.data as { matchKey?: string }).matchKey ?? ''];
-      if (ev.type === 'match.started') return `NOT SHOWN, ${r ? matchShort(r.match) : 'A MATCH'} STARTED`;
+      if (ev.type === 'match.started') return `NOT SHOWN, ${r ? shortName(r.match) : 'A MATCH'} STARTED`;
       if (ev.type === 'emergency.raised') return 'NOT SHOWN, AN EMERGENCY MESSAGE WENT UP';
     }
     return null;
@@ -501,7 +504,7 @@ export class Crowd {
   #long(id: CrowdId, wait: ReturnType<Waiting>[number] | undefined): string | null {
     const sec = this.#lengthSec(id);
     if (sec === null || !wait || wait.takesMs === null || sec * 1000 <= wait.takesMs) return null;
-    return `TOO LONG: ${matchShort(wait.record.match)} TAKES THE SCREEN FIRST`;
+    return `TOO LONG: ${shortName(wait.record.match)} TAKES THE SCREEN FIRST`;
   }
 
   /** Whether SHOW ANYWAY may cover what has the screen now. */
@@ -513,7 +516,7 @@ export class Crowd {
   #locked(fieldId: string | null, o: Shown, anyway: boolean): string | null {
     if (this.d.state().alerts.emergency) return 'LOCKED: EMERGENCY MESSAGE';
     if (this.#linked()) return 'LOCKED: THE OFFICIAL SYSTEM HAS THE SCREEN';
-    const name = o.record ? matchShort(o.record.match) : '';
+    const name = o.record ? shortName(o.record.match) : '';
     if (o.kind === 'match') {
       const running = Object.values(this.d.state().matches.byKey).filter((r) => r.state === 'running' && (!fieldId || r.match.fieldId === fieldId));
       return running.length > 1 ? `LOCKED: ${running.length} MATCHES RUNNING` : `LOCKED: ${name} HAS THE SCREEN`;

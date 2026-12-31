@@ -206,6 +206,12 @@ describe('the rankings and the alliances in the pit', () => {
     expect(out(1, series('lower', 3, 2, 2), tied, series('finals', 1, 2, 1), series('finals', 1, 2, 1))).toEqual([false, true, true]);
   });
 
+  it('shows the alliances from the start of the selection, before there is a bracket', () => {
+    const at = (status: string) => pitAlliances(stateWith([], { playoffs: { selection: { status, alliances: [{ alliance: 1, captain: '99901', picks: ['99902'], backup: null, lineup: [] }] }, bracket: null, byMatch: {} } as never }));
+    expect(at('none')).toEqual([]);
+    for (const status of ['open', 'final']) expect(at(status)).toEqual([{ alliance: 1, teams: ['99901', '99902'], out: false }]);
+  });
+
   it('says NO MORE MATCHES only when nothing can follow', () => {
     const q = (state: string, level = 'qualification') => stateWith([Object.assign(record(1, state, ['99901'], ['99902']), {})].map((r) => ({ ...r, match: { ...r.match, level } })));
     expect(noneLeft(q('posted'))).toBe('QUALIFICATION DONE');

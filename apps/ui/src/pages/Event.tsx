@@ -9,7 +9,7 @@ import { Callout, Card } from '../shell/pageKit.js';
 import { Settle } from '../shell/Settle.js';
 import { Icon } from '../shell/icons.js';
 import { EventFields, LinkedNotice } from '../wizard/Wizard.js';
-import { AreaPage, Footer, Hub, ResetDialog, type PageId } from './event/EventSettingsPages.js';
+import { AreaPage, Footer, Hub, publishedEach, ResetDialog, type PageId } from './event/EventSettingsPages.js';
 import { useRules } from './event/rules.js';
 import './event/event.css';
 import type { PageProps } from './index.js';
@@ -44,7 +44,7 @@ export function EventPage({ state }: PageProps) {
       {rules.problem ? <Callout kind="err">{rules.problem}</Callout> : null}
       {open === null ? (
         <>
-          <Hub rows={rows} event={event} system={system} open={setOpen} unsaved={Object.keys(keptFor(event)).length > 0} footer={rules.rows ? <Footer rules={rules} shown={rows} onReset={() => setResetting(true)} resetWords="RESET WHOLE EVENT" lockWords="OPEN A PART TO SEE WHEN IT LOCKS" /> : null} />
+          <Hub rows={rows} event={event} system={system} each={publishedEach(state)} open={setOpen} unsaved={Object.keys(keptFor(event)).length > 0} footer={rules.rows ? <Footer rules={rules} shown={rows} onReset={() => setResetting(true)} resetWords="RESET WHOLE EVENT" lockWords="OPEN A PART TO SEE WHEN IT LOCKS" /> : null} />
           {resetting ? <ResetDialog rows={rows} rules={rules} onClose={() => setResetting(false)} /> : null}
         </>
       ) : open === 'details' ? (

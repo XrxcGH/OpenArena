@@ -60,7 +60,7 @@ export function pitStrip(state, nowMs, opts) {
     const lost = Boolean(opts.lost) && record.state === 'running';
     const plate = plateOf(opts.timing ?? null, record, nowMs, { stoppedAt, lost });
     if (record.state === 'aborted' && !plate.dead) Object.assign(plate, { per: 'STOPPED', sec: '' });
-    return { kind: 'field', small: isAgain(record) ? AGAIN : isPractice(record.match) && !isFun(record.match) ? 'PRACTICE' : 'ON FIELD', code: code(record.match), sides: boardSides(state, record, labels).map((s) => inPickOrder(state, s)), plate, bar: barView(opts.timing ?? null, record, nowMs, stoppedAt), lost };
+    return { kind: 'field', small: isAgain(record) ? AGAIN : isPractice(record.match) && !isFun(record.match) ? 'PRACTICE' : 'ON FIELD', code: code(record.match), sides: boardSides(state, record, labels), plate, bar: barView(opts.timing ?? null, record, nowMs, stoppedAt), lost };
   }
 
   const pause = opts.breaks ? state.screens?.break : null;
@@ -174,14 +174,15 @@ export function rankingsPages(state) {
 }
 
 /**
- * The alliances once the bracket is out, with the ones that have lost their
- * last match marked. Empty before that.
+ * The alliances from the start of the selection, as the audience screen has
+ * them, and in the bracket with the ones that have lost their last match
+ * marked. Empty before that.
  * @param {PublicState} state
  * @returns {Array<{ alliance: number, teams: string[], out: boolean }>}
  */
 export function pitAlliances(state) {
   const series = /** @type {any[]} */ (state.playoffs?.bracket?.series ?? []);
-  if (!series.length) return [];
+  if (!series.length && !['open', 'final'].includes(state.playoffs?.selection?.status ?? '')) return [];
   const champion = state.playoffs?.bracket?.champion;
   const list = /** @type {Array<{ alliance: number }>} */ (state.playoffs?.selection?.alliances ?? []);
   return list.map((a) => {

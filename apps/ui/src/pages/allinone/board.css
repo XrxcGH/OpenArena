@@ -1,5 +1,6 @@
 /* The match board (MatchBoard.tsx): the desk's crew screen. Tokens only. It fills the page under the event bar, and the
    details follow when you scroll. */
+.page:has(> .mb),
 .mb,
 .mb-fields {
   --mb-ink: var(--paper);
@@ -35,6 +36,10 @@
 }
 .page:not(.fill) > .mb-fields + .mb:not(.modal-backdrop) {
   margin-top: calc(-1 * var(--space-4));
+}
+/* The scrollbar's room stays, so nothing jumps, and takes the board's dark: no pale strip beside the band and the foot. */
+.page:has(> .mb) {
+  background: linear-gradient(var(--mb-bar), var(--mb-bar)) right / var(--scrollbar-w) 100% no-repeat border-box, var(--bg);
 }
 /* ---- several fields */
 .mb-fields {

@@ -194,6 +194,13 @@ describe('next to matches', () => {
     expect(w.crowd.showMatch({ matchKey: 'm14' })).toMatchObject({ says: 'Q14 STARTED. IT HAS THE SCREEN' });
   });
 
+  it('says a fun match in capitals, as the other labels are', () => {
+    const w = make();
+    const r = w.rec(14, 'loaded');
+    w.put({ ...r, match: { ...r.match, fun: { format: 'volunteers', title: 'Volunteers against teams' } } } as typeof r);
+    expect(w.press()).toMatchObject({ says: 'LOCKED: VOLUNTEERS AGAINST TEAMS IS LOADED' });
+  });
+
   it('refuses what is not over before the match takes the screen, also a request made by hand', () => {
     const w = make(60);
     // Q1 starts in 7:00, so it takes the screen in 6:00.

@@ -173,6 +173,13 @@ describe('disk and certificate notices', () => {
     expect(displays({ authorityName: 'OpenArena local authority (old)', oldAuthorityUntil: '2027-01-12T00:00:00Z' })).not.toContain('To remove an old certificate');
   });
 
+  it('points to Networks below, not to itself, while only this computer is served', () => {
+    const desk = { ...tls({}), lan: { ...tls({}).lan, endpoints: [] }, app: { port: 8731, bindings: [] }, sessions: [], adminCode: { set: true, isDefault: false }, wizard: { needed: false, missing: [] } } as unknown as DeskInfo;
+    const html = flat(render(<DisplaysPage state={initialState()} />, desk));
+    expect(html).toContain('under Networks below');
+    expect(html).not.toContain('on the Displays page.');
+  });
+
   it('warns before a new certificate is due, sooner when it falls before the event ends', () => {
     const renews = (at: string, endDate: string | null = null) => certificateNote(tls({ authorityReplacedAt: null, authorityRenewsAt: at }, endDate ? { endDate } : null), NOW);
     expect(renews('2027-02-01T12:00:00Z')).toContain('makes a new security certificate');
