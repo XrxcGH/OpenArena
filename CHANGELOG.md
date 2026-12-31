@@ -25,6 +25,7 @@ Not released yet. Safer robot control, the Stop All button on a busy network, an
 - **Fun matches**: the pit screen says NOT NOW when one is canceled. None is offered before its robots play a match that counts. The referee tablets show no cards for one.
 - **Two fields without a referee crew**: a scorer tablet shows every open match to choose from, and the pages with places name the field.
 - **Breaks on the screens**: the times of the next matches keep clear of lunch and breaks in the day plan.
+- **Day plan with a tight schedule**: when matches were published closer together than the plan's own time for a match, a day that ran on time was called late. The plan now keeps to the published times.
 - **Pit screen on an upright screen**: nothing is cut off, also with long titles.
 - **Public screens load again by themselves after an update**, between matches and never during an emergency. Pages at the desk and on tablets do not: load those again by hand.
 - **Autopilot**: the strip at the desk stays through one missed answer.
