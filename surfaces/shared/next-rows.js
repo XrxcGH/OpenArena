@@ -18,8 +18,8 @@ import { ESTIMATE } from './says.js';
  * @typedef {import('./model.js').PublicState} PublicState
  * @typedef {import('./model.js').MatchRecord} MatchRecord
  * @typedef {{ id: string, alliance: number | null, teams: string[], from: string, card: import('./board-view.js').CardColor | null, cards: string[] }} RowSide `card`: the yellow the alliance carries. `cards`: the teams that carry one, in qualification.
- * @typedef {{ record: MatchRecord, atMs: number | null, label: string, given: number | null, shown: number | null, about: boolean, late: number | null }} TimedMatch
- *   `given`: the time the teams have. `shown`: the time to show, with the word ABOUT when `about`.
+ * @typedef {{ record: MatchRecord, atMs: number | null, label: string, given: number | null, at: number | null, shown: number | null, about: boolean, late: number | null }} TimedMatch
+ *   `given`: the time the teams have. `at`: the time it starts at, to the minute. `shown`: the time to show, with the word ABOUT when `about`.
  *   `late`: minutes behind the given time, null when the times say nothing about today.
  * @typedef {{ key: string, code: string, record: MatchRecord | null, given: number | null, shown: number | null, about: boolean, sides: RowSide[] }} NextRow
  */
@@ -75,13 +75,13 @@ function timesOf(state, nowMs, fieldId) {
     return free !== ms && u.given !== null && u.at !== null && u.at < free ? { about: false, shown: u.given } : { about: true, shown: free };
   };
   const follow = { about: false, shown: null };
-  return list.map((row) => {
-    const { at, ...u } = row;
-    if (time && u.record.match.matchKey === time.key) return { ...u, ...(time.at === null ? follow : show(row, time.at)), late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+  return list.map((u) => {
+    const { at } = u;
+    if (time && u.record.match.matchKey === time.key) return { ...u, ...(time.at === null ? follow : show(u, time.at)), late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
     // With no time for the next one there is none for those behind it, and none of them comes before it.
-    if (time && at !== null && !laterDay(at, nowMs) && moved(row)) return { ...u, ...(time.at === null ? follow : show(row, Math.max(roundUp(at), time.at))), late: u.given === null ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    if (time && at !== null && !laterDay(at, nowMs) && moved(u)) return { ...u, ...(time.at === null ? follow : show(u, Math.max(roundUp(at), time.at))), late: u.given === null ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
     const about = at !== null && (u.given === null || (late && behind({ at, given: u.given }) > 0) || (u.record.state !== 'loaded' && out(u.given) !== u.given));
-    return { ...u, ...(about ? show(row, roundUp(at)) : { about, shown: at === null ? null : u.given }), late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    return { ...u, ...(about ? show(u, roundUp(at)) : { about, shown: at === null ? null : u.given }), late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
   });
 }
 

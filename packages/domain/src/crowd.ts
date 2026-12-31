@@ -227,6 +227,8 @@ export interface CrowdLive {
   ceremony?: { starts: number };
   /** What the autopilot chose. Absent: the screens turn by themselves. */
   auto?: CrowdAuto;
+  /** The planned breaks, by their start: no screen names a match time inside one. Absent without any. */
+  breaks?: Array<{ from: number; to: number }>;
 }
 
 /** One press on the CROWD page. */

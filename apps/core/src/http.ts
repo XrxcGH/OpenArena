@@ -676,7 +676,8 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       const { pits: _pits, crew: _crew, ...state } = deps.getState();
       // The desk page counts its clocks by the core's own time.
       res.setHeader('Date', now().toUTCString());
-      return sendJson(res, 200, { ...state, ...(deps.getStops ? { stops: deps.getStops() } : {}) });
+      const breaks = deps.crowd?.live().breaks;
+      return sendJson(res, 200, { ...state, ...(deps.getStops ? { stops: deps.getStops() } : {}), ...(breaks ? { breaks } : {}) });
     }
     if (path === '/api/public-state') {
       // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.

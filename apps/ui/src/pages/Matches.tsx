@@ -251,7 +251,7 @@ export function MatchesPage({ state }: PageProps) {
             >
               <ProjectorCard field={shown} resultSec={state.event.settings?.resultSec} untilNext={state.event.settings?.resultUntilNext} />
               <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} any={fieldNow(null)} card={card} emergency={emergency} />
-              <UpNextCard field={shown} timeZone={state.event.settings?.timeZone} matches={state.matches} card={state.alerts.statusCard} now={now} />
+              <UpNextCard field={shown} timeZone={state.event.settings?.timeZone} state={state} now={now} />
             </FieldConsole>
           ) : null}
           {official.has ? <OfficialStatus timeZone={state.event.settings?.timeZone} /> : null}
@@ -601,7 +601,7 @@ function FieldConsole({
 
   // With no match on the field the band shows the one that comes next.
   const onBand = std ?? (loadKey ? state.matches.byKey[loadKey] : undefined);
-  const startAt = onBand ? (upcomingStart(state.matches, now, fieldId, onBand.match.matchKey, state.alerts.statusCard)?.atMs ?? Date.parse(onBand.match.scheduledStart)) : Number.NaN;
+  const startAt = onBand ? (upcomingStart(state, now, fieldId, onBand.match.matchKey)?.atMs ?? Date.parse(onBand.match.scheduledStart)) : Number.NaN;
   const startTime = Number.isFinite(startAt) ? timeOf(new Date(startAt), tz).replace(/\s?[AP]M$/i, '') : '';
   const stoppedClock = record?.state === 'aborted' && record.startedAt && stoppedAt ? consoleClock(pack, { state: 'running', startedAt: record.startedAt }, Date.parse(stoppedAt)) : null;
   const plate = ((): [string, string] => {
@@ -1165,10 +1165,10 @@ function ScreensCard({ screens, fields, any, card, emergency }: { screens: reado
 }
 
 /** The next match for this field, its time and sides. Load waits until the committed match on the field is posted. */
-function UpNextCard({ field, timeZone, matches, card, now }: { field: FieldNow; timeZone: string | undefined; matches: OpenArenaState['matches']; card: OpenArenaState['alerts']['statusCard']; now: number }) {
+function UpNextCard({ field, timeZone, state, now }: { field: FieldNow; timeZone: string | undefined; state: OpenArenaState; now: number }) {
   const next = field.next;
   // The same start time the projector, pit, and timer show: an estimate from the pace of play once there is one.
-  const start = next ? upcomingStart(matches, now, field.fieldId, next.match.matchKey, card) : null;
+  const start = next ? upcomingStart(state, now, field.fieldId, next.match.matchKey) : null;
   const startAt = start ? (start.atMs ?? NaN) : next ? Date.parse(next.match.scheduledStart) : NaN;
   const startWords = next && Number.isFinite(startAt) ? `${startOf(startAt, timeZone, now)} ${start?.kind ?? 'scheduled'}` : '';
   const holding = field.record && field.record.state === 'committed' && !isPracticeMatch(field.record.match) ? field.record : null;

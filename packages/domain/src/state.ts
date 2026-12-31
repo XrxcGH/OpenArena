@@ -368,6 +368,8 @@ export interface OpenArenaState {
   calls?: EmergencyCall[];
   /** Only in the answer of /api/state, never in the core's own state or a log: what a page sends back with a start (apps/core/src/stop-count.ts). */
   stops?: string;
+  /** Only in the answer of /api/state too: the planned breaks, for the times of the next matches. Absent without any. */
+  breaks?: Array<{ from: number; to: number }>;
 }
 
 export function initialState(): OpenArenaState {

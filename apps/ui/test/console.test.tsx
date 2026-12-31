@@ -33,6 +33,8 @@ import {
 } from '../src/pages/allinone/console.js';
 // @ts-expect-error The screens' model is plain JavaScript; the test holds the desk's Up next time equal to it.
 import { upcomingWithTimes } from '../../../surfaces/shared/model.js';
+// @ts-expect-error As above.
+import { publicTimes } from '../../../surfaces/shared/next-rows.js';
 import { CommitDialog, LostDialog } from '../src/pages/allinone/CommitSheet.js';
 import { EndEarlyDialog } from '../src/pages/allinone/EndEarly.js';
 import { OfficialSignIn } from '../src/pages/allinone/OfficialAccess.js';
@@ -479,18 +481,19 @@ describe('the Up next start time', () => {
     period: null,
     startedAt,
   });
+  const startOf = (matches: unknown, now: number, fieldId: string | null, key: string, statusCard: object | null = null, breaks?: object[]) => upcomingStart({ matches, mode: { fieldMode: 'allInOne' }, alerts: { emergency: null, statusCard }, breaks } as never, now, fieldId, key);
   const matchesOf = (records: ReturnType<typeof rec>[]) => ({ order: records.map((r) => r.match.matchKey), byKey: Object.fromEntries(records.map((r) => [r.match.matchKey, r])), onField: {} });
 
   it('reads the published time before there is a pace of play', () => {
     const matches = matchesOf([rec(1, 'scheduled'), rec(2, 'scheduled')]);
-    expect(upcomingStart(matches as never, T0, '1', 'qm2')).toEqual({ atMs: T0 + 7 * 60_000, kind: 'scheduled' });
+    expect(startOf(matches, T0, '1', 'qm2')).toEqual({ atMs: T0 + 7 * 60_000, kind: 'scheduled' });
   });
 
   it('estimates a playoff match past its time for now, as the screens do', () => {
     const first = rec(1, 'scheduled');
     const matches = matchesOf([{ ...first, match: { ...first.match, level: 'playoff' } }]);
     const now = T0 + 10 * 60_000;
-    expect(upcomingStart(matches as never, now, '1', 'qm1')).toEqual({ atMs: now, kind: 'estimate' });
+    expect(startOf(matches, now, '1', 'qm1')).toEqual({ atMs: now, kind: 'estimate' });
     expect(upcomingWithTimes({ matches, mode: { fieldMode: 'allInOne' } } as never, now, '1')[0]).toMatchObject({ atMs: now, label: 'Estimate' });
   });
 
@@ -507,11 +510,11 @@ describe('the Up next start time', () => {
       for (const min of [60, 77, 127]) {
         const now = T0 + min * MIN;
         for (const t of upcomingWithTimes({ matches, mode: { fieldMode: 'allInOne' } } as never, now, '1')) {
-          expect(upcomingStart(matches as never, now, '1', t.record.match.matchKey), `${t.record.match.matchKey} at ${min}`).toEqual({ atMs: t.atMs, kind: t.label.toLowerCase() });
+          expect(startOf(matches, now, '1', t.record.match.matchKey), `${t.record.match.matchKey} at ${min}`).toEqual({ atMs: t.atMs, kind: t.label.toLowerCase() });
         }
       }
     }
-    expect(upcomingStart(matchesOf(lists[1]!) as never, T0 + 127 * MIN, '1', 'sf2m1')).toEqual({ atMs: T0 + 136 * MIN, kind: 'estimate' });
+    expect(startOf(matchesOf(lists[1]!), T0 + 127 * MIN, '1', 'sf2m1')).toEqual({ atMs: T0 + 136 * MIN, kind: 'estimate' });
   });
 
   it('starts nothing before the return time of a delay card, as the screens do', () => {
@@ -527,7 +530,7 @@ describe('the Up next start time', () => {
         const screens = upcomingWithTimes({ matches, mode: { fieldMode: 'allInOne' }, alerts: { emergency: null, statusCard: card } } as never, now, '1') as Array<{ record: { match: { matchKey: string } }; atMs: number }>;
         expect(screens).toHaveLength(3);
         for (const t of screens) {
-          const desk = upcomingStart(matches as never, now, '1', t.record.match.matchKey, card)!;
+          const desk = startOf(matches, now, '1', t.record.match.matchKey, card)!;
           expect(desk.atMs, `${t.record.match.matchKey}, back in ${back}`).toBe(t.atMs);
           if (back > 0) expect(desk.atMs).toBeGreaterThanOrEqual(now + back * MIN);
         }
@@ -547,7 +550,7 @@ describe('the Up next start time', () => {
       const { matchKey, fieldId } = u.record.match;
       if (fieldId === '1') expect(u.atMs).toBeGreaterThanOrEqual(now + 90 * MIN);
       else expect(u.atMs).toBe(free.get(matchKey));
-      expect(upcomingStart(matches as never, now, null, matchKey, card)?.atMs, matchKey).toBe(u.atMs);
+      expect(startOf(matches, now, null, matchKey, card)?.atMs, matchKey).toBe(u.atMs);
     }
   });
 
@@ -559,12 +562,27 @@ describe('the Up next start time', () => {
     const now = late + 20 * 60_000;
     const screens = upcomingWithTimes({ matches } as never, now, '1') as Array<{ record: { match: { matchKey: string } }; atMs: number | null; label: string }>;
     for (const key of ['qm4', 'qm5']) {
-      const desk = upcomingStart(matches as never, now, '1', key)!;
+      const desk = startOf(matches, now, '1', key)!;
       const screen = screens.find((s) => s.record.match.matchKey === key)!;
       expect(desk.kind).toBe('estimate');
       expect(screen.label.toLowerCase()).toBe(desk.kind);
       expect(desk.atMs).toBe(screen.atMs);
     }
-    expect(upcomingStart(matches as never, now, '1', 'qm4')!.atMs).toBe(late + 27 * 60_000);
+    expect(startOf(matches, now, '1', 'qm4')!.atMs).toBe(late + 27 * 60_000);
+  });
+
+  it('names no time in a planned break, and keeps the matches after it apart, as the screens do', () => {
+    const MIN = 60_000;
+    const lunch = { from: T0 + 45 * MIN, to: T0 + 105 * MIN };
+    const given = [36, 105, 115];
+    for (const level of ['qualification', 'playoff'])
+      for (const now of [41, 60, 90]) {
+        const matches = matchesOf(given.map((min, i) => ({ ...rec(i + 1, 'scheduled'), match: { ...rec(i + 1, 'scheduled').match, level, scheduledStart: iso(T0 + min * MIN) } })));
+        const screens = publicTimes({ matches, mode: { fieldMode: 'allInOne' }, alerts: { emergency: null, statusCard: null }, screens: { crowd: { breaks: [lunch] } } } as never, T0 + now * MIN, '1') as Array<{ shown: number }>;
+        const desk = [1, 2, 3].map((n) => startOf(matches, T0 + now * MIN, '1', `qm${n}`, null, [lunch])!.atMs!);
+        expect(screens.map((u) => (u.shown - T0) / MIN), `${level} at ${now}`).toEqual([105, 115, 125]);
+        // The desk says the minute, and the screens round up to five.
+        expect(desk.map((at) => Math.ceil((at - T0) / MIN / 5) * 5), `${level} at ${now}`).toEqual([105, 115, 125]);
+      }
   });
 });

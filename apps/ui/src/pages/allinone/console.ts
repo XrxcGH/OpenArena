@@ -42,6 +42,10 @@ import {
 } from '@openarena/domain';
 // @ts-expect-error The screens are plain JavaScript; the desk names what they show by their own order.
 import { screenOrder } from '../../../../../surfaces/shared/screen-order.js';
+// @ts-expect-error As above: the desk says the same times.
+import { publicTimes } from '../../../../../surfaces/shared/next-rows.js';
+// @ts-expect-error As above.
+import { ESTIMATE } from '../../../../../surfaces/shared/says.js';
 import type { SeasonPack } from '@openarena/schemas';
 import { formatAgo } from '../robotApi.js';
 import { startMs } from '../../lib/coreClock.js';
@@ -487,95 +491,12 @@ export function projectorThen(state: MatchRecord['state'] | null, practice = fal
   return '';
 }
 
-/** Cycle limits for the pace of play, the same as the screens use: shorter or longer cycles are not real cycles. */
-const PACE = { minCycleSec: 90, maxCycleSec: 20 * 60, longestCycleSec: 45 * 60, cycles: 8 };
-const UPCOMING_STATES = new Set(['scheduled', 'loaded', 'replayPending']);
-
-function medianOf(values: number[]): number {
-  const s = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
-}
-
-type Timed = Pick<MatchRecord, 'startedAt' | 'match'>;
-
-/** The pace of play in seconds over these matches, or null: the screens' cycleSeconds. A schedule that plans long gaps has long cycles. */
-function paceOf(records: Timed[]): number | null {
-  const sorted = (times: Array<string | null>) => times.map((t) => Date.parse(t ?? '')).filter(Number.isFinite).sort((a, b) => a - b);
-  const gaps = (ms: number[]) => ms.slice(1).map((t, i) => (t - ms[i]!) / 1000);
-  const planned = gaps(sorted(records.map((r) => r.match.scheduledStart)));
-  const limit = Math.max(PACE.maxCycleSec, Math.min(PACE.longestCycleSec, planned.length ? medianOf(planned) * 1.5 : 0));
-  const recent = gaps(sorted(records.map((r) => r.startedAt))).filter((sec) => sec >= PACE.minCycleSec && sec <= limit).slice(-PACE.cycles);
-  return recent.length ? medianOf(recent) : null;
-}
-
 /**
- * When a match on this field starts, as the audience display, pit, and timer
- * show it (surfaces/shared/model.js upcomingWithTimes, held equal by a test):
- * an estimate from the pace of play once there is one, never earlier than now
- * or the published time; else the published time, or now for a playoff match
- * past its time, because OpenArena made that time itself. A playoff match has no pace: its plan holds the breaks. The playoff matches
- * after it follow as far apart as they were planned. A status `card` with a return time moves them all: none starts
- * before play goes on. Null when the match is not upcoming.
+ * When a match on this field starts, by the rule of the audience display, pit, and timer, to the minute: their own
+ * function works it out. Null when the match is not upcoming.
  */
-export function upcomingStart(
-  matches: { order: readonly string[]; byKey: Readonly<Record<string, Pick<MatchRecord, 'state' | 'startedAt' | 'match'>>> },
-  nowMs: number,
-  fieldId: string | null,
-  matchKey: string,
-  card: { returnAt: string | null; fieldId?: string | null } | null = null,
-): { atMs: number | null; kind: 'estimate' | 'scheduled' } | null {
-  const onField = (r: Pick<MatchRecord, 'match'>) => !fieldId || r.match.fieldId === fieldId;
-  const upcoming = matches.order
-    .map((k) => matches.byKey[k])
-    .filter((r): r is NonNullable<typeof r> => Boolean(r) && UPCOMING_STATES.has(r!.state) && onField(r!))
-    .sort((a, b) => Number(b.state === 'loaded') - Number(a.state === 'loaded'));
-  const starts = Object.values(matches.byKey)
-    .filter((r) => r.startedAt && onField(r))
-    .map((r) => Date.parse(r.startedAt!))
-    .filter(Number.isFinite)
-    .sort((a, b) => a - b);
-  const isBracket = (r: Timed) => (r.match.level === 'playoff' || r.match.level === 'final') && Number.isFinite(Date.parse(r.match.scheduledStart));
-  const here = Object.values(matches.byKey).filter(onField);
-  const pace = paceOf(here);
-  /** The playoff match listed before. */
-  let before: { scheduled: number; atMs: number; fieldId: string } | null = null;
-  let prev = starts.length ? starts[starts.length - 1]! : null;
-  const list: Array<{ matchKey: string; fieldId: string; atMs: number | null; kind: 'estimate' | 'scheduled' }> = [];
-  for (const record of upcoming) {
-    const scheduled = Date.parse(record.match.scheduledStart);
-    let out: { atMs: number | null; kind: 'estimate' | 'scheduled' };
-    const bracket = isBracket(record);
-    // The plan has the breaks in it already, so a pace would count them again.
-    const cycle = bracket ? null : pace;
-    let least = bracket && nowMs - scheduled >= 60_000 ? nowMs : scheduled;
-    if (bracket) {
-      if (before) least = Math.max(least, before.atMs + Math.max(scheduled - before.scheduled, before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
-      before = { scheduled, atMs: least, fieldId: record.match.fieldId };
-    }
-    if ((cycle === null || prev === null) && bracket && least > scheduled) out = { atMs: least, kind: 'estimate' };
-    else if (cycle === null || prev === null) out = { atMs: Number.isFinite(scheduled) ? scheduled : null, kind: 'scheduled' };
-    else {
-      let at = Math.max(prev + cycle * 1000, nowMs);
-      if (Number.isFinite(least)) at = Math.max(at, least);
-      prev = at;
-      out = { atMs: at, kind: 'estimate' };
-    }
-    list.push({ matchKey: record.match.matchKey, fieldId: record.match.fieldId, ...out });
-  }
-  const at = list.findIndex((u) => u.matchKey === matchKey);
-  if (at < 0) return null;
-  const { atMs, kind } = list[at]!;
-  const back = Date.parse(card?.returnAt ?? '');
-  // A delay on one field moves only the matches there.
-  if (!(back > nowMs) || (card?.fieldId && list[at]!.fieldId !== card.fieldId)) return { atMs, kind };
-  const there = list.slice(0, at + 1).filter((u) => !card?.fieldId || u.fieldId === card.fieldId);
-  // The first waits for the return, and the ones after it stay as far apart as they were.
-  let least = back;
-  for (let i = 0; i < there.length - 1; i += 1) {
-    const own = there[i]!.atMs;
-    if (own === null) continue;
-    least = Math.max(own, least) + Math.min(Math.max(0, (there[i + 1]!.atMs ?? own) - own), PACE.maxCycleSec * 1000);
-  }
-  return atMs === null || atMs >= least ? { atMs, kind } : { atMs: least, kind: 'estimate' };
+export function upcomingStart(state: Pick<OpenArenaState, 'matches' | 'mode' | 'alerts' | 'breaks'>, nowMs: number, fieldId: string | null, matchKey: string): { atMs: number | null; kind: 'estimate' | 'scheduled' } | null {
+  const list = publicTimes({ ...state, screens: { crowd: { breaks: state.breaks } } }, nowMs, fieldId) as Array<{ record: MatchRecord; given: number | null; at: number | null; label: string }>;
+  const own = list.find((u) => u.record.match.matchKey === matchKey);
+  return own ? { atMs: own.at, kind: own.label === ESTIMATE || own.at !== own.given ? 'estimate' : 'scheduled' } : null;
 }

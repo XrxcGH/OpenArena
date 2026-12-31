@@ -98,7 +98,12 @@ describe('from the plan to the schedule and through a late day', () => {
     expect(planned[0]).toMatchObject({ title: 'Mentor matches' });
     expect(planned[0].from).toBeGreaterThan(clock.getTime());
     expect(planned[0].to).toBeGreaterThan(planned[0].from);
-    expect(JSON.stringify((await desk.get('/api/public-state')).body)).not.toContain('Mentor matches');
+    const shown = (await desk.get('/api/public-state')).body;
+    expect(JSON.stringify(shown)).not.toContain('Mentor matches');
+    // The desk works out the next times with the same breaks as the screens.
+    const { breaks } = (await desk.get('/api/state')).body;
+    expect(breaks.length).toBeGreaterThan(0);
+    expect(breaks).toEqual(shown.screens.crowd.breaks);
   });
 
   it('after publishing the numbers of the schedule stay, and a finished block too', async () => {
