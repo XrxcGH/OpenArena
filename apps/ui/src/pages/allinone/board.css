@@ -715,3 +715,8 @@
     font-size: 14px;
   }
 }
+
+/* A code field that opens under the sticky bars scrolls clear of them. */
+.mb .aio-official .input {
+  scroll-margin-bottom: 200px;
+}

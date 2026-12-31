@@ -187,7 +187,11 @@ export function JoinPage({ state }: PageProps) {
             );
           })}
           {stations.length === 0 ? <p className="hint">Pick a season on the Event page to get a code for each station.</p> : null}
-          <p className="hint join-foot">Robot control and the operator view open only on this computer, so they have no join code.</p>
+          <p className="hint join-foot">
+            {desk.secondDesk?.on
+              ? 'Robot control opens only on this computer, and the operator view only here and on the second desk, so they have no join code.'
+              : 'Robot control and the operator view open only on this computer, so they have no join code.'}
+          </p>
         </>
       )}
       {shown !== null && targets.length > 0 ? <OneAtATime targets={targets} index={Math.min(shown, targets.length - 1)} onIndex={setShown} onClose={() => setShown(null)} /> : null}

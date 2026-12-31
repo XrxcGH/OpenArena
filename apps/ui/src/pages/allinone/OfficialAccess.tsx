@@ -62,14 +62,14 @@ export function OfficialSignIn({ verb, onSignedIn, onCancel }: { verb: string; o
     <div className="aio-official" role="group" aria-label="Official sign-in">
       <span className="aio-official-role">Role: Official</span>
       <label className="aio-field" htmlFor={inputId}>
-        <span>Admin code (needed to abort a match or correct a score)</span>
+        <span>Admin code (needed to decide a stopped match or correct a score)</span>
         <input
           id={inputId}
           className="input"
           type="password"
           autoComplete="off"
           autoFocus
-          aria-label="Admin code (needed to abort a match or correct a score)"
+          aria-label="Admin code (needed to decide a stopped match or correct a score)"
           value={code}
           onChange={(e) => setCode(e.target.value)}
           onKeyDown={onKey}
@@ -90,7 +90,7 @@ export function OfficialSignIn({ verb, onSignedIn, onCancel }: { verb: string; o
           {error}
         </p>
       ) : null}
-      <p className="aio-muted">The Official stays signed in on this computer until midnight. Sign out Official when you step away.</p>
+      <p className="aio-muted">The Official stays signed in on this computer until midnight, or for 16 hours if that is sooner. Sign out Official when you step away.</p>
     </div>
   );
 }

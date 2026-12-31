@@ -44,7 +44,7 @@ function SecondDeskBody() {
       <p>Open this desk on another computer too, such as a laptop at the scorer table. It signs in with the admin code. Networks, codes, restores, other events, and starting robots stay on this computer.</p>
       {blocked ? <Callout kind="info">{says('second.defaultCode')}</Callout> : null}
       {problem ? <Problems items={[problem]} /> : null}
-      <div className="col" style={{ gap: 'var(--space-3)' }}>
+      <div className="col" style={{ gap: 'var(--space-3)', marginTop: 'var(--space-3)' }}>
         {on || blocked ? null : (
           <input className="input" style={{ alignSelf: 'flex-start' }} type="password" autoComplete="current-password" aria-label="Admin code to turn on the second desk" placeholder="Admin code" value={adminCode} onChange={(e) => setAdminCode(e.target.value)} />
         )}
@@ -54,7 +54,7 @@ function SecondDeskBody() {
       </div>
       {!on ? null : (
         <>
-          <p className="hint">Turning it off signs out every second desk at once.</p>
+          <p className="hint" style={{ marginTop: 'var(--space-3)' }}>Turning it off signs out every second desk at once.</p>
           {urls.length === 0 ? <Callout kind="warn">{says('net.loopbackOnly')}</Callout> : null}
           {urls.map((url) => (
             <div className="lan-endpoint" key={url} style={{ marginTop: 'var(--space-3)' }}>

@@ -30,6 +30,16 @@ h4 {
   line-height: 1.15;
   margin: 0;
 }
+/* Archivo sets words close: "UP NEXT" read as one. The Event and CROWD boards are Archivo throughout, and a button does
+   not inherit the spacing by itself. */
+h1,
+h2,
+h3,
+h4,
+.evs,
+.evs button {
+  word-spacing: 0.1em;
+}
 h1 {
   font-size: var(--t-h1);
 }
@@ -1128,12 +1138,13 @@ input[type='range']:focus-visible {
 /* ---------------------------------------------------------------- forms */
 .form-grid {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--space-3) var(--space-4);
   align-items: center;
 }
 .form-grid > .seg {
   justify-self: start;
+  flex-wrap: wrap;
 }
 .form-grid > .label {
   color: var(--text-2);

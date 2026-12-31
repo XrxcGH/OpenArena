@@ -70,6 +70,7 @@ describe('each tablet in words', () => {
   it('says here, not signed in, or asleep with when it was last seen', () => {
     expect(tabletLine({ stationId: 'red', label: 'Red scorer', lastSeenMsAgo: 1000, here: true })).toEqual({ tone: 'ok', text: 'Here' });
     expect(tabletLine({ stationId: 'red', label: 'Red scorer', lastSeenMsAgo: null, here: false })).toEqual({ tone: 'off', text: 'Not signed in' });
+    expect(tabletLine({ stationId: 'blue', label: 'Blue scorer', lastSeenMsAgo: 1_682_000, here: false }).text).toBe('Screen asleep? Last seen 28 min ago');
     expect(tabletLine({ stationId: 'blue', label: 'Blue scorer', lastSeenMsAgo: 14_000, here: false })).toEqual({ tone: 'warn', text: 'Screen asleep? Last seen 14 s ago' });
   });
 
@@ -134,8 +135,8 @@ describe('the Official sign-in box', () => {
         <OfficialSignIn verb="abort" onSignedIn={() => {}} />
       </DeskContext.Provider>,
     );
-    expect(html).toContain('<span>Admin code (needed to abort a match or correct a score)</span>');
-    expect(html).toContain('aria-label="Admin code (needed to abort a match or correct a score)"');
+    expect(html).toContain('<span>Admin code (needed to decide a stopped match or correct a score)</span>');
+    expect(html).toContain('aria-label="Admin code (needed to decide a stopped match or correct a score)"');
   });
 });
 
@@ -460,6 +461,7 @@ describe('the screens card', () => {
     expect(projectorThen('running')).toBe('Under review, then the final after you post');
     expect(projectorThen('committed')).toMatch(/final score for 30 s, then Up next/);
     expect(projectorThen(null)).toBe('');
+    expect(projectorThen('committed', false, 30, false, true)).toBe('After you post: the final score until the next match');
     // A practice match has no post: its final is on the screen from the commit.
     expect(projectorThen('committed', true)).toBe('The final score for 30 s, then Up next');
     expect(projectorThen('committed', false, 60)).toBe('After you post: the final score for 60 s, then Up next');

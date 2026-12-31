@@ -121,8 +121,12 @@ export function RestoreSummary({ info, timeZone }: { info: RestoreCheck; timeZon
   );
 }
 
+/** The core's words (LIBRARY_SAYS.emergency): a restart now would drop the restore, not run it. */
+const BANNER_UP = 'The emergency banner is up. Clear it first, so no screen drops it without someone deciding to.';
+
 /** What the staged restore waits for. One that ran and failed is told apart from one that never ran. */
-export function stagedSays(staged: { label: string; armed: boolean }, failed: boolean): string {
+export function stagedSays(staged: { label: string; armed: boolean }, failed: boolean, banner = false): string {
+  if (banner) return `A restore from ${staged.label} is waiting. ${BANNER_UP}${staged.armed ? '' : ' Then prepare the restore again, or cancel it.'}`;
   if (staged.armed) return `A restore from ${staged.label} is ready. It runs when you restart OpenArena from here.`;
   return failed ? `The restore from ${staged.label} did not finish. Prepare it again, or cancel it.` : 'OpenArena restarted on its own, so the restore did not run. Prepare it again, or cancel it.';
 }
@@ -133,7 +137,7 @@ const minutesAgo = (ms: number) => {
 };
 
 /** Result exports, the backup location and status, and staging a restore. */
-export function ReportsPage(_props: PageProps) {
+export function ReportsPage({ state }: PageProps) {
   const backupReply = usePoll('/api/backup', 5000);
   const backup = backupReply as unknown as BackupReply | null;
   const write = useAction();
@@ -167,6 +171,7 @@ export function ReportsPage(_props: PageProps) {
     if (r?.ok) setChecked(null);
   };
   const staged = backup && backup.status === 200 ? (backup.staged ?? null) : null;
+  const banner = state.alerts.emergency !== null;
   const locationWarnings = location.reply?.ok && Array.isArray(location.reply.warnings) ? (location.reply.warnings as string[]) : [];
 
   return (
@@ -271,13 +276,13 @@ export function ReportsPage(_props: PageProps) {
       <Section title="Restore from a backup">
         {staged ? (
           <Callout kind="warn" role="status">
-            <p>{stagedSays(staged, Boolean(backup?.restoreFailure))}</p>
+            <p>{stagedSays(staged, Boolean(backup?.restoreFailure), banner)}</p>
             {staged.compare?.behind ? compareSays(staged.compare, 'The open event', MISSING_LEAD, timeZone).lines.map((l) => <p key={l}>{l}</p>) : null}
             <Settle on={staged.label}>
               <div className="actions">
                 <MainOnly>
                 {staged.armed ? (
-                  <button type="button" className="btn warn" onClick={() => void restartCore()}>
+                  <button type="button" className="btn warn" disabled={banner} onClick={() => void restartCore()}>
                     Restart now and restore
                   </button>
                 ) : null}

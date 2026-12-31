@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LATE_FROM_MIN, answersNow, dayFacts, dayFixes, daySeason, emptyPlayoffs, firstDayPlan, followSettings, lateWays, movedWords, newTimes, planSettings, runDay, solveDay, type DayFix, type DayPlan, type DayResult, type DayRun, type DaySeason, type DayWay, type OpenArenaState, type PlanSettings, type SavedDay } from '@openarena/domain';
+import { LATE_FROM_MIN, answersNow, dayFacts, dayFixes, daySeason, emptyPlayoffs, firstDayPlan, followSettings, lateWays, movedWords, newTimes, planSettings, runDay, says, solveDay, type DayFix, type DayPlan, type DayResult, type DayRun, type DaySeason, type DayWay, type OpenArenaState, type PlanSettings, type SavedDay } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { useKept } from '../lib/kept.js';
@@ -36,7 +36,7 @@ function useSeason(state: OpenArenaState): { season: DaySeason | null; problem: 
   return useMemo(() => {
     const pack = got?.pack as SeasonPack | null | undefined;
     if (!got || !timeZone) return { season: null, problem: null };
-    if (!pack) return { season: null, problem: got.says ?? 'This event has no season pack yet. Choose one on the Event page.' };
+    if (!pack) return { season: null, problem: got.says ?? (packId ? says('aio.packMissing') : 'This event has no season pack yet. Choose one on the Event page.') };
     const shape = { sideIds: got.sideIds as string[], teamsPerSide: (got.practiceShape as { teamsPerSide: number }).teamsPerSide };
     return { season: daySeason(pack, shape, { fields: JSON.parse(fields) as Array<{ fieldId: string }>, timeZone }, from), problem: null };
   }, [got, fields, timeZone, from]);

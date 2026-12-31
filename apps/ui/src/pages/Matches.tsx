@@ -2,6 +2,8 @@ import { Fragment, useCallback, useEffect, useId, useRef, useState, type ReactNo
 import {
   MATCH_STATE_LABELS,
   MATCH_STATE_TONE,
+  RESULT_SEC,
+  clockWords,
   isPlayoffLevel,
   funDone,
   isFunMatch,
@@ -34,6 +36,7 @@ import { Icon } from '../shell/icons.js';
 import { Callout, EmptyState } from '../shell/pageKit.js';
 import './allinone/board.css';
 import type { PageProps } from './index.js';
+import { formatAgo } from './robotApi.js';
 import { get, useAction, useNow, usePoll, type Reply } from './allinone/client.js';
 import {
   breakdownRows,
@@ -246,7 +249,7 @@ export function MatchesPage({ state }: PageProps) {
               now={now}
               onAir={screenRows([{ ...desk?.screens?.find((s) => s.kind === 'display' && s.field === shown.fieldId), name: undefined, kind: 'display', station: null, field: shown.fieldId, address: '', since: '' }], fieldsNow, card, fieldNow(null), emergency)[0]?.shows ?? ''}
             >
-              <ProjectorCard field={shown} resultSec={state.event.settings?.resultSec} />
+              <ProjectorCard field={shown} resultSec={state.event.settings?.resultSec} untilNext={state.event.settings?.resultUntilNext} />
               <ScreensCard screens={desk?.screens ?? []} fields={fieldsNow} any={fieldNow(null)} card={card} emergency={emergency} />
               <UpNextCard field={shown} timeZone={state.event.settings?.timeZone} matches={state.matches} card={state.alerts.statusCard} now={now} />
             </FieldConsole>
@@ -693,7 +696,9 @@ function FieldConsole({
   })();
 
   const postAndLoad = Boolean(nextShort && !playoff && !held);
-  const resultStays = nextShort && !playoff ? { title: 'Result stays 0:30', sub: `Then the screen is free until ${nextShort}` } : playoff ? { title: 'Two presses', sub: 'It sets who plays next' } : { title: 'Result stays 0:30', sub: undefined };
+  const untilNext = state.event.settings?.resultUntilNext === true;
+  const stays = untilNext ? 'Result stays until next match' : `Result stays ${clockWords(state.event.settings?.resultSec ?? RESULT_SEC)}`;
+  const resultStays = nextShort && !playoff ? { title: stays, sub: untilNext ? undefined : `Then the screen is free until ${nextShort}` } : playoff ? { title: 'Two presses', sub: 'It sets who plays next' } : { title: stays, sub: undefined };
   const postButtons = (locked: boolean, why?: string) => (
     <>
       {playoff && nextShort ? (
@@ -1011,9 +1016,12 @@ function FieldConsole({
         ) : null}
         {std?.state === 'running' ? (
           <div className="mc-actions">
-            <p className="mc-note">{needsOfficial ? 'End early asks you to confirm, then scores what was played. Abort asks for an Official sign-in, with the admin code.' : 'End early asks you to confirm, then scores what was played.'}</p>
+            <p className="mc-note">End early asks you to confirm, then scores what was played.</p>
             <EndEarlyButton name={name} busy={act.busy} onEnd={() => run('/api/match/end', { matchKey: key })} />
-            <OfficialButton label="Abort" verb="abort" className="btn abort" icon={<Icon name="x" size={16} />} needsOfficial={needsOfficial} busy={act.busy} onRun={() => run('/api/match/abort', { matchKey: key })} />
+            <button type="button" className="btn abort" disabled={act.busy} onClick={() => void run('/api/match/abort', { matchKey: key })}>
+              <Icon name="x" size={16} />
+              Abort
+            </button>
           </div>
         ) : null}
         {std?.state === 'committed' && !committed ? (
@@ -1095,9 +1103,9 @@ function FieldConsole({
 }
 
 /** The audience display for this field, live at one sixth, with what comes next on it. Never focusable, never clickable. */
-function ProjectorCard({ field, resultSec }: { field: FieldNow; resultSec: number | undefined }) {
+function ProjectorCard({ field, resultSec, untilNext }: { field: FieldNow; resultSec: number | undefined; untilNext: boolean | undefined }) {
   const practice = field.record ? isPracticeMatch(field.record.match) : false;
-  const then = projectorThen(field.record?.state ?? null, practice, resultSec, field.record ? isFunMatch(field.record.match) && (field.record.endedAt ? 'ended' : true) : false);
+  const then = projectorThen(field.record?.state ?? null, practice, resultSec, field.record ? isFunMatch(field.record.match) && (field.record.endedAt ? 'ended' : true) : false, untilNext);
   const src = `/s/display/?field=${encodeURIComponent(field.fieldId)}&preview=1`;
   // Committed, not posted: on air holds Under review; a second thumb shows the final screen Post puts up.
   const held = field.record?.state === 'committed' && !practice;
@@ -1199,7 +1207,7 @@ function UpNextCard({ field, timeZone, matches, card, now }: { field: FieldNow; 
 
 /** A tablet's chip: here, not signed in, or when it was last seen, then what it holds and whether another tablet waits. */
 export function presenceWord(s: ConsoleReply['stations'][number]): string {
-  let text = `${s.label}: ${s.here ? 'here' : s.lastSeenMsAgo === null ? 'not signed in' : `last seen ${Math.round(s.lastSeenMsAgo / 1000)} s ago`}`;
+  let text = `${s.label}: ${s.here ? 'here' : s.lastSeenMsAgo === null ? 'not signed in' : `last seen ${formatAgo(s.lastSeenMsAgo)}`}`;
   if (s.held && s.held > 0) text += `, ${s.held} ${s.held === 1 ? 'entry' : 'entries'} not sent`;
   if (s.queued && s.queued > 0) text += `, ${s.queued} waiting to send`;
   if (s.contested) text += ', another tablet is waiting';

@@ -168,6 +168,10 @@
 .crew-seat .btn {
   min-height: 42px;
 }
+/* A lone Join code button takes both columns. */
+.crew-seat :is(span, .input) + .btn:last-child {
+  grid-column: 1 / -1;
+}
 .crew-turns {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 400px;

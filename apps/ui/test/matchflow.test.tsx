@@ -141,8 +141,9 @@ describe('the field card', () => {
     const html = matches(eventState({ ...record('running'), startedAt: new Date().toISOString() }));
     expect(html).toContain('End early…');
     expect(html).toContain('aria-haspopup="dialog"');
-    expect(html).toContain('Abort (Official)');
-    expect(html).toContain('End early asks you to confirm, then scores what was played. Abort asks for an Official sign-in, with the admin code.');
+    expect(html).not.toContain('Abort (Official)');
+    expect(html).toContain('End early asks you to confirm, then scores what was played.');
+    expect(html).not.toContain('Abort asks');
     expect(html).toContain('Field 1 · Qualification 1');
     expect(html).toContain('Running');
   });

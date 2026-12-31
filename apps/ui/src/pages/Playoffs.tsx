@@ -29,6 +29,7 @@ import {
   type SelectionRules,
   type SelectionView,
   withdrawnSeeds,
+  says,
 } from '@openarena/domain';
 import { funToCancel } from './allinone/Fun.js';
 import type { SeasonPack } from '@openarena/schemas';
@@ -66,8 +67,10 @@ export function PlayoffsPage({ state }: PageProps) {
 }
 
 /** No season pack to run selection from: says where to pick one. */
-function NoPack() {
+export function NoPack({ packId = null }: { packId?: string | null }) {
   const { go } = useDesk();
+  // A season was chosen, so this version does not have it, and Settings cannot help.
+  if (packId) return <EmptyState icon="results" title={says('aio.packMissing')} />;
   return (
     <EmptyState
       icon="results"
@@ -125,7 +128,7 @@ export function PlayoffsBoard({ state: polled, pack: season, loaded = true }: { 
   } else if (!loaded) {
     body = <p className="aio-muted">Loading the season pack.</p>;
   } else {
-    body = <NoPack />;
+    body = <NoPack packId={state.event.settings?.seasonPackId} />;
   }
   return (
     <>

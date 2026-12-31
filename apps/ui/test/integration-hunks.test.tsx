@@ -38,7 +38,7 @@ describe('status bar codes file fault', () => {
 describe('button looks from the type lane', () => {
   it('Abort on Matches uses the abort look, never the robot stop look', () => {
     const m = src('pages', 'Matches.tsx');
-    expect(m).toMatch(/<OfficialButton label="Abort" verb="abort" className="btn abort"/);
+    expect(m).toMatch(/<button type="button" className="btn abort"/);
   });
 
   it('the correct-anyway confirm on Results is a danger button', () => {

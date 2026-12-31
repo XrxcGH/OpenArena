@@ -47,6 +47,10 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     await wait(1500);
   };
 
+  /** With the page at its top: a main press that needs a scroll, and any button in the window that another thing lies over. */
+  const outOfReach = () =>
+    page.run<string[]>(`[...document.querySelectorAll('.ps button')].filter((e) => e.checkVisibility()).flatMap((e) => { const r = e.getBoundingClientRect(); const hit = (y) => e.contains(document.elementFromPoint(r.left + r.width / 2, y)); const inside = r.top >= 0 && r.bottom <= innerHeight; if (!inside && !e.matches('.ps-big, .ps-btns button')) return []; return inside && hit(r.top + 6) && hit(r.bottom - 6) ? [] : [e.innerText + ' at ' + Math.round(r.top) + ' to ' + Math.round(r.bottom) + ' of ' + innerHeight]; })`);
+
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), 'openarena-desk-taps-'));
     const ui = fileURLToPath(new URL('..', import.meta.url));
@@ -150,6 +154,7 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
 
   it('marks a team in the roll call once, and never takes that back', async () => {
     await open('Alliances and playoffs');
+    expect(await outOfReach(), 'roll call, nobody here yet').toEqual([]);
     await twice('Team 25501, rank', 250);
     expect(playoffs().rollCall?.here).toEqual(['25501']);
     await twice('Team 25502 has left', 100);
@@ -164,6 +169,8 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
 
   it('finishes alliance selection, and never publishes the bracket nobody checked', async () => {
     for (const { team } of core.state().rankings.standings!.rows) if (team !== '25502') await ok(admin.post('/api/playoffs/roll-call', { team, state: 'here' }));
+    await open('Alliances and playoffs');
+    expect(await outOfReach(), 'roll call, everybody here').toEqual([]);
     await ok(admin.post('/api/playoffs/selection/start'));
     const to = (path: string, body: object) => admin.post(`/api/playoffs/selection/${path}`, body);
     for (let i = 0; i < 100; i += 1) {
@@ -180,6 +187,8 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     await open('Alliances and playoffs');
     await twice('FINISH', 250);
     expect(playoffs().selection.status).toBe('final');
+    await open('Alliances and playoffs');
+    expect(await outOfReach(), 'alliances set').toEqual([]);
     expect(playoffs().bracket.published).toBe(false);
   });
 
@@ -269,7 +278,7 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     const guesser = device();
     for (let i = 0; i < 30; i += 1) await guesser.post('/api/session/sign-in', { role: 'scorer', code: `wrong-${i}` });
     await wait(5000);
-    expect(await page.run<string>('document.body.innerText')).toContain('Someone may be guessing. Use a longer code.');
+    expect(await page.run<string>('document.body.innerText')).toContain('Someone may be guessing. Check who is on this network.');
     await shot('ready-check-wrong-codes');
     await open('Roles and access');
     expect(await page.run<string>('document.body.innerText')).toContain('wrong codes in the last 10 minutes');

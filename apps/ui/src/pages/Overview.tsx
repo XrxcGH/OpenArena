@@ -115,7 +115,7 @@ export function OverviewPage({ state }: PageProps) {
                 <div className="actions">{toDisplays}</div>
               </>
             )}
-            <div className="actions" aria-label="Open on this computer">
+            <div className="actions" aria-label="Open on this computer" style={{ marginTop: 'var(--space-3)' }}>
               {OPEN_HERE.map((o) => (
                 <button key={o.path} type="button" className="btn" onClick={() => open(o.path)}>
                   {o.label}

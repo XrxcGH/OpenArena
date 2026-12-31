@@ -922,7 +922,7 @@
 /* Breaks and awards */
 .day-awards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr));
   align-items: start;
   gap: 16px;
 }
@@ -971,6 +971,7 @@
   color: var(--panel);
   font: 800 11.5px/1 var(--font-head);
   text-transform: uppercase;
+  white-space: nowrap;
 }
 .day-fill {
   display: block;

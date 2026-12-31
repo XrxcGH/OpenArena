@@ -117,6 +117,18 @@ describe('UNDO', () => {
     });
 });
 
+describe('UNDO of ALL OFF', () => {
+  it('brings back only what this press turned off', () => {
+    const earlier = changeCrowd({ on: { thanks: true } }, { allOff: true });
+    const one = earlier.ok ? changeCrowd(earlier.next, { on: { rankings: true } }) : earlier;
+    if (!one.ok) throw new Error(one.says);
+    const did = changeCrowd(one.next, { allOff: true });
+    const back = did.ok ? changeCrowd(did.next, undoOf(one.next, { allOff: true })!.change) : did;
+    if (!back.ok) throw new Error(back.says);
+    expect([back.next.on!.rankings, back.next.on!.thanks]).toEqual([true, false]);
+  });
+});
+
 describe('SHOW NOW', () => {
   const says = (n: CrowdNow, s = screen, anyway = false) => Object.fromEntries(showTiles(n, s, anyway).map((t) => [t.id, `${t.says}${t.open ? '' : ' (shut)'}`]));
   it('says how long each takes, and why not', () => {

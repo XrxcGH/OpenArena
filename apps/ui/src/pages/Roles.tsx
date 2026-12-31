@@ -27,7 +27,7 @@ function RolesBody() {
   const signOutRole = async (role: Role) => {
     const r = await post<{ ended: number }>('/api/codes/sign-out', { role });
     if (!r.ok) return toast(r.says, 'err');
-    toast(`Signed out ${r.ended} ${ROLE_LABELS[role]} sessions.`);
+    toast(`Signed out ${r.ended} ${ROLE_LABELS[role]} ${r.ended === 1 ? 'session' : 'sessions'}.`);
     await refresh();
   };
   // One row for each device: Sign out ends every role it holds.

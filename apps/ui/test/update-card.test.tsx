@@ -24,6 +24,9 @@ describe('the Updates card', () => {
     [{ state: 'loading', percent: 42 }, 'Loading 42%', 'in the background'],
     [{ state: 'loading', percent: 42, paused: true }, 'Paused at 42%', 'waits while a match is on the field'],
     [{ state: 'ready' }, 'Ready', 'installs by itself when you close OpenArena'],
+    // A full disk with automatic updates on: it must not say that nothing installs by itself.
+    [{ state: 'available', byItself: true, auto: false }, 'New version', 'Press Load the update to download it.</p>'],
+    [{ state: 'waits', auto: false, waitsFor: 'A tablet is connected, so the update waits. Close the tablets, then close OpenArena.' }, '>Waits<', 'so the update waits. Press Update now.'],
     [{ state: 'ready', auto: false }, 'Ready', 'installs when you press Update now'],
     [{ state: 'waits' }, 'Waits for the event to end', 'a week after it when matches are left'],
     [{ state: 'waits', waitsFor: 'A tablet is connected, so the update waits.' }, '>Waits<', 'A tablet is connected, so the update waits.'],

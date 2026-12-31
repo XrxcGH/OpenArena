@@ -57,7 +57,8 @@ export function SchedulePage({ state }: PageProps) {
     const lunchTo = toIso(form.lunchTo);
     return {
       ...(form.matchesPerTeam ? { matchesPerTeam: Number(form.matchesPerTeam) } : {}),
-      ...(form.cycleMin ? { cycleTimeSec: Math.round(Number(form.cycleMin) * 60) } : {}),
+      // What is not a number goes as typed, for the core to refuse: JSON would drop it, and the default would be used.
+      ...(form.cycleMin ? { cycleTimeSec: Number.isFinite(Number(form.cycleMin)) ? Math.round(Number(form.cycleMin) * 60) : form.cycleMin } : {}),
       ...(isTime(form.startAt) ? { startAt: toIso(form.startAt) } : {}),
       ...(form.seed ? { seed: form.seed } : {}),
       breaks: lunchFrom && lunchTo ? [{ kind: 'lunch', startsAt: lunchFrom, endsAt: lunchTo, label: 'Lunch' }] : [],
@@ -165,7 +166,7 @@ export function SchedulePage({ state }: PageProps) {
           ) : null}
           <PastStarts says={past} accepted={pastOk} onAccept={(yes) => setPastId(yes ? draft.draftId : null)} />
           <Settle on={draft.draftId}>
-            <div className="actions end">
+            <div className="actions end" style={{ marginBlock: 'var(--space-3)' }}>
               <button
                 type="button"
                 className="btn primary"

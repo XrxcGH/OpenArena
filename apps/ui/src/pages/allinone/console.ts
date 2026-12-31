@@ -43,6 +43,7 @@ import {
 // @ts-expect-error The screens are plain JavaScript; the desk names what they show by their own order.
 import { screenOrder } from '../../../../../surfaces/shared/screen-order.js';
 import type { SeasonPack } from '@openarena/schemas';
+import { formatAgo } from '../robotApi.js';
 import { startMs } from '../../lib/coreClock.js';
 import { timeOf } from '../../lib/time.js';
 
@@ -57,7 +58,6 @@ export interface TabletSeen {
   contested?: boolean;
 }
 
-const secs = (ms: number) => Math.round(ms / 1000);
 
 /**
  * Why Start match is off, in sentences. A tablet that never signed in is told
@@ -72,7 +72,7 @@ export function startWhy(start: { missing: Array<{ stationId: string; label: str
   const asleep: string[] = [];
   for (const m of start.missing) {
     const t = seen.get(m.stationId);
-    if (t && t.lastSeenMsAgo !== null) asleep.push(`${m.label} (last seen ${secs(t.lastSeenMsAgo)} s ago)`);
+    if (t && t.lastSeenMsAgo !== null) asleep.push(`${m.label} (last seen ${formatAgo(t.lastSeenMsAgo)})`);
     else notSignedIn.push(m.label);
   }
   return [
@@ -92,7 +92,7 @@ export function tabletLine(t: TabletSeen): { tone: 'ok' | 'warn' | 'off'; text: 
   const here = t.here ?? (t.lastSeenMsAgo !== null && t.lastSeenMsAgo <= 20_000);
   if (here) return { tone: extra.length > 0 ? 'warn' : 'ok', text: `Here${tail}` };
   if (t.lastSeenMsAgo === null) return { tone: 'off', text: `Not signed in${tail}` };
-  return { tone: 'warn', text: `Screen asleep? Last seen ${secs(t.lastSeenMsAgo)} s ago${tail}` };
+  return { tone: 'warn', text: `Screen asleep? Last seen ${formatAgo(t.lastSeenMsAgo)}${tail}` };
 }
 
 /**
@@ -183,7 +183,7 @@ export function refereeRows(values: readonly RefereeValue[] | undefined, station
     reason: `Dropped the head referee's value on ${x.label}, which was ${word(x.value)}.`.slice(0, 200),
   }));
   const zeros = zeroed.map((z) => ({
-    label: `${station(z.stationId)}: ${Object.keys(z.values).length} values scored as zero`,
+    label: `${station(z.stationId)}: ${Object.keys(z.values).length} ${Object.keys(z.values).length === 1 ? 'value' : 'values'} scored as zero`,
     who: 'It was marked lost and sent nothing.',
     saw: Object.fromEntries(Object.entries(z.values).map(([p, v]) => [p, { headReferee: v }])),
     over: false,
@@ -473,16 +473,16 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
 }
 
 /** The line under the projector preview: what the audience sees next. */
-export function projectorThen(state: MatchRecord['state'] | null, practice = false, resultSec = RESULT_SEC, fun: boolean | 'ended' = false): string {
+export function projectorThen(state: MatchRecord['state'] | null, practice = false, resultSec = RESULT_SEC, fun: boolean | 'ended' = false, untilNext = false): string {
   // A practice match has no post: its final score shows at the commit.
   if (fun === 'ended') return `Thank you for ${resultSec} s, then Up next`;
   if (fun && (state === 'running' || state === 'scoring' || state === 'underReview')) return 'The score when you show it, or a thank you';
   if (practice && state === 'running') return 'Under review, then the final score after the commit';
   if (practice && (state === 'scoring' || state === 'underReview')) return 'The final score after the commit';
-  if (practice && state === 'committed') return `The final score for ${resultSec} s, then Up next`;
+  if (practice && state === 'committed') return untilNext ? 'The final score until the next match' : `The final score for ${resultSec} s, then Up next`;
   if (state === 'running') return 'Under review, then the final after you post';
   if (state === 'scoring' || state === 'underReview') return 'The final score after the commit and your post';
-  if (state === 'committed') return `After you post: the final score for ${resultSec} s, then Up next`;
+  if (state === 'committed') return untilNext ? 'After you post: the final score until the next match' : `After you post: the final score for ${resultSec} s, then Up next`;
   if (state === 'loaded' || state === 'replayPending') return 'The live score once you start';
   return '';
 }

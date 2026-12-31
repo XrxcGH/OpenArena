@@ -62,6 +62,7 @@ const shortOf = (s: Pick<OpenArenaState, 'matches'>, k: string): string => {
 /** Committed results, uncommitted live comparisons, rankings, and audited corrections. */
 export function ResultsPage({ state }: PageProps) {
   const allInOne = state.mode.fieldMode === 'allInOne';
+  const crew = Boolean(state.crew?.setup);
   const standings = state.rankings.standings;
   // A pack with no ranking points lists teams by plain score; say so above the table.
   const deskCtx = useContext(DeskContext);
@@ -91,7 +92,7 @@ export function ResultsPage({ state }: PageProps) {
 
       {pending.length > 0 ? (
         <Section title="Waiting for the head referee">
-          <p className="aio-muted">Scorers have sent entries for these. A result shows here once the head referee commits it.</p>
+          <p className="aio-muted">Scorers have sent entries for these. A result shows here once {crew ? 'the desk posts' : 'the head referee commits'} it.</p>
           <ul>
             {pending.map((k) => {
               const n = Object.keys(state.scoring.entries[k]!).length;
@@ -117,7 +118,7 @@ export function ResultsPage({ state }: PageProps) {
           <RankingsTable state={state} pack={pack} />
         ) : (
           <EmptyState compact icon="results" title="No rankings yet">
-            Rankings appear once the head referee commits a result.
+            {`Rankings appear once ${crew ? 'the desk posts' : 'the head referee commits'} a result.`}
           </EmptyState>
         )}
       </Section>
@@ -170,7 +171,7 @@ function absentIn(state: Pick<OpenArenaState, 'matches' | 'scoring'>, matchKey: 
 /** One block of committed results: match, sides, score, and the result in words. */
 function ResultsTable({ state, keys, openKeys }: { state: OpenArenaState; keys: string[]; openKeys: ReadonlySet<string> }) {
   return (
-    <TableBox empty={keys.length === 0 ? { icon: 'results', title: 'No results yet', hint: 'Results appear when the head referee commits a match.' } : null}>
+    <TableBox empty={keys.length === 0 ? { icon: 'results', title: 'No results yet', hint: state.crew?.setup ? 'Results appear when the desk posts a match.' : 'Results appear when the head referee commits a match.' } : null}>
       <table className="table aio">
         <thead>
           <tr>

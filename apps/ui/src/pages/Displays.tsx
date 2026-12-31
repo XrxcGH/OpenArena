@@ -32,7 +32,7 @@ export function DisplaysPage(_props: PageProps) {
   const listening = lan.endpoints.filter((e) => e.listening);
   return (
     <>
-      <PageHeader title="Displays" sub="Screens and tablets on the event network open OpenArena at one of these addresses. This computer keeps the operator view." />
+      <PageHeader title="Displays" sub={`Screens and tablets on the event network open OpenArena at one of these addresses. ${desk.secondDesk?.on ? 'This computer and the second desk show the operator view.' : 'This computer keeps the operator view.'}`} />
       {lan.endpoints.length === 0 ? <Callout>{`${message('net.loopbackOnly').what} Pick the event network under Networks below.`}</Callout> : null}
       {lan.endpoints.length > 0 ? (
       <div className="cards">

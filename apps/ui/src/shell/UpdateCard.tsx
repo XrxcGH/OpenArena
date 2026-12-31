@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { matchName, says, updateWaitsFor, type OpenArenaState } from '@openarena/domain';
+import { matchName, message, says, updateWaitsFor, type OpenArenaState } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { coreNow } from '../lib/coreClock.js';
 import { startOf } from '../lib/time.js';
@@ -28,9 +28,11 @@ const otherWait = (v: OpenArenaUpdateView): boolean => v.state === 'waits' && v.
 /** What the state means, in one or two sentences. */
 export function updateWords(v: OpenArenaUpdateView): string | null {
   const next = `OpenArena ${v.newest}`;
-  if (v.state === 'available') return `${next} is out. Press Load the update to download it. Nothing installs until you say so.`;
+  if (v.state === 'available') return `${next} is out. Press Load the update to download it.${v.byItself ? '' : ' Nothing installs until you say so.'}`;
   if (v.state === 'loading') return v.paused ? `The download of ${next} waits while a match is on the field.` : `${next} is loading in the background. It stops while a match is on the field.`;
   if (v.state === 'ready') return v.auto ? `${next} is loaded and checked. It installs by itself when you close OpenArena, and OpenArena then opens again.` : `${next} is loaded and checked. It installs when you press Update now.`;
+  // With automatic updates off, closing the tablets and OpenArena installs nothing.
+  if (!v.auto && v.waitsFor === says('update.tablets')) return `${next} is loaded and checked. ${message('update.tablets').what} Press Update now.`;
   if (otherWait(v)) return `${next} is loaded and checked. ${v.waitsFor}${v.auto ? '' : ' Or press Update now.'}`;
   if (v.state === 'waits') return v.auto ? `${next} is loaded and checked. An event is in progress, so it waits. After the event it installs when you close OpenArena. ${OVER}` : `${next} is loaded and checked. An event is in progress, so it waits until you press Update now.`;
   return null;

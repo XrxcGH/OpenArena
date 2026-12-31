@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Children, type ReactNode } from 'react';
 import type { CrowdChange, CrowdNow } from '@openarena/domain';
 import { Icon } from '../../shell/icons.js';
 import { Settle } from '../../shell/Settle.js';
@@ -33,8 +33,10 @@ export type Said = { kind: 'saved' | 'saving' | 'bad' | 'idle'; words: string };
 
 /** The bar under each part: what happened to the last press, UNDO, and the buttons of the part. */
 export function CrowdFoot({ said, undo, note, busy, onUndo, children }: { said: Said; undo: Undo | null; note?: ReactNode; busy: boolean; onUndo: () => void; children?: ReactNode }) {
+  // Nothing to say and nothing to press: no empty box. The footer stays for the next SAVED to be read out.
+  const empty = !said.words && !note && !undo && Children.toArray(children).length === 0;
   return (
-    <footer className={`evs-foot${said.kind === 'bad' ? ' bad' : ''}`} aria-live="polite">
+    <footer className={empty ? 'sr-only' : `evs-foot${said.kind === 'bad' ? ' bad' : ''}`} aria-live="polite">
       <div>
         <b role={said.kind === 'bad' ? 'alert' : undefined}>
           {said.kind === 'saved' ? <Icon name="check" size={20} /> : null}

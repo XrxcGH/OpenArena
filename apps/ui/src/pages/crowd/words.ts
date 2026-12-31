@@ -85,7 +85,11 @@ export function undoOf(s: CrowdSettings, change: CrowdChange): Undo | null {
     const to = change.on[ids[0]!];
     return { words: ids.length === 1 ? `${crowdFeature(ids[0]!)!.name} ${onOff(to ?? crowdFeature(ids[0]!)!.today)}` : `${ids.length} FEATURES`, change: { on: Object.fromEntries(ids.map((id) => [id, s.on?.[id] ?? null])) } };
   }
-  if ('allOff' in change) return { words: 'ALL OFF', change: { backOn: true } };
+  if ('allOff' in change) {
+    // Only what this press turned off: BACK ON would also bring back what an earlier ALL OFF did.
+    const stopped = CROWD_FEATURES.filter((f) => f.id !== 'upNext' && crowdOn(s, f.id));
+    return stopped.length > 0 ? { words: 'ALL OFF', change: { on: Object.fromEntries(stopped.map((f) => [f.id, s.on?.[f.id] ?? null])) } } : null;
+  }
   if ('backOn' in change) return s.wasOn ? { words: `${s.wasOn.length} BACK ON`, change: { on: Object.fromEntries(s.wasOn.map((id) => [id, false])) } } : null;
   if ('minutesLate' in change) return { words: `MINUTES ${change.minutesLate ? 'SHOWN' : 'HIDDEN'}`, change: { minutesLate: !change.minutesLate } };
   if ('teamTimes' in change) return { words: `TIMES ${change.teamTimes ? 'SHOWN' : 'HIDDEN'}`, change: { teamTimes: !change.teamTimes } };

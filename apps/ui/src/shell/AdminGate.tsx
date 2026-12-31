@@ -66,7 +66,7 @@ export function AdminGate({ children, what, standalone }: { children: ReactNode;
   const { admin, shown } = useAdmin();
   const form = admin ? null : (
     <>
-      <p role={shown ? 'status' : undefined}>{shown ? says('access.signInEnded') : `Sign in with the admin code to ${what}. Sessions end at midnight.`}</p>
+      <p role={shown ? 'status' : undefined}>{shown ? says('access.signInEnded') : `Sign in with the admin code to ${what}. Sessions end at midnight, or after 16 hours if that is sooner.`}</p>
       <AdminCodeForm role="admin" />
     </>
   );

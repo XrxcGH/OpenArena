@@ -35,7 +35,7 @@ export function TeamsPage(_props: PageProps) {
   };
   return (
     <>
-      <PageHeader title="Teams" sub={`${desk.teams.length} teams. Team numbers and team names only: no people, contacts, or photos.`}>
+      <PageHeader title="Teams" sub={`${desk.teams.length} ${desk.teams.length === 1 ? 'team' : 'teams'}. Team numbers and team names only: no people, contacts, or photos.`}>
         {desk.teams.length > 0 ? (
           <button type="button" className="btn" onClick={() => void exportCsv()}>
             Export teams (CSV)
@@ -122,6 +122,15 @@ function TeamsChangedDialog({ theirs, clashes, onAdd, onClose }: { theirs: strin
   );
 }
 
+/** A plain CSV from Excel is windows-1252, so that is read when the bytes are not UTF-8. */
+export function csvText(bytes: ArrayBuffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
 /**
  * Paste, drop, or open a CSV. Unknown columns are refused by name, before any row is read.
  * In setup, `next` adds Save and continue: it imports what is in the box first, and stays here if that is refused.
@@ -145,7 +154,7 @@ export function TeamImport({ next, nav, children }: { next?: () => void; nav?: R
       if (!f) return;
       e.preventDefault();
       if (f.size > 1024 * 1024) return toast('That file is too large for a team list.', 'warn');
-      void f.text().then(setCsv, () => toast('OpenArena could not read that file.', 'warn'));
+      void f.arrayBuffer().then((b) => setCsv(csvText(b)), () => toast('OpenArena could not read that file.', 'warn'));
     };
     window.addEventListener('dragover', over);
     window.addEventListener('drop', drop);
@@ -172,7 +181,7 @@ export function TeamImport({ next, nav, children }: { next?: () => void; nav?: R
     setProblems([]);
     setCsv('');
     setReplace(false);
-    toast(`Imported ${r.imported} teams.${r.says ? ` ${r.says}` : ''}`);
+    toast(`Imported ${r.imported} ${r.imported === 1 ? 'team' : 'teams'}.${r.says ? ` ${r.says}` : ''}`);
     await refresh();
     then?.();
   };
@@ -292,7 +301,7 @@ function TeamTable() {
         ) : null
       }
     >
-      <Problems items={[...problems, ...(dup.length ? [`Team ${dup.join(', ')} appear more than once.`] : [])]} />
+      <Problems items={[...problems, ...(dup.length ? [`${dup.length === 1 ? `Team ${dup[0]} appears` : `Teams ${dup.join(', ')} appear`} more than once.`] : [])]} />
       <TableBox
         empty={
           rows.length === 0

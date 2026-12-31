@@ -222,6 +222,9 @@ describe('the prepared restore', () => {
     expect(stagedSays({ label: 'usb', armed: true }, true)).toContain('It runs when you restart OpenArena from here.');
     expect(stagedSays({ label: 'usb', armed: false }, false)).toBe('OpenArena restarted on its own, so the restore did not run. Prepare it again, or cancel it.');
     expect(stagedSays({ label: 'usb', armed: false }, true)).toBe('The restore from usb did not finish. Prepare it again, or cancel it.');
+    // The banner is why it cannot run, not a restart of its own.
+    expect(stagedSays({ label: 'usb', armed: false }, false, true)).toContain('The emergency banner is up.');
+    expect(stagedSays({ label: 'usb', armed: false }, false, true)).not.toContain('on its own');
   });
 });
 
