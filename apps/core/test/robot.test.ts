@@ -123,6 +123,36 @@ describe('experimental FTC robot control in the core', () => {
     expect((await desk.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
   });
 
+  it('a hold starts no robot outside a running match, and the banner gives a running one no TeleOp', async () => {
+    await new Device(() => url('')).post('/api/wizard/admin-code', { code: CODE, confirm: CODE });
+    expect((await lead.post('/api/session', { role: 'fieldLead', code: CODE })).status).toBe(200);
+    const desk = new Device(() => url(''));
+    expect((await desk.post('/api/session', { role: 'desk', code: CODE })).status).toBe(200);
+    expect((await post('setting', { value: 'test', transport: 'sim', reason: 'Bench run', acknowledgeUnverified: true, adminCode: CODE, fieldLeadConfirmed: true })).status).toBe(200);
+    run(3000);
+    expect((await post('new-match', { matchKey: 'H1' })).status).toBe(200);
+    await post('on-field', {});
+    expect((await desk.post('/api/hold/start')).status).toBe(200);
+    for (const [action, body] of [['new-match', { matchKey: 'H2' }], ['init-auto', { name: 'Auto Near' }], ['go', {}]] as const) {
+      expect((await post(action, body)).json.says, action).toBe('The event is held. End the hold before a match loads or starts.');
+    }
+    expect((await desk.post('/api/hold/end')).status).toBe(200);
+    await post('init-auto', { name: 'Auto Near' });
+    run(500);
+    await post('go', {});
+    run(1000);
+    expect(station().opMode?.state).toBe('running');
+    expect((await desk.post('/api/emergency/raise', { kind: 'evacuate', confirm: true })).status).toBe(200);
+    run(60_000);
+    expect(station().opMode?.name).toBe('$Stop$Robot$');
+    expect(station().says.join(' ')).toMatch(/TeleOp does not start/);
+    expect((await post('stop-all', {})).status).toBe(200);
+    run(500);
+    expect((await desk.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
+    await post('setting', { value: 'off' });
+    run(2500);
+  });
+
   it('turns on the simulator, runs a match, and Stop All latches the robot for the match', async () => {
     const on = await post('setting', { value: 'test', transport: 'sim', reason: 'Bench run', acknowledgeUnverified: true, adminCode: CODE, team: '1001', fieldLeadConfirmed: true, byRole: 'scorer' });
     expect(on.status).toBe(200);

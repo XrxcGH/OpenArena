@@ -287,6 +287,7 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (!needEventAdmin(ctx)) return;
     if (!deps.restart) return refuse(ctx, 409, says('core.restartNotHere'));
     if (deps.eventsLib.calledOff()) return refuse(ctx, 409, says('events.switchCalledOff'));
+    if (deps.state().alerts.emergency && deps.restoreArmed()) return refuse(ctx, 409, LIBRARY_SAYS.emergency);
     // The core may not start again on a log it cannot write, and Stop All goes with it.
     if (deps.unsaved() > 0) return refuse(ctx, 409, says(deps.unsavedKept() ? 'log.restartWaits' : 'log.restartLoses'));
     // A chosen event has already stopped the robots and ended any running match.

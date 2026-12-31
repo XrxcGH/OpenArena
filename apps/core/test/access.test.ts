@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ACCESS_SAYS, AccessStore, DOOR_CONCURRENT_CHECKS, SESSION_HOLD_MS, WrongCodes } from '../src/desk/access.js';
+import { isEasyCode } from '@openarena/domain';
 import { MachineStore } from '../src/desk/machine.js';
 import { nextLocalMidnight, sessionExpiry } from '../src/desk/sessionEnd.js';
 
@@ -92,7 +93,7 @@ describe('the count of wrong codes', () => {
     await pin.check('deviceWWWWWWWWWWWWWW', 'wrong');
     expect(told).toEqual([{ count: 30, addresses: 3 }]);
     await miss(admin, '192.0.2.1');
-    expect(admin.wrongCodes()).toEqual({ count: 31, addresses: 3 });
+    expect(admin.wrongCodes()).toEqual({ count: 31, addresses: 3, ...(isEasyCode(CODE) ? {} : { strong: true }) });
     expect(told).toHaveLength(1);
     t += 10 * 60_000;
     expect(admin.wrongCodes()).toBeNull();

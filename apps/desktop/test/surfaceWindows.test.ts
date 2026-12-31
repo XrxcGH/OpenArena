@@ -18,6 +18,12 @@ describe('surfacePathFrom', () => {
     expect(surfacePathFrom(`${CORE}/s/display/?field=1&evil=2`, [CORE])).toBe('/s/display/?field=1');
   });
 
+  it('keeps the screen name, with letters of every language', () => {
+    const path = surfacePathOk('/s/display/?name=Gym+l%C3%A9ft');
+    expect(path).toBe('/s/display/?name=Gym+l%C3%A9ft');
+    expect(surfacePathOk('/s/display/?name=%3Cb%3E')).toBeNull();
+  });
+
   it('refuses anything else', () => {
     for (const url of [
       'http://127.0.0.1:9999/s/ref/',

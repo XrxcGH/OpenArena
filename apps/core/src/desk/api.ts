@@ -14,7 +14,7 @@ import { eventRoutes } from './eventRoutes.js';
 import { SetupWriteError } from './eventStore.js';
 import { createDeskInfo } from './info.js';
 import { SavedNotLogged, createDeskKit, type DeskDeps } from './kit.js';
-import { json, readBody, refuse, requestContext, sameOrigin } from './request.js';
+import { MAX_BODY, SIGNED_OUT_BODY, json, readBody, refuse, requestContext, sameOrigin } from './request.js';
 import { ruleRoutes } from './ruleRoutes.js';
 import { sessionRoutes } from './sessionRoutes.js';
 import { settingsRoutes } from './settingsRoutes.js';
@@ -60,7 +60,9 @@ export function createDeskApi(deps: DeskDeps) {
       }
       if (method === 'POST') {
         if (!sameOrigin(req)) return refuse(ctx, 403, says('access.wrongOrigin'));
-        const body = await readBody(req);
+        // The desk window has no session, and it imports team lists.
+        const body = await readBody(req, ctx.session || ctx.deskTrusted ? MAX_BODY : SIGNED_OUT_BODY);
+        if (body === 'tooLarge') return refuse(ctx, 413, 'That request is too large, so nothing was changed. Send a smaller one, or sign in first.');
         if (body === null) return refuse(ctx, 400, 'OpenArena could not read that request. Reload the page and try again.');
         ctx.body = body;
         ctx.turn = turns += 1;

@@ -63,12 +63,14 @@ export const WRONG_CODES_ALARM = 30;
 export interface WrongCodesInfo {
   count: number;
   addresses: number;
+  /** The admin code is hard to guess, so the desk does not ask for a longer one. */
+  strong?: boolean;
 }
 
 /** What the desk says about wrong codes: the admin code and the head referee PIN together. */
-export function wrongCodesSays({ count, addresses }: WrongCodesInfo): string {
+export function wrongCodesSays({ count, addresses, strong }: WrongCodesInfo): string {
   const seen = `${count} wrong ${count === 1 ? 'code' : 'codes'} in the last 10 minutes, from ${addresses} ${addresses === 1 ? 'address' : 'addresses'}.`;
-  return count < WRONG_CODES_ALARM ? seen : `${seen} Someone may be guessing. Use a longer code.`;
+  return count < WRONG_CODES_ALARM ? seen : `${seen} Someone may be guessing. ${strong ? 'Check who is on this network.' : 'Use a longer code.'}`;
 }
 
 export interface LanEndpoint {

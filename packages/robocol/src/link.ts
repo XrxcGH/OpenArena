@@ -283,6 +283,8 @@ export class RcLink {
   private checkGap(now: number): boolean {
     if (this._state !== 'paired' || now - this.lastTxAt <= this.timing.rediscoveryGapMs) return false;
     this.counters.gapRediscoveries += 1;
+    // An INIT or START still waiting for its ack is old by now.
+    this.flushQueue();
     this.opModeList = null;
     this.robotState = null;
     this.setState('pairing', 'OpenArena was silent for more than 1.5 s, so it pairs again before any command.');

@@ -19,8 +19,9 @@
  *   only a few codes are checked at a time, so that the slow hash cannot be
  *   used to flood the computer. Then the answer is to try again in a moment.
  * - The next code is taken at random among those that wait, and one address has
- *   at most two in line, so a script cannot keep a person out, also one who
- *   mistyped, however long the line is.
+ *   at most two in line, so a script cannot keep out a person at another
+ *   address, also one who mistyped, however long the line is. Devices behind one
+ *   router share its two places, so a script there can keep a new one waiting.
  * - The wrong codes of the last 10 minutes are counted for the desk, in memory.
  *   The count slows and locks nobody.
  * - A code is the same with or without spaces at its ends (cleanCode). A code
@@ -99,7 +100,7 @@ export const SESSION_HOLD_MS = 2 * 3600_000;
 
 export const ACCESS_SAYS = {
   codesUnreadable:
-    'OpenArena cannot read its codes file, so no one can sign in with the admin code until it is fixed. Nothing was reset, and signed-in devices stay signed in. Copy codes.json.bak over codes.json in the machine folder, or delete codes.json to set the admin code again, then restart OpenArena.',
+    'OpenArena cannot read its codes file, so no one can sign in with the admin code until it is fixed. Nothing was reset, and signed-in devices stay signed in. Delete codes.json in the machine folder to set the admin code again, then restart OpenArena.',
   codesFromCopy: 'OpenArena could not read its codes file and used the copy saved with the last change.',
   noCode: 'No admin code is set yet. Set it in setup on the OpenArena computer.',
   busy: 'OpenArena is checking other codes. Try again in a moment.',
@@ -298,6 +299,11 @@ export class AccessStore {
     return this.#isDefault;
   }
 
+  /** Changes with every change of the admin code. */
+  codeStamp(): string {
+    return this.#code?.setAt ?? '';
+  }
+
   /** True while the code is one a stranger would try early, or OpenArena has not seen it yet. Robot control needs false. */
   codeTooEasy(): boolean {
     return this.#isDefault || this.#code?.easy !== false;
@@ -445,7 +451,8 @@ export class AccessStore {
 
   /** The wrong codes of the last 10 minutes, or null when there are none. */
   wrongCodes(): WrongCodesInfo | null {
-    return this.#wrong.recent();
+    const recent = this.#wrong.recent();
+    return recent && !this.codeTooEasy() ? { ...recent, strong: true } : recent;
   }
 
   /** `joined`: with a join link and no code, so the device does not count as one that knows the code. */

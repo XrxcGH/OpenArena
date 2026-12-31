@@ -20,6 +20,8 @@ import { stopQuestion } from './stopQuestion.js';
 import { StopKeyMachine, mergeUiJson, savedStopKey, type KeyInput, type StopKeyPress } from './stopKey.js';
 import { StopButton, restartWords } from './stopButton.js';
 import { sendStopAll } from './stopSend.js';
+import { csvText } from './csvText.js';
+import { restartRefusal } from './restartRefusal.js';
 import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
 import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors, type StandbyState, type Theme } from './titlebar.js';
 import { APP_GUID, GITHUB, RELEASES_PAGE, devPage, forAllUsers, isOperatorPage } from './updatePlan.js';
@@ -407,7 +409,7 @@ function setUpFiles(): void {
       const file = r.filePaths[0];
       if (r.canceled || !file) return { ok: false };
       if ((await stat(file)).size > 1024 * 1024) return { ok: false, says: 'That file is too large for a team list.' };
-      return { ok: true, text: await readFile(file, 'utf8') };
+      return { ok: true, text: csvText(await readFile(file)) };
     } catch {
       return { ok: false, says: 'OpenArena could not read that file.' };
     } finally {
@@ -912,8 +914,12 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('openarena:stop', async () => {
     if (!updating) await askAndStop();
   });
-  ipcMain.handle('openarena:restart-core', () => {
+  ipcMain.handle('openarena:restart-core', async () => {
+    const cookies = win && coreOrigin ? await win.webContents.session.cookies.get({ url: coreOrigin, name: 'fs_session' }) : [];
+    const says = coreOrigin ? await restartRefusal(coreOrigin, cookies[0]?.value) : null;
+    if (says !== null) return { ok: false, says };
     supervisor.restart();
+    return { ok: true };
   });
   ipcMain.handle('openarena:screens', (e) => {
     if (e.sender !== win?.webContents) return [];

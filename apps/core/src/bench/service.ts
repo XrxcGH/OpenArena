@@ -125,8 +125,12 @@ export class BenchService {
   /** The hub hardware address Windows read when the run started (null on the simulator). */
   private runBssid: string | null = null;
   private lastRun: BenchRunView | null = null;
+  /** The hub of that run: it counts for no other. */
+  private lastRunHubKey: string | null = null;
   private wifi: WifiInfo | null = null;
   private wifiReadAt: number | null = null;
+  /** The same moment on the monotonic clock: a computer clock set back never makes an old read fresh. */
+  private wifiReadTick = 0;
   private wifiError: string | null = null;
   private wifiReading: Promise<unknown> | null = null;
 
@@ -172,7 +176,7 @@ export class BenchService {
   }
 
   async refreshWifi(force = false): Promise<WifiInfo | null> {
-    if (!force && this.wifiReadAt !== null && Date.now() - this.wifiReadAt < WIFI_FRESH_MS) return this.wifi;
+    if (!force && (this.wifiAgeMs() ?? Infinity) < WIFI_FRESH_MS) return this.wifi;
     try {
       this.wifi = await this.deps.readWifi();
       this.wifiError = this.wifi ? null : 'OpenArena could not read Wi-Fi details on this computer. Type the hub hardware address instead.';
@@ -181,13 +185,14 @@ export class BenchService {
       this.wifiError = 'OpenArena could not read Wi-Fi details on this computer. Type the hub hardware address instead.';
     }
     this.wifiReadAt = Date.now();
+    this.wifiReadTick = performance.now();
     return this.wifi;
   }
 
   /** Starts a Wi-Fi read when the cached one is stale, and never waits for it. One read at a time. */
   refreshWifiSoon(): void {
     if (this.wifiReading) return;
-    if (this.wifiReadAt !== null && Date.now() - this.wifiReadAt < WIFI_FRESH_MS) return;
+    if ((this.wifiAgeMs() ?? Infinity) < WIFI_FRESH_MS) return;
     this.wifiReading = this.refreshWifi()
       .catch(() => null)
       .finally(() => {
@@ -197,7 +202,7 @@ export class BenchService {
 
   /** How old the last Wi-Fi read is, in ms; null before the first read. */
   wifiAgeMs(): number | null {
-    return this.wifiReadAt === null ? null : Date.now() - this.wifiReadAt;
+    return this.wifiReadAt === null ? null : performance.now() - this.wifiReadTick;
   }
 
   /** The gate for the hub under test, from the store and what this computer reads now. */
@@ -243,6 +248,7 @@ export class BenchService {
     const view = r.view();
     this.lastRun = view;
     const key = this.runHubKey;
+    this.lastRunHubKey = key;
     if (key) {
       // The run file is a copy; the result a person saves is the record.
       this.store.saveRun(key, r.runId, { view, sends: r.sends() }).catch(() => undefined);
@@ -318,6 +324,8 @@ export class BenchService {
       return { ok: true };
     }
     if (!lead) return { ok: false, status: 403, says: NEEDS_FIELD_LEAD, signIn: 'fieldLead' };
+    // Read before the wait: a stop that lands during it wins.
+    const stops = this.deps.stops();
     // What a finished run saves is read below.
     await this.store.line.empty();
     switch (action) {
@@ -326,7 +334,7 @@ export class BenchService {
       case 'bench-rules':
         return this.confirmRules(body, actor);
       case 'bench-start':
-        return this.start(body);
+        return this.start(body, stops);
       case 'bench-result':
         return this.saveResult(body, actor);
       case 'bench-report':
@@ -389,11 +397,10 @@ export class BenchService {
     return { ok: true };
   }
 
-  private async start(body: Record<string, unknown>): Promise<BenchResult> {
-    const refused = this.deps.refusal();
+  private async start(body: Record<string, unknown>, stops: number): Promise<BenchResult> {
+    const refused = this.deps.refusal() ?? (this.deps.stops() !== stops ? STOPPED_WHILE_STARTING : null);
     if (refused) return this.no(refused);
     const mode = this.deps.mode();
-    const stops = this.deps.stops();
     if (!mode) return this.no('Bench tests run when robot control is set to bench tests on one hub, or to the simulator. Change it in Settings.');
     if (this.run?.running()) return this.no('A bench test is running. Press Stop test first.');
     const testId = str(body.test, 8);
@@ -468,7 +475,7 @@ export class BenchService {
     const notes = typeof body.notes === 'string' ? body.notes.trim() : '';
     if (notes.length > BENCH_NOTES_MAX) return this.no(`Notes are ${BENCH_NOTES_MAX} characters at most.`, 400);
     const runId = str(body.runId, 80);
-    const run = runId && this.lastRun?.runId === runId && this.lastRun.test === test.id && this.lastRun.variant === variant ? this.lastRun : null;
+    const run = runId && this.lastRunHubKey === hub.hubKey && this.lastRun?.runId === runId && this.lastRun.test === test.id && this.lastRun.variant === variant ? this.lastRun : null;
     if (runId && !run) return this.no('That run is not the last finished run of this test. Run it again, or enter it by hand with no run.');
     const fromRun = run !== null && v.automated && !run.aborted;
     const inMeasured = body.measured && typeof body.measured === 'object' && !Array.isArray(body.measured) ? (body.measured as Record<string, unknown>) : {};

@@ -189,6 +189,20 @@ describe('gap rule and silence (B6, B6b, B7)', () => {
     expect(stoppedAfter).toBeLessThanOrEqual(2100);
   });
 
+  it('drops a START that was lost just before a long stall', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.net.sever('192.168.43.1');
+    w.ds.go();
+    w.openArenaStalled = true;
+    w.run(60_000);
+    w.net.restore('192.168.43.1');
+    w.openArenaStalled = false;
+    w.run(3000);
+    expect(w.ds.link.ready).toBe(true);
+    expect(w.rc.actuatorsLive).toBe(false);
+  });
+
   it('after a gap the link sends only discovery until a PEER reply, so a second silence still stops the robot (B6b, 20 of 20)', () => {
     for (let trial = 0; trial < 20; trial += 1) {
       const w = new ModeDWorld();

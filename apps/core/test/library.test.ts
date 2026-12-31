@@ -1,3 +1,4 @@
+import { MachineStore, UnreadableFileError } from '../src/desk/machine.js';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
@@ -726,3 +727,18 @@ describe('EventLibrary', () => {
     }
   });
 });
+
+describe('a settings file that is there and cannot be read', () => {
+  it.each(['library.json', 'settings.json'])('never reads as a missing one (%s)', (name) => {
+    const machine = mkdtempSync(join(tmpdir(), 'openarena-held-'));
+    try {
+      // A folder by that name: it is there, and no read of it works.
+      mkdirSync(join(machine, name));
+      const read = () => (name === 'settings.json' ? new MachineStore(machine) : new EventLibrary({ root: join(machine, 'events'), machineDir: machine }).current());
+      expect(read).toThrow(UnreadableFileError);
+    } finally {
+      rmSync(machine, { recursive: true, force: true });
+    }
+  });
+});
+

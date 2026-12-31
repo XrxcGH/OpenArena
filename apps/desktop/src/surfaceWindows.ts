@@ -10,7 +10,8 @@ export type SurfaceKind = (typeof SURFACE_KINDS)[number];
 
 const SURFACE_PATH = /^\/s\/(display|timer|pit|testcard|score|ref)\/$/;
 const SURFACE_PARAM = /^[A-Za-z0-9 _-]{1,40}$/;
-const KEPT_PARAMS = ['station', 'field'] as const;
+/** A screen's name takes letters of every language, as the core does (SCREEN_NAME in domain/crowd.ts). */
+const KEPT_PARAMS = { station: SURFACE_PARAM, field: SURFACE_PARAM, name: /^[\p{L}\p{N} _-]{1,24}$/u } as const;
 
 const TITLES: Record<SurfaceKind, string> = {
   display: 'Audience display',
@@ -23,7 +24,7 @@ const TITLES: Record<SurfaceKind, string> = {
 
 /**
  * The canonical surface path, such as '/s/ref/?field=1', when the URL is one of OpenArena's surfaces on one of
- * these origins. Only station and field are kept; any other query is dropped. Null for anything else.
+ * these origins. Only station, field, and name are kept; any other query is dropped. Null for anything else.
  */
 export function surfacePathFrom(url: string, origins: Array<string | null>): string | null {
   let u: URL;
@@ -35,10 +36,10 @@ export function surfacePathFrom(url: string, origins: Array<string | null>): str
   if (!origins.some((o) => o !== null && o === u.origin)) return null;
   if (!SURFACE_PATH.test(u.pathname)) return null;
   const q = new URLSearchParams();
-  for (const k of KEPT_PARAMS) {
+  for (const [k, allowed] of Object.entries(KEPT_PARAMS)) {
     const v = u.searchParams.get(k);
     if (v === null) continue;
-    if (!SURFACE_PARAM.test(v)) return null;
+    if (!allowed.test(v)) return null;
     q.set(k, v);
   }
   const query = q.toString();

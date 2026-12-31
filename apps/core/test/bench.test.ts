@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BENCH_RULES, benchGateVariants, benchTest, benchVariant, blankEvent, initialState, type BenchResultRecord, type EventSettings } from '@openarena/domain';
 import { FakeClock, SimNet } from '@openarena/robocol';
 import { adminCodeVerifierFor, robotBuildVersion, RobotService } from '../src/robot.js';
@@ -441,5 +441,47 @@ describe('bench tests in the core', () => {
     expect(gate.open).toBe(false);
     expect(gate.says.join(' ')).toMatch(/OpenArena changed version/);
     svc.shutdown();
+  });
+});
+
+describe('a bench run and what comes after it', () => {
+  const start = { test: 'B2', variant: '' };
+
+  it.each(['stop-all', 'bench-abort'])('%s while a bench file is still saving stops the start that waits for it', async (stop) => {
+    const { svc, state } = service();
+    state.robot = { ...state.robot };
+    expect((await svc.act('setting', on('sim'), FL)).ok).toBe(true);
+    let saved = () => {};
+    const bench = (svc as unknown as { benchSvc: { store: BenchStore } }).benchSvc;
+    void bench.store.line.add(() => new Promise<void>((r) => (saved = r)));
+    const going = svc.act('bench-start', start, FL);
+    await svc.act(stop, {}, FL);
+    saved();
+    expect(await going).toMatchObject({ ok: false, says: expect.stringMatching(/so it did not start/) });
+    expect(svc.benchRunning()).toBe(false);
+  });
+
+  it('counts for the hub it ran on and for no other', async () => {
+    const { svc } = service();
+    expect((await svc.act('setting', on('sim'), FL)).ok).toBe(true);
+    const bench = (svc as unknown as { benchSvc: { lastRun: unknown; lastRunHubKey: string } }).benchSvc;
+    bench.lastRun = { runId: 'B3-1', test: 'B3', variant: '', aborted: false, measured: {}, trial: 1 };
+    bench.lastRunHubKey = 'another-hub';
+    const r = await svc.act('bench-result', { test: 'B3', variant: '', result: 'fail', runId: 'B3-1' }, FL);
+    expect(r).toMatchObject({ ok: false, says: expect.stringMatching(/not the last finished run/) });
+  });
+
+  it('an old Wi-Fi read stays old when the computer clock is set back', async () => {
+    const { svc } = service();
+    const bench = (svc as unknown as { benchSvc: { refreshWifi: () => Promise<unknown>; wifiAgeMs: () => number } }).benchSvc;
+    await bench.refreshWifi();
+    const wall = vi.spyOn(Date, 'now').mockReturnValue(Date.now() - 600_000);
+    const mono = vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60_000);
+    try {
+      expect(bench.wifiAgeMs()).toBeGreaterThan(50_000);
+    } finally {
+      wall.mockRestore();
+      mono.mockRestore();
+    }
   });
 });

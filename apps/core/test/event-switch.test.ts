@@ -184,6 +184,18 @@ describe('an event whose log cannot be written', () => {
     expect(core!.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
   });
 
+  it('keeps the place of a storm shelter on the screens of the Events home', async () => {
+    await boot();
+    const admin = await signIn();
+    expect((await admin.post('/api/event/settings', { settings: { shelterPlace: 'Gym B' } })).status).toBe(200);
+    expect((await device().post('/api/emergency/raise', { kind: 'shelter', storm: true, confirm: true })).status).toBe(200);
+    expect(core!.state().alerts.emergency).toMatchObject({ place: 'Gym B' });
+    await core!.close();
+    lock(logFile('shop-a'));
+    await boot();
+    expect(core!.state().alerts.emergency).toMatchObject({ kind: 'shelter', place: 'Gym B' });
+  });
+
   it('an emergency raised on the Events home that stands in for it is still up after a restart', async () => {
     writeFileSync(logFile('shop-a'), '');
     lock(logFile('shop-a'));

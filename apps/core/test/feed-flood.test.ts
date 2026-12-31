@@ -15,7 +15,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import WebSocket from 'ws';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ServerResponse, request } from 'node:http';
 import { ensureTls } from '../src/desk/tls.js';
 import { startCore, type RunningCore } from '../src/core.js';
 import { ADDRESS_CONNECTIONS, ADDRESS_LINKS, createOpenArenaServer, FLOOD_MESSAGES, keptFiles } from '../src/http.js';
@@ -287,6 +288,29 @@ describe('a flood from the event network', () => {
     expect(closed).toBe(20);
     expect((await desk.get('/api/health')).status).toBe(200);
     for (const s of all) s.destroy();
+  });
+
+  it('does not cut a request from the network that still waits for its answer', async () => {
+    if (ATTACKER === '127.0.0.1') return;
+    const real = ServerResponse.prototype.setTimeout;
+    // The half minute of a reader that stopped reading, here 50 ms: a wrong code is answered after 250 ms.
+    const short = vi.spyOn(ServerResponse.prototype, 'setTimeout').mockImplementation(function (this: ServerResponse, _ms, done) {
+      return real.call(this, 50, done);
+    });
+    try {
+      const body = JSON.stringify({ role: 'desk', code: 'wrong-code-0000' });
+      const status = await new Promise<number | string>((done) => {
+        const req = request({ host: '127.0.0.1', port: core.port, path: '/api/session/sign-in', method: 'POST', localAddress: '127.0.0.4', agent: false, headers: { 'Content-Type': 'application/json', 'Content-Length': body.length } }, (res) => {
+          res.resume();
+          done(res.statusCode!);
+        });
+        req.on('error', (err) => done(err.message));
+        req.end(body);
+      });
+      expect(status).toBe(403);
+    } finally {
+      short.mockRestore();
+    }
   });
 
   it('reads a long request that arrives in pieces', async () => {

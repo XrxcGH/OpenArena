@@ -23,6 +23,34 @@ const TRUST_BROWSERS_DEFAULT = true;
 
 type JsonRead<T> = { state: 'missing' } | { state: 'ok'; value: T } | { state: 'unreadable' };
 
+/** A file that is there and cannot be read. Its message says what to do, and stops the start. */
+export class UnreadableFileError extends Error {}
+
+const READ_TRIES = 5;
+const READ_WAIT_MS = 100;
+
+/** The text of a file, or null when there is none. Never taken for missing when it is only held by another program for a moment. */
+export function readIfThere(file: string): string | null {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return readFileSync(file, 'utf8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      if (tries === READ_TRIES) throw new UnreadableFileError(`OpenArena cannot read ${file}, so it did not go on with empty settings. Close any program that has the file open, or restart this computer, then start OpenArena again.`, { cause: err });
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, READ_WAIT_MS);
+    }
+  }
+}
+
+function parseObject<T>(text: string): T | null {
+  try {
+    const value = JSON.parse(text) as unknown;
+    return value !== null && typeof value === 'object' ? (value as T) : null;
+  } catch {
+    return null;
+  }
+}
+
 export class MachineStore {
   #settings: MachineSettings;
   /** Files on their way to the disk, by name: the newest text of each, its number, the last number the disk took, and how many saves wait. */
@@ -114,7 +142,8 @@ export class MachineStore {
 
   #read(): MachineSettings {
     const base: MachineSettings = { ...defaultAppSettings(), networkChangedAt: null, trustBrowsersOnThisComputer: TRUST_BROWSERS_DEFAULT, secondDesk: false };
-    const stored = this.readJson<Partial<MachineSettings>>('settings.json');
+    const text = readIfThere(this.path('settings.json'));
+    const stored = text === null ? null : parseObject<Partial<MachineSettings>>(text);
     if (!stored) return base;
     return {
       bindings: Array.isArray(stored.bindings) && stored.bindings.length > 0 ? (stored.bindings as NetworkBinding[]) : base.bindings,

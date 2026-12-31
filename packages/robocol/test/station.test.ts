@@ -9,6 +9,7 @@ import {
   gateDsCommand,
   gateDsGamepad,
   reduceStation,
+  newMatchRefusal,
   stationSays,
   type StationAction,
   type StationConfig,
@@ -419,3 +420,29 @@ describe('says-why lines are never empty', () => {
     expect(stationSays(b.s, 20)).toBe('Ready for GO: INIT of Auto Near seen.');
   });
 });
+
+describe('the emergency banner in a match', () => {
+  it.each([5_000, 30_500])('raised %i ms after GO, TeleOp never starts, and the match clock runs on', (at) => {
+    const b = new Bench().started();
+    b.tickTo(at);
+    b.ev({ t: 'emergency', now: GO + at });
+    b.actions = [];
+    b.tickTo(at < 30_000 ? 45_000 : 40_000);
+    expect(sends(b.actions, 'sendRun')).toEqual([]);
+    expect(b.s.period).toBe('teleop');
+    expect(stationSays(b.s, GO + 45_000)).toMatch(/TeleOp does not start/);
+  });
+});
+
+describe('a new match soon after a stop', () => {
+  it('waits for the robot to confirm the STOP, so its alarm is never lost', () => {
+    const b = new Bench().started();
+    b.robot = false;
+    b.ev({ t: 'stopAll', now: GO + 100, byRole: 'desk' });
+    expect(newMatchRefusal(b.s)).toMatch(/not confirmed its STOP/);
+    b.tickTo(2_000);
+    expect(b.s.silent).toBe(true);
+    expect(newMatchRefusal(b.s)).toBeNull();
+  });
+});
+

@@ -8,6 +8,7 @@
  * sign-in still work and log somewhere.
  */
 
+import { readIfThere } from './machine.js';
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -266,11 +267,9 @@ export class EventLibrary {
 
   /** The whole file: one entry per events root, so a dev run (another root) never changes what the installed app opens. */
   private readAll(): Record<string, Partial<LibraryFile>> {
-    try {
-      return this.roots(readFileSync(this.file, 'utf8'));
-    } catch {
-      return {};
-    }
+    // Only a missing file is empty: taken for empty, it would forget which event was open.
+    const text = readIfThere(this.file);
+    return text === null ? {} : this.roots(text);
   }
 
   private roots(text: string): Record<string, Partial<LibraryFile>> {
@@ -677,7 +676,13 @@ export class EventLibrary {
 
   /** The last events opened, newest first. Reads at most `max` event.json files; never scans the root. */
   recent(max = 5): EventLibraryInfo['recent'] {
-    const file = this.load();
+    let file: LibraryFile;
+    try {
+      file = this.load();
+    } catch {
+      // Only a list on a page: the next look reads it again.
+      return [];
+    }
     const ids = Object.entries(file.openedAt)
       .sort((a, b) => b[1].localeCompare(a[1]))
       .map(([id]) => id);

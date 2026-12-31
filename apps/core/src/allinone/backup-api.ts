@@ -12,6 +12,7 @@ import { basename, dirname } from 'node:path';
 import { message, says, type Role } from '@openarena/domain';
 import { codeDevice } from '../desk/access.js';
 import { setupFilesMissing } from '../desk/eventStore.js';
+import { LIBRARY_SAYS } from '../desk/library.js';
 import { secondNever } from '../desk/second-desk.js';
 import { EventFolder } from '../folder.js';
 import { compareBackup, isOtherEvent } from '../log-compare.js';
@@ -135,6 +136,7 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
       const r = restoreOf(d);
       if (!r) return fail(409, 'This run cannot restore. Restart OpenArena and try again.');
       if (c.body.confirm !== true) return fail(400, BACKUP_SAYS.confirmFirst);
+      if (d.engine.state.alerts.emergency) return fail(409, LIBRARY_SAYS.emergency);
       const code = c.body.adminCode;
       if (typeof code !== 'string' || code.length === 0) return fail(403, says('access.adminCodeNeeded'));
       const check = await d.access.check(codeDevice(c.req), code, { address: c.req.socket.remoteAddress ?? '', loopback: c.loopback });

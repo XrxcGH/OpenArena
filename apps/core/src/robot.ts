@@ -21,7 +21,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 import type { DeskRobotSetting, EnvelopeInput, StopVia } from '@openarena/event-log';
-import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, UNVERIFIED_LABEL, matchName, openFunMatch, robotControlBadge, robotControlRefusals, says as line, type BenchGate, type MatchRecord, type OpenArenaState, type Role } from '@openarena/domain';
+import { BENCH_GATE_TESTS, FTC_BENCH_TESTS, HOLD_SAYS, UNVERIFIED_LABEL, matchName, openFunMatch, robotControlBadge, robotControlRefusals, says as line, type BenchGate, type MatchRecord, type OpenArenaState, type Role } from '@openarena/domain';
 import {
   BenchRun,
   MODE_D_TEST2_NOTE,
@@ -529,6 +529,8 @@ export class RobotService {
     if (action === 'stop-all') return this.stopPress(actor.label, body.press, actor.second ? 'secondDesk' : body.via === 'desktopKey' ? 'desktopKey' : undefined);
     const c = this.engine?.controller;
     if (action === 'disable' || action === 'team-stop' || action === 'bench-abort' || (action === 'setting' && body.value === 'off')) this.deps.stops?.stopped('robot');
+    // Stop test also stops a bench start that still waits for the disk.
+    if (action === 'bench-abort') this.stopGen += 1;
     if (action === 'disable') {
       this.stopGen += 1;
       const bench = this.stopBench(actor.label);
@@ -565,6 +567,10 @@ export class RobotService {
     if (PRACTICE_ACTIONS.has(action)) {
       const refused = this.startRefusal();
       if (refused) return this.no(refused);
+      // A hold lets a running match finish, and starts no robot that is not in one.
+      const s = c.runner.state;
+      const running = s.autoStartMs !== null && !s.matchEndDone && !s.aborted;
+      if (this.deps.getState().hold && (action === 'new-match' || !running)) return this.no(HOLD_SAYS.held);
     }
     // Mode D practice: every action that can start a robot needs the bench gate open for this hub now. The scheduled STOPs always run.
     if (PRACTICE_ACTIONS.has(action) && this.engine?.transport === 'udp') {
@@ -971,6 +977,8 @@ export class RobotService {
 
   /** One loop turn. The timer calls this every 10 ms; tests call it by hand. */
   pump(now = systemClock.now()): void {
+    // Before the engine's turn, so that no TeleOp START goes out with the banner up.
+    if (this.engine && this.deps.getState().alerts.emergency) this.engine.controller.emergency();
     if (this.engine) this.pumpEngine(this.engine, now);
     const r = this.retiring;
     if (r) {

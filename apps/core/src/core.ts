@@ -42,7 +42,7 @@ import { DamagedEventError, EventStore } from './desk/eventStore.js';
 import { createEventSwitch, type DeskEvents } from './desk/eventSwitch.js';
 import { fillEvent, type EventLibrary } from './desk/library.js';
 import { endServer, startLan, stopLan, trackConnections, type LanState } from './desk/lan.js';
-import { MachineStore } from './desk/machine.js';
+import { MachineStore, UnreadableFileError } from './desk/machine.js';
 import { countedLevel, logTeams, settingsFromStored, syncSetup, tierLabel } from './desk/setupSync.js';
 import { LoopLagMonitor, endsWithin } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
@@ -121,6 +121,9 @@ export class CoreStartError extends Error {
     event?: { name: string; folder: string },
   ) {
     super(fillEvent(says(messageId), event ?? { name: 'this event', folder: 'the event folder' }), { cause });
+    // A file that cannot be read says itself what to do, also when this error is wrapped again.
+    const root = cause instanceof CoreStartError ? cause.cause : cause;
+    if (root instanceof UnreadableFileError) this.message = root.message;
     this.name = 'CoreStartError';
   }
 }
@@ -578,7 +581,14 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     },
   });
   playoffs = new Playoffs({ append, state: readable, now: nowFn, saved: () => log.settled() }, engine);
-  const crewAccess = new CrewAccess({ machineDir: machine.dir, eventKey: () => engine.eventKey(), now: nowFn, wrong });
+  const crewAccess = new CrewAccess({
+    machineDir: machine.dir,
+    eventKey: () => engine.eventKey(),
+    now: nowFn,
+    wrong,
+    codeStamp: () => access.codeStamp(),
+    signedIn: (seatId, device) => access.seats(engine.eventKey()).get(seatId) === device,
+  });
   undo.push(() => crewAccess.close());
   /** Every entry, also those that still wait for the disk. A page is shown what is saved. */
   const entries = (): readonly AnyEnvelope[] => (asking.getStore()?.reads ? log.all() : [...log.all(), ...log.waiting]);
@@ -665,7 +675,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const shownBefore = up && (copy?.of === up.eventId || machine.readJson<{ eventId?: unknown }>(CLEARED_BANNER)?.eventId === up.eventId);
   const newerHere = up && shown && copy?.eventId !== shown.eventId && Date.parse(shown.raisedAt) >= Date.parse(up.raisedAt);
   if (up && (over || (!shownBefore && !newerHere))) {
-    const raised = appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: up.kind, message: up.message, raisedBy: up.raisedBy } } as EnvelopeInput);
+    const raised = appendSafety({ program, eventKey, source: 'openarena', confidence: 'authoritative', visibility: 'public', type: 'emergency.raised', data: { kind: up.kind, message: up.message, ...(up.place ? { place: up.place } : {}), raisedBy: up.raisedBy } } as EnvelopeInput);
     try {
       machine.writeJson(HOME_BANNER, { eventId: raised.id, of: up.eventId } satisfies HomeBanner);
     } catch {
@@ -1098,6 +1108,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     updateHold: () => holdNow(),
     eventsLib: eventSwitch,
     restart: options.requestRestart ? () => restartSoon(RESTART_ANSWER_MS) : null,
+    restoreArmed: () => stager.staged()?.armed === true,
     onExperimentalChange: (on) => {
       if (!on) void robot.act('setting', { value: 'off', reason: 'The experimental switch in Settings was turned off.' }, { roles: ['admin'], label: 'admin' });
     },
@@ -1338,7 +1349,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       await log.settled().catch(() => undefined);
       await keepStops();
       try {
-        stager.onCleanClose(opts?.operator === true);
+        // A restart to restore would take the banner off every screen without anyone deciding to.
+        stager.onCleanClose(opts?.operator === true && state.alerts.emergency === null);
       } catch {
         // The restore stays staged and unarmed; the admin stages it again after the restart.
       }

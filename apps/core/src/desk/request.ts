@@ -31,6 +31,8 @@ export interface Ctx {
 export type Handler = (ctx: Ctx) => Promise<void> | void;
 
 export const MAX_BODY = 1024 * 1024;
+/** Without a session, so that a pile of large requests cannot delay a Stop All. No sign-in, banner, or first-run request comes near it. */
+export const SIGNED_OUT_BODY = 16 * 1024;
 
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
@@ -49,16 +51,17 @@ function parseCookies(header: string | undefined): Record<string, string> {
 /** The session token in a cookie header. */
 export const sessionToken = (header: string | undefined): string | undefined => parseCookies(header).fs_session;
 
-export function readBody(req: IncomingMessage): Promise<Record<string, unknown> | null> {
+export function readBody(req: IncomingMessage, max = MAX_BODY): Promise<Record<string, unknown> | 'tooLarge' | null> {
   return new Promise((resolve) => {
     let size = 0;
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => {
       size += c.length;
-      if (size > MAX_BODY) {
-        resolve(null);
-        req.destroy();
-      } else chunks.push(c);
+      if (size <= max) return void chunks.push(c);
+      // The answer goes out now. A little more is read and dropped, so that the sender can read it.
+      chunks.length = 0;
+      resolve('tooLarge');
+      if (size > 4 * max) req.destroy();
     });
     req.on('end', () => {
       if (chunks.length === 0) return resolve({});

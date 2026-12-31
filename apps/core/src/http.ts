@@ -72,7 +72,7 @@ const ALL_LINKS = 600;
 const NEW_LINKS = 300;
 const NEW_LINKS_PER_S = 30;
 /** Open connections of any kind: from one address (a page load uses about 6 on each screen), and in all. This computer is not counted. */
-export const ADDRESS_CONNECTIONS = 900;
+export const ADDRESS_CONNECTIONS = 300;
 const ALL_CONNECTIONS = 2000;
 /** Page and data reads one address on the network may make at once, and per second after that. A page takes about 30. */
 const READS = 6000;
@@ -629,7 +629,10 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     if (!isLoopback(socket.remoteAddress)) {
       // A page always says how long its request is. One sent in endless tiny parts costs far more to read than to send.
       if (req.headers['transfer-encoding'] !== undefined) return drop(socket);
-      res.setTimeout(UNREAD_MS, () => socket.destroy());
+      // A whole request that still waits for its answer is OpenArena's wait, not a reader that stopped reading.
+      res.setTimeout(UNREAD_MS, () => {
+        if (!req.complete || res.headersSent) socket.destroy();
+      });
       if (!addressOf(socket.remoteAddress ?? '').reads.take() && !stopsFromDesk(req)) {
         res.setHeader('Connection', 'close');
         return sendText(res, 429, says('net.busy'));

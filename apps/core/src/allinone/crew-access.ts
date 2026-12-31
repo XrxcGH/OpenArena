@@ -23,6 +23,8 @@ interface Join {
   at: number;
   /** The device that used it. Only that one may use it again. */
   usedBy?: string;
+  /** The admin code it was made under. A new code ends it. */
+  code?: string;
 }
 
 export interface CrewAccessDeps {
@@ -31,6 +33,10 @@ export interface CrewAccessDeps {
   now: () => Date;
   /** Wrong PINs are counted with the wrong admin codes. */
   wrong?: WrongCodes;
+  /** Names the admin code in force, so that a change ends every link. */
+  codeStamp: () => string;
+  /** Whether this device is still signed in to this place. After a sign-out its link is done. */
+  signedIn: (seatId: string, device: string) => boolean;
 }
 
 interface Open {
@@ -108,7 +114,7 @@ export class CrewAccess {
   /** A new token for one seat. The one before it stops working. */
   newJoin(seatId: string): string {
     const token = randomBytes(18).toString('base64url');
-    this.#saveJoins({ ...this.#joins(), [seatId]: { hash: hash(token), at: this.d.now().getTime() } });
+    this.#saveJoins({ ...this.#joins(), [seatId]: { hash: hash(token), at: this.d.now().getTime(), code: this.d.codeStamp() } });
     return token;
   }
 
@@ -122,7 +128,7 @@ export class CrewAccess {
     if (this.#joins()[seatId]?.usedBy !== undefined) this.cancelJoin(seatId);
   }
 
-  #live = (j: Join): boolean => this.d.now().getTime() - j.at < JOIN_LIVE_MS;
+  #live = (j: Join): boolean => this.d.now().getTime() - j.at < JOIN_LIVE_MS && j.code === this.d.codeStamp();
 
   joinOpen(seatId: string): boolean {
     const j = this.#joins()[seatId];
@@ -134,7 +140,8 @@ export class CrewAccess {
     if (typeof token !== 'string' || token.length > 100) return null;
     const h = hash(token);
     const found = Object.entries(this.#joins()).find(([, j]) => j.hash === h && this.#live(j) && (j.usedBy === undefined || j.usedBy === deviceRef(device)));
-    return found?.[0] ?? null;
+    if (!found || (found[1].usedBy !== undefined && !this.d.signedIn(found[0], device))) return null;
+    return found[0];
   }
 
   useJoin(seatId: string, device: string): void {

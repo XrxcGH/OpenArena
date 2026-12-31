@@ -114,6 +114,11 @@ export class ModeDController {
     this.runner.dispatch({ t: 'go', now: this.now() });
   }
 
+  /** The emergency banner is up: a match past GO gets no TeleOp. */
+  emergency(): void {
+    if (!this.runner.state.emergency) this.runner.dispatch({ t: 'emergency', now: this.now() });
+  }
+
   /** The team's STOP: the laptop's STOP control. Sent at once, never gated. */
   teamStop(): void {
     this.runner.dispatch({ t: 'teamStop', now: this.now() });

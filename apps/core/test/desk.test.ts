@@ -13,6 +13,8 @@ import { toPem } from '../src/desk/x509.js';
 import { matchRoute, ROUTES } from '../src/routes.js';
 import { logged } from './logged.js';
 
+import { LIBRARY_SAYS } from '../src/desk/library.js';
+
 const ADMIN = 'Kestrel-Harbor-42';
 
 let dir: string;
@@ -287,6 +289,13 @@ describe('teams', () => {
     expect((await call('/api/teams/save', { teams: [...renamed, { number: '99909', displayName: 'Late Team' }], version: page.teamsVersion })).status).toBe(200);
     expect((await call('/api/teams/save', { teams: page.teams, version: now.teamsVersion })).status).toBe(200);
     expect((await desk()).teamsVersion).toBe(page.teamsVersion);
+  });
+
+  it('takes a team list far over 16 KB from a signed-in desk', async () => {
+    // The list as it is, padded with empty lines, so that nothing changes.
+    const list = core.events.teams.map((t) => `${t.number},"${t.displayName}"`);
+    const r = await call('/api/teams/import', { csv: ['number,displayName', ...list].join('\n') + '\n,'.repeat(20_000) });
+    expect(r.status).toBe(200);
   });
 });
 
@@ -739,6 +748,11 @@ describe('desk trust, codes file, and staged restores', () => {
       expect((await call('/api/desk')).json.deskAccess.trusted).toBe(false);
       expect((await call('/api/desk', undefined, { window: true })).json.deskAccess).toMatchObject({ trusted: true, window: true });
       expect((await call('/api/session')).json.roles).toEqual([]);
+      // Without a session only the desk may send a large body. The window reaches the route, which then asks for the admin.
+      const large = { csv: 'x'.repeat(40_000) };
+      const refused = await call('/api/teams/import', large);
+      expect([refused.status, refused.json.says]).toEqual([413, 'That request is too large, so nothing was changed. Send a smaller one, or sign in first.']);
+      expect((await call('/api/teams/import', large, { window: true })).status).toBe(401);
       // Trusting browsers needs the admin code typed again; turning it off does not.
       expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true }, { cookie: admin })).status).toBe(403);
       const on = await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true, adminCode: ADMIN }, { cookie: admin });
@@ -826,6 +840,23 @@ describe('desk trust, codes file, and staged restores', () => {
       call = at(c);
       expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(false);
       expect((await call('/api/backup')).json.staged).toMatchObject({ armed: false });
+
+      // A restart to restore would take an emergency banner down, so it is refused, and a close applies nothing.
+      await c.close();
+      c = await startCore(cfg(root), { ...opts, requestRestart: () => undefined });
+      call = at(c);
+      expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
+      expect((await call('/api/emergency/raise', { confirm: true, kind: 'hold' })).status).toBe(200);
+      const restart = await call('/api/core/restart', {}, { cookie: admin });
+      expect([restart.status, restart.json.says]).toEqual([409, LIBRARY_SAYS.emergency]);
+      const again = await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin });
+      expect([again.status, again.json.says]).toEqual([409, LIBRARY_SAYS.emergency]);
+      await c.close(undefined, { operator: true });
+      c = await startCore(cfg(root), opts);
+      call = at(c);
+      expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(false);
+      expect(c.state().alerts.emergency).not.toBeNull();
+      expect((await call('/api/emergency/clear', { confirm: true, id: c.state().alerts.emergency?.eventId })).status).toBe(200);
 
       // Staged again, then a clean stop from here: the next start restores.
       expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
