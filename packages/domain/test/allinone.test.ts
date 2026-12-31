@@ -258,6 +258,7 @@ describe('scorer stations and head referee review', () => {
   it('says what stays from a lost station, and never that a value counts as zero once someone set it', () => {
     const n = (entered: number, untouched: number, refereeSet = 0, refereeChanged = 0) => lostPartWords({ entered, total: 6, untouched: Array.from({ length: untouched }, (_, i) => `v${i}`), refereeSet, refereeChanged });
     expect(n(0, 6)).toBe('It sent no values, so all 6 count as zero.');
+    expect(lostPartWords({ entered: 0, total: 1, untouched: ['v0'], refereeSet: 0, refereeChanged: 0 })).toBe('It sent no values, so its 1 value counts as zero.');
     expect(n(6, 0)).toBe('What it sent, all 6 values, stays in the score.');
     expect(n(1, 5)).toBe('What it sent, 1 of 6 values, stays in the score. The rest count as zero.');
     expect(n(1, 0, 5)).toBe('What it sent, 1 of 6 values, stays in the score. The head referee set the rest.');

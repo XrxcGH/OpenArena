@@ -560,9 +560,9 @@ function draw() {
 
   setText(p.pack, context.packName ?? '');
   const stations = /** @type {any[]} */ (context.stations ?? []);
-  const stationsKey = JSON.stringify(stations.map((s) => [s.stationId, s.label]));
+  const stationsKey = JSON.stringify(stations.map((s) => [s.stationId, s.label, s.field]));
   if (stationsKey !== p.stationsKey && document.activeElement !== p.pick) {
-    p.pick.replaceChildren(h('option', { value: '' }, ['Choose this tablet\'s station']), ...stations.map((s) => h('option', { value: s.stationId }, [s.label ?? s.stationId])));
+    p.pick.replaceChildren(h('option', { value: '' }, ['Choose this tablet\'s station']), ...stations.map((s) => h('option', { value: s.stationId }, [s.field ? `${s.label}, ${s.field}` : (s.label ?? s.stationId)])));
     p.stationsKey = stationsKey;
   }
   if (document.activeElement !== p.pick) p.pick.value = station ?? '';

@@ -15,6 +15,7 @@ import { PLAYOFF_SAYS, ROLE_LABELS, message, says, type Role } from '@openarena/
 import { asking } from '../answers.js';
 import type { EventFolder } from '../folder.js';
 import { rolesOf, type AccessStore } from '../desk/access.js';
+import { MAX_BODY, SIGNED_OUT_BODY, readBody } from '../desk/request.js';
 import type { BackupStore } from './backup.js';
 import { BACKUP_API_ROUTES } from './backup-api.js';
 import { READINESS_API_ROUTES } from './readiness-api.js';
@@ -273,7 +274,7 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
     }));
   // A GET never claims: it only says whether this tablet holds its station.
   const claim = station ? e.claimOf(station.stationId, c.actor.device, c.actor) : 'free';
-  return ok({ mode: state.mode, packName: pack?.gameName ?? null, ...(state.event.rulesSeq ? { rulesSeq: state.event.rulesSeq } : {}), stations, station, matches: open, says: state.mode.fieldMode !== 'allInOne' ? says('mode.linkedStandby') : null, stationClaim: claim, stationSays: claim === 'other' ? e.stationTakenSays(station!.stationId) : null });
+  return ok({ mode: state.mode, packName: pack?.gameName ?? null, ...(state.event.rulesSeq ? { rulesSeq: state.event.rulesSeq } : {}), stations: stations.map((s) => ({ ...s, ...e.crew?.fieldName(s.stationId) })), station, matches: open, says: state.mode.fieldMode !== 'allInOne' ? says('mode.linkedStandby') : null, stationClaim: claim, stationSays: claim === 'other' ? e.stationTakenSays(station!.stationId) : null });
 }
 
 function reviewView(d: ApiDeps, c: Ctx): Reply {
@@ -469,24 +470,6 @@ function parseCookies(header: string | undefined): Record<string, string> {
   return out;
 }
 
-const BODY_LIMIT = 1024 * 1024;
-
-function readBody(req: IncomingMessage): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => {
-      size += c.length;
-      if (size > BODY_LIMIT) {
-        reject(new Error('too large'));
-        req.destroy();
-      } else chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
-  });
-}
-
 function sameHost(origin: string, host: string | undefined): boolean {
   try {
     return host !== undefined && new URL(origin).host === host;
@@ -561,14 +544,10 @@ export function handleApi(d: ApiDeps, req: IncomingMessage, res: ServerResponse,
       const origin = req.headers.origin;
       if (origin && !sameHost(origin, req.headers.host)) return finish(fail(403, 'A page from another site cannot act on OpenArena.'));
       if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return finish(fail(415, 'Send JSON.'));
-      try {
-        const text = await readBody(req);
-        const parsed = text ? (JSON.parse(text) as unknown) : {};
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return finish(fail(400, 'The request body must be a JSON object.'));
-        body = parsed as Record<string, unknown>;
-      } catch {
-        return finish(fail(400, 'The request body is not readable JSON, or it is larger than 1 MB.'));
-      }
+      const parsed = await readBody(req, session || actor.roles.includes('desk') ? MAX_BODY : SIGNED_OUT_BODY);
+      if (parsed === 'tooLarge') return finish(fail(413, 'That request is too large, so nothing was changed. Send a smaller one, or sign in first.'));
+      if (parsed === null) return finish(fail(400, 'The request body is not readable JSON.'));
+      body = parsed;
       // The main desk may have ended the sign-in while the rest of this request was on its way.
       if (second && !d.secondDesk!.of(req)) return finish(fail(401, says('second.ended')));
     }

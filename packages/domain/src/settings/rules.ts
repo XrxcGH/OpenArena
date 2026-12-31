@@ -358,7 +358,7 @@ export function settingDefs(pack: SeasonPack, settings: Pick<EventSettings, 'eve
     defs.push({ key, area: 'screens', tab: 'SCREENS', label, help, kind: 'choice', choices: choices!, start, official: 'NONE', officialValue: null, lock: 'none', home: 'event' });
   };
   screen('screens.theme', 'COLORS', 'Of the big screens', [{ value: 'iris', label: 'IRIS' }, { value: 'graphite', label: 'GRAPHITE' }], 'iris');
-  screen('screens.result', 'A RESULT STAYS', 'On the big screens', [...RESULT_SECS.map((n) => ({ value: n, label: clockWords(n) })), { value: UNTIL_NEXT, label: 'UNTIL THE NEXT MATCH' }], RESULT_SEC);
+  screen('screens.result', 'A RESULT STAYS', 'On the big screens', [...RESULT_SECS.map((n) => ({ value: n, label: clockWords(n) })), { value: UNTIL_NEXT, label: 'UNTIL NEXT MATCH' }], RESULT_SEC);
   screen('screens.lead', 'A LOADED MATCH SHOWS', 'On the big screens, before its start', [{ value: 'atOnce', label: 'AT ONCE' }, ...LEAD_SECS.map((n) => ({ value: n, label: `${clockWords(n)} BEFORE` }))], 'atOnce');
   screen('screens.credit', 'OPENARENA CREDIT', 'A small line on the screens', ON_OFF, 'on');
   screen('screens.pitList', 'PIT LIST', 'Anyone can see where a team is', ON_OFF, 'off');

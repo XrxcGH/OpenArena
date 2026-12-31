@@ -508,3 +508,39 @@ describe('a delay', () => {
     expect(x.crowd.strip().late).toBeNull();
   });
 });
+
+describe('what the autopilot gives time to', () => {
+  it('gives every page of every team\'s next match its time', () => {
+    const x = playing({ teams: 40 });
+    x.state.teams.order = Array.from({ length: 36 }, (_, i) => String(99800 + i));
+    // With the 12 teams of the matches that is two pages of 15 seconds each.
+    const side = () => x.crowd.live().auto?.side.item;
+    expect(until(x, () => side()?.id === 'teamsNext')).toBeLessThan(1200);
+    expect(side()!.until - side()!.from).toBe(2 * 15_000);
+  });
+
+  it('goes on with its pages after the clock was turned back and RESUME was pressed', () => {
+    const x = playing();
+    x.play(x.keys[0]!);
+    x.step(300);
+    x.w.now -= 10 * MIN;
+    x.step(2);
+    x.mark({ pause: false });
+    expect(until(x, () => autoItem(x) !== null, 300)).toBeLessThan(300);
+  });
+
+  it('counts a late match to the end of a break, also just before the break begins', () => {
+    const given = T + 2 * MIN;
+    const x = playing();
+    const lunch = { from: T + 9 * MIN, to: T + 70 * MIN };
+    x.state.matches = { byKey: {}, order: [], onField: {} };
+    x.add(1, given);
+    x.w.plan = { matches: true, breaks: [lunch], selectionAt: null, fun: [] };
+    // Rounded up, the late time is 10 minutes past: inside the break.
+    x.w.now = T + 8 * MIN;
+    x.step();
+    expect(x.crowd.live().auto!.time).toEqual({ key: 'q1', at: lunch.to });
+    x.step(600);
+    expect(x.crowd.live().auto!.time).toEqual({ key: 'q1', at: lunch.to });
+  });
+});

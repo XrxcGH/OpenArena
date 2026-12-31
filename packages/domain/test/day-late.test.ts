@@ -465,3 +465,31 @@ describe('the day as it goes', () => {
     expect(good(runDay(plan, FRC, f)).lateMin).toBeGreaterThanOrEqual(19);
   });
 });
+
+// Another page can publish the schedule with shorter gaps than the plan's own: its default is 5 minutes a field.
+describe.each([
+  ['one field and 24 teams', 'ftc-2026-27-biobuzz', 2, ['1'], 24],
+  ['FRC with 2 fields and 40 teams', 'frc-2026-rebuilt', 3, ['1', '2'], 40],
+])('a published schedule with its own gaps: %s', (_, pack, teamsPerSide, fieldIds, count) => {
+  const s = daySeason(loadPack(pack), { sideIds: ['red', 'blue'], teamsPerSide }, { fields: fieldIds.map((fieldId) => ({ fieldId })), timeZone: TZ });
+  const plan = firstDayPlan(s, { startDate: '2026-11-14', endDate: '2026-11-14', teams: count });
+  const first = Date.parse('2026-11-14T09:00:00-08:00');
+  const each = teamsPerSide * 2;
+  const given = (n: number): number => first + ((n * 5) / fieldIds.length) * MIN;
+  const published = (late: number): DayFacts => {
+    const matches = Array.from({ length: 30 }, (_, i) => ({ key: `q${i + 1}`, number: i + 1, fieldId: fieldIds[i % fieldIds.length]!, teams: Array.from({ length: each }, (_, t) => String((i * each + t) % count)), given: Math.floor(given(i)), started: i < 6 ? given(i) + (i === 5 ? late * MIN : 0) : null, over: i < 5, loaded: false }));
+    return { matches, live: { now: matches[5]!.started!, selection: 'none', played: {}, decided: false } };
+  };
+
+  it('offers no new times while play is on time', () => {
+    const f = published(0);
+    expect(newTimes(f, good(runDay(plan, s, f)))).toEqual([]);
+  });
+
+  it('still offers later times on a late day, and never more than the delay', () => {
+    const f = published(20);
+    const times = newTimes(f, good(runDay(plan, s, f)));
+    expect(times.length).toBeGreaterThan(10);
+    expect(times.every((t) => t.start > t.was && t.start - t.was <= 21 * MIN)).toBe(true);
+  });
+});

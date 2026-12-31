@@ -38,6 +38,8 @@ export interface ReadinessInput {
   wrongCodes?: WrongCodesInfo | null;
   /** Scorer stations and whether a tablet is here; null before the core serves the network. */
   scorers: Array<{ label: string; here: boolean }> | null;
+  /** The event has a referee crew, whose tablets join from the Crew page. */
+  crew?: boolean;
   /** Open live feed sockets; null from an older core or before the network is served. */
   screens: Array<Pick<ScreenSeen, 'kind' | 'station' | 'sound'>> | null;
   /** Results the event log lost, or an event that was not compared with its backups. */
@@ -97,7 +99,7 @@ function defaultCodeItem(i: ReadinessInput): ReadyItem {
 }
 
 function scorersItem(i: ReadinessInput): ReadyItem {
-  const base = { id: 'scorers', label: 'Scorer tablets', page: 'join' } as const;
+  const base = { id: 'scorers', label: 'Scorer tablets', page: i.crew ? 'crew' : 'join' } as const;
   if (i.scorers === null) return { ...base, tone: 'wait', says: WAIT_NETWORK };
   if (i.scorers.length === 0) return { ...base, tone: 'wait', says: 'Pick a season pack to get scorer stations.' };
   const here = i.scorers.filter((s) => s.here).map((s) => s.label);

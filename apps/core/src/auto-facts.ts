@@ -23,6 +23,9 @@ export interface ShownState {
 }
 type Times = (state: object, nowMs: number, fieldId: string | null) => Array<{ record: MatchRecord; atMs: number | null }>;
 
+/** As aboutTime rounds (packages/domain/src/autopilot.ts). */
+const LATE_MS = 5 * 60_000;
+
 const PLAYING = new Set(['running', 'aborted', 'scoring', 'underReview', 'committed']);
 const WAITING = new Set(['scheduled', 'loaded', 'replayPending']);
 const ms = (iso: string | null | undefined): number | null => (Number.isFinite(Date.parse(iso ?? '')) ? Date.parse(iso!) : null);
@@ -33,7 +36,13 @@ export function autoFacts(shown: ShownState, plan: PlanParts | null, day: { from
   const pause = shown.screens.break ?? null;
   // The time 0: when the match is due, also when that is over.
   const up = (upcomingWithTimes as Times)(shown, 0, fieldId).find((u) => !isPracticeMatch(u.record.match));
-  const inBreak = plan?.breaks.find((b) => up?.atMs != null && up.atMs >= b.from && up.atMs < b.to);
+  // Once it is late the autopilot says ABOUT, rounded up and never in the past. That time is never in a break either,
+  // also just before one: else it moves with the clock until there is none.
+  let soonest = up?.atMs ?? null;
+  const told = ms(up?.record.match.scheduledStart);
+  if (soonest !== null && told !== null && (soonest < now || soonest - told >= LATE_MS)) soonest = Math.ceil(Math.max(soonest, now) / LATE_MS) * LATE_MS;
+  let expected = up?.atMs ?? null;
+  for (const b of [...(plan?.breaks ?? [])].sort((a, b) => a.from - b.from)) if (soonest !== null && soonest >= b.from && soonest < b.to) expected = soonest = b.to;
   const allPosted = quals.length > 0 && quals.every((r) => r.state === 'posted');
   const status = shown.playoffs?.selection.status ?? 'none';
   const bracket = shown.playoffs?.bracket ?? null;
@@ -58,7 +67,7 @@ export function autoFacts(shown: ShownState, plan: PlanParts | null, day: { from
     planned: records.length > 0,
     willPlan: plan?.matches === true,
     started: records.some((r) => r.startedAt !== null && r.startedAt !== undefined),
-    next: up ? { key: up.record.match.matchKey, given: ms(up.record.match.scheduledStart), expected: inBreak?.to ?? up.atMs, back: ms(shown.alerts.statusCard?.returnAt), loaded: up.record.state === 'loaded' } : null,
+    next: up ? { key: up.record.match.matchKey, given: ms(up.record.match.scheduledStart), expected, back: ms(shown.alerts.statusCard?.returnAt), loaded: up.record.state === 'loaded' } : null,
     allPosted,
     selection,
     bracket: bracket !== null,

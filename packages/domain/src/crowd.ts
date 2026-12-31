@@ -101,8 +101,8 @@ export interface CrowdSettings {
 
 const PRESSED = ['pausedAt', 'resumedAt', 'heldAt', 'ceremonyAt', 'heldStarts', 'ceremonyStarts'] as const;
 
-/** The number of the newest start in the log. */
-export const newestStart = (byKey: Record<string, { startedSeq?: number }>): number => Math.max(0, ...Object.values(byKey).map((r) => r.startedSeq ?? 0));
+/** The number of the newest start in the log, also of a match that was discarded since. */
+export const newestStart = (matches: { byKey: Record<string, { startedSeq?: number }>; starts?: Record<string, number> }): number => Math.max(0, ...Object.values(matches.starts ?? {}), ...Object.values(matches.byKey).map((r) => r.startedSeq ?? 0));
 
 const TEAMS = '{TEAMS}';
 export const READY_THANKS: readonly ThanksCard[] = [

@@ -107,7 +107,7 @@ describe('a fun match with robots', () => {
     const { key } = await post('/api/fun/open', { format: 'mentor', sides: lineup });
     await drivers(key);
     await post('/api/match/start', { matchKey: key, stops: core.state().stops });
-    expect((await post('/api/match/abort', { matchKey: key })).status).toBe(200);
+    expect((await post('/api/match/abort', { matchKey: key })).says).toBe('Mentor match is stopped. Next: discard it, or load the next match.');
     expect((await post('/api/match/resume', { matchKey: key })).says).toBe('A stopped fun match gets no score. Discard it instead.');
     expect((await post('/api/practice/discard', { matchKey: key })).status).toBe(200);
   });
@@ -126,6 +126,11 @@ describe('a fun match with robots', () => {
     expect((await post('/api/fun/score', { matchKey: early })).says).toMatch(/^Mentor match is .*End it first\.$/);
     await post('/api/practice/discard', { matchKey: early });
     const key = await played();
+    const team = record(key)!.match.sides[0]!.teams[0];
+    expect((await post('/api/review/disqualify', { matchKey: key, team, marked: true })).says).toBe('A fun match has no cards. Stop the match and talk to the team.');
+    const lines = core.log.events.length;
+    expect((await post('/api/review/fouls-checked', { matchKey: key })).status).toBe(200);
+    expect(core.log.events.length).toBe(lines);
     expect((await post('/api/fun/score', { matchKey: key })).status).toBe(200);
     expect(core.state().scoring.results[key]).toMatchObject({ official: false });
     expect(core.state().scoring.results[key]!.result ?? null).toBeNull();

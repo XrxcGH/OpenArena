@@ -14,6 +14,8 @@ import { aboutTime, autoMain, autoSide, autoSkip, bestIsToday, dayPart, firstVie
 import { screenOrder, waitingLoaded } from '../../../surfaces/shared/screen-order.js';
 // @ts-ignore The pace of play, as on the screens.
 import { cycleSeconds, upcomingMatches } from '../../../surfaces/shared/model.js';
+// @ts-ignore
+import { TEAMS_PAGE } from '../../../surfaces/shared/crowd.js';
 import { autoFacts, type PlanParts, type ShownState } from './auto-facts.js';
 import type { EventDay, Marks } from './auto-marks.js';
 
@@ -197,11 +199,16 @@ export class Autopilot {
     const coming = (upcomingMatches as (s: object, f: null) => MatchRecord[])(shown, null).length > 0;
     const has: Record<CrowdId, boolean> = { upNext: coming, rankings: (shown.rankings.standings?.rows.length ?? 0) > 0, teamsNext: coming, breakClock: facts.break !== null, thanks: crowd.thanks.length > 0, bestOfDay: bestIsToday(crowd.best, now) };
     const ready = Object.fromEntries((Object.keys(has) as CrowdId[]).filter((id) => has[id] && crowd.on[id]).map((id) => [id, crowd.sec[id] ?? 0])) as AutoNow['ready'];
+    // Every page of every team's next match gets its time.
+    if (ready.teamsNext !== undefined) {
+      const teams = new Set([...this.d.state().teams.order, ...(upcomingMatches as (s: object, f: null) => MatchRecord[])(shown, null).flatMap((r) => r.match.sides.flatMap((s) => s.teams))]);
+      ready.teamsNext *= Math.max(1, Math.ceil(teams.size / (TEAMS_PAGE as number)));
+    }
     const leadMs = (shown.screens.leadSec ?? 0) * 1000;
     const with_ = (part: string) => ({ ...shown, screens: { ...shown.screens, crowd: { ...crowd, auto: { main: { '': { part, base: 'upNext', since: 0, item: null } } } } } });
     const urgent = this.d.state().alerts.emergency !== null;
     const quiet = marked || this.#normal !== null;
-    const starts = newestStart(this.d.state().matches.byKey);
+    const starts = newestStart(this.d.state().matches);
 
     const main: Record<string, AutoShow> = {};
     for (const fieldId of [null, ...(fields.length > 1 ? fields.map((f) => f.fieldId) : [])]) {

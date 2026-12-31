@@ -10,7 +10,7 @@
  * never become robot enable.
  */
 
-import { STATE_WORDS, matchName as longName, matchShort, type MatchRecord, type OpenArenaState } from '@openarena/domain';
+import { STATE_WORDS, funDone, isFunMatch, matchName as longName, matchShort, type MatchRecord, type OpenArenaState } from '@openarena/domain';
 import { createStore, readLS, writeLS } from './store.js';
 
 export type KeyAction = 'loadNext' | 'start' | 'abort' | 'help';
@@ -113,7 +113,9 @@ export function planAction(action: KeyAction, state: OpenArenaState, preferredFi
   const key = state.matches.onField[field.fieldId] ?? null;
   const record = key ? state.matches.byKey[key] : undefined;
   if (action === 'loadNext') {
-    if (record && record.state !== 'posted' && record.state !== 'scheduled') {
+    // A replay that waits and a fun match that is done hold no field.
+    const holds = record && !['posted', 'scheduled', 'replayPending'].includes(record.state) && !(isFunMatch(record.match) && funDone(record));
+    if (record && holds) {
       const name = matchName(record);
       if (record.match.level === 'practice' && record.state === 'committed') return { refuse: `${name} is still on ${field.label}. Keep it, discard it, or run it again first.` };
       return { refuse: `${name} is still on ${field.label} (${STATE_WORDS[record.state]}). Finish it first.` };

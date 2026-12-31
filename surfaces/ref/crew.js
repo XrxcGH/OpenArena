@@ -119,7 +119,7 @@ function pickSeat(r) {
         if (a.ok) return void find();
         line = a.says ?? 'That did not work.';
         page?.draw();
-      }, s.label, h('small', {}, s.free === false ? 'In use' : 'Free')))),
+      }, s.label, h('small', {}, [s.field, s.free === false ? 'In use' : 'Free'].filter(Boolean).join(', '))))),
       h('div', { class: 'btns' }, btn('gh', () => signIn(true), 'SIGN IN AGAIN')),
     ],
   });

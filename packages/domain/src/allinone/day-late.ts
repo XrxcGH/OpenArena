@@ -126,8 +126,11 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
   const last = facts.matches[facts.matches.length - 1];
   const gone = afterMatch.filter((b) => b.place.at === 'match' && b.place.number >= (last?.number ?? 0));
   const around: TimedBlock[] = [];
-  const fieldFree = new Map<string, number>();
-  const rested = new Map<string, number>();
+  /** The last match of each field and of each team: when it starts, and the time it was given. */
+  const onField = new Map<string, { t: number; given: number }>();
+  const lastOf = new Map<string, { t: number; given: number }>();
+  // A published gap can be shorter than the plan's own. A match that keeps it is on time.
+  const free = (was: { t: number; given: number } | undefined, full: number, given: number): number => (was ? was.t + (given > was.given ? Math.min(full, given - was.given) : full) : -Infinity);
   const expected: Record<string, number> = {};
   const starts: number[] = Array.from({ length: facts.matches.length }, () => NaN);
   /** When the last field is clear and the last placed block is over, by day. */
@@ -195,7 +198,7 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
       begun(t, m.given);
     } else {
       pressedBefore(Infinity);
-      t = Math.max(m.given, now, fieldFree.get(m.fieldId) ?? -Infinity, ...m.teams.map((x) => rested.get(x) ?? -Infinity));
+      t = Math.max(m.given, now, free(onField.get(m.fieldId), cycleMs, m.given), ...m.teams.map((x) => free(lastOf.get(x), restMs, m.given)));
       if (prev) t = Math.max(t, prev.start + Math.min(spacingMs, Math.max(0, m.given - prev.given)));
       // Carried to another day, it waits for the first match time there, unless play runs on past midnight.
       if (dayAt(c, m.given) < dayAt(c, t) && !(prev && t - prev.start < 60 * MIN)) t = Math.max(t, c.first[dayAt(c, t)]!);
@@ -219,8 +222,8 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
     const off = m.started !== null && !m.over ? Math.max(t + c.busyMs, now) : t + c.busyMs;
     clear.set(day, Math.max(clear.get(day) ?? -Infinity, off));
     played.set(day, Math.max(played.get(day) ?? -Infinity, off));
-    fieldFree.set(m.fieldId, t + cycleMs);
-    for (const team of m.teams) rested.set(team, t + restMs);
+    onField.set(m.fieldId, { t, given: m.given });
+    for (const team of m.teams) lastOf.set(team, { t, given: m.given });
     starts[i] = t;
     prev = { start: t, given: m.given };
     // Blocks that follow a match hold the next one. They go after a block at a clock time that is in the way, as in the plan.

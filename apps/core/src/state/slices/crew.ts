@@ -143,9 +143,12 @@ export function crewSlice(slice: CrewSlice | undefined, ev: AnyEnvelope, matches
     }
 
     case 'desk.card.drafted': {
-      const { startedAt: _at, atDesk: _desk, byRole: _role, ...d } = ev.data as unknown as DeskCardDrafted;
-      const order = s.cards[d.cardId]?.order ?? Object.values(s.cards).reduce((n, c) => Math.max(n, c.order), 0) + 1;
-      return { ...s, cards: { ...s.cards, [d.cardId]: { ...d, order, withdrawn: null, at: ev.at } } };
+      const { atDesk: _desk, byRole: _role, ...d } = ev.data as unknown as DeskCardDrafted;
+      const before = s.cards[d.cardId];
+      const order = before?.order ?? Object.values(s.cards).reduce((n, c) => Math.max(n, c.order), 0) + 1;
+      // A card changed in its rule or team is still the card of that moment.
+      const when = before && !before.withdrawn && before.side === d.side && before.card === d.card ? { matchClock: before.matchClock, startedAt: before.startedAt ?? null } : {};
+      return { ...s, cards: { ...s.cards, [d.cardId]: { ...d, ...when, order, withdrawn: null, at: ev.at } } };
     }
     case 'desk.card.withdrawn': {
       const d = ev.data as unknown as DeskCardWithdrawn;

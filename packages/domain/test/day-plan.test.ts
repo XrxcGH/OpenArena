@@ -504,3 +504,13 @@ describe('every day of the event has qualification matches', () => {
     expect(amber(plan)).toContain('Party on day 1 ends 6:30, after the stop at 5:00');
   });
 });
+
+describe('a fun match beside the alliance selection', () => {
+  it('has time for the bracket to be published', () => {
+    const block = (at: 'selection' | 'qualEnd', who: FunWho): DayBlock => ({ id: 'f', kind: 'fun', title: 'Fun', min: 0, place: { at }, fun: { who, count: 1 } });
+    const plan = firstDayPlan(FRC, { startDate: '2026-11-14', endDate: '2026-11-14', teams: 24 });
+    expect(blockSec(plan, block('selection', 'robots'), FRC)).toBe(funSec('robots', 1, false) + 180);
+    expect(blockSec(plan, block('qualEnd', 'robots'), FRC)).toBe(funSec('robots', 1, false));
+    expect(blockSec(plan, block('selection', 'people'), FRC)).toBe(funSec('people', 1, false));
+  });
+});

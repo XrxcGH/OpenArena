@@ -50,6 +50,14 @@ describe('LiveScoreFeed', () => {
     expect(r.writes).toEqual([{ k: 'pm1', sides: [{ id: 'red', score: 4, pieces: 1 }, { id: 'blue', score: 0, pieces: 0 }] }]);
   });
 
+  it('writes the score again when a stopped match is scored from what was played', async () => {
+    vi.useFakeTimers();
+    const r = rig();
+    r.feed.onEvent(ev('desk.match.resumed', { matchKey: 'pm1' }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.writes).toHaveLength(1);
+  });
+
   it('writes five entries inside a second once more, at the gap, with the latest totals', async () => {
     vi.useFakeTimers();
     const r = rig();

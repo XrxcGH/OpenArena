@@ -453,6 +453,9 @@ export function refCells(paths, fields, sideIds, labels) {
   return out;
 }
 
+/** "34 s ago", "28 min ago", as the desk's formatAgo() says it. @param {number} ms */
+const ago = (ms) => (ms < 60_000 ? `${Math.round(ms / 1000)} s ago` : ms < 3_600_000 ? `${Math.round(ms / 60_000)} min ago` : `${Math.round(ms / 3_600_000)} h ago`);
+
 /**
  * One row of the stations table.
  * @param {{ lastSeenMsAgo: number | null }} station
@@ -464,7 +467,7 @@ export function refCells(paths, fields, sideIds, labels) {
  */
 export function stationRow(station, entry, lost, time, n = null) {
   const ms = station.lastSeenMsAgo;
-  const tablet = ms === null ? { ok: false, text: 'Not signed in' } : ms < 20_000 ? { ok: true, text: 'Here' } : { ok: false, text: `Asleep, last seen ${Math.round(ms / 1000)} s ago` };
+  const tablet = ms === null ? { ok: false, text: 'Not signed in' } : ms < 20_000 ? { ok: true, text: 'Here' } : { ok: false, text: `Asleep, last seen ${ago(ms)}` };
   const part = n ? `, ${enteredWords(n)}` : '';
   const words = !entry ? (lost !== undefined ? 'Marked lost' : 'Nothing sent') : lost !== undefined && !entry.final ? `Marked lost. What it sent stands${part}` : `Sent${part}`;
   const sent = entry?.final && entry.enteredAt ? time(entry.enteredAt) : 'Not sent';

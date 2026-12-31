@@ -130,6 +130,8 @@ export function startHead(app, o) {
   const side = (/** @type {string} */ id) => m().sides.find((/** @type {any} */ s) => s.id === id);
   const liveFouls = () => fouls().filter((f) => !f.removed);
   const pubOf = () => tabletState()?.matches?.byKey?.[key()];
+  // A fun match has no cards.
+  const fun = () => Boolean(pubOf()?.match?.fun);
   /** The feed says that the match runs before the next answer does. */
   const begun = () => m().state !== 'loaded' || pubOf()?.state === 'running';
   const startedAt = () => (m().state === 'loaded' && begun() ? pubOf().startedAt : m().startedAt);
@@ -381,7 +383,7 @@ export function startHead(app, o) {
         h('div', { class: 's' }, h('span', { class: `lab${name.startsWith('ALLIANCE') ? ' al1' : ''}` }, name, s.allianceYellow ? cardMark('yellow') : null), h('span', { class: 'num' }, live(() => String(score(s))))),
         h('div', { class: 'lab fb2' }, `FOUL BY ${s.id.toUpperCase()}`, s.sitsOut?.length ? h('span', { class: 'sit' }, `${s.sitsOut.join(', ')} SITS OUT`) : null),
         teams(s.teams, (t) => ({ on: ui.pick[s.id] === t, card: cardOf(s, t) }), (t) => { ui.pick[s.id] = ui.pick[s.id] === t ? null : t; redraw(); }),
-        h('div', { class: 'fl' }, flag('minor'), flag('major'), stays(`${s.id} card`, btn('', () => openCard(s.id), h('i', { class: 'crd b' }), 'CARD'))),
+        h('div', { class: 'fl' }, flag('minor'), flag('major'), fun() ? null : stays(`${s.id} card`, btn('', () => openCard(s.id), h('i', { class: 'crd b' }), 'CARD'))),
       );
     };
     const list = liveFouls();
@@ -400,7 +402,9 @@ export function startHead(app, o) {
         btn('all', only() ? null : () => open({ kind: 'all' }), h('b', { class: 'num' }, String(n)), h('span', { class: 'lab' }, n === 1 ? 'FOUL' : 'FOULS'), only() ? null : h('small', {}, 'SEE ALL')),
         h('div', { class: 'rs', 'data-scroll': 'log' }, ...cards().map(cardRow), ...list.map(rowOf), ...(cards().length + list.length ? [] : [h('div', { class: 'r' }, h('span', { style: 'grid-column:1/-1' }, only() ? 'This event counts fouls only.' : 'No fouls yet.'))])),
       ),
-      stopped
+      stopped && fun()
+        ? foot([savedNote()], [h('span', { class: 'nx' }, icon('clock'), 'THE DESK ENDS IT')])
+        : stopped
         ? foot([btn('ghost', busy ? null : () => open({ kind: 'replay', why: -1, text: '', cards: {} }), icon('redo'), 'REPLAY...'), savedNote()], [btn('go', busy || offline ? null : () => void act('resume', '/api/match/resume', { matchKey: key() }), 'SCORE WHAT WAS PLAYED')])
         : foot([savedNote() ?? h('span', {}, h('span', { class: t.here < t.of ? 'bad' : 'ok' }, icon(t.here < t.of ? 'nolink' : 'link')), `${t.here} OF ${t.of}${goalLine() ? '' : ' LINKED'}`), goalLine() ?? nextNote()], [locked('REVIEW', offline ? 'NEEDS LINK' : 'AFTER MATCH')]),
     ];
@@ -533,7 +537,7 @@ export function startHead(app, o) {
         })),
       ];
     } else if (none && !inside.length) {
-      middle = [h('section', { class: `nof${fixed.length > 1 ? ' lo' : ''}`, style: `--top:${at}` }, icon('flag'), h('div', { class: 'num' }, 'NO FOULS'), allSeen() ? h('span', { class: 'lab', style: 'color:var(--go);font-size:26px' }, 'CHECKED') : btn('go', sawAll, 'NO FOULS IS RIGHT'))];
+      middle = [h('section', { class: `nof${fixed.length > 0 ? ' lo' : ''}`, style: `--top:${at}` }, icon('flag'), h('div', { class: 'num' }, 'NO FOULS'), allSeen() ? h('span', { class: 'lab', style: 'color:var(--go);font-size:26px' }, 'CHECKED') : btn('go', sawAll, 'NO FOULS IS RIGHT'))];
     } else {
       const box = scrollList('rv', 'rs', [...inside, ...list.map(rowOf), ...(none ? [h('div', { class: 'r' }, h('span', { style: 'grid-column:1/-1' }, 'No fouls.'))] : [])], (below) => {
         if (below === 0 && !allSeen() && !ui.box) return sawAll();
@@ -559,7 +563,7 @@ export function startHead(app, o) {
         ? [h('section', { class: 'cards', 'data-scroll': 'asks', style: 'top:314px;height:calc(2 * var(--row) - 8px);overflow-y:auto;display:grid;gap:8px;align-content:start' }, ...asks)]
         : fixed.map((r, i) => h('section', { class: 'cards', style: `top:calc(314px + ${i} * var(--row))` }, r))),
       ...middle,
-      h('section', { class: `tools${only() ? ' t2' : ''}` }, only() ? null : btn('', () => openFoul(null), icon('plus'), 'ADD FOUL'), btn('', () => openCard(null), h('i', { class: 'crd' }), 'CARD'), btn('', () => open({ kind: 'scores' }), icon('list'), 'ALL SCORES')),
+      h('section', { class: `tools${only() || fun() ? ' t2' : ''}` }, only() ? null : btn('', () => openFoul(null), icon('plus'), 'ADD FOUL'), fun() ? null : btn('', () => openCard(null), h('i', { class: 'crd' }), 'CARD'), btn('', () => open({ kind: 'scores' }), icon('list'), 'ALL SCORES')),
       foot(
         [
           savedNote(),

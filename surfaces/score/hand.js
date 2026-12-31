@@ -381,7 +381,7 @@ export function startHand() {
   };
   const stationPage = () => [
     bar({ who: 'SCORER', match: '', right: [], link: !entry.offline }),
-    h('section', { class: 'idle' }, h('h1', {}, 'What does this tablet score?'), params.get('station') && entry.station ? h('p', {}, 'The link names a station this event does not have.') : null, h('div', { class: 'plc' }, ...(entry.context?.stations ?? []).filter((/** @type {any} */ s) => !/NEAR|FAR/.test(s.label ?? '')).map((/** @type {any} */ s) => btn(tone(s.side ?? s.sides?.[0] ?? '') || 'dk', () => void take(s.stationId), (s.label ?? s.stationId).toUpperCase())))),
+    h('section', { class: 'idle' }, h('h1', {}, 'What does this tablet score?'), params.get('station') && entry.station ? h('p', {}, 'The link names a station this event does not have.') : null, h('div', { class: 'plc' }, ...(entry.context?.stations ?? []).filter((/** @type {any} */ s) => !/NEAR|FAR/.test(s.label ?? '')).map((/** @type {any} */ s) => btn(tone(s.side ?? s.sides?.[0] ?? '') || 'dk', () => void take(s.stationId), (s.label ?? s.stationId).toUpperCase(), s.field ? h('small', {}, s.field) : null)))),
     foot([note('check', 'READY')], []),
   ];
 
@@ -395,7 +395,7 @@ export function startHand() {
     const s = stateOf(m);
     if (s === 'loaded') return 'wait';
     const final = m.myEntry?.final === true || entry.finalQueued(m.matchKey);
-    if ((s === 'scoring' || s === 'underReview') && final && !m.sentBack && ui.reopened !== m.matchKey && !ui.busy) return 'sent';
+    if ((s === 'scoring' || s === 'underReview') && final && ui.reopened !== m.matchKey && !ui.busy) return 'sent';
     const l = shape();
     if (l.kind === 'tips' && tab() === 'flowers') return 'flowers';
     return /** @type {'fuel' | 'tips' | 'flowers' | null} */ (l.kind) ?? 'wait';

@@ -135,7 +135,18 @@ export class Crowd {
   /** What the screens get: what is still true of what the desk chose, and what the autopilot did. */
   live(): CrowdLive {
     const auto = this.auto.chose();
-    return { ...this.#chosen(), ...(auto ? { auto } : {}) };
+    const breaks = this.#breaks();
+    return { ...this.#chosen(), ...(auto ? { auto } : {}), ...(breaks.length > 0 ? { breaks } : {}) };
+  }
+
+  /** The planned breaks, so no screen names a match time inside one. A plan that cannot be read must never stop a screen. */
+  #breaks(): Array<{ from: number; to: number }> {
+    try {
+      // Whole minutes, as the break on the screens ends.
+      return (this.d.plan?.()?.breaks ?? []).map((b) => ({ from: b.from, to: Math.ceil(b.to / 60_000 - 1e-6) * 60_000 })).sort((a, b) => a.from - b.from);
+    } catch {
+      return [];
+    }
   }
 
   #chosen(): CrowdLive {
@@ -195,7 +206,8 @@ export class Crowd {
     }
     this.#marking.set(change, this.#marks);
     this.#mark(wanted);
-    if (wanted.autopilot !== undefined) this.auto.again();
+    // RESUME starts the pages anew too: after the clock was turned back, what the autopilot remembers is all in the future.
+    if (wanted.autopilot !== undefined || wanted.pause === false) this.auto.again();
     if (wanted.pause === false) this.#jumped = false;
     this.auto.tick();
     this.#tell();
@@ -450,7 +462,7 @@ export class Crowd {
     };
   }
 
-  #starts = (): number => newestStart(this.d.state().matches.byKey);
+  #starts = (): number => newestStart(this.d.state().matches);
   #now = (): number => this.d.now().getTime();
   #linked = (): boolean => this.d.state().mode.fieldMode === 'linked';
   #cards = () => thanksCards(this.settings(), this.d.state().teams.order.length);

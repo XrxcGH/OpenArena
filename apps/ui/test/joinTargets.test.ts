@@ -21,7 +21,7 @@ describe('join codes', () => {
 
   it('add an encoded field to the field screens and tablets', () => {
     const t = joinTargets('https://10.0.0.2:8720/', ['red1'], 'A 2');
-    expect(t.find((x) => x.id === 'score-red')?.url).toBe('https://10.0.0.2:8720/s/score/?station=red&field=A%202');
+    expect(t.find((x) => x.id === 'score-red')?.url).toBe('https://10.0.0.2:8720/s/score/?station=red');
     expect(t.find((x) => x.id === 'display')?.url).toBe('https://10.0.0.2:8720/s/display/?field=A%202');
     expect(t.find((x) => x.id === 'pit')?.url).toBe('https://10.0.0.2:8720/s/pit/');
   });

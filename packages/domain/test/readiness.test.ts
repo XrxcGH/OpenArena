@@ -49,6 +49,8 @@ describe('readinessItems', () => {
     expect(readinessItems(happy({ wrongCodes: { count: 29, addresses: 3 } })).map((x) => x.id)).not.toContain('wrongCodes');
     const items = readinessItems(happy({ wrongCodes: { count: 30, addresses: 1 } }));
     expect(item(items, 'wrongCodes')).toMatchObject({ tone: 'warn', page: 'roles', says: '30 wrong codes in the last 10 minutes, from 1 address. Someone may be guessing. Use a longer code.' });
+    const strong = item(readinessItems(happy({ wrongCodes: { count: 30, addresses: 1, strong: true } })), 'wrongCodes');
+    expect(strong.says).toMatch(/Someone may be guessing\. Check who is on this network\.$/);
     noDashes(items);
   });
 
@@ -87,6 +89,11 @@ describe('readinessItems', () => {
     const alone = item(readinessItems(happy({ defaultCode: true, lan: { listening: [], pending: [], problem: null } })), 'adminCode');
     expect(alone.tone).toBe('note');
     expect(alone.says).toMatch(/Still the default, 2027/);
+  });
+
+  it('sends a crew to the Crew page for its tablets', () => {
+    expect(item(readinessItems(happy({ crew: true })), 'scorers').page).toBe('crew');
+    expect(item(readinessItems(happy()), 'scorers').page).toBe('join');
   });
 
   it('names scorer stations here and missing', () => {

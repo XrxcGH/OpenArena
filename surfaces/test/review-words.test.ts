@@ -269,6 +269,7 @@ describe('the stations table and the breakdown', () => {
     expect(stationRow({ lastSeenMsAgo: 900 }, { rev: 3, final: true, enteredAt: '2027-02-06T18:41:07Z' }, undefined, at)).toEqual({ tablet: { ok: true, text: 'Here' }, entry: 'Sent', sent: '10:41:07' });
     expect(stationRow({ lastSeenMsAgo: 14_000 }, { rev: 2 }, undefined, at).sent).toBe('Not sent');
     expect(stationRow({ lastSeenMsAgo: 34_000 }, undefined, undefined, at).tablet).toEqual({ ok: false, text: 'Asleep, last seen 34 s ago' });
+    expect(stationRow({ lastSeenMsAgo: 1_682_000 }, undefined, undefined, at).tablet.text).toBe('Asleep, last seen 28 min ago');
     expect(stationRow({ lastSeenMsAgo: null }, undefined, 'Battery died.', at)).toEqual({ tablet: { ok: false, text: 'Not signed in' }, entry: 'Marked lost', sent: 'Not sent' });
     // A lost station that sent part of its count is never shown as only a revision.
     expect(stationRow({ lastSeenMsAgo: 900 }, { rev: 1 }, 'Battery died.', at, { entered: 2, total: 6 }).entry).toBe('Marked lost. What it sent stands, 2 of 6 entered');

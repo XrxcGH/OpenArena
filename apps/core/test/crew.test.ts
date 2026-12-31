@@ -57,6 +57,11 @@ describe('an FRC event with a head referee tablet', () => {
     no(await e.on('stranger').post('/api/crew/join', { token: 'x'.repeat(24) }), 'linkBad');
     ok(await e.on('ref1').post('/api/crew/join', { token }));
     no(await e.on('stranger').post('/api/crew/join', { token }), 'linkBad');
+    // Signed out, the tablet's old link is done.
+    ok(await e.on('ref1').post('/api/session/sign-out'));
+    no(await e.on('ref1').post('/api/crew/join', { token }), 'linkBad');
+    const again = ok(await e.on('admin').post('/api/crew/link', { seatId: 'ref1' })).path.split('#join=')[1];
+    ok(await e.on('ref1').post('/api/crew/join', { token: again }));
     // A referee tablet is only that: it never becomes the desk, an Official, or a scorer.
     for (const [path2, body] of [['/api/match/start', {}], ['/api/head-referee/claim', { fieldId: '1', pin: PIN }], ['/api/match/abort', {}], ['/api/card/give', {}]] as const) expect((await e.on('ref1').post(path2, body)).status, path2).toBe(403);
 
@@ -533,6 +538,26 @@ describe('red cards in playoffs', () => {
     const result = await play(matchKey, [{ side: 'red', card: 'red', clock: 50 }, { side: 'blue', card: 'red', clock: 40 }]);
     expect(result.sides.map((s) => s.score)).toEqual([0, 0]);
     expect(result.outcome).toMatchObject({ winner: 'red', tie: false });
+    e.sound();
+  });
+
+  it('keeps the order of the cards across a replay and a changed rule', async () => {
+    const matchKey = e.state.matches.order.find((k) => e.state.playoffs.bracket.matchSeries[k] && e.state.matches.byKey[k]!.state === 'scheduled')!;
+    const card = { version: 1, matchKey, team: null, card: 'red', rule: 'Fixture words', pin: PIN };
+    const early = id('c');
+    await e.run(matchKey);
+    ok(await e.on('desk').post('/api/card/give', { ...card, cardId: early, side: 'red', matchClock: 120 }));
+    ok(await e.on('desk').post('/api/match/abort', { matchKey }));
+    ok(await e.on('desk').post('/api/match/replay', { matchKey, cause: 'notSafe', cards: { [early]: false } }));
+    await e.run(matchKey);
+    ok(await e.on('desk').post('/api/card/give', { ...card, cardId: id('c'), side: 'blue', matchClock: 40 }));
+    ok(await e.on('desk').post('/api/card/give', { ...card, cardId: early, version: 2, side: 'red', rule: 'Other words', matchClock: 90 }));
+    expect(e.state.crew!.cards[early]).toMatchObject({ rule: 'Other words', matchClock: 120 });
+    await e.end(matchKey);
+    await e.scorers(matchKey, { 's.red.teleopGears': 6 }, { 's.blue.teleopGears': 2 });
+    await e.thumbs(matchKey);
+    await e.post(matchKey, { allSeen: true });
+    expect(e.state.scoring.results[matchKey]!.outcome).toMatchObject({ winner: 'blue', tie: false });
     e.sound();
   });
 });

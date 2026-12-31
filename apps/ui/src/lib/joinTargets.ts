@@ -62,7 +62,7 @@ export function joinTargets(baseUrl: string, stations: readonly string[], fieldI
     out.push({ id: `timer-${s}`, group: 'stations', title: `${stationWords(s)} timer`, purpose: `The match clock with ${stationWords(s)} in the corner.`, ...address(baseUrl, 's/timer/', [['station', s], field]) });
   }
   for (const s of scorers ?? stationSides(stations)) {
-    out.push({ id: `score-${s}`, group: 'tablets', title: `${stationWords(s)} scorer`, purpose: 'Score entry for this station. Sign in with the admin code on the tablet.', ...address(baseUrl, 's/score/', [['station', s], field]) });
+    out.push({ id: `score-${s}`, group: 'tablets', title: `${stationWords(s)} scorer`, purpose: 'Score entry for this station. Sign in with the admin code on the tablet.', ...address(baseUrl, 's/score/', [['station', s]]) });
   }
   out.push({ id: 'ref', group: 'tablets', title: 'Head referee', purpose: 'Review and commit. Sign in with the admin code on the tablet.', ...address(baseUrl, 's/ref/', [field]) });
   return out;

@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SeasonPack } from '@openarena/schemas';
-import { initialState, isPracticeMatch, matchName, matchShort } from '@openarena/domain';
+import { initialState, isPracticeMatch, matchName, matchShort, newestStart } from '@openarena/domain';
 import { canonicalize } from '@openarena/event-log';
 import { startCore, type RunningCore } from '../src/core.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { buildExport } from '../src/allinone/exports-writer.js';
 import { PackRegistry, BUILTIN_PACKS } from '../src/allinone/packs.js';
+import { matchesSlice } from '../src/state/slices/matches.js';
 import { Device } from './device.js';
 
 /** The one admin code; every device signs in with it. */
@@ -246,6 +247,22 @@ describe('practice matches', () => {
     expect(after.practice.lastNumber).toBeGreaterThan(0);
   });
 
+  it('never gives a start number out again, and a match scheduled again keeps its number', () => {
+    const ev = (type: string, data: object) => ({ type, data, at: '2027-02-06T17:00:00.000Z' }) as never;
+    const m = (matchKey: string, level: string) => ({ matchKey, level, number: 1, fieldId: '1', scheduledStart: '2027-02-06T09:00:00.000-08:00', sides: [] });
+    const played = (s: ReturnType<typeof initialState>['matches'], key: string, level: string) =>
+      [ev('match.scheduled', m(key, level)), ev('match.loaded', { matchKey: key, fieldId: '1', sides: [], isReplay: false }), ev('match.started', { matchKey: key })].reduce((x, e) => matchesSlice(x, e), s);
+    const gone = matchesSlice(played(initialState().matches, 'pm1', 'practice'), ev('desk.practice.closed', { matchKey: 'pm1', outcome: 'discarded' }));
+    const next = played(gone, 'qm1', 'qualification');
+    expect(next.byKey.qm1!.startedSeq).toBe(2);
+    expect(matchesSlice(next, ev('match.scheduled', m('qm1', 'qualification'))).byKey.qm1!.startedSeq).toBe(2);
+    // A snapshot from before the counter begins at the highest number in the list.
+    const { starts: _starts, ...old } = next;
+    expect(played(old, 'qm2', 'qualification').starts).toEqual({ 1: 3 });
+    // What a practice match ended stays ended once that match is discarded.
+    expect(newestStart(gone)).toBe(1);
+  });
+
   it('a qualification match still needs every station', async () => {
     const gen = await d.admin.post('/api/schedule/generate', { matchesPerTeam: 1, minGapMatches: 1, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 2000 });
     expect(gen.status, JSON.stringify(gen.body)).toBe(200);
@@ -317,6 +334,12 @@ describe('practice beside qualification corrections', () => {
       expect(commit.status, JSON.stringify(commit.body)).toBe(200);
       expect((await d.desk.post('/api/match/post', { matchKey: 'qm1' })).status).toBe(200);
 
+      // A match that is only loaded has not started.
+      expect((await d.desk.post('/api/match/load', { matchKey: 'qm2' })).status).toBe(200);
+      const early = await official.post('/api/correction', { matchKey: 'qm1', values: { 's.red.autoGears': 2 }, reason: 'Counted one short.' });
+      expect(early.status, JSON.stringify(early.body)).toBe(200);
+      expect((await d.desk.post('/api/match/unload', { matchKey: 'qm2' })).status).toBe(200);
+
       // A practice match between quals: run and kept.
       const pm = await d.desk.post('/api/practice/open', { sides: sides(['99901'], []) });
       expect(pm.status, JSON.stringify(pm.body)).toBe(200);
@@ -328,7 +351,7 @@ describe('practice beside qualification corrections', () => {
       expect(core.state().matches.byKey[pmKey]!.state).not.toBe('scheduled');
 
       // Practice never affects rankings, so the correction applies with no second confirmation.
-      const fix = await official.post('/api/correction', { matchKey: 'qm1', values: { 's.red.autoGears': 2 }, reason: 'Video showed a second red gear.' });
+      const fix = await official.post('/api/correction', { matchKey: 'qm1', values: { 's.red.autoGears': 3 }, reason: 'Video showed a third red gear.' });
       expect(fix.status, JSON.stringify(fix.body)).toBe(200);
       const corrected = core.log.events.filter((e) => e.type === 'score.corrected').at(-1)!;
       expect((corrected.data as { secondConfirmation: boolean }).secondConfirmation).toBe(false);

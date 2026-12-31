@@ -91,6 +91,14 @@ describe('planAction', () => {
     expect(planAction('loadNext', s, null)).toEqual({ refuse: 'Practice 3 is still on Field 1. Keep it, discard it, or run it again first.' });
   });
 
+  it('loads past a replay that waits and past a fun match that is done', () => {
+    const replay = withMatches([rec('qm1', 1, 'replayPending'), rec('qm2', 2, 'scheduled')], { '1': 'qm1' });
+    expect(planAction('loadNext', replay, null)).toMatchObject({ post: '/api/match/load' });
+    const fun = rec('pm1', 1, 'aborted', 'practice');
+    fun.match.fun = { format: 'mentor', title: 'Mentor match' } as never;
+    expect(planAction('loadNext', withMatches([fun, rec('qm2', 2, 'scheduled')], { '1': 'pm1' }), null)).toMatchObject({ body: { matchKey: 'qm2' } });
+  });
+
   it('sends back the stops the page showed with every start, so one from before a Stop All is refused', () => {
     const s = { ...withMatches([rec('qm3', 3, 'loaded')], { '1': 'qm3' }), stops: 'run.4' };
     expect(planAction('start', s, null)).toMatchObject({ body: { matchKey: 'qm3', stops: 'run.4' } });

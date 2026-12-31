@@ -240,6 +240,16 @@ describe('a crew with two fields', () => {
     ok(await e.on('desk').post('/api/match/start', { matchKey, override: true }));
     ok(await e.on('head').post('/api/match/abort', { matchKey }));
     expect(e.state.matches.byKey[matchKey]!.stopped).toMatchObject({ role: 'headReferee', device: 'HEAD REFEREE TABLET' });
+    const next = e.state.matches.order.find((k) => k !== matchKey && e.state.matches.byKey[k]!.match.fieldId === '2')!;
+    expect((await e.on('desk').post('/api/match/load', { matchKey: next })).body.says).toContain('The head referee decides:');
+  });
+
+  it('names the field of each place a tablet can pick', async () => {
+    const tablet = await e.signIn('spare', 'referee');
+    const { seats } = no(await tablet.get('/api/referee/context'), 'noPlace');
+    expect([...new Set(seats.map((s: any) => s.field))]).toEqual(['Field 1', 'Field 2']);
+    const scoring = ok(await tablet.get('/api/score/context'));
+    expect([...new Set(scoring.stations.map((s: any) => s.field))]).toEqual(['Field 1', 'Field 2']);
   });
 });
 

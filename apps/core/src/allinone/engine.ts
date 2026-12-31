@@ -184,6 +184,8 @@ const withCode = (r: CommandResult<never>, code: RefusalCode): CommandResult<nev
 /** A refusal of the crew (crew-says.ts). */
 const crewNo = (code: CrewRefusalCode, fill: Record<string, string | number> = {}): CommandResult<never> => ({ ok: false, ...crewRefusal(code, fill) });
 
+const NO_FUN_PENALTY = 'A fun match has no cards. Stop the match and talk to the team.';
+
 /** A refusal only the Official may lift: the console offers the Official sign-in beside the sentence. */
 const noDriver = (teams: string[]): string => `Every robot needs its own trained driver within reach of its stop. Not ticked yet: ${teams.join(', ')}.`;
 
@@ -554,7 +556,12 @@ export class Engine {
     const fieldIds = Array.isArray(input.fieldIds) && input.fieldIds.length > 0 ? input.fieldIds.map(String) : s.fields.map((f) => f.fieldId);
     const unknownField = fieldIds.find((f) => !s.fields.some((x) => x.fieldId === f));
     if (unknownField) return refuse(`Field "${unknownField}" is not in the event settings.`, 422);
-    const cycleTimeSec = typeof input.cycleTimeSec === 'number' ? input.cycleTimeSec : Math.max(matchLengthSec(pack) + pack.fieldResetSec, 300);
+    // A typed value that is not a number is refused, never replaced by the default. The words are the day fit's.
+    const typed: unknown = input.cycleTimeSec;
+    const given = typed !== undefined && typed !== '';
+    const cycleTimeSec = given ? Number(typeof typed === 'number' ? typed : NaN) : Math.max(matchLengthSec(pack) + pack.fieldResetSec, 300);
+    if (!Number.isFinite(cycleTimeSec) || cycleTimeSec <= 0) return refuse('The schedule was not generated.', 422, ['Minutes between starts on one field must be a number more than 0.']);
+    if (given && cycleTimeSec < matchLengthSec(pack)) return refuse('The schedule was not generated.', 422, [`Minutes between starts on one field must be at least ${Math.ceil(matchLengthSec(pack) / 0.6 - 1e-9) / 100}, as long as a match runs.`]);
     const spacing = cycleTimeSec / fieldIds.length;
     const minGapMatches =
       typeof input.minGapMatches === 'number' ? input.minGapMatches : Math.max(1, Math.ceil((pack.schedule.minTurnaroundMin * 60 + matchLengthSec(pack)) / spacing) - 1);
@@ -974,7 +981,8 @@ export class Engine {
     };
     if (record) {
       stop(record);
-      return { ok: true, events, says: `${matchName(record.match)} is stopped. Next: set it for a replay, ${record.startedAt === null ? '' : 'score what was played, '}or unload it.` };
+      const next = isFunMatch(record.match) ? 'discard it, or load the next match.' : this.#practice(record) ? 'run it again, or discard it.' : `set it for a replay, ${record.startedAt === null ? '' : 'score what was played, '}or unload it.`;
+      return { ok: true, events, says: `${matchName(record.match)} is stopped. Next: ${next}` };
     }
     let failed: unknown = null;
     const running = Object.values(this.state.matches.byKey).filter((r) => r.state === 'running');
@@ -1012,6 +1020,7 @@ export class Engine {
   /** An Official sets a reviewed or stopped match for a replay. */
   replayMatch(actor: Actor, input: { matchKey?: unknown; cause?: unknown; text?: unknown; cards?: unknown }): CommandResult {
     const record = this.#match(input.matchKey);
+    if (record && isFunMatch(record.match)) return refuse('A fun match is not replayed. Discard it, and load a new one.');
     if (record && this.#practice(record)) return refuse('A practice match is not replayed. Use Run again.');
     if (!has(actor, 'official') && !(this.#deskDecidesReplays() && has(actor, 'desk'))) {
       return needOfficial('A replay decision needs an Official. Sign in as Official with the admin code. At a team-hosted practice the desk may decide.');
@@ -1509,6 +1518,7 @@ export class Engine {
     if (why) return refuse(why);
     if (typeof input.team !== 'string' || !record.match.sides.some((s) => s.teams.includes(input.team as string))) return refuse(`That team is not in ${matchName(record.match)}.`, 422);
     const marked = input.marked !== false;
+    if (marked && isFunMatch(record.match)) return refuse(NO_FUN_PENALTY);
     if (this.#dqMarks(record).includes(input.team) === marked) return { ok: true, events: [] };
     return { ok: true, events: [this.#write('desk.score.dqMarked', { matchKey, team: input.team, marked, byRole: role }, { visibility: 'private', by: role, matchKey }), ...this.#crewChanged(matchKey)] };
   }
@@ -1522,6 +1532,8 @@ export class Engine {
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     if (this.crew?.fieldOf(record)) return crewNo('oldWay');
+    // A fun match asks for no check, so the press does nothing.
+    if (isFunMatch(record.match)) return { ok: true, events: [] };
     const why = this.#reviewClosed(record, 'Fouls can be marked as checked');
     if (why) return refuse(why);
     const matchKey = record.match.matchKey;
@@ -1660,6 +1672,7 @@ export class Engine {
   #parseDq(record: MatchRecord, dq: unknown): { teams: string[] } | { problems: string[] } {
     if (dq === undefined || dq === null) return { teams: [] };
     if (!Array.isArray(dq)) return { problems: ['Disqualified teams are a list of team numbers.'] };
+    if (dq.length > 0 && isFunMatch(record.match)) return { problems: [NO_FUN_PENALTY] };
     const inMatch = new Set(record.match.sides.flatMap((s) => s.teams));
     const bad = dq.filter((t) => typeof t !== 'string' || !inMatch.has(t));
     return bad.length > 0 ? { problems: [`Teams ${bad.map(String).join(', ')} are not in ${matchName(record.match)}.`] } : { teams: [...new Set(dq as string[])] };
@@ -1808,13 +1821,13 @@ export class Engine {
     const name = matchName(busy.match);
     if (isFunMatch(busy.match)) return funDone(busy) ? null : `${name} is still on ${this.fieldLabel(fieldId)}. End it, then discard it first.`;
     if (this.#practice(busy)) return `${name} is still on ${this.fieldLabel(fieldId)}. Keep it, discard it, or run it again first.`;
-    if (busy.state === 'aborted') return `${name} is stopped on this field. ${this.#deskDecidesReplays(busy) ? 'The desk' : 'An Official'} decides: replay, score what was played, or unload.`;
+    if (busy.state === 'aborted') return `${name} is stopped on this field. ${this.#deskDecidesReplays(busy) ? 'The desk' : this.#crewDecides(busy) ? 'The head referee' : 'An Official'} decides: replay, score what was played, or unload.`;
     if (busy.state === 'loaded') return `${name} is still loaded on this field. Unload it first.`;
     if (busy.state === 'running') return `${name} is still running on this field. Wait for it to end, or end it early.`;
     if (busy.state === 'scoring' || busy.state === 'underReview') {
       const view = this.reviewView(busy.match.matchKey);
       const open = view ? [...view.missing, ...view.notFinal].map((id) => this.#stationLabel(id)) : [];
-      return `${name} is still ${STATE_WORDS[busy.state]} on this field. The head referee commits it first.${open.length > 0 ? ` Not sent final: ${open.join(', ')}.` : ''}`;
+      return `${name} is still ${STATE_WORDS[busy.state]} on this field. ${this.#crewDecides(busy) ? 'The head referee submits it, then the desk posts it.' : 'The head referee commits it first.'}${open.length > 0 ? ` Not sent final: ${open.join(', ')}.` : ''}`;
     }
     if (this.commitUnfinished(busy.match.matchKey)) return `${name} has no saved score. ${says('aio.commitUnfinished')}`;
     return `${name} is still ${STATE_WORDS[busy.state]} on this field. Post it first.`;
@@ -2232,9 +2245,9 @@ export class Engine {
     if (guard && 'refuse' in guard) return refuse(guard.refuse);
 
     // Second confirmation: the next match has started (or anything later has), or alliance selection used the ranks this changes.
-    const idx = this.state.matches.order.indexOf(record.match.matchKey);
-    // Practice never affects rankings, so a practice match run since does not count.
-    const later = this.state.matches.order.slice(idx + 1).map((k) => this.state.matches.byKey[k]!).find((m) => !this.#practice(m) && m.state !== 'scheduled');
+    // By when they started, not by their place in the list. Practice never affects rankings, so it does not count.
+    const mine = record.startedSeq ?? 0;
+    const later = Object.values(this.state.matches.byKey).filter((m) => !this.#practice(m) && (m.startedSeq ?? 0) > mine).sort((a, b) => a.startedSeq! - b.startedSeq!)[0];
     const rankChanges = this.#rankChanges(record.match.matchKey, c);
     const playoffs = this.state.playoffs;
     const reseeds = playoffs !== undefined && playoffs.selection.status !== 'none' && rankChanges.length > 0;

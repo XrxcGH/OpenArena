@@ -106,6 +106,13 @@ describe('fitting a schedule to the event days', () => {
     expect((await admin.post('/api/schedule/fit', { days: DAYS, fieldIds: ['9'] })).body.says).toBe('Field "9" is not in the event settings.');
   });
 
+  it('refuses a time between starts that is not a number or is shorter than a match', async () => {
+    const say = async (cycleTimeSec: unknown) => (await admin.post('/api/schedule/generate', { startAt: '2027-03-13T10:00:00.000-08:00', cycleTimeSec })).body.problems;
+    // A page sends null for a box it could not read, such as "6,5".
+    expect(await say(null)).toEqual(['Minutes between starts on one field must be a number more than 0.']);
+    expect(await say(120)).toEqual(['Minutes between starts on one field must be at least 2.64, as long as a match runs.']);
+  });
+
   it('names the season values it worked with also when nothing fits, so the boxes are never empty', async () => {
     const short = { firstMatchAt: '2027-03-13T10:00', endBy: '2027-03-13T10:05' };
     const r = await admin.post('/api/schedule/fit', { days: [short], dryRun: true });

@@ -29,7 +29,7 @@ export interface LiveScoreDeps {
 }
 
 /** Events that may change a match's live totals. */
-const TRIGGERS = new Set(['score.scorer.committed', 'desk.score.stationLost', 'desk.foul.entered', 'desk.foul.changed', 'desk.foul.removed', 'desk.foul.counted', 'score.corrected']);
+const TRIGGERS = new Set(['score.scorer.committed', 'desk.score.stationLost', 'desk.foul.entered', 'desk.foul.changed', 'desk.foul.removed', 'desk.foul.counted', 'desk.match.resumed', 'score.corrected']);
 
 /** Events after which a match has no live score. */
 const CLEARS = new Set(['match.loaded', 'match.started', 'match.unloaded', 'match.aborted', 'match.posted', 'desk.practice.closed']);

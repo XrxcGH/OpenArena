@@ -81,6 +81,8 @@ export interface MatchesSlice {
   order: string[];
   /** The match currently on each field, by field id. */
   onField: Record<string, string | null>;
+  /** The number of the newest start on each field, by field id. A discarded match leaves the list and its number stays here, so no later start gets it again. Absent before the first. */
+  starts?: Record<string, number>;
   /** The last fun match that was taken off before it started, until the next one loads. */
   funCanceled?: { title: string; at: string };
 }

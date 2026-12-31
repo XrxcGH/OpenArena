@@ -389,6 +389,8 @@ export interface CrewCard {
   card: CardKind;
   rule: string;
   matchClock: number | null;
+  /** Which run of the match `matchClock` is from. Absent in a snapshot an earlier version made. */
+  startedAt?: string | null;
   /** 1 for the first card given at the event. A changed card keeps it. */
   order: number;
   withdrawn: { reason: string; at: string } | null;

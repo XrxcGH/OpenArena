@@ -25,7 +25,7 @@ export interface Marks {
 /** Every mark ends at midnight. HELD and a ceremony end with the next match that starts, and a ceremony with alliance selection too. */
 export function marksOn(s: CrowdSettings, state: Pick<OpenArenaState, 'matches' | 'playoffs'>, raisedAt: number | null, day: EventDay): Marks {
   const today = (at: number | null | undefined): number | null => (at != null && at >= day.from && at < day.to ? at : null);
-  const last = newestStart(state.matches.byKey);
+  const last = newestStart(state.matches);
   // One of a later day is from before the clock was set back.
   const resumed = s.resumedAt != null && s.resumedAt < day.to ? s.resumedAt : -Infinity;
   const untilStart = (at: number | null, starts = 0) => (last > starts ? null : at);

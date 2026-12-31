@@ -140,14 +140,18 @@ function openLive(pack) {
   if (live) return;
   live = true;
   save('pack', pack);
-  if (DRAWN.includes(pack) && params.get('look') !== 'list') opens(import('./hand.js').then((m) => m.startHand()));
+  // Two fields and no crew: one scorer serves both, so the list that shows every open match.
+  if (DRAWN.includes(pack) && params.get('look') !== 'list' && !load('list', false)) opens(import('./hand.js').then((m) => m.startHand()));
   else opens(import('./scorer.js'));
 }
 
 /** @param {any} state */
 function paint(state) {
   lastState = state;
-  if (!preview) openLive(state.event?.seasonPackId ?? '');
+  if (!preview) {
+    save('list', (state.event?.settings?.fields?.length ?? 0) > 1 && !state.cards);
+    openLive(state.event?.seasonPackId ?? '');
+  }
   const labels = season.profile?.sides ?? [];
   const record = matchOnField(state, params.get('field'));
   setBar({ ...(preview ? { station } : {}), match: record ? matchShort(record.match) : null, labels });

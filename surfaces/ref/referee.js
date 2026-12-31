@@ -625,7 +625,8 @@ function draw() {
     });
     /** @type {Node[]} */
     const checked = [];
-    if (open) {
+    // A fun match has no fouls to check and no cards.
+    if (open && !v.record.match.fun) {
       const done = v.foulsChecked;
       const words = PANEL_SAYS[done ? 'review.foulsDone' : 'review.foulsAsk'];
       const b = h('button', { type: 'button', 'data-stays': done ? 'fouls undo' : 'fouls checked', ...(done ? {} : { class: 'primary' }) }, [done ? 'Undo' : 'Mark fouls as checked']);
@@ -758,7 +759,7 @@ function draw() {
     below.push(card('Set a value', staged ? `${staged} not saved` : null, h('div', { class: 'card-body' }, body)));
   }
 
-  if (open || (again && !committed)) {
+  if ((open || (again && !committed)) && !v.record.match.fun) {
     // Disqualify: asks which team, then asks again. It takes effect only through the commit sheet.
     /** @type {Node[]} */
     const dqBody = [];

@@ -95,7 +95,7 @@ During the day:
 1. Open **Day plan**, then **Today**. It says how many minutes late the field is.
 2. Wait until the match on the field ends, then read **Ways to go on**. You can keep going, play fewer fun matches, make breaks and awards shorter, or end later.
 3. Press **Choose** on one and check the new times.
-4. Press **Publish new times**, or **Put it back**. Teams see the old times until you publish.
+4. Press **Publish new times**, or **Put it back**. The screens can show ABOUT times as soon as the field is late. The times teams were given change only when you publish.
 5. Print the new pages and tell the teams.
 
 No match is dropped or starts earlier than its published time, and lunch keeps its length.
@@ -124,7 +124,7 @@ A second computer on the event network can open the desk too, such as a laptop a
 - **OpenArena may not reach the robots.** At an FRC event, and at an FTC event without robot control, the button stops the match and the clock, not the robots. Tell every drive team to stop its robot, with its own Driver Station.
 - **If the page says that OpenArena is not answering,** no press is confirmed. Stop the robots by hand.
 - **End early** is for a match that is over before its time. It asks first, then scores what was played.
-- **Abort** stops the match without a score. It asks for an Official sign-in.
+- **Abort** stops the match without a score.
 
 After a stop, **Matches** shows who stopped the match and when. The head referee decides what comes next. On a head referee tablet of a crew, the choices are **REPLAY...** and **SCORE WHAT WAS PLAYED**. When the desk has that job, the choices are on **Matches**:
 
@@ -267,7 +267,7 @@ The core is the part of OpenArena that runs the event. The window says what is w
 - **The core stopped and is restarting.** Wait. Screens keep their last picture. It restarts on its own.
 - **Port in use.** A box offers the next free port. Press **Use port** and the number. Tablets then need the new address from **Displays**.
 - **Another OpenArena already has this event open.** Only one OpenArena can run an event. Close the other window, then open OpenArena again. If you cannot find it, restart the laptop.
-- **Cannot write to its event folder.** Check that the disk is not full and that the folder is not read only. Then close OpenArena and open it again.
+- **Cannot write to its event folder.** Check that the disk is not full and that the folder is not read only. OpenArena tries again every 5 seconds, so leave this window open.
 - **Could not start, or stopped 3 times in 10 minutes.** Close the OpenArena window and press **Stop OpenArena** if asked. Restart the laptop and open OpenArena again.
 - **Still failing.** Move to another laptop with your USB backup, and run the matches on paper until it is up.
 

@@ -269,6 +269,13 @@ export class Crew {
     return (this.setup?.fields ?? []).filter((f) => fieldId === undefined || f.fieldId === fieldId).flatMap(crewStations);
   }
 
+  /** The field of a seat or station, to show on its button. Only with more than one field. */
+  fieldName(id: string): { field?: string } {
+    const fields = this.setup?.fields ?? [];
+    const own = fields.length > 1 ? fields.find((f) => f.referees.some((r) => r.refereeId === id) || crewStations(f).some((s) => s.stationId === id)) : undefined;
+    return own ? { field: this.e.fieldLabel(own.fieldId) } : {};
+  }
+
   #label(field: CrewField, placeId: string): string {
     return placeId === HEAD_PLACE ? 'HEAD' : placeId === DESK_PLACE ? 'DESK' : (field.places.find((p) => p.placeId === placeId)?.label ?? placeId);
   }
@@ -1052,13 +1059,12 @@ export class Crew {
   #redFirst(m: Found): { first: string; record: string } | null {
     if (!this.#wholeAlliance(m.record)) return null;
     const reds = this.#matchCards(m.record).filter((c) => c.now === 'red');
-    const first = m.record.match.sides.map((s) => {
-      const own = reds.filter((c) => c.side === s.id);
-      return own.every((c) => c.matchClock !== null) ? own.sort((a, b) => a.matchClock! - b.matchClock! || a.order - b.order)[0] : own[0];
-    });
+    // Match clocks compare only within one run: a replay counts from zero again.
+    const clocked = (a: CardNow, b: CardNow) => Boolean(a.startedAt) && a.startedAt === b.startedAt && a.matchClock !== null && b.matchClock !== null;
+    const first = m.record.match.sides.map((s) => reds.filter((c) => c.side === s.id).sort((a, b) => (clocked(a, b) && a.matchClock! - b.matchClock!) || a.order - b.order)[0]);
     const [a, b] = first;
     if (!a || !b || first.length !== 2) return null;
-    const clocks = a.matchClock !== null && b.matchClock !== null;
+    const clocks = clocked(a, b);
     const same = clocks && Math.floor(a.matchClock!) === Math.floor(b.matchClock!);
     const record = same && this.#tieAllowed() ? 'same' : (clocks && !same ? a.matchClock! < b.matchClock! : a.order < b.order) ? a.side : b.side;
     return { first: m.cm.redFirst ?? record, record };
@@ -1517,7 +1523,7 @@ export class Crew {
     const seat = this.seatOf(actor);
     if (!seat) {
       // One that joined with a link picks no place: the desk gives it a new link.
-      const seats = (actor.joined ? [] : this.setup.fields).flatMap((f) => this.#seats(f)).filter((s) => s.role === 'referee').map((s) => ({ seatId: s.seatId, label: s.label, role: s.role, free: this.seatTaken(s.seatId, actor.device ?? '') === null }));
+      const seats = (actor.joined ? [] : this.setup.fields).flatMap((f) => this.#seats(f)).filter((s) => s.role === 'referee').map((s) => ({ seatId: s.seatId, label: s.label, role: s.role, free: this.seatTaken(s.seatId, actor.device ?? '') === null, ...this.fieldName(s.seatId) }));
       return { ...(no('noPlace') as Exclude<Refusal, { ok: true }>), body: { seats } };
     }
     this.#heard(seat);

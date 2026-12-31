@@ -155,6 +155,8 @@ export const FUN_TIMES = {
   people: { set: 600, setEach: false, each: 660, close: 300, spare: 300 },
 } as const;
 
+const FUN_PUBLISH_SEC = 180;
+
 export function funSec(who: FunWho, count: number, small: boolean): number {
   const f = FUN_TIMES[who === 'people' ? 'people' : small ? 'robotsFtc' : 'robots'];
   return count <= 0 ? 0 : (f.setEach ? count * (f.set + f.each) : f.set + count * f.each) + f.close + f.spare;
@@ -166,7 +168,11 @@ export function selectionSec(alliances: number, pickSec: readonly number[], brea
 }
 
 export function blockSec(plan: DayPlan, block: DayBlock, s: DaySeason): number {
-  if (block.fun) return funSec(block.fun.who, block.fun.count, s.small);
+  if (block.fun) {
+    // The bracket is published after the selection the plan counts on, so robots that play next to it need more time.
+    const wait = block.fun.who === 'robots' && block.fun.count > 0 && (block.place.at === 'selection' || block.place.at === 'playoff') ? FUN_PUBLISH_SEC : 0;
+    return funSec(block.fun.who, block.fun.count, s.small) + wait;
+  }
   if (block.kind !== 'lunch') return block.min * 60;
   const inside = funInLunchSec(plan, block.id, s);
   // The crew keeps its own break in one piece, so a lunch that is too short grows.

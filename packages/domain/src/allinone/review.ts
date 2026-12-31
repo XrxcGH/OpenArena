@@ -320,17 +320,17 @@ export function stationEntered(
 export function lostPartWords(n: Omit<StationEntered, 'stationId'>): string {
   const rest = n.total - n.entered;
   const zero = n.untouched.length;
-  if (n.entered === 0 && zero === n.total) return `It sent no values, so all ${n.total} count as zero.`;
-  const count = n.entered >= n.total ? `all ${n.total}` : `${n.entered} of ${n.total}`;
+  if (n.entered === 0 && zero === n.total) return n.total === 1 ? 'It sent no values, so its 1 value counts as zero.' : `It sent no values, so all ${n.total} count as zero.`;
+  const count = n.entered >= n.total ? (n.total === 1 ? 'its 1' : `all ${n.total}`) : `${n.entered} of ${n.total}`;
   const sent =
     n.entered === 0
       ? 'It sent no values.'
       : n.refereeChanged > 0
-        ? `It sent ${count} values, and the head referee changed ${n.refereeChanged} of them.`
-        : `What it sent, ${count} values, stays in the score.`;
+        ? `It sent ${count} ${n.total === 1 ? 'value' : 'values'}, and the head referee changed ${n.refereeChanged} of them.`
+        : `What it sent, ${count} ${n.total === 1 ? 'value' : 'values'}, stays in the score.`;
   if (rest <= 0) return sent;
-  const them = n.entered === 0 ? 'them all' : 'the rest';
-  if (zero === rest) return `${sent} The rest count as zero.`;
+  const them = n.entered === 0 ? (rest === 1 ? 'it' : 'them all') : 'the rest';
+  if (zero === rest) return `${sent} ${rest === 1 ? 'The other one counts' : 'The rest count'} as zero.`;
   if (zero > 0) return `${sent} Of ${n.entered === 0 ? 'them' : 'the rest'}, ${zero} ${zero === 1 ? 'counts' : 'count'} as zero.`;
   return `${sent} The head referee ${n.refereeSet === rest ? '' : 'or another station '}set ${them}.`;
 }

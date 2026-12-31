@@ -9,7 +9,7 @@
  */
 
 import { useContext, useEffect, useRef, useState } from 'react';
-import type { OpenArenaState } from '@openarena/domain';
+import { isFunMatch, isPracticeMatch, type OpenArenaState } from '@openarena/domain';
 import { STATE_NOW_EVENT } from '../api.js';
 import { DeskContext } from '../desk.js';
 import { KEY_ROWS, ROBOT_ON_ABORT, actionForKey, blocked, isTypingTarget, keyField, keySettingsStore, keysPausedStore, matchName, planAction, type KeyAction } from '../lib/fieldKeys.js';
@@ -144,6 +144,14 @@ interface AbortAsk {
   name: string;
 }
 
+/** What happens to a stopped match, in the words of who decides it. */
+export function afterAbort(state: Pick<OpenArenaState, 'matches' | 'crew'>, matchKey: string): string {
+  const match = state.matches.byKey[matchKey]?.match;
+  if (match && isFunMatch(match)) return 'A fun match gets no score. Discard it after.';
+  if (match && isPracticeMatch(match)) return 'Then run it again or discard it.';
+  return `${state.crew?.setup ? 'The head referee' : 'An Official'} then picks replay or score what was played.`;
+}
+
 function AbortDialog({ ask, state, onClose }: { ask: AbortAsk; state: OpenArenaState; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const robotUi = useRobotUi(state);
@@ -180,7 +188,7 @@ function AbortDialog({ ask, state, onClose }: { ask: AbortAsk; state: OpenArenaS
       }
     >
       <p>
-        The match clock stops on every screen and the abort sound plays. An Official then picks replay or score what was played.{' '}
+        The match clock stops on every screen and the abort sound plays. {afterAbort(state, ask.matchKey)}{' '}
         {robotUi ? 'Abort does not send STOP to robots. Use Stop All for that.' : 'OpenArena does not stop robots: drive teams disable their own robots at their Driver Stations.'}
       </p>
     </Modal>

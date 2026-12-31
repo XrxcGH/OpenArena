@@ -869,7 +869,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 }
 
 /* The sign-in form of act.js in this look. */
-#app .fs-signin { width: min(560px, 92vw); margin: 12vh auto 0; background: var(--paper); border-radius: var(--radius-lg); padding: 28px; display: grid; gap: 16px; font: 600 20px var(--body) }
+#app .fs-signin { width: min(560px, 92vw); margin: 12vh auto 0; background: var(--paper); border-radius: var(--radius-lg); padding: 28px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; font: 600 20px var(--body) }
 #app .fs-signin h1 { font: 800 32px/1.1 var(--head) }
 #app .fs-signin :is(select, input, button) { height: 60px; font: 700 21px var(--body); border-radius: var(--radius-md); border: 2px solid var(--edge); padding: 0 16px; background: var(--paper); color: var(--ink); user-select: text }
 #app .fs-signin button { background: var(--vio); color: var(--paper); border: 0; font: 800 23px var(--head) }
