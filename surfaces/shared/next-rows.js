@@ -11,7 +11,7 @@
 import { codeOf, isAgain, seriesOf } from './board-view.js';
 import { F, bracketBoard } from './bracket-view.js';
 import { laterDay } from './event-time.js';
-import { PACE, allianceTeams, outOfBreaks, playGap, upcomingWithTimes } from './model.js';
+import { LATE_FROM_MIN, PACE, allianceTeams, aroundBreaks, outOfBreaks, playGap, roundUp, upcomingWithTimes } from './model.js';
 import { ESTIMATE } from './says.js';
 
 /**
@@ -24,11 +24,8 @@ import { ESTIMATE } from './says.js';
  * @typedef {{ key: string, code: string, record: MatchRecord | null, given: number | null, shown: number | null, about: boolean, sides: RowSide[] }} NextRow
  */
 
-/** Late from this many minutes on. Under it a screen keeps the time the teams were given and says nothing. */
-export const LATE_FROM_MIN = 5;
+export { LATE_FROM_MIN };
 const MIN = 60_000;
-/** Up to the next five minutes. @param {number} ms */
-const roundUp = (ms) => Math.ceil(ms / (5 * MIN)) * 5 * MIN;
 
 /**
  * The matches still to play, with the time to show for each. A match after a
@@ -60,7 +57,7 @@ function timesOf(state, nowMs, fieldId) {
     if (u.atMs === null) return { ...u, given, at: null };
     let at = Math.max(u.atMs, nowMs);
     if (before) at = Math.max(u.atMs, before.at + (u.label === ESTIMATE || given === null ? 0 : Math.min(playGap(breaks, before.given, given), PACE.maxCycleSec * 1000)));
-    if (u.record.state !== 'loaded') at = out(at);
+    if (u.record.state !== 'loaded') at = aroundBreaks(breaks, at, given);
     // A loaded match goes on now, also one played before its turn.
     before = { at: u.record.state === 'loaded' ? nowMs : at, given: given ?? at };
     return { ...u, given, at };
@@ -72,13 +69,19 @@ function timesOf(state, nowMs, fieldId) {
   const field = time && (state.matches.byKey[time.key]?.match.fieldId ?? null);
   /** Whether the late match moves this one: on the same field, and with a time that does not hold, or would come before the late one's. @param {{ at: number | null, given: number | null, record: MatchRecord }} u */
   const moved = (u) => (u.record.match.fieldId ?? null) === field && (u.given === null || behind(u) > 0 || u.given < (time?.at ?? 0));
+  /** ABOUT that time. The match on the field goes on now, break or not, and one that is hardly late keeps the time it was given. @param {typeof list[number]} u @param {number} ms */
+  const show = (u, ms) => {
+    const free = u.record.state === 'loaded' ? ms : out(ms);
+    return free !== ms && u.given !== null && u.at !== null && u.at < free ? { about: false, shown: u.given } : { about: true, shown: free };
+  };
+  const follow = { about: false, shown: null };
   return list.map((row) => {
     const { at, ...u } = row;
-    if (time && u.record.match.matchKey === time.key) return { ...u, about: time.at !== null, shown: time.at === null ? null : out(time.at), late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    if (time && u.record.match.matchKey === time.key) return { ...u, ...(time.at === null ? follow : show(row, time.at)), late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
     // With no time for the next one there is none for those behind it, and none of them comes before it.
-    if (time && at !== null && !laterDay(at, nowMs) && moved(row)) return { ...u, about: time.at !== null, shown: time.at === null ? null : out(Math.max(roundUp(at), time.at)), late: u.given === null ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    if (time && at !== null && !laterDay(at, nowMs) && moved(row)) return { ...u, ...(time.at === null ? follow : show(row, Math.max(roundUp(at), time.at))), late: u.given === null ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
     const about = at !== null && (u.given === null || (late && behind({ at, given: u.given }) > 0) || (u.record.state !== 'loaded' && out(u.given) !== u.given));
-    return { ...u, about, shown: about ? out(roundUp(/** @type {number} */ (at))) : at === null ? null : u.given, late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    return { ...u, ...(about ? show(row, roundUp(at)) : { about, shown: at === null ? null : u.given }), late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
   });
 }
 

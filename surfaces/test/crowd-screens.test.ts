@@ -214,8 +214,8 @@ describe('a planned break and the times on the screens', () => {
   it('never names a time inside it, also once a late match would be in it', () => {
     expect(times(T0)).toEqual([[T0 + 7 * MIN, false]]);
     expect(times(T0 + 20 * MIN)).toEqual([[Math.ceil(lunch.to / (5 * MIN)) * 5 * MIN, true]]);
-    // Rounded up to 8 minutes past, this time would be in the break.
-    expect(publicTimes(withCrowd(world([at(1, 0)]), { ...live, breaks: [lunch] } as never), T0 + 7.5 * MIN)[0]!.shown).toBe(lunch.to);
+    // Rounded up, this time would be in the break.
+    expect(publicTimes(withCrowd(world([at(1, 0)]), { ...live, breaks: [lunch] } as never), T0 + 7.5 * MIN)[0]!.shown).toBe(T0 + 70 * MIN);
   });
 
   it.each(['qualification', 'playoff'] as const)('keeps the matches after it as far apart as they were given: %s', (level) => {
@@ -233,6 +233,23 @@ describe('a planned break and the times on the screens', () => {
     expect(shown(40, 110).slice(0, 1)).toEqual([40]);
     const late = [at(1, 40), at(2, 110)].map((r) => ({ ...r, match: { ...r.match, level: 'playoff' } }) as MatchRecord);
     expect(publicTimes(withCrowd(world(late), { ...live, breaks: [long] } as never), T0 + 55 * MIN).map((u) => (u.shown! - T0) / MIN)).toEqual([105, 115]);
+  });
+
+  it.each(['qualification', 'playoff'] as const)('moves every match when a late one no longer fits before it, and never the loaded one: %s', (level) => {
+    const long = { from: T0 + 45 * MIN, to: T0 + 105 * MIN };
+    const shown = (now: number, mins: number[], loaded = false, auto?: object) => {
+      const list = mins.map((min, i) => ((r) => ({ ...r, state: loaded && i === 0 ? 'loaded' : r.state, match: { ...r.match, level } }))(at(i + 1, min)) as MatchRecord);
+      return publicTimes(withCrowd(world(list), { ...live, breaks: [long], ...(auto ? { auto } : {}) } as never), T0 + now * MIN).map((u) => (u.shown! - T0) / MIN);
+    };
+    expect(shown(40, [36, 105, 115])).toEqual([36, 105, 115]);
+    for (const now of [41, 43, 45, 47]) expect(shown(now, [36, 105, 115]), `now ${now}`).toEqual([105, 115, 125]);
+    for (const now of [41, 43]) expect(shown(now, [36, 105, 115], true), `loaded, now ${now}`).toEqual([45, 105, 115]);
+    expect(shown(56, [50, 105], true)).toEqual([60, 105]);
+    // Hardly late, with another one far behind its time: it keeps the time it was given.
+    expect(shown(43, [41, 50])).toEqual([41, 105]);
+    const auto = (key: string) => ({ main: {}, side: {}, time: { key, at: T0 + 45 * MIN }, first: null, selectionAt: null });
+    expect(shown(43, [41, 105], false, auto('demo:qm1'))).toEqual([41, 105]);
+    expect(shown(41, [36, 105, 115], false, auto('demo:qm1'))).toEqual([105, 115, 125]);
   });
 
   it('is forgotten when the core sends none any more', () => {

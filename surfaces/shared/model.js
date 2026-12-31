@@ -265,7 +265,7 @@ export function upcomingWithTimes(state, nowMs, fieldId) {
   return list.map((u, i) => {
     if (u.atMs === null || !there(u)) return u;
     const next = list.slice(i + 1).find(there)?.atMs ?? u.atMs;
-    const atMs = u.record.state === 'loaded' ? Math.max(u.atMs, least) : outOfBreaks(breaks, Math.max(u.atMs, least));
+    const atMs = u.record.state === 'loaded' ? Math.max(u.atMs, least) : aroundBreaks(breaks, Math.max(u.atMs, least), Date.parse(u.record.match.scheduledStart));
     least = atMs + Math.min(Math.max(0, next - u.atMs), PACE.maxCycleSec * 1000);
     return atMs === u.atMs ? u : { ...u, atMs, label: ESTIMATE };
   });
@@ -275,6 +275,20 @@ export function upcomingWithTimes(state, nowMs, fieldId) {
 export function outOfBreaks(breaks, ms) {
   for (const b of breaks ?? []) if (ms >= b.from && ms < b.to) ms = b.to;
   return ms;
+}
+
+/** Late from this many minutes on. Under it a screen keeps the time the teams were given and says nothing. */
+export const LATE_FROM_MIN = 5;
+
+/** Up to the next five minutes. @param {number} ms */
+export const roundUp = (ms) => Math.ceil(ms / 300_000) * 300_000;
+
+/** When a match is played: after a break, also when it is late and its time, rounded up, falls in the break. @param {Array<{ from: number, to: number }> | undefined} breaks @param {number} at @param {number | null} given */
+export function aroundBreaks(breaks, at, given) {
+  const up = roundUp(at);
+  const after = outOfBreaks(breaks, up);
+  const late = given === null || !Number.isFinite(given) || at - given >= LATE_FROM_MIN * 60_000;
+  return late && after !== up ? after : outOfBreaks(breaks, at);
 }
 
 /** How far apart two matches were given, without a break between them. From a time inside a break, one match at most. @param {Array<{ from: number, to: number }> | undefined} breaks @param {number} from @param {number} to */
@@ -307,7 +321,7 @@ function plannedWithTimes(state, nowMs, fieldId) {
   /** Without a pace: the last match that a break moved. @type {{ scheduled: number, atMs: number } | null} */
   let moved = null;
   /** @param {MatchRecord} record @param {number} at */
-  const outside = (record, at) => (record.state === 'loaded' ? at : outOfBreaks(breaks, at));
+  const outside = (record, at) => (record.state === 'loaded' ? at : aroundBreaks(breaks, at, Date.parse(record.match.scheduledStart)));
   return upcoming.map((record) => {
     const scheduled = Date.parse(record.match.scheduledStart);
     const own = isOwn(record);
@@ -317,7 +331,7 @@ function plannedWithTimes(state, nowMs, fieldId) {
     let least = own && late ? nowMs : scheduled;
     if (own) {
       if (before) least = Math.max(least, before.atMs + Math.max(playGap(breaks, before.scheduled, scheduled), before.fieldId === record.match.fieldId ? PACE.minCycleSec * 1000 : 0));
-      before = { scheduled, atMs: record.state === 'loaded' ? nowMs : outOfBreaks(breaks, least), fieldId: record.match.fieldId };
+      before = { scheduled, atMs: record.state === 'loaded' ? nowMs : outside(record, least), fieldId: record.match.fieldId };
     }
     if (cycle === null || prev === null) {
       if (!own && moved) least = Math.max(least, moved.atMs + Math.min(playGap(breaks, moved.scheduled, scheduled), PACE.maxCycleSec * 1000));
