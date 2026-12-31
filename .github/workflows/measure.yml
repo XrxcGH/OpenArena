@@ -1,0 +1,30 @@
+name: Stop All under load, before and after
+
+on:
+  push:
+    branches: ['measure/**']
+
+permissions:
+  contents: read
+
+jobs:
+  time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: new }
+      - uses: actions/checkout@v4
+        with: { path: old, ref: 5865e15ce30ad3f85543b45a8cc2d3bf15623c6e }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cp new/apps/core/test/stop-under-load.test.ts old/apps/core/test/
+      - run: for d in old new; do (cd $d && npm ci); done
+        env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' }
+      - name: Before and after, three times each
+        run: |
+          for i in 1 2 3; do for d in old new; do
+            echo "== $d, round $i"
+            (cd $d && npx vitest run apps/core/test/stop-under-load.test.ts 2>&1 | grep -E "Stop All with|Tests |Error") || true
+          done; done | tee out.txt
+          { echo '```'; cat out.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
