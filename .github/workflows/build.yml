@@ -15,8 +15,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # A release moves main to a commit that a run by hand has already built and tested, so main does not do it again.
+  seen:
+    name: Look for a passed run of this commit
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.runs.outputs.passed }}
+    steps:
+      - id: runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&event=workflow_dispatch&status=success" --jq .total_count)
+          echo "passed=$n" >> "$GITHUB_OUTPUT"
+          echo "Passed runs of this commit: $n" >> "$GITHUB_STEP_SUMMARY"
+
   check:
     name: Name check, typecheck, and build
+    needs: seen
+    # Also when the look was skipped or failed.
+    if: ${{ !cancelled() && (needs.seen.outputs.passed || '0') == '0' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +65,8 @@ jobs:
 
   test:
     name: Tests, ${{ matrix.os }}, part ${{ matrix.part }} of 4
+    needs: seen
+    if: ${{ !cancelled() && (needs.seen.outputs.passed || '0') == '0' }}
     strategy:
       # One failed part does not hide what the others find.
       fail-fast: false
@@ -67,7 +90,7 @@ jobs:
   installer:
     name: Windows installer
     needs: [check, test]
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.test.result == 'success' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
