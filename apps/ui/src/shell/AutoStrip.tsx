@@ -1,6 +1,6 @@
 /** The strip of the autopilot, on every desk page above the status bar: what the main screen has, what comes next, and the way back. */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { CrowdStrip } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { useNow, usePoll } from '../pages/allinone/client.js';
@@ -22,7 +22,11 @@ export const SCREENS_NOW = 'openarena-screens-now';
 
 export function AutoStrip({ page, onScreens, onDelay }: { page: string; onScreens: () => void; onDelay: () => void }) {
   const { toast } = useDesk();
-  const polled = usePoll('/api/crowd/strip', 1000) as (CrowdStrip & { ok: boolean }) | null;
+  const reply = usePoll('/api/crowd/strip', 1000) as (CrowdStrip & { ok: boolean; status: number }) | null;
+  // One answer that never came takes no button away from under a finger.
+  const last = useRef(reply);
+  if (reply?.status !== 0) last.current = reply;
+  const polled = last.current;
   const at = useNow();
   const [kept, setKept] = useState<ReadonlySet<number>>(new Set());
   const [busy, setBusy] = useState(false);

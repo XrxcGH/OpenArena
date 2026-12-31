@@ -60,6 +60,9 @@ describe.skipIf(!browser)('the strip of the autopilot', () => {
       await press('BACK TO NORMAL', '.autostrip');
       await until(desk, "document.querySelector('.autostrip').innerText.includes('AUTOPILOT RETURNS IN')");
       await strip('returns');
+      // A look at the core that gets no answer does not take the strip away.
+      const stays = `new Promise((done) => { const real = window.fetch; let failed = 0; let gone = false; const t = setInterval(() => { gone ||= !document.querySelector('.autostrip'); }, 10); window.fetch = (...a) => (String(a[0]).includes('/api/crowd/strip') && failed < 1 ? (failed += 1, Promise.reject(new TypeError('No answer'))) : real(...a)); setTimeout(() => { clearInterval(t); window.fetch = real; done([failed, gone]); }, 2500); })`;
+      expect(await desk.run(stays)).toEqual([1, false]);
 
       // ON NOW opens SCREENS NOW. The first match is due soon, so a ceremony asks once.
       await press('ON NOW', '.autostrip');

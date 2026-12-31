@@ -60,7 +60,8 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
-      - run: npm test -- --shard=${{ matrix.part }}/4
+      # The double taps take a quarter of an hour, and press the same pages in the same browser on both systems, so Linux does them for both.
+      - run: npm test -- --shard=${{ matrix.part }}/4 ${{ matrix.os == 'windows-latest' && '--exclude "surfaces/test/double-tap-*.test.ts"' || '' }}
 
   # Branch pushes run the tests only; the installer is built for main, pull requests, and manual runs.
   installer:
