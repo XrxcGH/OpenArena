@@ -78,6 +78,8 @@ describe('Stop All under a flood from a device that is not signed in', () => {
       await new Promise((r) => setTimeout(r, 1000));
       const loaded = await presses();
       console.log(`Stop All with posts to ${path}: quiet middle ${quiet.middle} ms, slowest ${quiet.slowest} ms. Under load middle ${loaded.middle} ms, slowest ${loaded.slowest} ms.`);
+      // On GitHub the middle was about 600 ms before the size limit, and 4 ms with it.
+      expect(loaded.middle).toBeLessThan(250);
       expect(loaded.slowest).toBeLessThan(1500);
     } finally {
       await flood.terminate();
