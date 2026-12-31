@@ -42,6 +42,7 @@ import {
   funFormat,
   funLabel,
   funTeamProblems,
+  FUN_SETUP_MS,
   isFunMatch,
   readCrowd,
   type FixedThing,
@@ -767,7 +768,9 @@ export class Engine {
       { visibility: 'public', by: 'desk', matchKey: record.match.matchKey },
     );
     const name = matchName(record.match);
-    return { ok: true, events: [...moved, ev], says: `${name} is loaded on ${this.fieldLabel(fieldId)}.${isReplay ? ' It is a replay, so scorer entries start fresh.' : ''}` };
+    const lent = Object.values(this.state.matches.onField).flatMap((k) => (k ? [this.#match(k)!] : [])).filter((r) => isFunMatch(r.match) && !funDone(r));
+    const away = record.match.sides.flatMap((s) => s.teams).flatMap((t) => lent.filter((r) => r.match.sides.some((s) => s.teams.includes(t))).map((r) => ` Team ${t} is still in ${matchName(r.match)} on ${this.fieldLabel(r.match.fieldId)}.`));
+    return { ok: true, events: [...moved, ev], says: `${name} is loaded on ${this.fieldLabel(fieldId)}.${isReplay ? ' It is a replay, so scorer entries start fresh.' : ''}${away.join('')}` };
   }
 
   unloadMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
@@ -838,6 +841,9 @@ export class Engine {
     if (no.length > 0) return refuse(`${no.length === 1 ? `Team ${no[0]} does` : `Teams ${no.join(', ')} do`} not lend ${no.length === 1 ? 'its robot' : 'their robots'} any more. Cancel the fun match, and load one without ${no.length === 1 ? 'it' : 'them'}.`);
     const tooLate = isFunMatch(record.match) ? this.#funTooLate(record.match.fieldId, 'start') : null;
     if (tooLate) return refuse(tooLate);
+    const soon = isFunMatch(record.match) ? this.#playsSoon(record.match.matchKey) : new Map<string, string>();
+    const needed = record.match.sides.flatMap((x) => x.teams).filter((t) => soon.has(t));
+    if (needed.length > 0) return refuse(`${needed.map((t) => `Team ${t} ${soon.get(t)}.`).join(' ')} Cancel the fun match, and load one without ${needed.length === 1 ? 'it' : 'them'}.`);
     const late = this.d.late?.(input.stops, record.match.matchKey);
     if (late) return refuse(late);
     const missing = this.startCheck(record.match.matchKey).missing;
@@ -1974,13 +1980,16 @@ export class Engine {
     return { ok: true, events: [...cleared, ...events], body: { matchKey: (events[0]!.data as { matchKey: string }).matchKey } };
   }
 
-  /** The teams whose robot is in a match on a field, or plays a counted match before a fun match and the rest after it are over, as the words that say so. */
-  #playsSoon(): Map<string, string> {
+  /**
+   * The teams whose robot is in a match on a field, or plays a counted match before a fun match and the rest after it are over, as the words that say so.
+   * `starting`: the fun match that is loaded already. To load one, its robots still have to be set up.
+   */
+  #playsSoon(starting?: string): Map<string, string> {
     const pack = this.pack()!;
     const rule = this.state.event.rules?.['schedule.restMin'];
     const restMin = typeof rule === 'number' ? rule : pack.schedule.minTurnaroundMin;
-    const until = this.d.now().getTime() + (matchLengthSec(pack) + restMin * 60) * 1000;
-    const onField = Object.values(this.state.matches.onField).flatMap((k) => (k ? [this.#match(k)!] : [])).filter((r) => r && r.state !== 'committed' && r.state !== 'posted' && !(isFunMatch(r.match) && funDone(r)));
+    const until = this.d.now().getTime() + (matchLengthSec(pack) + restMin * 60) * 1000 + (starting ? 0 : FUN_SETUP_MS);
+    const onField = Object.values(this.state.matches.onField).flatMap((k) => (k && k !== starting ? [this.#match(k)!] : [])).filter((r) => r && r.state !== 'committed' && r.state !== 'posted' && !(isFunMatch(r.match) && funDone(r)));
     const coming = (this.d.comingStarts?.() ?? []).filter((u) => u.atMs !== null && u.atMs < until && !isPracticeMatch(u.record.match)).map((u) => u.record);
     const words = [...onField.map((r) => ({ r, says: `is in ${matchName(r.match)} on ${this.fieldLabel(r.match.fieldId)}` })), ...coming.map((r) => ({ r, says: `plays in ${matchShort(r.match)} before it had its rest` }))];
     const soon = new Map<string, string>();

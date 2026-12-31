@@ -493,6 +493,9 @@ export interface BracketView {
   done: boolean;
 }
 
+/** The alliances that are in a series still to play, so neither those that are out nor, after the last match, anyone. */
+export const alliancesLeft = (b: Pick<BracketView, 'series'>): Set<number | null> => new Set(b.series.filter((s) => s.status !== 'decided' && s.status !== 'notNeeded').flatMap((s) => [s.red, s.blue]));
+
 const ON_FIELD: readonly MatchState[] = ['loaded', 'running', 'scoring', 'underReview', 'aborted'];
 
 function fromLine(format: PlayoffFormat, ref: SlotRef): string {

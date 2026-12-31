@@ -15,6 +15,7 @@ import {
   allianceCountNow,
   allianceMembers,
   answerProblem,
+  alliancesLeft,
   bracketView,
   correctionInTheWay,
   emptyPlayoffs,
@@ -328,6 +329,7 @@ export class Playoffs {
     const view = selectionView(slice)!;
     const a = view.alliances.find((x) => x.alliance === alliance);
     if (!a) return refuse(`There is no alliance ${alliance}.`, 422);
+    if (!alliancesLeft(bracketView(this.d.state())!).has(alliance)) return refuse(PLAYOFF_SAYS.backupOver(alliance));
     if (a.backup) return refuse(PLAYOFF_SAYS.backupTwice(alliance));
     if (!a.lineup.includes(replaced)) return refuse(PLAYOFF_SAYS.replacedNotOn(replaced, alliance));
     if (!view.available.includes(backup)) return refuse(view.alliances.some((x) => x.lineup.includes(backup) || x.backup === backup) ? PLAYOFF_SAYS.backupNotFree(backup) : notBackupSays(this.d.state(), backup));

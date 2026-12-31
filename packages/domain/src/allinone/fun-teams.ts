@@ -4,7 +4,7 @@ import { isFunMatch } from '../fun.js';
 import type { MatchState, ScheduledMatch } from '../match.js';
 import type { OpenArenaState } from '../state.js';
 import { selectionView } from './alliance-selection.js';
-import { bracketView } from './playoffs.js';
+import { alliancesLeft, bracketView } from './playoffs.js';
 
 const HELD: readonly MatchState[] = ['loaded', 'running', 'scoring', 'underReview', 'committed', 'aborted'];
 /** The fun match that still holds a field, or null. */
@@ -23,7 +23,7 @@ export function funTeamProblems(state: OpenArenaState, teams: readonly string[],
   const playing = new Set<string>();
   const picked = new Set<string>();
   if (bracket && bracket.champion === null) {
-    const open = new Set(bracket.series.filter((s) => s.status !== 'decided' && s.status !== 'notNeeded').flatMap((s) => [s.red, s.blue]));
+    const open = alliancesLeft(bracket);
     for (const a of selectionView(state.playoffs!)?.alliances ?? []) {
       for (const t of new Set([...a.lineup, ...(a.members ?? []), a.captain, ...a.picks, ...(a.replaced ? [a.replaced] : [])])) {
         picked.add(t);

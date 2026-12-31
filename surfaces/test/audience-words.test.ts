@@ -62,6 +62,9 @@ describe('the lineup of four teams', () => {
     ]);
     expect(four('running', { startedAt: iso(T0) }, false).map((s) => s.out)).toEqual(['99907', '99908']);
   });
+  it('keeps the order of the alliance once it runs, not that of the stations', () => {
+    expect(four('running', { startedAt: iso(T0) }).map((s) => s.teams.map((t) => t.number))).toEqual([['99901', '99902', '99903'], ['99904', '99905', '99906']]);
+  });
   it('says who sits out once it runs', () => {
     expect(four('running', { startedAt: iso(T0) }).map((s) => [s.hidden, s.out])).toEqual([[false, '99907'], [false, '99908']]);
   });

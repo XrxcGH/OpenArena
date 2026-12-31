@@ -148,7 +148,8 @@ export function boardSides(state, record, labels, scores = null, given = null) {
     const all = sits.every((t) => listed.includes(t)) ? listed : [...new Set([...listed, ...sits])].sort((a, b) => Number(a) - Number(b));
     // Who sits out is secret until the field is set. Nothing tells a screen when that is, so it waits for the start.
     const hidden = !hasStarted(record) && alliance !== null && all.length > 2;
-    const teams = hidden ? all.map((number) => ({ number, name: teamName(state, number) })) : side.teams;
+    // Captain first, before the start and after it: a match never changes its order on a screen.
+    const teams = hidden ? all.map((number) => ({ number, name: teamName(state, number) })) : alliance === null ? side.teams : [...side.teams].sort((a, b) => listed.indexOf(a.number) - listed.indexOf(b.number));
     return {
       id: side.id,
       word: record.match.fun?.sideNames[side.id] ?? sideLabel(side.id, labels).toUpperCase(),

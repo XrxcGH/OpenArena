@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { initialState, selectionView, withdrawnTeams, type OpenArenaState } from '@openarena/domain';
+import { initialState, bracketView, selectionView, withdrawnTeams, type OpenArenaState } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
 import { Device } from './device.js';
@@ -202,6 +202,7 @@ describe('a team that is out of the playoffs', () => {
     }
     await ok(d.desk, '/api/playoffs/selection/finish');
     await ok(d.desk, '/api/playoffs/bracket/publish');
+    const finals = () => d.core.state().matches.order.filter((k) => d.core.state().playoffs.bracket.matchSeries[k] && d.core.state().matches.byKey[k]!.state === 'scheduled');
     const replaced = selectionView(d.core.state().playoffs)!.alliances[0]!.picks[0]!;
     const call = async (backup: string) => {
       const r = await d.desk.post('/api/playoffs/backup', { alliance: 1, replaced, backup });
@@ -211,6 +212,10 @@ describe('a team that is out of the playoffs', () => {
     expect(await call(out)).toBe(`Team ${out} is marked not taking part in the playoffs, so it cannot be a backup. Choose another team.`);
     expect(await call(withdrawn)).toBe(`Team ${withdrawn} is withdrawn on Schedule, so it cannot be a backup. Choose another team.`);
     expect(await call('1')).toBe('Team 1 is not in the qualification rankings.');
+    // Nobody changes the champions after the last match.
+    for (let k = finals()[0]; k; k = finals()[0]) await play(d, k, 'red', 'allianceScore');
+    expect(bracketView(d.core.state())!.champion).toBe(1);
+    expect(await call(selectionView(d.core.state().playoffs)!.available[0]!)).toBe('Alliance 1 has no match left, so it cannot call in a backup.');
   }, 60_000);
 });
 

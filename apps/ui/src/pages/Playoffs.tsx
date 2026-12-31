@@ -5,6 +5,7 @@ import {
   allianceCountChoices,
   allianceCountNow,
   missingManualCount,
+  alliancesLeft,
   bracketView,
   allianceMembers,
   defaultChoice,
@@ -742,12 +743,16 @@ function Published({ state, pack, act, middle }: { state: OpenArenaState; pack: 
 function Backups({ state, view, act }: { state: OpenArenaState; view: SelectionView; act: Act }) {
   // A team that said no cannot come in as a backup, so it is not offered (the core refuses it where selection runs step by step).
   const pool = state.playoffs.selection.run ? view.available.filter((t) => !view.declined.includes(t)) : view.available;
+  const bracket = bracketView(state);
+  const left = bracket ? alliancesLeft(bracket) : new Set<number | null>();
+  const rows = view.alliances.filter((a) => a.backup || left.has(a.alliance));
+  if (rows.length === 0) return null;
   return (
     <Section title="Backup teams">
-      <p>{PLAYOFF_SAYS.backupPool(pool)}</p>
+      {left.size > 0 ? <p>{PLAYOFF_SAYS.backupPool(pool)}</p> : null}
       {/* A backup that is in has no button, so the next alliance comes up where it stood. */}
       <Settle on={pool.join()}>
-      {view.alliances.map((a) =>
+      {rows.map((a) =>
         a.backup ? (
           <p key={a.alliance} className="aio-muted">
             {PLAYOFF_SAYS.backupDone(a.backup, a.replaced ?? '', a.alliance)}

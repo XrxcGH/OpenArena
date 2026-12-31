@@ -12,6 +12,7 @@ import {
   fewestPlayoffTeams,
   finalGroup,
   foldSelection,
+  alliancesLeft,
   funTeamProblems,
   initialState,
   matchName,
@@ -382,6 +383,7 @@ describe('playoff brackets', () => {
     for (let key = pending(s); key; key = pending(s)) {
       // An alliance is free from its second loss on, and nobody else before the champion is known.
       expect(free()).toEqual([1, 2, 3, 4].filter((a) => (lost.get(a) ?? 0) >= 2));
+      expect([1, 2, 3, 4].filter((a) => !alliancesLeft(bracketView(s)!).has(a))).toEqual(free());
       expect(funTeamProblems(s, ['25513'])).toEqual(['Team 25513 can still be called as a backup.']);
       expect(funTeamProblems(s, ['25513'], ['25513'])).toEqual([]);
       const { red, blue } = s.playoffs.bracket.matchSeries[key]!;
@@ -391,6 +393,7 @@ describe('playoff brackets', () => {
       apply(s, playoffWrites(s));
     }
     expect(bracketView(s)!.champion).toBe(1);
+    expect(alliancesLeft(bracketView(s)!)).toEqual(new Set());
     expect(free()).toEqual([1, 2, 3, 4]);
     expect(funTeamProblems(s, ['25513'])).toEqual([]);
     s.playoffs.selection.backupsAllowed = false;

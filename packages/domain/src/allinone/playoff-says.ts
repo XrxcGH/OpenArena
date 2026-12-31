@@ -132,6 +132,7 @@ export const PLAYOFF_SAYS = {
   noBackups: 'This season has no backup teams.',
   backupDone: (backup: string, replaced: string, alliance: number) => `Team ${backup} replaces team ${replaced} on alliance ${alliance} for the rest of the playoffs.`,
   backupTwice: (alliance: number) => `Alliance ${alliance} has already called in a backup.`,
+  backupOver: (alliance: number) => `Alliance ${alliance} has no match left, so it cannot call in a backup.`,
   backupNotFree: (team: string) => `Team ${team} is already on an alliance.`,
   replacedNotOn: (team: string, alliance: number) => `Team ${team} is not on alliance ${alliance}.`,
   backupBusy: (alliance: number) => `Alliance ${alliance} is on the field. Call in the backup before its next match is loaded.`,

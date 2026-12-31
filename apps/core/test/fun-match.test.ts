@@ -365,6 +365,25 @@ describe('a fun match with robots', () => {
     expect(rest.problems).toContain(`Team ${first!.sides[0]!.teams[0]} plays in Q1 before it had its rest.`);
     expect(rest.problems).toHaveLength(4);
 
+    // One that loads in time can start as long as its robots still get their rest, and not after that. LOAD of their match says where they are.
+    goTo(at - (158 + (5 + 4) * 60 + 5) * 1000);
+    const far = await open('3');
+    expect(far.status, far.says).toBe(200);
+    await drivers(far.key);
+    goTo(at - 60_000);
+    const [one] = first!.sides[0]!.teams;
+    expect((await post('/api/match/start', { matchKey: far.key, stops: core.state().stops })).says).toMatch(new RegExp(`^Team ${one} plays in Q1 before it had its rest\\..* Cancel the fun match, and load one without them\\.$`));
+    expect((await post('/api/match/load', { matchKey: first!.matchKey })).says).toContain(`Qualification 1 is loaded on Field 1. Team ${one} is still in Mentor match on Field 3.`);
+    expect((await post('/api/match/start', { matchKey: far.key, stops: core.state().stops })).says).toContain(`Team ${one} is in Qualification 1 on Field 1.`);
+    expect((await desk.post('/api/session/sign-in', { role: 'official', code: CODE })).status).toBe(200);
+    expect((await post('/api/match/unload', { matchKey: first!.matchKey })).status).toBe(200);
+    expect((await desk.post('/api/session/sign-in', { role: 'desk', code: CODE })).status).toBe(200);
+    goTo(at - (158 + 5 * 60 + 5) * 1000);
+    await drivers(far.key);
+    expect((await post('/api/match/start', { matchKey: far.key, stops: core.state().stops })).status).toBe(200);
+    await post('/api/match/abort', { matchKey: far.key });
+    await post('/api/practice/discard', { matchKey: far.key });
+
     // Nobody came back to it: a minute after the latest start OpenArena takes it off, but not during a hold.
     goTo(latest.load - 60_000);
     const { key } = await open(first!.fieldId);
