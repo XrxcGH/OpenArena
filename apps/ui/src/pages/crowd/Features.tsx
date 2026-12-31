@@ -15,8 +15,9 @@ export function Features({ on }: { on: CrowdOn }) {
   const words = typed.toLowerCase().trim();
   const pilot = words ? 'autopilot automatic by itself'.includes(words) : pick === 'matches' || (pick === 'on' && now.settings.autopilot === true);
   const fun = FUN_FORMATS.filter((f) => (words ? `${f.title} fun match robots`.toLowerCase().includes(words) : pick === 'fun' || (pick === 'on' && funOn.includes(f.id))));
-  const Pick = ({ id, name }: { id: ListPick; name: string }) => (
-    <button type="button" aria-pressed={!typed && pick === id} onClick={() => (setTyped(''), setPick(id))}>
+  // Not a component: a new one with each draw would be a new button, and a press during a draw would be lost.
+  const pickButton = (id: ListPick, name: string) => (
+    <button key={id} type="button" aria-pressed={!typed && pick === id} onClick={() => (setTyped(''), setPick(id))}>
       {name}
       <b data-needs={id === 'needs' && count(id) > 0 ? '' : undefined}>{count(id)}</b>
     </button>
@@ -25,14 +26,12 @@ export function Features({ on }: { on: CrowdOn }) {
     <div className="cr-list">
       <nav aria-label="Which features">
         <input className="input" type="search" value={typed} placeholder="SEARCH" aria-label="Search the features" maxLength={40} onChange={(e) => setTyped(e.target.value)} />
-        <Pick id="on" name="ON" />
-        <Pick id="needs" name="NEEDS SETUP" />
-        <Pick id="changed" name="CHANGED" />
+        {pickButton('on', 'ON')}
+        {pickButton('needs', 'NEEDS SETUP')}
+        {pickButton('changed', 'CHANGED')}
         <hr />
-        {CROWD_GROUPS.map((g) => (
-          <Pick key={g.id} id={g.id} name={g.name} />
-        ))}
-        <Pick id="fun" name="FUN MATCHES" />
+        {CROWD_GROUPS.map((g) => pickButton(g.id, g.name))}
+        {pickButton('fun', 'FUN MATCHES')}
       </nav>
       <div className="cr-rows">
         {pilot ? <PilotRow on={on} /> : null}

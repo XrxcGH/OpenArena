@@ -31,6 +31,7 @@ Not released yet. Safer robot control, the Stop All button on a busy network, an
 - **Public screens load again by themselves after an update**, between matches and never during an emergency. This starts with the next update: after this one, load every open screen again by hand once. A field timer in a browser may need one tap for its sound each time it loads again. Pages at the desk and on tablets do not load by themselves: load those again by hand.
 - **Autopilot**: the strip at the desk stays through one missed answer.
 - **Alliances on screens**: the captain comes first. An alliance that is out no longer gets a backup team.
+- **FEATURES on the CROWD page**: a press on ON, MATCHES, FUN MATCHES, and the other lists always counts. Some were lost.
 - **Abort at the desk** asks for no sign-in, as the key for it never did. What happens to the stopped match is still up to the head referee or an Official.
 - **Names with accents in a team list from Excel** come in right, also from a plain CSV file. A second desk is named where the desk says which computer shows what.
 - **A result that stays until the next match** is now said so at the desk. It said 0:30 whatever the setting was.
