@@ -294,3 +294,18 @@ describe('client.js socket name', () => {
     expect(FakeSocket.last!.url).toMatch(/^ws:\/\/desk\.test\/ws\?surface=display&field=1&id=[a-z0-9]{8}$/);
   });
 });
+
+describe('client.js after an update', () => {
+  it('says that the core has another version than the one this page met first', () => {
+    vi.useFakeTimers();
+    core();
+    let updated = 0;
+    connect({ onState: () => undefined, onUpdated: () => (updated += 1) });
+    const ws = FakeSocket.last!;
+    ws.receive(hello(1));
+    ws.receive(hello(1));
+    expect(updated).toBe(0);
+    ws.receive({ ...hello(1), version: 'next' });
+    expect(updated).toBe(1);
+  });
+});

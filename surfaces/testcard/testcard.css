@@ -74,7 +74,7 @@ body {
 .readouts .readout { margin: 0; }
 .note { font-family: var(--theme-font-body); font-size: max(12px, 1.8vmin); margin: 1.2vmin 0 0; }
 
-.swatches { position: absolute; left: 8%; right: 8%; top: calc(var(--a-top) + var(--a-head) + 28 * var(--px)); height: 5.2vh; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.swatches { position: absolute; left: 8%; right: 8%; top: calc(var(--a-top) + var(--a-head) + max(28 * var(--px), 2 * var(--tc-label))); height: 5.2vh; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .ramp { position: absolute; left: 8%; right: 8%; bottom: 14%; height: 6vh; display: grid; grid-template-columns: repeat(11, 1fr); }
 .ramp span { display: grid; place-items: end center; font-size: max(12px, 1.2vmin); padding-bottom: 0.4vmin; }
 /* Each swatch names its color and gives its value, so a projector's color can be checked by eye. */
@@ -82,7 +82,7 @@ body {
 .swatches b { font-weight: 700; letter-spacing: 0.05em; }
 /* Captions under the swatches and over the motion sweep. */
 .strip-label { position: absolute; left: 8%; margin: 0; font-size: var(--tc-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--theme-accent); }
-#swatch-label { top: calc(var(--a-top) + var(--a-head) + 28 * var(--px) + 5.2vh + 0.6em); left: auto; right: 8%; }
+#swatch-label { top: calc(var(--a-top) + var(--a-head) + max(28 * var(--px), 2 * var(--tc-label)) + 5.2vh + 0.6em); left: auto; right: 8%; }
 /* Over the dashed line of the foot band at any size, never on it. */
 #sweep-label { bottom: calc(var(--a-bottom) + var(--a-foot) + 6px); }
 #sweep { position: absolute; bottom: 8%; left: 8%; width: 4vmin; height: 2vmin; background: var(--theme-accent); }

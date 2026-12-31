@@ -94,6 +94,10 @@ function shots(each: number): Record<string, () => Shot> {
     'pit, thanks': () => ({ state: make(coming, only('thanks')), page: 'pit', query: '&dwell=5', has: /THANK YOU/ }),
     'pit, no rankings': () => ({ state: make(coming, { crowd: { on: { rankings: false } } }), page: 'pit', has: /^(?![^]*RANK)[^]*Q25/ }),
     'pit, no next': () => ({ state: make(coming, { crowd: { on: { upNext: false } } }), page: 'pit', has: /^(?![^]*Q26)[^]*RANK/ }),
+    'pit, thanks, the scorekeepers': () => ({ state: make(coming, { ...only('thanks'), item: { id: 'thanks', card: 'scorekeepers' } }), page: 'pit', has: /SCOREKEEPERS/ }),
+    'pit, teams at a long name': () => ({ state: make(coming, only('teamsNext'), { event: { name: 'The Fern Hollow Valley Autumn Robotics Scrimmage and Open House', fields: [{ fieldId: '1', label: 'Field 1' }] } }), page: 'pit', query: '&dwell=5', has: /EVERY TEAM'S NEXT MATCH/ }),
+    // The longest title of a fun match.
+    'pit, a fun match that is not now': () => ({ state: make(coming, { fun: { title: 'Volunteers against teams', from: now, to: now + 10 * MIN, notNow: true } }), page: 'pit', has: /VOLUNTEERS AGAINST TEAMS: NOT NOW/ }),
     'pit, lunch': () => ({ state: make(coming, lunch), page: 'pit', has: /LUNCH[^]*ENDS AT/ }),
   };
 }
@@ -137,7 +141,8 @@ describe.skipIf(!browser)('the pages of the crowd features', () => {
         await page.open({ state: shot.state, season }, SIZES[0]!, shot.query ?? '', shot.page);
         // A page with a turn of its own comes after the first page of the pit.
         if (shot.query) await page.run(`new Promise((done, fail) => { const from = Date.now(); const look = () => (/EVERY TEAM|THANK YOU/.test(document.body.innerText) ? done() : Date.now() - from > 15000 ? fail(new Error('Its turn never came')) : setTimeout(look, 50)); look(); })`);
-        for (const size of SIZES) {
+        // A pit screen can stand upright.
+        for (const size of shot.page === 'pit' ? [...SIZES, { width: 1080, height: 1920 }] : SIZES) {
           await page.resize(size);
           const settle = () => page.run('new Promise((done) => setTimeout(done, 300))');
           // The item goes a moment after the band comes, so each size starts again, and once more where a slow computer missed that moment.

@@ -25,7 +25,7 @@ export function withCrowd(state, live) {
   const crowd = state.screens?.crowd;
   if (!live || !crowd || !state.screens) return state;
   const on = live.off.some((id) => crowd.on[id]) ? { ...crowd.on, ...Object.fromEntries(live.off.map((id) => [id, false])) } : crowd.on;
-  return { ...state, screens: { ...state.screens, crowd: { ...crowd, ceremony: undefined, auto: undefined, ...live, on } } };
+  return { ...state, screens: { ...state.screens, crowd: { ...crowd, ceremony: undefined, auto: undefined, breaks: undefined, ...live, on } } };
 }
 
 /** The state without any item: a screen that lost the core cannot know that it is still wanted. The base picture stays. @param {PublicState} state @returns {PublicState} */

@@ -374,3 +374,14 @@ describe('the Reconnecting band', () => {
     expect(showReconnecting({ status: 'live', lostForMs: 60_000 })).toBe(false);
   });
 });
+
+describe('a fun match and the times of the counted ones', () => {
+  it('moves no estimate', () => {
+    const played = [0, 20].map((min, i) => record(i + 1, 'posted', ['99901'], ['99902'], { startedAt: iso(T0 + min * 60_000) }));
+    const next = record(3, 'scheduled', ['99903'], ['99904']);
+    next.match.scheduledStart = iso(T0 + 40 * 60_000);
+    const fun = record(9, 'running', ['99901'], ['99902'], { startedAt: iso(T0 + 30 * 60_000) });
+    fun.match = { ...fun.match, matchKey: 'fun', level: 'practice' };
+    expect(upcomingWithTimes(stateWith([...played, next, fun]), T0 + 31 * 60_000, null)[0]!.atMs).toBe(T0 + 40 * 60_000);
+  });
+});

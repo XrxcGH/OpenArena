@@ -11,7 +11,7 @@
 import { codeOf, isAgain, seriesOf } from './board-view.js';
 import { F, bracketBoard } from './bracket-view.js';
 import { laterDay } from './event-time.js';
-import { PACE, allianceTeams, upcomingWithTimes } from './model.js';
+import { PACE, allianceTeams, outOfBreaks, upcomingWithTimes } from './model.js';
 import { ESTIMATE } from './says.js';
 
 /**
@@ -52,12 +52,15 @@ export function publicTimes(state, nowMs, fieldId) {
 function timesOf(state, nowMs, fieldId) {
   /** @type {{ at: number, given: number } | null} */
   let before = null;
+  const breaks = state.screens?.crowd?.breaks;
+  const out = (/** @type {number} */ ms) => outOfBreaks(breaks, ms);
   const list = upcomingWithTimes(state, nowMs, fieldId).map((u) => {
     const planned = Date.parse(u.record.match.scheduledStart);
     const given = Number.isFinite(planned) ? planned : null;
     if (u.atMs === null) return { ...u, given, at: null };
     let at = Math.max(u.atMs, nowMs);
     if (before) at = Math.max(u.atMs, before.at + (u.label === ESTIMATE || given === null ? 0 : Math.min(Math.max(0, given - before.given), PACE.maxCycleSec * 1000)));
+    if (u.record.state !== 'loaded') at = out(at);
     // A loaded match goes on now, also one played before its turn.
     before = { at: u.record.state === 'loaded' ? nowMs : at, given: given ?? at };
     return { ...u, given, at };
@@ -71,11 +74,11 @@ function timesOf(state, nowMs, fieldId) {
   const moved = (u) => (u.record.match.fieldId ?? null) === field && (u.given === null || behind(u) > 0 || u.given < (time?.at ?? 0));
   return list.map((row) => {
     const { at, ...u } = row;
-    if (time && u.record.match.matchKey === time.key) return { ...u, about: time.at !== null, shown: time.at, late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    if (time && u.record.match.matchKey === time.key) return { ...u, about: time.at !== null, shown: time.at === null ? null : out(time.at), late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
     // With no time for the next one there is none for those behind it, and none of them comes before it.
-    if (time && at !== null && !laterDay(at, nowMs) && moved(row)) return { ...u, about: time.at !== null, shown: time.at === null ? null : Math.max(roundUp(at), time.at), late: u.given === null ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
-    const about = at !== null && (u.given === null || (late && behind({ at, given: u.given }) > 0));
-    return { ...u, about, shown: about ? roundUp(/** @type {number} */ (at)) : at === null ? null : u.given, late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    if (time && at !== null && !laterDay(at, nowMs) && moved(row)) return { ...u, about: time.at !== null, shown: time.at === null ? null : out(Math.max(roundUp(at), time.at)), late: u.given === null ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
+    const about = at !== null && (u.given === null || (late && behind({ at, given: u.given }) > 0) || (u.record.state !== 'loaded' && out(u.given) !== u.given));
+    return { ...u, about, shown: about ? out(roundUp(/** @type {number} */ (at))) : at === null ? null : u.given, late: at === null || u.given === null || laterDay(at, nowMs) ? null : Math.floor(behind({ at, given: u.given }) / MIN) };
   });
 }
 
@@ -143,7 +146,7 @@ export function nextRows(state, nowMs, opts = {}) {
     const r = /** @type {NextRow} */ (rows[i]);
     const next = at === null ? (rows.slice(i).find((x) => x.shown !== null)?.shown ?? null) : at + step;
     at = next === null || !Number.isFinite(step) ? null : Math.max(next, r.shown ?? 0);
-    Object.assign(r, { shown: at === null ? null : roundUp(at), about: at !== null });
+    Object.assign(r, { shown: at === null ? null : outOfBreaks(state.screens?.crowd?.breaks, roundUp(at)), about: at !== null });
   }
   return { rows, ...first };
 }

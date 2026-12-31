@@ -3,6 +3,7 @@ import { changeCrowd, crowdView, startingCrowd } from '@openarena/domain';
 import { describe, expect, it } from 'vitest';
 import { crowdOn } from '../shared/screen-order.js';
 import { publicTimes } from '../shared/next-rows.js';
+import { loadsAgain } from '../shared/surface.js';
 import { TEAMS_PAGE, bestView, crowdTurn, firstWords, teamPages, thanksCard, withCrowd, withoutItem } from '../shared/crowd.js';
 import type { MatchRecord, PublicState } from '../shared/model.js';
 import { AGAIN_MS, teller } from '../shared/teller.js';
@@ -199,5 +200,34 @@ describe('what a screen tells the core', () => {
     expect(r.follow(['a', 'b', 'c'], 'c', 700)).toBe(true);
     expect([r.since, r.current(['a', 'b', 'c'], 1600)]).toEqual([700, 'c']);
     expect(r.follow(['a', 'b'], 'c', 900)).toBe(false);
+  });
+});
+
+describe('a planned break and the times on the screens', () => {
+  const lunch = { from: T0 + 8 * MIN, to: T0 + 68 * MIN };
+  const at = (n: number, min: number) => {
+    const r = record(n, 'scheduled', [`999${n}1`], [`999${n}2`]);
+    return { ...r, match: { ...r.match, scheduledStart: iso(T0 + min * MIN) } };
+  };
+  const times = (now: number) => publicTimes(withCrowd(world([at(1, 7)]), { ...live, breaks: [lunch] } as never), now).map((u) => [u.shown, u.about]);
+
+  it('never names a time inside it, also once a late match would be in it', () => {
+    expect(times(T0)).toEqual([[T0 + 7 * MIN, false]]);
+    expect(times(T0 + 20 * MIN)).toEqual([[Math.ceil(lunch.to / (5 * MIN)) * 5 * MIN, true]]);
+    // Rounded up to 8 minutes past, this time would be in the break.
+    expect(publicTimes(withCrowd(world([at(1, 0)]), { ...live, breaks: [lunch] } as never), T0 + 7.5 * MIN)[0]!.shown).toBe(lunch.to);
+  });
+
+  it('is forgotten when the core sends none any more', () => {
+    const had = withCrowd(world([at(1, 9)]), { ...live, breaks: [lunch] } as never);
+    expect(publicTimes(withCrowd(had, live), T0)[0]!.shown).toBe(T0 + 9 * MIN);
+  });
+});
+
+describe('a screen with old code after an update', () => {
+  it('loads again only when no match runs and no emergency is up', () => {
+    const r = record(1, 'running', ['99901'], ['99902']);
+    const on = (state: string, emergency: unknown = null) => loadsAgain(world([{ ...r, state }], undefined, { matches: { byKey: { [r.match.matchKey]: { ...r, state } }, order: [r.match.matchKey], onField: { '1': r.match.matchKey } }, alerts: { emergency, statusCard: null } } as never));
+    expect([on('running'), on('committed'), on('committed', { kind: 'medical', message: '' })]).toEqual([false, true, false]);
   });
 });

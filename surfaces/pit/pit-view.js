@@ -85,7 +85,8 @@ export function pitStrip(state, nowMs, opts) {
  */
 export function pitFun(state, nowMs, opts) {
   const fun = state.screens?.fun;
-  if (!fun || nowMs >= fun.to || state.alerts.emergency) return '';
+  // A planned block ends with 9 minutes to clear the field, so by then its match was played.
+  if (!fun || nowMs >= (fun.notNow ? fun.to : fun.to - 9 * 60_000) || state.alerts.emergency) return '';
   // The strip shows it on the field.
   if (deckRows(state, nowMs, null).some((r) => r.now !== '' && r.record && isFun(r.record.match))) return '';
   if (fun.notNow) return `${fun.title.toUpperCase()}: NOT NOW`;

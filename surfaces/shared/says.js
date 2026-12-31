@@ -37,7 +37,7 @@ export const SAYS = {
   practiceRunning: { what: 'Practice match in progress.', todo: 'It does not count toward rankings or results.' },
   practiceScoring: { what: 'Scorers are entering this practice match.', todo: 'The final score shows when the desk is done.' },
   practiceFinal: { what: 'Practice match, final score.', todo: 'It does not count toward rankings or results.' },
-  practiceStopped: { what: 'This practice match was stopped.', todo: 'The desk runs it again or discards it.' },
+  practiceStopped: { what: 'This practice match was stopped.', todo: 'The desk decides what happens next.' },
   upNextEstimated: { what: 'Times are estimates from the pace of play.', todo: '' },
   upNextScheduled: { what: 'Times are from the published schedule.', todo: '' },
 };

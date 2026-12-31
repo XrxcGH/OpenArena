@@ -25,6 +25,7 @@ export { SAYS };
  *   onClock?: (offsetMs: number) => void,
  *   onBeat?: (beat: Beat) => void,
  *   onRead?: () => void,
+ *   onUpdated?: () => void,
  *   followsMatch?: boolean,
  * }} ConnectOptions
  */
@@ -155,7 +156,7 @@ function withMatch(state, ev) {
   }
   if (ev.type === 'match.started') {
     if (record.state !== 'loaded') return state;
-    const startedSeq = Math.max(0, ...Object.values(state.matches.byKey).map((r) => r.startedSeq ?? 0)) + 1;
+    const startedSeq = Math.max(0, ...Object.values(state.matches.starts ?? {}), ...Object.values(state.matches.byKey).map((r) => r.startedSeq ?? 0)) + 1;
     const next = put({ ...record, state: 'running', startedAt: ev.at, startedSeq, since: ev.at }, onField);
     const card = state.alerts?.statusCard;
     return card?.fieldId && card.fieldId === data.fieldId ? { ...next, alerts: { ...state.alerts, statusCard: null } } : next;
@@ -205,6 +206,8 @@ const READ_LONGEST_MS = 20_000;
  * Connects to the live feed with backoff (0.5 s doubling to 2 s). A state
  * fetch that fails is tried again with backoff too, up to 10 s.
  *
+ * `onUpdated` says the core is another version than the one this page's first link met, so the page has old code.
+ *
  * A link can die and stay open, and a browser never says so. The core sends a
  * small message every `beatMs` (from its hello); when nothing at all comes for
  * a few of them, the page drops the link itself, says so with how long it was
@@ -232,6 +235,8 @@ const READ_LONGEST_MS = 20_000;
 export function connect(options) {
   let stream = '';
   let lastSeq = 0;
+  /** @type {string | null} The version of the core this page met first. */
+  let version = null;
   /** @type {string | null} The core start the client last loaded from. */
   let startedAt = null;
   /** How often the core had changed what was already out (its hello's `rewrites`) at the last load of everything. */
@@ -446,6 +451,8 @@ export function connect(options) {
         reading = null;
         socket = ws;
         limit = msg.beatMs > 0 ? Math.max(SILENT_MS, msg.beatMs * 4) : Infinity;
+        version ??= msg.version ?? null;
+        if (version !== null && msg.version !== version) options.onUpdated?.();
         if (Number.isFinite(msg.now)) options.onClock?.(msg.now - Date.now());
         if (msg.stream !== stream || msg.lastSeq < lastSeq || (msg.startedAt && msg.startedAt !== startedAt) || (msg.rewrites ?? 0) !== rewrites) {
           // A new stream (first connect, or the core started a new log): load everything.

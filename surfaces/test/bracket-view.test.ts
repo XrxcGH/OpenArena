@@ -78,6 +78,12 @@ describe('the bracket as it is played', () => {
     expect(tie).toMatchObject({ more: 'FINAL 2', note: '1 TIE', scores: [{ name: 'FINALS', red: 0, blue: 0, winner: null }] });
   });
 
+  it('names an overtime final by its series id', () => {
+    const frc = [...formats.values()].find((f) => f.id === 'double-8')!;
+    const tied = state(frc, (s) => (s.column !== 'finals' ? {} : /^OT/.test(s.seriesId) ? { red: 1, blue: 2, status: 'scheduled' } : { red: 1, blue: 2, status: 'tied' }));
+    expect(bracketBoard(tied).boxes.at(-1)!.more).toBe('OVERTIME 1');
+  });
+
   it('names the champion only once the core has one', () => {
     const won = (s: any) => (s.column === 'finals' ? { red: 1, blue: 2, winner: s.seriesId === 'M6' || s.seriesId === 'F1' ? 1 : null, status: s.seriesId === 'M6' || s.seriesId === 'F1' ? 'decided' : 'notNeeded' } : {});
     expect(bracketBoard(state(format, won)).champion).toBeNull();

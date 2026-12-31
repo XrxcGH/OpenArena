@@ -97,7 +97,10 @@ export function itemNow(state, nowMs, fieldId) {
 const isUp = (item, state, nowMs, fieldId) => nowMs < item.until && crowdOn(state, item.id) && !startedSince(state, item.starts, fieldId);
 
 /** By the order of the log, never by a clock. @param {PublicState} state @param {number} starts @param {string | null} [fieldId] */
-const startedSince = (state, starts, fieldId) => Object.values(state.matches.byKey).some((r) => (!fieldId || r.match.fieldId === fieldId) && (r.startedSeq ?? 0) > starts);
+const startedSince = (state, starts, fieldId) =>
+  Object.values(state.matches.byKey).some((r) => (!fieldId || r.match.fieldId === fieldId) && (r.startedSeq ?? 0) > starts) ||
+  // Also a match that was discarded since.
+  Object.entries(state.matches.starts ?? {}).some(([f, n]) => (!fieldId || f === fieldId) && n > starts);
 
 /** Whether the page of a ceremony is up. Any match that starts ends it. @param {PublicState} state */
 export function ceremonyOn(state) {

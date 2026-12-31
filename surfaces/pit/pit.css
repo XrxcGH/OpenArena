@@ -156,6 +156,14 @@ body:has(.pit[data-stale]) .fs-reconnect { min-height: calc(96 * var(--px)); dis
   .pit { --edge: max(calc(40 * var(--px)), calc(50vw - calc(500 * var(--px)))); --tall: max(0px, calc(50vh - calc(960 * var(--px)))); }
   .pit .stage { width: calc(1080 * var(--px)); height: calc(1920 * var(--px)); margin: calc(-960 * var(--px)) 0 0 calc(-540 * var(--px)); }
   .pit .hb { gap: calc(20 * var(--px)); }
+  /* The pages of the crowd features, made for the wide screen (crowd.css). */
+  .pit .best, .pit .best[data-one] { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+  .pit .thanks b { font-size: calc(108 * var(--px)); }
+  .pit .thanks b[data-long] { font-size: calc(64 * var(--px)); }
+  .pit .thanks b[data-longest] { font-size: calc(46 * var(--px)); }
+  .pit .thanks p { font-size: calc(44 * var(--px)); }
+  .pit:has(#teams-view:not(.fs-hidden)) .hb .ev { display: none; }
+  .pit:has(#teams-view:not(.fs-hidden)) #title { font-size: calc(28 * var(--px)); }
   .pit .hb .ev { font-size: calc(24 * var(--px)); line-height: 1.15; white-space: normal; text-wrap: balance; text-align: right; }
   /* A long event name takes the room of the word beside the mark. */
   .pit .hb:has(.ev[data-long]) .brand span { display: none; }

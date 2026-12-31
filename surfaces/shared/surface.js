@@ -41,6 +41,9 @@ import { showReconnecting } from './model.js';
 /** How often a screen draws, at the least. */
 const TICK_MS = 250;
 
+/** Whether a screen with this state may load again: a reload would blank a running match, or the emergency plate for a moment. @param {import('./model.js').PublicState} state */
+export const loadsAgain = (state) => !state.alerts.emergency && !Object.values(state.matches.onField).some((k) => k !== null && state.matches.byKey[k]?.state === 'running');
+
 /** @param {string} id */
 export const byId = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -165,7 +168,10 @@ export function startSurface(options) {
     draw();
   };
 
+  /** An update left this page with old code. It loads again between matches, never over a plate. */
+  let updated = false;
   const link = connect({
+    onUpdated: () => (updated = true),
     followsMatch: true,
     onClock: clock.hello,
     onBeat: (beat) => {
@@ -287,6 +293,7 @@ export function startSurface(options) {
     // Planned first, so a tick that throws never stops the clock.
     setTimeout(beat, untilTick());
     if (status === 'live') clock.watch();
+    if (updated && status === 'live' && state && loadsAgain(state)) return location.reload();
     syncReconnect();
     syncName();
     const c = ctx();

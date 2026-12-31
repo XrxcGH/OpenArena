@@ -50,6 +50,8 @@ describe('the fun match line of the pit screen', () => {
   it('calls people to the field until the block is over', () => {
     expect(pitFun(near, T0 + 10 * 60_000, opts)).toBe('MENTOR MATCHES, MEET AT THE FIELD, ABOUT t+60');
     expect(pitFun(near, fun.to, opts)).toBe('');
+    // The match of a planned block was played by the time the field is cleared.
+    expect(pitFun(near, fun.to - 9 * 60_000, opts)).toBe('');
     expect(pitFun(stateWith([]), T0, opts)).toBe('');
   });
 

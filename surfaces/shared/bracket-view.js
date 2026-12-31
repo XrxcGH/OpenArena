@@ -127,7 +127,7 @@ export function bracketBoard(state) {
       next: champion === null && finals.some((s) => s.matchKeys?.includes(nextKey)),
       champion: champion !== null,
       planned: champion !== null || finals.some((s) => s.matchKeys?.length),
-      more: champion === null && left > 0 && (ties > 0 || !byWins) ? `FINAL ${left + 1}` : '',
+      more: champion === null && left > 0 && (ties > 0 || !byWins) ? (/^OT/.test(finals[left].seriesId) ? `OVERTIME ${finals[left].seriesId.slice(2)}` : `FINAL ${left + 1}`) : '',
       red: row(first, 'red', champion),
       blue: row(first, 'blue', champion),
     });

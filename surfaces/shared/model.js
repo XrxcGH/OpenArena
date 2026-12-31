@@ -48,7 +48,7 @@ import {
  * @typedef {{
  *   meta: { stream: string | null, lastSeq: number, eventKey: string | null, program: string | null },
  *   mode: { fieldMode: 'linked' | 'allInOne' | null, fieldSystem: string | null, official: boolean },
- *   matches: { byKey: Record<string, MatchRecord>, order: string[], onField: Record<string, string | null> },
+ *   matches: { byKey: Record<string, MatchRecord>, order: string[], onField: Record<string, string | null>, starts?: Record<string, number> },
  *   results: Record<string, MatchResult>,
  *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null, moves?: { matchKey: string, before: Record<string, number> } },
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null, fieldId?: string | null } | null },
@@ -62,7 +62,7 @@ import {
  *   cards?: { teams: Record<string, 'yellow'>, alliances: Record<string, 'yellow'> },
  *   pits?: { byTeam: Record<string, { area: string, pit: string }> },
  * }} PublicState
- * @typedef {{ item: import('./screen-order.js').CrowdItem | null, match: string | null, running: string | null, off: string[], ceremony?: { starts: number }, auto?: import('./screen-order.js').CrowdAuto }} CrowdLive What the desk and the autopilot chose just now. It comes with each beat.
+ * @typedef {{ item: import('./screen-order.js').CrowdItem | null, match: string | null, running: string | null, off: string[], ceremony?: { starts: number }, auto?: import('./screen-order.js').CrowdAuto, breaks?: Array<{ from: number, to: number }> }} CrowdLive What the desk and the autopilot chose just now. It comes with each beat.
  * @typedef {{ on: Record<string, boolean>, set: string[], sec: Record<string, number>, rest: Record<string, number>, thanks: Array<{ id: string, title: string, line: string }>, minutesLate: boolean, teamTimes: boolean, best?: import('./crowd.js').BestOfDay | null } & Partial<CrowdLive>} CrowdScreens
  *   The crowd features (packages/domain/src/crowd.ts). `set`: the ones somebody set a switch for; the others look as they always did.
  * @typedef {{ id: string, label: string }} SideLabel
@@ -261,13 +261,20 @@ export function upcomingWithTimes(state, nowMs, fieldId) {
   const there = (/** @type {typeof list[number]} */ u) => !card?.fieldId || u.record.match.fieldId === card.fieldId;
   // The first waits for the return, and the ones after it stay as far apart as they were.
   let least = back;
+  const breaks = state.screens?.crowd?.breaks;
   return list.map((u, i) => {
     if (u.atMs === null || !there(u)) return u;
     const next = list.slice(i + 1).find(there)?.atMs ?? u.atMs;
-    const atMs = Math.max(u.atMs, least);
+    const atMs = u.record.state === 'loaded' ? Math.max(u.atMs, least) : outOfBreaks(breaks, Math.max(u.atMs, least));
     least = atMs + Math.min(Math.max(0, next - u.atMs), PACE.maxCycleSec * 1000);
     return atMs === u.atMs ? u : { ...u, atMs, label: ESTIMATE };
   });
+}
+
+/** The time, or the end of the break it falls in. No screen names a time inside a planned break. @param {Array<{ from: number, to: number }> | undefined} breaks Ordered by their start. @param {number} ms */
+export function outOfBreaks(breaks, ms) {
+  for (const b of breaks ?? []) if (ms >= b.from && ms < b.to) ms = b.to;
+  return ms;
 }
 
 /** `upcomingWithTimes` before a status card moves them. @param {PublicState} state @param {number} nowMs @param {string | null} [fieldId] @returns {ReturnType<typeof upcomingWithTimes>} */
@@ -276,14 +283,19 @@ function plannedWithTimes(state, nowMs, fieldId) {
   /** @param {MatchRecord} r */
   const isOwn = (r) => state.mode?.fieldMode === 'allInOne' && isPlayoff(r.match.level) && Number.isFinite(Date.parse(r.match.scheduledStart));
   const pace = cycleSeconds(state, fieldId);
+  // A practice or fun match moves no counted one.
+  const practice = upcoming[0] ? isPractice(upcoming[0].match) : false;
   const lastStart = Object.values(state.matches.byKey)
-    .filter((r) => r.startedAt && (!fieldId || r.match.fieldId === fieldId))
+    .filter((r) => r.startedAt && (practice || !isPractice(r.match)) && (!fieldId || r.match.fieldId === fieldId))
     .map((r) => Date.parse(/** @type {string} */ (r.startedAt)))
     .filter(Number.isFinite)
     .reduce((max, t) => Math.max(max, t), -Infinity);
   let prev = Number.isFinite(lastStart) ? lastStart : null;
   /** The playoff match listed before. @type {{ scheduled: number, atMs: number, fieldId: string } | null} */
   let before = null;
+  const breaks = state.screens?.crowd?.breaks;
+  /** @param {MatchRecord} record @param {number} at */
+  const outside = (record, at) => (record.state === 'loaded' ? at : outOfBreaks(breaks, at));
   return upcoming.map((record) => {
     const scheduled = Date.parse(record.match.scheduledStart);
     const own = isOwn(record);
@@ -296,11 +308,12 @@ function plannedWithTimes(state, nowMs, fieldId) {
       before = { scheduled, atMs: record.state === 'loaded' ? nowMs : least, fieldId: record.match.fieldId };
     }
     if (cycle === null || prev === null) {
-      if (own && least > scheduled) return { record, atMs: least, label: ESTIMATE };
+      const at = outside(record, own ? least : scheduled);
+      if (Number.isFinite(scheduled) && at > scheduled) return { record, atMs: at, label: ESTIMATE };
       return { record, atMs: Number.isFinite(scheduled) ? scheduled : null, label: late ? LATE : SCHEDULED };
     }
     const free = Math.max(prev + cycle * 1000, nowMs);
-    const at = Number.isFinite(least) ? Math.max(free, least) : free;
+    const at = outside(record, Number.isFinite(least) ? Math.max(free, least) : free);
     // A loaded match does not wait for its time, so one played before its turn moves nothing back.
     prev = record.state === 'loaded' ? free : at;
     return { record, atMs: at, label: ESTIMATE };
