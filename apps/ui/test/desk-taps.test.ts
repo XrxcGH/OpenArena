@@ -165,6 +165,7 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
 
   it('marks a team in the roll call once, and never takes that back', async () => {
     await open('Alliances and playoffs');
+    if (process.env.PAGE_SHOTS) (mkdirSync(process.env.PAGE_SHOTS, { recursive: true }), writeFileSync(join(process.env.PAGE_SHOTS, 'playoffs-roll-call-nobody-here-yet.png'), await page.screenshot()));
     expect(await outOfReach(), 'roll call, nobody here yet').toEqual([]);
     await twice('Team 25501, rank', 250);
     expect(playoffs().rollCall?.here).toEqual(['25501']);
@@ -181,6 +182,7 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
   it('finishes alliance selection, and never publishes the bracket nobody checked', async () => {
     for (const { team } of core.state().rankings.standings!.rows) if (team !== '25502') await ok(admin.post('/api/playoffs/roll-call', { team, state: 'here' }));
     await open('Alliances and playoffs');
+    if (process.env.PAGE_SHOTS) (mkdirSync(process.env.PAGE_SHOTS, { recursive: true }), writeFileSync(join(process.env.PAGE_SHOTS, 'playoffs-roll-call-everybody-here.png'), await page.screenshot()));
     expect(await outOfReach(), 'roll call, everybody here').toEqual([]);
     await ok(admin.post('/api/playoffs/selection/start'));
     const to = (path: string, body: object) => admin.post(`/api/playoffs/selection/${path}`, body);
@@ -199,6 +201,7 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     await twice('FINISH', 250);
     expect(playoffs().selection.status).toBe('final');
     await open('Alliances and playoffs');
+    if (process.env.PAGE_SHOTS) (mkdirSync(process.env.PAGE_SHOTS, { recursive: true }), writeFileSync(join(process.env.PAGE_SHOTS, 'playoffs-alliances-set.png'), await page.screenshot()));
     expect(await outOfReach(), 'alliances set').toEqual([]);
     expect(playoffs().bracket.published).toBe(false);
   });

@@ -1,0 +1,34 @@
+name: Pictures of the desk pages
+on:
+  push:
+    branches: ['shots/**']
+permissions:
+  contents: read
+jobs:
+  shots:
+    name: Desk pages, ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: before }
+          - { name: after }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: |
+          cp apps/ui/test/pages-shots.test.ts /tmp/ && cp apps/ui/test/desk-taps.test.ts /tmp/
+          if [ "${{ matrix.name }}" = before ]; then git checkout -q --force 1d776e9c28a4b779d03e032fc69ca4c73bbcd305; cp /tmp/pages-shots.test.ts apps/ui/test/; fi
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx vitest run apps/ui/test/pages-shots.test.ts
+        env: { PAGE_SHOTS: '${{ github.workspace }}/shots' }
+      - if: matrix.name == 'after'
+        run: npx vitest run apps/ui/test/desk-taps.test.ts -t "roll call|alliance selection"
+        env: { PAGE_SHOTS: '${{ github.workspace }}/shots' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'pages-${{ matrix.name }}', path: shots, retention-days: 7 }
