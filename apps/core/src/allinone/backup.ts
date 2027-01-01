@@ -50,8 +50,7 @@ export const BACKUP_SAYS = {
   unread: 'OpenArena could not read which backup folder was chosen, so backups go to a folder on this computer. Choose the backup folder again.',
   insideEvent: 'The backup must be somewhere other than the event folder, such as a USB drive.',
   insideLibrary: 'The backup cannot go in the folder that holds the events. Choose a USB drive or another folder.',
-  staged: 'The restore is ready. It runs when you restart OpenArena from here. Nothing changes until then.',
-  notArmed: 'OpenArena restarted on its own, so the restore did not run. Prepare it again, or cancel it.',
+  staged: 'The restore is ready. It runs only when you press Restart now and restore. Nothing changes until then.',
   confirmFirst: 'Confirm the restore in the dialog first.',
   cancelled: 'The restore is cancelled. Nothing was changed.',
   cancelledKeptIn: (folder: string) => `The restore is cancelled. The event is still in the folder ${folder}, beside its own. Open it from the Events page.`,
@@ -151,13 +150,15 @@ async function copyLater(from: string, to: string, stopped: () => boolean, saved
   if (stopped()) throw new Error('The core is closing.');
   if (!(await existsLater(from))) return 0;
   const tmp = `${to}.${process.pid}.tmp`;
-  if (saved && basename(from) === saved.name) await pipeline(createReadStream(from, { end: saved.bytes - 1 }), createWriteStream(tmp));
+  // On the drive before it takes its name: a stick pulled out after "Backup written" has all of it.
+  const out = () => createWriteStream(tmp, { flush: true });
+  if (saved && basename(from) === saved.name) await pipeline(createReadStream(from, { end: saved.bytes - 1 }), out());
   else if (saved && basename(from) === saved.name.replace(/\.ndjson$/, '.json')) {
     // A snapshot of more than the copied log would read as a log that lost entries. snapshots.ts writes the seq near the start.
     const snapshot = await fs.readFile(from);
     if (Number(/"throughSeq":(\d+)/.exec(snapshot.toString('utf8', 0, 1024))?.[1] ?? 0) > saved.seq) return 0;
-    await fs.writeFile(tmp, snapshot);
-  } else await fs.copyFile(from, tmp);
+    await pipeline([snapshot], out());
+  } else await pipeline(createReadStream(from), out());
   await fs.rename(tmp, to);
   return 1;
 }
@@ -576,7 +577,7 @@ export function takeRestoreMarker(eventDir: string, log: (marker: { from: string
 // ---------------------------------------------------------------------------
 
 export const RESTORE_PENDING = 'restore-pending.json';
-/** Written only by a clean stop the operator chose; one start reads and removes it. */
+/** Written only by the clean stop after the restore button; one start reads and removes it. */
 export const RESTORE_GO = 'restore-go.json';
 /** The last staged restore that did not finish. */
 export const RESTORE_RESULT = 'restore-result.json';
@@ -697,10 +698,10 @@ function endCutRestore(dataDir: string, run: NonNullable<StagedRestore['run']>, 
 }
 
 /**
- * Applies a restore the admin staged, at the start after a clean stop the
- * operator chose. A crash restart, a supervisor kill, or an older file with
- * no id never applies, and the staged restore stays for the admin to stage
- * again or cancel. One that was cut off is finished or taken back. A restore
+ * Applies a restore the admin staged, at the start after the restart of the
+ * restore button. Any other close, a crash restart, a supervisor kill, or an
+ * older file with no id never applies, and the staged restore stays for the
+ * admin to run or cancel. One that was cut off is finished or taken back. A restore
  * staged in another event folder waits for that event. Returns null when
  * nothing ran.
  */
@@ -737,9 +738,11 @@ export function applyStagedRestore(machineDir: string, dataDir: string, now = ne
   note(r.movedTo ? { step: 'back', movedTo: basename(r.movedTo) } : undefined);
   return { ok: false, from, problems: r.problems };
 }
-/** Stages, cancels, and arms the restore for one event folder. Armed lasts for this run only. */
+/** Stages, cancels, and starts the restore for one event folder. A staged one stays ready, also over a restart, until it ran or failed. */
 export class RestoreStager {
-  #armed = false;
+  #ready: boolean;
+  /** The restore button was pressed: the restart it asked for runs the restore. Any other close or restart leaves it staged. */
+  #asked = false;
   /** Its changes, one after another. */
   readonly #line = new Line();
   /** The file as this run read or wrote it. Every heartbeat asks, and a disk that hangs must not hold it up. */
@@ -750,17 +753,18 @@ export class RestoreStager {
     private readonly dataDir: string,
   ) {
     this.#pending = readJsonFile<StagedRestore>(this.#file(RESTORE_PENDING));
+    this.#ready = typeof this.#pending?.id === 'string' && !existsSync(this.#file(RESTORE_RESULT));
   }
 
   #file(name: string): string {
     return join(this.machineDir, name);
   }
 
-  /** The restore staged for this event folder, if any. */
+  /** The restore staged for this event folder, if any. `armed`: the restore button runs it. */
   staged(): (StagedRestore & { armed: boolean }) | null {
     const p = this.#pending;
     if (!p || typeof p.path !== 'string' || p.dataDir !== this.dataDir) return null;
-    return { ...p, armed: this.#armed && typeof p.id === 'string' };
+    return { ...p, armed: this.#ready };
   }
 
   stage(plan: { path: string; label: string; eventKey: string | null; writtenAt: string | null; throughSeq: number | null }, now = new Date()): Promise<StagedRestore & { armed: boolean }> {
@@ -770,7 +774,8 @@ export class RestoreStager {
       this.#pending = staged;
       await removeLater(this.#file(RESTORE_GO));
       await removeLater(this.#file(RESTORE_RESULT));
-      this.#armed = true;
+      this.#ready = true;
+      this.#asked = false;
       return { ...staged, armed: true };
     });
   }
@@ -781,7 +786,8 @@ export class RestoreStager {
       const had = existsSync(this.#file(RESTORE_PENDING));
       for (const name of [RESTORE_PENDING, RESTORE_GO, RESTORE_RESULT]) await removeLater(this.#file(name));
       this.#pending = null;
-      this.#armed = false;
+      this.#ready = false;
+      this.#asked = false;
       return had;
     });
   }
@@ -793,9 +799,14 @@ export class RestoreStager {
     return { from: r.from, problems: r.problems.filter((x): x is string => typeof x === 'string'), at: typeof r.at === 'string' ? r.at : '', ...(typeof r.keptIn === 'string' ? { keptIn: r.keptIn } : {}) };
   }
 
-  /** Called first on close. Only a clean stop the operator chose, with a restore armed in this run, lets the next start apply it. */
+  /** Before every restart: whether it is the one of the restore button. */
+  restarts(restore: boolean): void {
+    this.#asked = restore;
+  }
+
+  /** Called first on close. Only a clean stop after the restore button lets the next start apply the restore. */
   onCleanClose(operator: boolean): void {
     const s = this.staged();
-    if (operator && this.#armed && s) writeRestoreGo(this.machineDir, s.id);
+    if (operator && this.#asked && s?.armed) writeRestoreGo(this.machineDir, s.id);
   }
 }

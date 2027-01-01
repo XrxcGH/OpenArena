@@ -3,12 +3,12 @@
  * event folder, so they never travel in an event pack or a backup.
  */
 
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_PORT, defaultAppSettings, type AppSettings, type NetworkBinding } from '@openarena/domain';
+import { DEFAULT_PORT, defaultAppSettings, type AppSettings, type NetworkBinding, type SetupRepair } from '@openarena/domain';
 import { atomicWrite, atomicWriteLater, jsonText, Line } from '../folder.js';
 import { asking } from '../answers.js';
-import { SetupWriteError } from './eventStore.js';
+import { SetupWriteError, isSettings } from './eventStore.js';
 
 export interface MachineSettings extends AppSettings {
   /** When an operator last changed the network settings; the core serves them after a restart. */
@@ -42,13 +42,26 @@ export function readIfThere(file: string): string | null {
   }
 }
 
-function parseObject<T>(text: string): T | null {
+/** The object in a file's text, or null when the file is damaged. */
+export function parseObject<T>(text: string): T | null {
   try {
     const value = JSON.parse(text) as unknown;
-    return value !== null && typeof value === 'object' ? (value as T) : null;
+    return isSettings(value) ? (value as T) : null;
   } catch {
     return null;
   }
+}
+
+/** The damaged files of this start, by folder. An event that cannot open starts a second core, which has them too. */
+const damaged = new Map<string, SetupRepair[]>();
+export const damagedFiles = (dir: string): SetupRepair[] => damaged.get(dir) ?? [];
+export const newStart = (): void => damaged.clear();
+
+/** Keeps a damaged file under another name, and for the desk to say so. Throws when the disk refuses that: nothing starts on empty settings unsaid. */
+export function keepDamaged(dir: string, name: string): void {
+  const keptAs = name.replace('.json', `-damaged-${Date.now()}.json`);
+  renameSync(join(dir, name), join(dir, keptAs));
+  damaged.set(dir, [...damagedFiles(dir), { file: name, keptAs, fromLog: false }]);
 }
 
 export class MachineStore {
@@ -144,6 +157,7 @@ export class MachineStore {
     const base: MachineSettings = { ...defaultAppSettings(), networkChangedAt: null, trustBrowsersOnThisComputer: TRUST_BROWSERS_DEFAULT, secondDesk: false };
     const text = readIfThere(this.path('settings.json'));
     const stored = text === null ? null : parseObject<Partial<MachineSettings>>(text);
+    if (text !== null && !stored) keepDamaged(this.dir, 'settings.json');
     if (!stored) return base;
     return {
       bindings: Array.isArray(stored.bindings) && stored.bindings.length > 0 ? (stored.bindings as NetworkBinding[]) : base.bindings,

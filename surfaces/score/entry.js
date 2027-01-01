@@ -7,8 +7,8 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, savedDrafts } from './drafts.js';
-import { EARLIER_RUN_SAYS, HELD_KEY, afterSend, canRetry, discardHeld, heldKey, holdInto, leftBehind, makeHeld, retryHeld, sameValues, seenBy, sentDraft, valueLines } from './queue.js';
+import { DRAFTS_KEY, attemptOf, newestRun, reconcileDrafts, sameAttempt, sameEvent, savedDrafts } from './drafts.js';
+import { EARLIER_RUN_SAYS, HELD_KEY, afterSend, canRetry, discardHeld, heldKey, holdInto, leftBehind, makeHeld, retryHeld, sameValues, seenBy, sentDraft, unseenDrafts, valueLines } from './queue.js';
 
 const PREFIX = 'openarena.score.';
 /** @template T @param {string} key @param {T} otherwise @returns {T} */
@@ -66,6 +66,8 @@ export function startEntry(o) {
   const labels = {};
 
   const matches = () => /** @type {any[]} */ (context?.matches ?? []);
+  /** Whether the run of each match is known: the public state is there, and the last poll is of the same event. */
+  const known = () => Boolean(o.pub()) && sameEvent(o.pub(), matches());
   const nextSeq = (/** @type {string} */ id) => {
     const n = Number(load(`seq.${id}`, 0)) + 1;
     save(`seq.${id}`, n);
@@ -73,8 +75,10 @@ export function startEntry(o) {
   };
   const attempt = (/** @type {string} */ key) => {
     const p = o.pub();
-    return p ? attemptOf(p.meta?.eventKey, p.matches?.byKey?.[key] ?? null) : '';
+    return p ? attemptOf(p.meta?.eventKey, newestRun(p.matches?.byKey?.[key], matches().find((m) => m.matchKey === key))) : '';
   };
+  /** The match was loaded again and did not start: a value tapped now was meant for the run before. @param {string} at */
+  const noRun = (at) => at.endsWith('|');
   const meta = (/** @type {import('./drafts.js').Queued} */ item) => {
     const m = matches().find((x) => x.matchKey === item.matchKey);
     return { eventKey: o.pub()?.meta?.eventKey ?? '', nowIso: new Date().toISOString(), title: m ? o.titleOf(m) : item.matchKey, lines: valueLines(item.values, labels) };
@@ -149,8 +153,14 @@ export function startEntry(o) {
     running = null;
   }));
 
+  let asked = 0;
+  /** The newest question that has its answer. An answer to an earlier one says how it was before. */
+  let had = 0;
   const refresh = async () => {
+    const n = (asked += 1);
     const r = await get(`/api/score/context?station=${encodeURIComponent(station ?? '')}`);
+    if (n < had) return r;
+    had = n;
     offline = r.status === 0;
     if (!r.ok) return r;
     context = r;
@@ -164,13 +174,22 @@ export function startEntry(o) {
   const reconcile = () => {
     if (!context) return;
     tidy();
-    if (!station || !o.pub()) return;
+    if (!station || !known()) return;
     const more = left.take({ drafts, queue, held, matches: matches(), attemptOf: attempt, stationId: station, own: ownOf });
     for (const x of more) if (x.matchKey !== pending) push(x.matchKey, false, x.stationId);
     if (more.length > 0) void flush();
   };
   const tidy = () => {
-    const rc = reconcileDrafts(drafts, queue, matches(), o.pub(), device);
+    const look = () => reconcileDrafts(drafts, queue, matches(), o.pub(), device);
+    let rc = look();
+    const unseen = unseenDrafts(drafts, rc.drafts, { queue, held });
+    if (pending !== null && !rc.drafts[pending]?.unsent) {
+      clearTimeout(timer);
+      timer = undefined;
+      pending = null;
+    }
+    for (const key of unseen) push(key, false, drafts[key]?.station ?? station);
+    if (unseen.length > 0) rc = look();
     if (!rc.changed) return;
     drafts = rc.drafts;
     queue = rc.queue;
@@ -178,6 +197,7 @@ export function startEntry(o) {
     save(DRAFTS_KEY, drafts);
     save('queue', queue);
     if (rc.dropped.length > 0) save(HELD_KEY, held);
+    if (unseen.length > 0) void flush();
   };
 
   const mine = (/** @type {string} */ key) => (/** @type {import('./drafts.js').Queued} */ q) => q.matchKey === key && q.stationId === station;
@@ -216,7 +236,7 @@ export function startEntry(o) {
     },
     /** Null too while the run of a match is unknown: a value entered then would belong to no run, and push the saved ones out. */
     get context() {
-      return o.pub() ? context : null;
+      return known() ? context : null;
     },
     get offline() {
       return offline;
@@ -227,12 +247,12 @@ export function startEntry(o) {
     get held() {
       return held;
     },
-    match: (/** @type {string} */ key) => (o.pub() ? (matches().find((m) => m.matchKey === key) ?? null) : null),
+    match: (/** @type {string} */ key) => (known() ? (matches().find((m) => m.matchKey === key) ?? null) : null),
     values,
     /** @param {string} key @param {Record<string, unknown>} change */
     set(key, change) {
-      if (!o.pub()) return;
       const at = attempt(key);
+      if (!known() || noRun(at)) return o.changed();
       const prev = drafts[key];
       const same = prev && sameAttempt(prev.attempt, at);
       drafts[key] = { attempt: at, values: { ...(same ? prev.values : {}), ...change }, rev: same ? (prev.rev ?? 0) : 0, unsent: true, ...(station ? { station } : {}) };
@@ -247,12 +267,12 @@ export function startEntry(o) {
     },
     /** This tablet is done with a match. True once the desk has it. @param {string} key @param {Record<string, unknown>} fill values nobody touched, as they are shown */
     async final(key, fill) {
-      if (!o.pub()) return false;
+      const at = attempt(key);
+      if (!known() || noRun(at)) return false;
       clearTimeout(timer);
       timer = undefined;
       if (pending && pending !== key) push(pending);
       pending = null;
-      const at = attempt(key);
       const prev = drafts[key];
       const same = prev && sameAttempt(prev.attempt, at);
       drafts[key] = { attempt: at, values: { ...fill, ...(same ? prev.values : {}) }, rev: same ? (prev.rev ?? 0) : 0, unsent: true, ...(station ? { station } : {}) };

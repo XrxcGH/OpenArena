@@ -42,9 +42,12 @@ async function fillLinks() {
   } catch {
     return; // The static hints stay.
   }
-  const links = frontLinks(season);
+  const links = frontLinks(season, last);
   screens.replaceChildren(
-    ...links.screens.map((l) => (l.href === '/s/timer/' && links.timers.length > 0 ? item(l, h('ul', { class: 'links sub' }, ...links.timers.map((t) => item(t)))) : item(l))),
+    ...links.screens.map((l) => {
+      const timers = l.href.startsWith('/s/timer/') ? links.timers.filter((t) => t.field === l.field) : [];
+      return item(l, timers.length > 0 ? h('ul', { class: 'links sub' }, ...timers.map((t) => item(t))) : null);
+    }),
   );
   // The scorers sit under one heading, as the station timers sit under the field timer.
   const scorers = links.scorers.length > 0 ? h('li', {}, h('span', { class: 'link-head' }, FRONT_WORDS.scorers), h('span', { class: 'link-note' }, FRONT_WORDS.scorersNote), h('ul', { class: 'links sub' }, ...links.scorers.map((l) => item(l)))) : null;
@@ -55,9 +58,11 @@ async function fillLinks() {
 showStatus();
 connect({
   onState: (state) => {
+    const moved = JSON.stringify(state.event?.fields) !== JSON.stringify(last?.event?.fields);
     last = state;
     markSimulation(state);
     showStatus();
+    if (moved) void fillLinks();
   },
   onStatus: (s) => {
     link = s;

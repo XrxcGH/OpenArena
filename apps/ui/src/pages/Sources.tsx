@@ -3,7 +3,7 @@ import { useDesk } from '../desk.js';
 import { ago, gb } from '../lib/labels.js';
 import { stampOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
-import { certificateNote, diskLow, logDamageNotes, setupRepairNotes } from '../shell/status.js';
+import { certificateNote, damagedWord, diskLow, logDamageNotes, setupRepairNotes } from '../shell/status.js';
 import { useSecondDesk } from '../shell/MainOnly.js';
 import { Icon } from '../shell/icons.js';
 import { Card, CopyPath, TableBox } from '../shell/pageKit.js';
@@ -104,7 +104,7 @@ export function SourcesPage(_props: PageProps) {
                 ))}
                 {setupRepairNotes(desk).map((n, i) => (
                   <div key={n}>
-                    <span className="badge warn">{desk?.health?.setupRepairs?.[i]?.level ? 'Event level set back' : 'Event file damaged'}</span> {n}
+                    <span className="badge warn">{desk?.health?.setupRepairs?.[i]?.level ? 'Event level set back' : damagedWord(desk?.health?.setupRepairs?.[i]?.file ?? '')}</span> {n}
                   </div>
                 ))}
                 {h.snapshotOk === false ? (

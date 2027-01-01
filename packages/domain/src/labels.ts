@@ -92,6 +92,14 @@ export function rankingColumns(rules: Pick<RankingRules, 'method' | 'rankingPoin
   };
 }
 
+/** The score column for the venue screens, with a heading that fits them. */
+export function screenRanking(rules: Parameters<typeof rankingColumns>[0]): { id: string; word: string; decimals: number } {
+  const { id, label, decimals } = rankingColumns(rules).score;
+  const key = rules?.tiebreakers.find((t) => t.id === id)?.key;
+  const word = id === 'rankingScore' ? 'RP' : key?.kind === 'average' && key.aggregate === 'total' ? 'AVG SCORE' : label.toUpperCase();
+  return { id, word, decimals };
+}
+
 export function rankingValue(row: RankingRow, c: RankingColumn): string {
   const v = c.id === 'rankingScore' ? row.rankingScore : (row.tiebreakers[c.id] ?? 0);
   return v.toFixed(c.decimals);

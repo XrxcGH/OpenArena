@@ -254,8 +254,10 @@ describe('the delete dialog', () => {
     vi.useFakeTimers();
     const calls: string[] = [];
     const started = ['old', 'new'];
-    vi.stubGlobal('fetch', async (path: string) => {
+    const sent: unknown[] = [];
+    vi.stubGlobal('fetch', async (path: string, init?: { body?: string }) => {
       calls.push(path);
+      if (init?.body) sent.push(JSON.parse(init.body));
       if (path === '/api/desk' && calls.length === 2) throw new TypeError('the core is away');
       const body = path === '/api/core/restart' ? { ok: true, startedAt: 'old' } : { health: { startedAt: started.shift() } };
       return { ok: true, status: 200, json: async () => body };
@@ -268,6 +270,12 @@ describe('the delete dialog', () => {
     expect(await done).toBe(true);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(calls).toEqual(['/api/core/restart', '/api/desk', '/api/desk', '/api/desk']);
+    // Only the restore button asks for the restore.
+    started.push('new');
+    const restore = restartFromBrowser(reload, undefined, true);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(await restore).toBe(true);
+    expect(sent).toEqual([{}, { restore: true }]);
   });
 
   it('in the desktop app, does not restart the core when an emergency kept this event open', async () => {
@@ -292,6 +300,8 @@ describe('the delete dialog', () => {
     const home = (over: Partial<EventLibraryInfo>) => render(stubDesk({ library: library({ home: true, currentId: null, ...over }) }), <EventsHome onRequest={() => undefined} />);
     expect(home({ openFailed: says })).toContain(says);
     expect(home({})).not.toContain('could not open');
+    const lost = stubDesk({ library: library({ home: true, currentId: null }), health: { ...stubDesk().health, setupRepairs: [{ file: 'library.json', keptAs: 'library-damaged-1.json', fromLog: false }] } });
+    expect(text(render(lost, <EventsHome onRequest={() => undefined} />))).toContain('The file that says which event is open, library.json, was damaged. Check that the right event is open.');
   });
 
   it('says so and stays when the core refuses to restart or never comes back', async () => {

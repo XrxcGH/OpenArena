@@ -20,9 +20,9 @@ import { clockView } from '../shared/clock.js';
 import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
 import { cardGate, cardTotal, committedScore, confirmShown, endClockText, entryTotal, isEntered, missingRows, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
 import { CHECK_BAND, CLOSED_BAND, DONE_BAND, HELD_BAND, LIVE_BAND, REVIEW_BAND, SCORER_WORDS, TAKEN_BAND, checkMissingBand, missingAsk, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
-import { DRAFTS_KEY, attemptOf, reconcileDrafts, sameAttempt, savedDrafts, unknownStationLine, waitingLine } from './drafts.js';
+import { DRAFTS_KEY, attemptOf, newestRun, reconcileDrafts, sameAttempt, sameEvent, savedDrafts, unknownStationLine, waitingLine } from './drafts.js';
 import { READING_SAYS, SEND_MS } from './entry.js';
-import { DISCARD, DISCARD_CONFIRM, DISCARD_KEEP, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, leftBehind, makeHeld, retryHeld, seenBy, sentDraft, valueLines } from './queue.js';
+import { DISCARD, DISCARD_CONFIRM, DISCARD_KEEP, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, leftBehind, makeHeld, retryHeld, seenBy, sentDraft, unseenDrafts, valueLines } from './queue.js';
 
 restartOnError();
 
@@ -123,6 +123,11 @@ function nextSeq(stationId) {
  * @param {string | null} [st] the station that made it
  */
 function queueEntry(matchKey, final = false, st = station) {
+  enqueue(matchKey, final, st);
+  void flush();
+}
+/** The same, without sending. @param {string} matchKey @param {boolean} final @param {string | null} st */
+function enqueue(matchKey, final, st) {
   if (!st) return;
   queue = queue.filter((q) => q.matchKey !== matchKey || q.stationId !== st);
   const d = drafts[matchKey];
@@ -143,7 +148,6 @@ function queueEntry(matchKey, final = false, st = station) {
   held = held.filter((x) => !(x.item.matchKey === matchKey && x.item.stationId === st && x.code !== 'earlierRun'));
   save(HELD_KEY, held);
   save('queue', queue);
-  void flush();
 }
 
 /** @param {any} m an open match from the context */
@@ -198,9 +202,15 @@ async function flush() {
   }
 }
 
+let asked = 0;
+/** The newest question that has its answer. An answer to an earlier one says how it was before. */
+let had = 0;
 async function refresh() {
   if (signingIn) return;
+  const n = (asked += 1);
   const r = await get(`/api/score/context?station=${encodeURIComponent(station ?? '')}`);
+  if (n < had) return;
+  had = n;
   if (r.status === 401 || r.status === 403) {
     context = null;
     signingIn = true;
@@ -215,7 +225,8 @@ async function refresh() {
     }, signInTitle(named));
     return;
   }
-  if (r.status === 0) {
+  // An answer that failed lists no matches, and that is not news about them.
+  if (!r.ok) {
     offline = true;
     render();
     return;
@@ -253,11 +264,16 @@ async function refresh() {
 function reconcile() {
   if (!context) return;
   tidy();
-  if (!station || !tabletState()) return;
+  if (!station || !known()) return;
   for (const x of left.take({ drafts, queue, held, matches: context.matches ?? [], attemptOf: currentAttempt, stationId: station })) if (x.matchKey !== pendingKey) queueEntry(x.matchKey, false, x.stationId);
 }
 function tidy() {
-  const rc = reconcileDrafts(drafts, queue, context.matches ?? [], tabletState(), device);
+  const look = () => reconcileDrafts(drafts, queue, context.matches ?? [], tabletState(), device);
+  let rc = look();
+  const unseen = unseenDrafts(drafts, rc.drafts, { queue, held });
+  if (pendingKey !== null && !rc.drafts[pendingKey]?.unsent) clearPending();
+  for (const key of unseen) enqueue(key, false, drafts[key]?.station ?? station);
+  if (unseen.length > 0) rc = look();
   if (!rc.changed) return;
   drafts = rc.drafts;
   queue = rc.queue;
@@ -265,6 +281,7 @@ function tidy() {
   save(DRAFTS_KEY, drafts);
   save('queue', queue);
   if (rc.dropped.length > 0) save(HELD_KEY, held);
+  if (unseen.length > 0) void flush();
 }
 
 /** Sends a held entry again, as a new entry at the end of the queue. @param {string} key */
@@ -307,15 +324,20 @@ function discard(key) {
   render();
 }
 
-/** The attempt a new value belongs to: the event and this run's start time, from the live feed. @param {string} matchKey */
+/** The attempt a new value belongs to: the event and this run's start time, from the live feed or the last poll. @param {string} matchKey */
 function currentAttempt(matchKey) {
   const pub = tabletState();
-  return pub ? attemptOf(pub.meta?.eventKey, pub.matches?.byKey?.[matchKey] ?? null) : '';
+  return pub ? attemptOf(pub.meta?.eventKey, newestRun(pub.matches?.byKey?.[matchKey], (context?.matches ?? []).find((/** @type {any} */ m) => m.matchKey === matchKey))) : '';
 }
+/** Whether the run of each match is known: the public state is there, and the last poll is of the same event. */
+const known = () => Boolean(tabletState()) && sameEvent(tabletState(), context?.matches ?? []);
+/** The run is not known, or the match was loaded again and did not start: a value tapped now was meant for the run before. @param {string} attempt */
+const noRun = (attempt) => !known() || attempt.endsWith('|');
 
 /** @param {string} matchKey @param {string} path @param {unknown} value */
 function setValue(matchKey, path, value) {
   const attempt = currentAttempt(matchKey);
+  if (noRun(attempt)) return render();
   const prev = drafts[matchKey];
   // Values from another attempt never ride along with a new tap.
   const kept = prev && sameAttempt(prev.attempt, attempt) ? prev.values : {};
@@ -328,12 +350,15 @@ function setValue(matchKey, path, value) {
   sendTimer ??= setTimeout(sendPending, SEND_MS);
 }
 
-/** Queues the taps that still wait for the next one. */
-function sendPending() {
+function clearPending() {
   if (sendTimer) clearTimeout(sendTimer);
   sendTimer = null;
-  const key = pendingKey;
   pendingKey = null;
+}
+/** Queues the taps that still wait for the next one. */
+function sendPending() {
+  const key = pendingKey;
+  clearPending();
   if (key) queueEntry(key);
 }
 
@@ -576,7 +601,7 @@ function draw() {
   const matches = /** @type {any[]} */ (context.matches ?? []);
   const pub = tabletState();
   // A value entered before the run of the match is known would push the saved ones out.
-  const showMatches = Boolean(pub) && !context.says && Boolean(station) && matches.length > 0;
+  const showMatches = known() && !context.says && Boolean(station) && matches.length > 0;
   /** @type {any[]} */
   let shown = showMatches ? matches : [];
   // The next match may have been loaded and stopped on the field of the kept one while this tablet was asleep.
@@ -598,7 +623,7 @@ function draw() {
   if (queue.length > 0) lines.push([waitingLine(queue.length), false]);
   if (context.says) lines.push([context.says, false]);
   else if (!station) lines.push(['Choose the station this tablet scores.', false]);
-  else if (!pub) lines.push([READING_SAYS, false]);
+  else if (!known()) lines.push([READING_SAYS, false]);
   else if (shown.length === 0) {
     // A stopped match stays on the field with nothing to score: say so, not that no match is loaded.
     const onField = pub ? matchOnField(pub, new URLSearchParams(location.search).get('field')) : null;
@@ -725,6 +750,7 @@ function confirmMissing(matchKey) {
 
 /** Send final: the draft as it stands, even with nothing entered. @param {string} matchKey */
 function sendFinal(matchKey) {
+  if (noRun(currentAttempt(matchKey))) return render();
   if (sendTimer) clearTimeout(sendTimer);
   sendTimer = null;
   if (pendingKey && pendingKey !== matchKey) queueEntry(pendingKey);
@@ -1077,15 +1103,6 @@ async function heartbeat() {
   if (queue.length > 0) void flush();
   render();
 }
-
-// Drafts for matches that are no longer open are dropped after a day.
-const DAY = 86_400_000;
-const keep = load('draftsAt', Date.now());
-if (Date.now() - keep > DAY) {
-  drafts = {};
-  save(DRAFTS_KEY, drafts);
-}
-save('draftsAt', Date.now());
 
 // The live feed sees a load or a new start before the 2 s poll does.
 onTabletState(() => {

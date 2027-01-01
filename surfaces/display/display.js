@@ -205,7 +205,7 @@ function draw(live) {
     return from + Math.max(0, Math.floor((now - from) / ms)) * ms;
   };
   const roll = (/** @type {number} */ from, /** @type {import('./frame.js').Tag | null} */ tag = null) => {
-    const rows = rankingsView(state)?.rows ?? [];
+    const { rows, word } = rankingsView(state) ?? { rows: [], word: 'RP' };
     const ms = crowdMs(state, 'rankings', 45);
     // Whatever stays longer than half a minute has the next match under it.
     const coming = ms > STRIP_FROM_MS ? comingUp(state, now, fieldId, labels) : null;
@@ -215,7 +215,7 @@ function draw(live) {
     setText(byId('roll-after'), afterMatch(state));
     setText(byId('roll-count'), `${rows.length} TEAMS`);
     renderNote(byId('roll-note'), card, now, state);
-    renderRoll(byId('roll'), rows, { from, ms, now, jump: params.get('motion') === 'none' });
+    renderRoll(byId('roll'), rows, { from, ms, now, jump: params.get('motion') === 'none', word });
   };
   const thanks = (/** @type {number} */ from, /** @type {string} */ id = '') => {
     show('thanks', 'field', { title: 'THANK YOU' }, event);
@@ -307,7 +307,7 @@ function draw(live) {
   else if (active.startsWith('rank:')) {
     const page = Number(active.slice('rank:'.length));
     show('rankings', 'field', { title: 'RANKINGS' }, event);
-    renderRanks(byId('rank-board'), rankPages[page] ?? []);
+    renderRanks(byId('rank-board'), rankPages[page] ?? [], ranks?.word ?? 'RP');
     setText(byId('rank-after'), afterMatch(state));
     setText(byId('rank-page'), rankPages.length > 1 ? `PAGE ${page + 1} OF ${rankPages.length}` : '');
   } else idle();
@@ -594,11 +594,11 @@ function renderChampion(el, champion, finals) {
   );
 }
 
-/** @param {HTMLElement} el @param {Array<{ rank: number, team: string, score: string, record: string }>} rows */
-function renderRanks(el, rows) {
-  if (same(el, rows)) return;
+/** @param {HTMLElement} el @param {Array<{ rank: number, team: string, score: string, record: string }>} rows @param {string} word The heading of the score. */
+function renderRanks(el, rows, word) {
+  if (same(el, [rows, word])) return;
   el.replaceChildren(
-    h('div', { class: 'rank-row h' }, ...['RANK', 'TEAM', 'RP', 'W-L-T'].map((t) => h('span', {}, t))),
+    h('div', { class: 'rank-row h' }, ...['RANK', 'TEAM', word, 'W-L-T'].map((t) => h('span', {}, t))),
     ...rows.map((r) => h('div', { class: 'rank-row' }, h('span', { class: 'rk' }, String(r.rank)), h('span', {}, r.team), h('span', {}, r.score), h('span', {}, r.record))),
   );
 }

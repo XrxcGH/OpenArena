@@ -137,7 +137,7 @@ describe('a committed result that is not posted yet', () => {
     first = after.results.qm1;
     expect(after.live).toEqual({});
     expect(after.results.qm1.sides[0].score).toBeGreaterThan(0);
-    expect(after.rankings).toEqual({ ...core.state().rankings, moves: { matchKey: 'qm1', before: {} } });
+    expect(after.rankings).toEqual({ ...core.state().rankings, moves: { matchKey: 'qm1', before: {} }, column: { id: 'rankingScore', word: 'RP', decimals: 2 } });
     expect(ofMatch(await feed(), 'score.final', 'qm1')).toHaveLength(1);
     expect((await feed()).map((e) => e.type)).toContain('rankings.updated');
   });
@@ -176,7 +176,7 @@ describe('a committed result that is not posted yet', () => {
     const teams = core.state().matches.byKey.qm2!.match.sides.flatMap((s) => s.teams);
     const played = new Set(core.state().matches.byKey.qm1!.match.sides.flatMap((s) => s.teams));
     const moves = { matchKey: 'qm2', before: Object.fromEntries(teams.filter((x) => played.has(x)).map((x) => [x, ranks.get(x)])) };
-    expect((await pub()).rankings).toEqual({ ...core.state().rankings, moves });
+    expect((await pub()).rankings).toEqual({ ...core.state().rankings, moves, column: { id: 'rankingScore', word: 'RP', decimals: 2 } });
     expect((await pub()).results.qm2.sides).toHaveLength(2);
   }, 60_000);
 

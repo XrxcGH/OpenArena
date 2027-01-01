@@ -337,6 +337,10 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
   it('asks for a second confirmation for a correction after the next match started, naming what it changes', async () => {
     await presence(d.tablets);
     expect((await d.desk.post('/api/match/start', { matchKey: 'qm2' })).status).toBe(200);
+    for (const empty of ['', ' ', null, '4'] as unknown[]) {
+      const r = await d.ref.post('/api/correction', { matchKey: 'qm1', values: { 's.blue.teleopGears': empty }, reason: 'An emptied box.' });
+      expect([r.status, r.body.problems?.[0]], JSON.stringify(empty)).toEqual([422, expect.stringMatching(/is a whole number\.$/)]);
+    }
     const first = await d.ref.post('/api/correction', { matchKey: 'qm1', values: { 's.blue.minorFouls': 0, 's.blue.teleopGears': 9 }, reason: 'Video showed no pin and 4 more blue gears.' });
     expect(first.status).toBe(409);
     expect(first.body.says).toMatch(/^Qualification 2 has already started/);
@@ -539,6 +543,10 @@ describe('send final, review counts, and points by part', () => {
     // Each scorer tablet gets the reason from its own route; the public feed never carries it.
     const ctx = (await d.tablets.red.get('/api/score/context?station=red')).body;
     expect(ctx.matches.find((m: { matchKey: string }) => m.matchKey === 'qm1').sentBack).toEqual({ reason: 'Recount Red gears in AUTO.' });
+    // Each match says which run it is, as the public state does: a tablet tells a newer answer from an older one by it.
+    const { startedAt, startedSeq } = core.state().matches.byKey.qm1!;
+    expect(startedSeq).toBeGreaterThan(0);
+    expect(ctx.matches.find((m: { matchKey: string }) => m.matchKey === 'qm1')).toMatchObject({ eventKey: core.state().meta.eventKey, startedAt, startedSeq, goalFirst: null });
     const decided = core.log.events.filter((e) => e.type === 'score.review.decided').at(-1)!;
     expect(decided.data).toMatchObject({ decision: 'returned', reason: 'Recount Red gears in AUTO.' });
     expect(forViewers(decided).data).not.toHaveProperty('reason');

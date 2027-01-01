@@ -77,13 +77,16 @@ export function makeHeld(item, r, meta) {
 
 /**
  * Adds a held entry. A newer one for the same match and station replaces the
- * older, but an earlier-run entry never replaces one for this run.
+ * older, never the other way around: the answer to an older one may come last.
+ * An earlier-run entry never replaces one for this run.
  * @param {Held[]} held
  * @param {Held} h
  */
 export function holdInto(held, h) {
   const early = h.code === 'earlierRun';
-  return [...held.filter((x) => !(x.item.matchKey === h.item.matchKey && x.item.stationId === h.item.stationId && (x.code === 'earlierRun') === early)), h];
+  const same = (/** @type {Held} */ x) => x.item.matchKey === h.item.matchKey && x.item.stationId === h.item.stationId && (x.code === 'earlierRun') === early;
+  if (held.some((x) => same(x) && x.item.seq > h.item.seq)) return held;
+  return [...held.filter((x) => !same(x)), h];
 }
 
 /**
@@ -188,6 +191,21 @@ export function sentDraft(draft, values) {
   if (!draft.unsent || !sameValues(draft.values, values)) return draft;
   const { unsent: _unsent, ...rest } = draft;
   return rest;
+}
+
+/**
+ * The drafts that are about to go with a count that is nowhere else: not with the desk, not in the queue, and not in the
+ * refused list. They are queued first, so the desk takes them or the scorer reads why not.
+ * @param {Record<string, import('./drafts.js').Draft>} drafts @param {Record<string, import('./drafts.js').Draft>} kept the drafts that stay @param {Lists} s
+ * @returns {string[]} match keys
+ */
+export function unseenDrafts(drafts, kept, s) {
+  return Object.keys(drafts).filter((key) => {
+    const d = drafts[key];
+    // An entry holds only what its station scores.
+    const has = (/** @type {Queued} */ q) => q.matchKey === key && d?.attempt.endsWith(`|${q.startedAt ?? ''}`) && Object.entries(q.values).every(([p, v]) => d?.values[p] === v) && Object.keys(q.values).length > 0;
+    return d?.unsent && !kept[key]?.unsent && !s.queue.some(has) && !s.held.some((x) => has(x.item));
+  });
 }
 
 /**

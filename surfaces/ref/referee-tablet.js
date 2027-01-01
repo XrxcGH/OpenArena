@@ -195,6 +195,8 @@ export function startReferee(app, o) {
     const say = (/** @type {string} */ text) => { ui.line = { bad: true, text }; };
     try {
       if (vote !== 'waiting' && entry.station) {
+        // Another tablet may have them already: an answer now would say that nobody climbed.
+        if (!entry.match(key())) return say('The climbs are not on this tablet yet. Wait a moment, then press it again.');
         const fill = Object.fromEntries(own().flatMap((s) => levels(s)).flatMap((/** @type {any} */ r) => [...(r.autoPath ? [[r.autoPath, false]] : []), ...(r.telePath ? [[r.telePath, 0]] : [])]));
         if (!(await entry.final(key(), fill))) return say(entry.held.length ? `The climbs were not taken. ${[entry.held.at(-1)?.says, ...(entry.held.at(-1)?.problems ?? [])].join(' ')}` : 'The climbs are not sent yet. Press it again when the link is back.');
       }

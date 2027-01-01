@@ -52,6 +52,25 @@ describe('the front page links', () => {
     expect(links.referee).toMatchObject({ href: '/s/ref/', label: 'Head referee' });
   });
 
+  it('gives each field its own display and timer links when the event has two, and one link when it has one', () => {
+    const two = { event: { fields: [{ fieldId: '1', label: 'North field' }, { fieldId: 'b 2', label: '' }] } };
+    const links = frontLinks(season, two);
+    expect(links.screens.map((l) => [l.label, l.href])).toEqual([
+      ['Audience display, North field', '/s/display/?field=1'],
+      ['Audience display, Field b 2', '/s/display/?field=b%202'],
+      ['Field timer, North field', '/s/timer/?field=1'],
+      ['Field timer, Field b 2', '/s/timer/?field=b%202'],
+      ['Pit display', '/s/pit/'],
+      ['Test card', '/s/testcard/'],
+    ]);
+    expect(links.timers.slice(0, 2).map((l) => [l.label, l.href, l.field])).toEqual([
+      ['Red 1 timer, North field', '/s/timer/?station=red1&field=1', '1'],
+      ['Red 1 timer, Field b 2', '/s/timer/?station=red1&field=b%202', 'b 2'],
+    ]);
+    expect(links.timers).toHaveLength(8);
+    expect(frontLinks(season, { event: { fields: two.event.fields.slice(0, 1) } })).toEqual(frontLinks(season));
+  });
+
   it('lists no duplicate when a season repeats a side or a station, and no field scorer when the head referee enters field values', () => {
     const twice = { profile: { sides: [...season.profile.sides, { id: 'red', label: 'Red' }] }, pack: { stations: ['red1', 'red1'], scoringFields: [{ scope: 'field', entry: 'headReferee' }] } };
     const links = frontLinks(twice);

@@ -349,6 +349,8 @@ export function startHead(app, o) {
     return n ? h('span', { class: 'card1' }, cardMark('red'), some(n, 'RED CARD', 'RED CARDS')) : null;
   };
 
+  /** Cards given here to an alliance that plays another match now. */
+  const awayRows = () => (m().cardsAway ?? []).map((/** @type {string} */ says) => h('div', { class: 'r ask' }, h('span', { class: 'hi7' }, icon('warn')), h('span', { class: 'to' }, says)));
   /** @param {any} c */
   const cardRow = (c) => {
     const s = side(c.side);
@@ -400,7 +402,7 @@ export function startHead(app, o) {
         'section',
         { class: 'log' },
         btn('all', only() ? null : () => open({ kind: 'all' }), h('b', { class: 'num' }, String(n)), h('span', { class: 'lab' }, n === 1 ? 'FOUL' : 'FOULS'), only() ? null : h('small', {}, 'SEE ALL')),
-        h('div', { class: 'rs', 'data-scroll': 'log' }, ...cards().map(cardRow), ...list.map(rowOf), ...(cards().length + list.length ? [] : [h('div', { class: 'r' }, h('span', { style: 'grid-column:1/-1' }, only() ? 'This event counts fouls only.' : 'No fouls yet.'))])),
+        h('div', { class: 'rs', 'data-scroll': 'log' }, ...awayRows(), ...cards().map(cardRow), ...list.map(rowOf), ...(cards().length + list.length ? [] : [h('div', { class: 'r' }, h('span', { style: 'grid-column:1/-1' }, only() ? 'This event counts fouls only.' : 'No fouls yet.'))])),
       ),
       stopped && fun()
         ? foot([savedNote()], [h('span', { class: 'nx' }, icon('clock'), 'THE DESK ENDS IT')])
@@ -461,6 +463,8 @@ export function startHead(app, o) {
       const at = cards().find((x) => x.card === 'red' && (same || x.side === c.redFirst.first))?.clock;
       out.push(h('div', { class: 'r od' }, h('span', { class: 'to' }, same ? 'RED CARDS' : 'FIRST RED CARD'), h('span', { class: 'eqs' }, cardMark('red'), same ? cardMark('red') : null, h('b', {}, same ? 'SAME TIME' : sideName(m(), s))), h('span', { class: 'at' }, at ?? ''), h('span', { class: 'to ls' }, same ? 'TIE, PLAY AGAIN' : `${sideName(m(), s)} LOSES`), btn('', () => open({ kind: 'first', on: c.redFirst.first }), icon('pen'), 'CHANGE')));
     }
+    for (const n of v.noShows ?? []) out.push(h('div', { class: 'r ask' }, h('span', { class: 'hi7' }, icon('warn')), h('span', { class: 'to' }, `Team ${n.team} is a no-show. ${n.counts === 'zero' ? 'It gets 0 points and 0 ranking points.' : 'This match does not count for it.'}`)));
+    out.push(...awayRows());
     for (const x of cards()) {
       out.push(cardRow(x));
       // The foul is on its way once it is added here, also with no link.
@@ -548,6 +552,7 @@ export function startHead(app, o) {
       middle = [h('section', { class: `log rvl${fixed.length > 1 ? ' s2' : ''}`, style: `--top:${at}` }, btn('all', () => box.more(), h('b', { class: 'num' }, String(n)), h('span', { class: 'lab' }, n === 1 ? 'FOUL' : 'FOULS'), ui.below > 0 ? h('span', { class: 'mo' }, `${ui.below} MORE`, icon('dnar')) : h('span', { class: 'mo sn' }, icon('check'), 'ALL SEEN')), box.el)];
     }
     const seen = only() || allSeen();
+    const drawn = { matchKey: key(), fingerprint: c.submit.fingerprint, allSeen: seen };
     const blocks = c.submit.blockers;
     const word = { talk: 'down', waiting: 'clock', noLink: 'nolink', toPick: 'warn', notOver: 'clock' };
     const ready = people.filter((p) => p.state === 'up').length;
@@ -573,7 +578,7 @@ export function startHead(app, o) {
           c.count && !c.count.agrees ? note('warn', 'COUNTS DIFFER', 'bad') : null,
           blocks.length > 2 ? null : redCards(),
         ],
-        [free && !busy && !taps.length ? sends(stays('submit', btn('go', submit, icon('send'), 'SUBMIT TO DESK'))) : busy === 'submit' ? stays('submit', locked('SENDING')) : locked('SUBMIT TO DESK')],
+        [free && !busy && !taps.length ? sends(stays('submit', btn('go', () => submit(drawn), icon('send'), 'SUBMIT TO DESK'))) : busy === 'submit' ? stays('submit', locked('SENDING')) : locked('SUBMIT TO DESK')],
       ),
     ];
   };
@@ -644,7 +649,8 @@ export function startHead(app, o) {
     counting = false;
     redraw();
   };
-  const submit = () => void act('submit', '/api/review/submit', { matchKey: key(), fingerprint: crew().submit.fingerprint, allSeen: true });
+  /** @param {{ matchKey: string, fingerprint: string, allSeen: boolean }} drawn what the page showed: the newest answer may hold a score nobody saw yet */
+  const submit = (drawn) => void act('submit', '/api/review/submit', drawn);
 
   const donePage = (/** @type {'sent' | 'posted' | 'practice'} */ p) => {
     const people = peopleOf(crew(), rv);

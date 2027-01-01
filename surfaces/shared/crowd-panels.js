@@ -40,14 +40,14 @@ export function renderTeams(el, cards, columns) {
  * The full rankings in one pass: the top 3 stay, the rest goes up under them.
  * @param {HTMLElement} el
  * @param {Array<{ rank: number, team: string, score: string, record: string }>} rows
- * @param {{ from: number, ms: number, now: number, jump: boolean }} pass `jump`: whole pages instead of a movement.
+ * @param {{ from: number, ms: number, now: number, jump: boolean, word?: string }} pass `jump`: whole pages instead of a movement. `word`: the heading of the score.
  */
-export function renderRoll(el, rows, { from, ms, now, jump }) {
-  if (!same(el, [rows, from, ms, jump, innerWidth, el.clientHeight])) {
+export function renderRoll(el, rows, { from, ms, now, jump, word = 'RP' }) {
+  if (!same(el, [rows, word, from, ms, jump, innerWidth, el.clientHeight])) {
     const row = (/** @type {typeof rows[number]} */ r) => h('div', { class: 'rr' }, h('span', { class: 'rk' }, String(r.rank)), h('span', { class: 'tn' }, r.team), h('span', {}, r.score), h('span', {}, r.record));
     const list = h('div', { class: 'list' }, ...rows.slice(TOP).map(row));
     const box = h('div', { class: 'box' }, list);
-    el.replaceChildren(h('div', { class: 'rr h' }, ...['RANK', 'TEAM', 'RP', 'W-L-T'].map((t) => h('span', {}, t))), h('div', { class: 'top' }, ...rows.slice(0, TOP).map(row)), box);
+    el.replaceChildren(h('div', { class: 'rr h' }, ...['RANK', 'TEAM', word, 'W-L-T'].map((t) => h('span', {}, t))), h('div', { class: 'top' }, ...rows.slice(0, TOP).map(row)), box);
     const far = Math.max(0, list.offsetHeight - box.clientHeight);
     if (far > 0 && !jump) {
       const still = Math.min(0.2, (STILL_SEC * 1000) / ms);

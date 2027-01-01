@@ -71,6 +71,9 @@ export class El {
   querySelectorAll() {
     return [];
   }
+  querySelector() {
+    return null;
+  }
   addEventListener(type: string, fn: (e: unknown) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
   }

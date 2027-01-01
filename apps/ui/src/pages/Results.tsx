@@ -360,6 +360,19 @@ export function correctionBody(matchKey: string, values: Record<string, unknown>
   return { matchKey, values, ...(dq.changed.length > 0 ? { dq: dq.teams } : {}), reason, confirm };
 }
 
+/** The edited values as they are sent, and the names of the boxes without a whole number. Their text goes as it is, never as 0, so the core refuses it too. */
+export function correctionValues(edits: Record<string, string>, current: Record<string, unknown>, paths: Record<string, PathInfo>): { changed: Record<string, unknown>; notWhole: string[] } {
+  const whole = (v: string) => /^-?\d+$/.test(v.trim());
+  return {
+    changed: Object.fromEntries(
+      Object.entries(edits)
+        .filter(([p, v]) => String(current[p] ?? '') !== v)
+        .map(([p, v]) => [p, paths[p]?.kind === 'boolean' ? v === 'true' : paths[p]?.kind === 'choice' || !whole(v) ? v : Number(v)]),
+    ),
+    notWhole: Object.entries(edits).flatMap(([p, v]) => (paths[p]?.kind === 'count' && !whole(v) ? [paths[p].label] : [])),
+  };
+}
+
 /** The question before a correction that needs one, scrolled into view: it opens under a long form. */
 export function ConfirmCorrection({ question, busy, onYes, onNo }: { question: string; busy: boolean; onYes: () => void; onNo: () => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -419,8 +432,7 @@ export function CorrectionValues({ sides, paths, valueOf, onEdit }: { sides: str
         <option value="true">Yes</option>
       </select>
     ) : info.kind === 'choice' ? (
-      <select className="select" aria-label={info.label} value={valueOf(p) ?? ''} onChange={(e) => onEdit(p, e.target.value)}>
-        <option value="">None</option>
+      <select className="select" aria-label={info.label} value={valueOf(p) ?? 'none'} onChange={(e) => onEdit(p, e.target.value)}>
         {(info.choices ?? []).map((c) => (
           <option key={c} value={c}>
             {c}
@@ -511,11 +523,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
     };
   }, [matchKey]);
 
-  const changed = Object.fromEntries(
-    Object.entries(edits)
-      .filter(([p, v]) => String(current[p] ?? '') !== v)
-      .map(([p, v]) => [p, paths[p]?.kind === 'boolean' ? v === 'true' : paths[p]?.kind === 'choice' ? v : Number(v)]),
-  );
+  const { changed, notWhole } = correctionValues(edits, current, paths);
 
   const dq = dqAfter(result, marks);
 
@@ -604,6 +612,13 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
           <p>{`After this correction: ${dqLines(state, matchKey, dq.teams).join(' ')}`}</p>
         </Callout>
       ) : null}
+      {notWhole.length > 0 ? (
+        <Callout kind="warn">
+          {notWhole.map((name) => (
+            <p key={name}>{`Type a whole number for ${name}.`}</p>
+          ))}
+        </Callout>
+      ) : null}
       <div className="aio-row">
         <Labeled label="Reason (kept in the log)">
           <input className="input" size={56} value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -613,7 +628,7 @@ function CorrectionForm({ state, keys }: { state: PageProps['state']; keys: stri
             <input className="input" type="password" inputMode="numeric" autoComplete="off" size={12} maxLength={12} autoFocus value={pin} onChange={(e) => setPin(e.target.value)} />
           </Labeled>
         )}
-        <button type="button" className="btn primary" disabled={act.busy || pin === '' || !reason.trim() || (Object.keys(changed).length === 0 && dq.changed.length === 0)} onClick={() => void submit(false)}>
+        <button type="button" className="btn primary" disabled={act.busy || pin === '' || !reason.trim() || notWhole.length > 0 || (Object.keys(changed).length === 0 && dq.changed.length === 0)} onClick={() => void submit(false)}>
           Correct the score
         </button>
       </div>

@@ -76,6 +76,8 @@ describe('afterSend', () => {
     expect(r2.held.map((h) => h.item.seq)).toEqual([2]);
     const early = makeHeld(item(3), { status: 409, ok: false, code: 'earlierRun' }, meta);
     expect(holdInto(r2.held, early).map((h) => h.item.seq)).toEqual([2, 3]);
+    // The answer to an older one may come last: the newest counts stay.
+    expect(holdInto(r2.held, r.held[0]!).map((h) => h.item.seq)).toEqual([2]);
     expect(makeHeld(item(4), { status: 409, ok: false }, meta)).toMatchObject({ says: 'The desk refused this entry.', problems: [], code: '' });
   });
 

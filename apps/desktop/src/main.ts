@@ -21,7 +21,6 @@ import { StopKeyMachine, mergeUiJson, savedStopKey, type KeyInput, type StopKeyP
 import { StopButton, restartWords } from './stopButton.js';
 import { sendStopAll } from './stopSend.js';
 import { csvText } from './csvText.js';
-import { restartRefusal } from './restartRefusal.js';
 import { coversMainWindow, screenChoices, surfacePathFrom, surfacePathOk, surfaceTitle } from './surfaceWindows.js';
 import { STANDBY_PAGE, TITLEBAR_COLORS, WINDOW_BACKGROUND, readColors, standbyQuery, type Colors, type StandbyState, type Theme } from './titlebar.js';
 import { APP_GUID, GITHUB, RELEASES_PAGE, devPage, forAllUsers, isOperatorPage } from './updatePlan.js';
@@ -914,10 +913,8 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('openarena:stop', async () => {
     if (!updating) await askAndStop();
   });
-  ipcMain.handle('openarena:restart-core', async () => {
-    const cookies = win && coreOrigin ? await win.webContents.session.cookies.get({ url: coreOrigin, name: 'fs_session' }) : [];
-    const says = coreOrigin ? await restartRefusal(coreOrigin, cookies[0]?.value) : null;
-    if (says !== null) return { ok: false, says };
+  // Never runs a prepared restore: its button asks the core.
+  ipcMain.handle('openarena:restart-core', () => {
     supervisor.restart();
     return { ok: true };
   });

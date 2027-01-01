@@ -21,7 +21,7 @@ const base = { program: 'ftc', eventKey: KEY, source: 'openarena', confidence: '
 let dir: string;
 let core: RunningCore | null = null;
 let admin: Device;
-const boot = async () => (core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true }));
+const boot = async () => (core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true, requestRestart: () => undefined }));
 const stop = async () => {
   await core?.close(undefined, { operator: true });
   core = null;
@@ -131,6 +131,7 @@ describe('results that an older version left behind', () => {
     post(5, 6);
     await backUp();
     expect((await admin.post('/api/backup/restore', { path: usb, confirm: true, adminCode: ADMIN })).status).toBe(200);
+    expect((await admin.post('/api/core/restart', { restore: true })).status).toBe(200);
     await stop();
     await boot();
     post(7);

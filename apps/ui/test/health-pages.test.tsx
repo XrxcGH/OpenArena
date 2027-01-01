@@ -125,6 +125,10 @@ describe('disk and certificate notices', () => {
     const missing = stubDesk({ setupRepairs: [{ file: 'teams.json', keptAs: null, fromLog: true }] });
     expect(flat(sources(missing))).toContain('The team list file, teams.json, was missing or empty');
     expect(bar(missing)).toContain('Event file missing');
+    const machine = (file: string) => stubDesk({ setupRepairs: [{ file, keptAs: `${file}-kept`, fromLog: false }] });
+    expect(flat(sources(machine('settings.json')))).toContain('was damaged, so OpenArena started with the settings of a new computer. On the Displays page, pick the networks and the port again');
+    expect(flat(sources(machine('library.json')))).toContain('The damaged file is kept in the machine folder, beside the events folder, as library.json-kept.');
+    for (const f of ['settings.json', 'library.json']) expect(bar(machine(f))).toContain('Settings file damaged');
     const level = stubDesk({ setupRepairs: [{ file: 'event.json', keptAs: null, fromLog: true, level: { was: 'DISTRICT CHAMP', now: 'REGIONAL OR DISTRICT' } }] });
     expect(flat(sources(level))).toContain('so OpenArena uses REGIONAL OR DISTRICT again. If DISTRICT CHAMP is right, open Results and rankings and count the ranking again.');
     expect(flat(sources(level))).not.toContain('Event file damaged');
@@ -219,12 +223,11 @@ describe('Reports, backup and restore', () => {
 
 describe('the prepared restore', () => {
   it('tells one that ran and failed apart from one that never ran', () => {
-    expect(stagedSays({ label: 'usb', armed: true }, true)).toContain('It runs when you restart OpenArena from here.');
-    expect(stagedSays({ label: 'usb', armed: false }, false)).toBe('OpenArena restarted on its own, so the restore did not run. Prepare it again, or cancel it.');
+    expect(stagedSays({ label: 'usb', armed: true }, true)).toBe('A restore from usb is ready. It runs only when you press Restart now and restore. After any other close or restart, it still waits here.');
+    expect(stagedSays({ label: 'usb', armed: false }, false)).toBe('The restore from usb did not run. Prepare it again, or cancel it.');
     expect(stagedSays({ label: 'usb', armed: false }, true)).toBe('The restore from usb did not finish. Prepare it again, or cancel it.');
-    // The banner is why it cannot run, not a restart of its own.
+    // The banner is why it cannot run.
     expect(stagedSays({ label: 'usb', armed: false }, false, true)).toContain('The emergency banner is up.');
-    expect(stagedSays({ label: 'usb', armed: false }, false, true)).not.toContain('on its own');
   });
 });
 

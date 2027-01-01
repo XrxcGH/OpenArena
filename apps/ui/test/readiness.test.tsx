@@ -131,6 +131,13 @@ describe('Overview', () => {
     expect(html).not.toMatch(/[\u2014\u2013]/);
   });
 
+  it('opens the display and the timer of each field when the event has two', () => {
+    const fields = [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'North field' }];
+    const t = text(render(<OverviewPage state={allInOne([], {}, fields)} />, stubDesk()));
+    for (const w of ['Open field timer, Field 1', 'Open field timer, North field', 'Open audience display, North field']) expect(t).toContain(w);
+    expect(text(render(<OverviewPage state={allInOne()} />, stubDesk()))).not.toContain('Open field timer,');
+  });
+
   it('has no robot control row for FRC', () => {
     const t = text(render(<OverviewPage state={allInOne()} />, FRC()));
     expect(t).not.toContain('Robot control');

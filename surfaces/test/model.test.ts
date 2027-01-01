@@ -1,4 +1,8 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import type { SeasonPack } from '@openarena/schemas';
+import { computeStandings, initialState } from '@openarena/domain';
+import { publicState } from '../../apps/core/src/http.js';
 import {
   CLOCK_LOST_AFTER_MS,
   RECONNECT_BAND_AFTER_MS,
@@ -260,6 +264,28 @@ describe('rankings and idle screens', () => {
       { rank: 1, team: '99901', matchesCounted: 1, wins: 1, losses: 0, ties: 0, rankingScore: 3, tiebreakers: {} },
     ],
   };
+
+  it('shows what each season ranks by, under its name', () => {
+    const packs = new URL('../../packages/schemas/data/packs/', import.meta.url);
+    const shown = Object.fromEntries(readdirSync(packs).map((f) => {
+      const pack = JSON.parse(readFileSync(new URL(f, packs), 'utf8')) as SeasonPack;
+      // Red wins 210 to 95, in a season with ranking points 3 to 0.
+      const side = (id: string, team: string, total: number, won: number) => ({ id, teams: [team], score: total, disqualified: [], surrogates: [], rankingPoints: pack.ranking.rankingPointRules.length ? { win: won } : {}, aggregates: { total } });
+      const result = { matchKey: 'qm1', sides: [side('red', '99901', 210, 3), side('blue', '99902', 95, 0)], result: { winner: 'red', tie: false } } as never;
+      const s = initialState();
+      s.mode = { ...s.mode, fieldMode: 'allInOne' };
+      s.rankings.standings = computeStandings(pack, [result], ['99901', '99902'], { seed: 'x', asOfMatch: 'qm1', official: true });
+      const v = rankingsView(publicState(s, {}, pack) as never)!;
+      return [f.replace('.json', ''), [v.word, ...v.rows.map((r) => `${r.team} ${r.score}`)]];
+    }));
+    expect(shown).toEqual({
+      'demo-fictional-ftc': ['RP', '99901 3.00', '99902 0.00'],
+      'fictional-demo': ['RP', '99901 3', '99902 0'],
+      'frc-2026-alliance-score': ['AVG SCORE', '99901 210.00', '99902 95.00'],
+      'frc-2026-rebuilt': ['RP', '99901 3.00', '99902 0.00'],
+      'ftc-2026-27-biobuzz': ['RP', '99901 3.00', '99902 0.00'],
+    });
+  });
 
   it('orders rows by rank and carries the record line', () => {
     const s = stateWith([record(1, 'posted', ['99901'], ['99902'])], { rankings: { standings } });

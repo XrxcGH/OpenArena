@@ -71,10 +71,10 @@ export interface DeskDeps {
   secondDesk: SecondDesk;
   /** Called after event.json, teams.json, or the mode changes, so the event log catches up. */
   afterSetupChange: () => void;
-  /** Restarts the core once this answer is out. Null: no one can start this run again. */
-  restart: (() => void) | null;
-  /** A restore is applied at the next restart from here. */
-  restoreArmed: () => boolean;
+  /** Restarts the core once this answer is out; `restore` runs the prepared restore at that start. Null: no one can start this run again. */
+  restart: ((restore: boolean) => void) | null;
+  /** A prepared restore waits for its button. */
+  restoreReady: () => boolean;
   onExperimentalChange: (on: boolean) => void;
   /** Logs a team list that is about to be saved. False when the log has it already, or is not this event's. */
   logTeams: (teams: readonly Team[]) => boolean;

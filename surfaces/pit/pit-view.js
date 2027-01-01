@@ -164,14 +164,14 @@ export function lateTag(late, held = false, minutes = true) {
 }
 
 /**
- * The standings in pages of PIT_RANKS, and the match they were worked out after.
+ * The standings in pages of PIT_RANKS, the heading of their score, and the match they were worked out after.
  * @param {PublicState} state
- * @returns {{ pages: Array<Array<{ rank: number, team: string, score: string }>>, asOf: string } | null}
+ * @returns {{ pages: Array<Array<{ rank: number, team: string, score: string }>>, word: string, asOf: string } | null}
  */
 export function rankingsPages(state) {
   const ranks = rankingsView(state);
   if (!ranks) return null;
-  return { pages: pages(ranks.rows.map((r) => ({ rank: r.rank, team: r.team, score: r.score })), PIT_RANKS), asOf: afterMatch(state) };
+  return { pages: pages(ranks.rows.map((r) => ({ rank: r.rank, team: r.team, score: r.score })), PIT_RANKS), word: ranks.word, asOf: afterMatch(state) };
 }
 
 /**

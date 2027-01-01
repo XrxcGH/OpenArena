@@ -5,7 +5,7 @@ import type { SeasonPack } from '@openarena/schemas';
 import { blankEvent, initialState, type DeskInfo, type MatchResult, type OpenArenaState, type Team } from '@openarena/domain';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { PAGES } from '../src/pages/index.js';
-import { ConfirmCorrection, CorrectionValues, RankingsTable, askToConfirm, correctionBody, dqAfter, dqLines, dqNote } from '../src/pages/Results.js';
+import { ConfirmCorrection, CorrectionValues, RankingsTable, askToConfirm, correctionBody, correctionValues, dqAfter, dqLines, dqNote } from '../src/pages/Results.js';
 
 const pack = JSON.parse(readFileSync(new URL('../../../packages/schemas/data/packs/demo-fictional-ftc.json', import.meta.url), 'utf8')) as SeasonPack;
 
@@ -191,6 +191,17 @@ describe('results read in words', () => {
     // A core that names no sides still shows every value, in one list.
     const old = renderToString(<CorrectionValues sides={['red', 'blue']} paths={{ 's.red.high': { ...paths['s.red.high'], side: undefined } }} valueOf={() => '3'} onEdit={() => {}} />);
     expect(old).toContain('aria-label="Red: High goal"');
+  });
+
+  it('never takes an emptied number box for a 0, and offers only the choices the core takes', () => {
+    const at = (label: string, kind: string) => ({ label, kind, min: 0, max: null, choices: kind === 'choice' ? ['red', 'blue', 'none'] : null, side: null, team: null });
+    const paths = { 's.red.high': at('Red: High goal', 'count'), 's.red.low': at('Red: Low goal', 'count'), 's.red.park': at('Red: Park', 'boolean'), 'f.owner.0': at('Planter owner', 'choice') };
+    const current = { 's.red.high': 7, 's.red.low': 2, 's.red.park': false, 'f.owner.0': 'red' };
+    expect(correctionValues({ 's.red.high': '', 's.red.low': '12' }, current, paths)).toEqual({ changed: { 's.red.high': '', 's.red.low': 12 }, notWhole: ['Red: High goal'] });
+    expect(correctionValues({ 's.red.high': '0', 's.red.low': '2', 's.red.park': 'true', 'f.owner.0': 'none' }, current, paths)).toEqual({ changed: { 's.red.high': 0, 's.red.park': true, 'f.owner.0': 'none' }, notWhole: [] });
+    for (const odd of [' ', '1.5', '1e3', 'x']) expect(correctionValues({ 's.red.high': odd }, current, paths), odd).toEqual({ changed: { 's.red.high': odd }, notWhole: ['Red: High goal'] });
+    const html = renderToString(<CorrectionValues sides={['red', 'blue']} paths={paths} valueOf={() => undefined} onEdit={() => {}} />);
+    expect([...html.split('Planter owner"')[1]!.matchAll(/<option value="([^"]*)"/g)].map((m) => m[1])).toEqual(['red', 'blue', 'none']);
   });
 
   it('sends the disqualified teams of a correction only when they change', () => {

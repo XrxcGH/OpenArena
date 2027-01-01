@@ -1028,8 +1028,17 @@ export class Crew {
     return cardsNow(this.slice?.cards ?? {}, (k) => this.#record(k)?.match.level);
   }
 
+  /** The side where the alliance with this card plays now, or null: after a correction of an earlier match, other alliances can play this one. */
+  #cardSide(record: MatchRecord, c: CardNow): string | null {
+    return c.alliance === null ? c.side : (record.match.sides.find((s) => this.#alliance(record, s.id) === c.alliance)?.id ?? null);
+  }
+
+  /** The cards that count in this match. */
   #matchCards(record: MatchRecord): CardNow[] {
-    return this.#cards().filter((c) => c.matchKey === record.match.matchKey);
+    return this.#cards().flatMap((c) => {
+      const side = c.matchKey === record.match.matchKey ? this.#cardSide(record, c) : null;
+      return side === null ? [] : [{ ...c, side }];
+    });
   }
 
   #alliance(record: MatchRecord, side: string): number | null {
@@ -1085,7 +1094,8 @@ export class Crew {
     if (before) {
       const same = !before.withdrawn && before.version === input.version && before.matchKey === matchKey && before.side === input.side && before.team === input.team && before.card === input.card && before.rule === rule;
       if (same) return done();
-      if (before.matchKey !== matchKey || input.version !== before.version + 1) return no('cardMoved');
+      // A change on a tablet that is behind never gives the card to the alliance that plays here instead.
+      if (before.matchKey !== matchKey || input.version !== before.version + 1 || (!before.withdrawn && !this.#matchCards(m.record).some((c) => c.cardId === before.cardId))) return no('cardMoved');
     } else if (input.version !== 1) return no('cardUnknown');
     const closed = this.#cardClosed(m.record);
     if (closed) return closed;
@@ -1176,6 +1186,8 @@ export class Crew {
       disqualified: [...(s.dqMarks?.[matchKey] ?? [])].sort(),
       redFirst: this.#redFirst(m)?.first ?? null,
       lost: Object.keys(s.lost[matchKey] ?? {}).sort(),
+      // Absent without one, so a score that is at the desk during an update stays submitted.
+      ...(view && view.noShows.length > 0 ? { noShows: view.noShows.map((n) => [n.team, n.counts]).sort() } : {}),
       // A station that has to send again: it is not the score the head referee saw as complete.
       open: [...(view?.missing ?? []), ...(view?.notFinal ?? [])].sort(),
     });
@@ -1474,6 +1486,7 @@ export class Crew {
     // Cards of other matches before this one. A posted match keeps showing what it started with.
     const before = cards.filter((c) => c.matchKey !== match.matchKey && c.part === part && c.now !== 'warning' && (startedAt === null || Date.parse(c.at) <= Date.parse(startedAt)));
     const all = this.#cardSides(m.record);
+    const away = cards.filter((c) => c.matchKey === match.matchKey && this.#cardSide(m.record, c) === null).map((c) => `${c.team !== null ? `Team ${c.team}` : `Alliance ${c.alliance}`} does not play this match now. Its ${c.now === 'warning' ? 'warning' : `${c.now} card`} here does not count.`);
     const red = new Set(part === 'playoff' && !['scheduled', 'loaded', 'running', 'aborted', 'replayPending'].includes(state) ? this.#matchCards(m.record).filter((c) => c.now === 'red').map((c) => c.side) : []);
     return {
       matchKey: match.matchKey,
@@ -1501,6 +1514,7 @@ export class Crew {
       }),
       points: foulPoints(this.e.pack()),
       stopped: this.#stoppedView(m.record),
+      ...(away.length > 0 ? { cardsAway: away } : {}),
     };
   }
 

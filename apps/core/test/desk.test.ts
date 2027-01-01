@@ -753,13 +753,8 @@ describe('desk trust, codes file, and staged restores', () => {
       const refused = await call('/api/teams/import', large);
       expect([refused.status, refused.json.says]).toEqual([413, 'That request is too large, so nothing was changed. Send a smaller one, or sign in first.']);
       expect((await call('/api/teams/import', large, { window: true })).status).toBe(401);
-      // Trusting browsers needs the admin code typed again; turning it off does not.
-      expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true }, { cookie: admin })).status).toBe(403);
-      const on = await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true, adminCode: ADMIN }, { cookie: admin });
-      expect(on.json.says).toBe('Every browser on this computer now acts as the desk.');
-      expect((await call('/api/status-card', { kind: 'cleared' })).status).toBe(200);
-      expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: false }, { cookie: admin })).status).toBe(200);
-      expect(c.log.events.filter((e) => e.type === 'desk.config.changed').map((e) => (e.data as { section: string }).section)).toContain('deskTrust');
+      // OpenArena sets no key for its window, so this setting does nothing there, and no route says that it did.
+      expect((await call('/api/settings/desk-trust', { trustBrowsersOnThisComputer: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(404);
     } finally {
       await c.close();
       rmSync(root, { recursive: true, force: true });
@@ -809,7 +804,7 @@ describe('desk trust, codes file, and staged restores', () => {
     }
   });
 
-  it('backs up to this computer by default, and stages a restore that runs only after a clean stop from here', async () => {
+  it('backs up to this computer by default, and stages a restore that runs only after its own button', async () => {
     const root = mkdtempSync(join(tmpdir(), 'openarena-restore-'));
     const opts = { defaultBackupDir: join(root, 'backups') };
     let c = await startCore(cfg(root), opts);
@@ -833,13 +828,22 @@ describe('desk trust, codes file, and staged restores', () => {
       expect((await call('/api/backup/restore/cancel', {}, { cookie: admin })).json.says).toBe('The restore is cancelled. Nothing was changed.');
       expect((await call('/api/backup')).json.staged).toBeNull();
 
-      // A stop that is not the operator's (a crash or a supervisor kill) never applies it.
+      // No other stop applies it: a crash, a supervisor kill, or an ordinary close and start with results in between.
       expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
       await c.close();
       c = await startCore(cfg(root), opts);
       call = at(c);
       expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(false);
-      expect((await call('/api/backup')).json.staged).toMatchObject({ armed: false });
+      expect((await call('/api/backup')).json.staged).toMatchObject({ armed: true });
+      await c.close(undefined, { operator: true });
+      c = await startCore(cfg(root), { ...opts, requestRestart: () => undefined });
+      call = at(c);
+      expect((await call('/api/core/restart', {}, { cookie: admin })).status).toBe(200);
+      await c.close(undefined, { operator: true });
+      c = await startCore(cfg(root), opts);
+      call = at(c);
+      expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(false);
+      expect((await call('/api/backup')).json.staged).toMatchObject({ armed: true });
 
       // A restart to restore would take an emergency banner down, so it is refused, and a close applies nothing.
       await c.close();
@@ -847,7 +851,7 @@ describe('desk trust, codes file, and staged restores', () => {
       call = at(c);
       expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
       expect((await call('/api/emergency/raise', { confirm: true, kind: 'hold' })).status).toBe(200);
-      const restart = await call('/api/core/restart', {}, { cookie: admin });
+      const restart = await call('/api/core/restart', { restore: true }, { cookie: admin });
       expect([restart.status, restart.json.says]).toEqual([409, LIBRARY_SAYS.emergency]);
       const again = await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin });
       expect([again.status, again.json.says]).toEqual([409, LIBRARY_SAYS.emergency]);
@@ -858,12 +862,19 @@ describe('desk trust, codes file, and staged restores', () => {
       expect(c.state().alerts.emergency).not.toBeNull();
       expect((await call('/api/emergency/clear', { confirm: true, id: c.state().alerts.emergency?.eventId })).status).toBe(200);
 
-      // Staged again, then a clean stop from here: the next start restores.
-      expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
+      // It waited through all of that. Its button, and the next start restores.
+      await c.close();
+      c = await startCore(cfg(root), { ...opts, requestRestart: () => undefined });
+      call = at(c);
+      expect((await call('/api/core/restart', { restore: true }, { cookie: admin })).status).toBe(200);
       await c.close(undefined, { operator: true });
       c = await startCore(cfg(root), opts);
       expect(c.log.events.some((e) => e.type === 'desk.backup.restored')).toBe(true);
       expect((await at(c)('/api/backup')).json.staged).toBeNull();
+      await c.close();
+      c = await startCore(cfg(root), { ...opts, requestRestart: () => undefined });
+      const none = await at(c)('/api/core/restart', { restore: true }, { cookie: admin });
+      expect([none.status, none.json.says]).toEqual([409, 'No restore is waiting.']);
     } finally {
       await c.close();
       rmSync(root, { recursive: true, force: true });

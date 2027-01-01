@@ -970,8 +970,9 @@ function commitSheet(matchKey, title, totals, dqList, losing, noShows, tiebreak,
   const yes = h('button', { type: 'button', 'data-stays': 'commit', class: 'primary big' }, [words.yes]);
   yes.addEventListener('click', () => {
     const list = confirming?.dq ?? dqList;
+    const shown = confirming ? JSON.parse(confirming.totals) : totals;
     confirming = null;
-    void act(last?.view?.practice ? COMMITTED_PRACTICE : COMMITTED, post('/api/review/commit', { matchKey, screen: 'headReferee', dq: list }));
+    void act(last?.view?.practice ? COMMITTED_PRACTICE : COMMITTED, post('/api/review/commit', { matchKey, screen: 'headReferee', dq: list, totals: shown }));
   });
   const cancel = () => {
     confirming = null;

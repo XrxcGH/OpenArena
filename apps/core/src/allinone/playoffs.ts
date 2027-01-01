@@ -337,6 +337,8 @@ export class Playoffs {
     if (slice.selection.run && view.declined.includes(backup)) return refuse(PLAYOFF_SAYS.declinedBefore(backup));
     const state = this.d.state();
     const mine = Object.entries(slice.bracket.matchSeries).filter(([, s]) => s.red === alliance || s.blue === alliance).map(([k]) => k);
+    // No backup plays in the first match of an alliance (FRC T608). A replay of it may need one.
+    if (!mine.some((k) => state.matches.byKey[k] && wasStarted(state.matches.byKey[k]!))) return refuse(PLAYOFF_SAYS.backupFirst(alliance));
     if (mine.some((k) => BUSY.has(state.matches.byKey[k]?.state ?? ''))) return refuse(PLAYOFF_SAYS.backupBusy(alliance));
     const lineups = view.alliances.map((x) => ({ alliance: x.alliance, teams: x.alliance === alliance ? x.lineup.map((t) => (t === replaced ? backup : t)) : x.lineup }));
     const events = [this.#write(actor, 'alliances.final', { alliances: lineups, backup: { alliance, replaced, backup } })];

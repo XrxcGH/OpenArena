@@ -21,7 +21,7 @@ let dir: string;
 let core: RunningCore | null = null;
 let admin: Device;
 
-const boot = async (now?: () => Date) => (core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true, ...(now ? { now } : {}) }));
+const boot = async (now?: () => Date) => (core = await openCore({ dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false }, { robotManualLoop: true, requestRestart: () => undefined, ...(now ? { now } : {}) }));
 const stop = async () => {
   await core?.close(undefined, { operator: true });
   core = null;
@@ -101,6 +101,7 @@ describe('a log that lost entries it had saved', () => {
     expect(existsSync(backup(2))).toBe(true);
     await boot();
     expect((await admin.post('/api/backup/restore', { path: backup(), confirm: true, adminCode: ADMIN })).status).toBe(200);
+    expect((await admin.post('/api/core/restart', { restore: true })).status).toBe(200);
     await stop();
     await boot();
     expect(await damage()).toEqual([]);
@@ -422,6 +423,7 @@ describe('a log that lost nothing', () => {
     await post(2, 3);
     expect((await admin.post('/api/backup/now')).status).toBe(200);
     expect((await admin.post('/api/backup/restore', { path: usb, confirm: true, adminCode: ADMIN })).status).toBe(200);
+    expect((await admin.post('/api/core/restart', { restore: true })).status).toBe(200);
     for (let i = 0; i < 2; i += 1) {
       await stop();
       await boot();

@@ -141,7 +141,7 @@ export interface RunningCore {
   /** Resolves once all that was logged so far is on the disk; rejects when the disk refused it, and then none of it happened. */
   saved: () => Promise<void>;
   robot: RobotService;
-  /** operator: a clean stop the operator chose (quit, or restart from here), so a staged restore runs at the next start. */
+  /** operator: a clean stop the operator chose (quit, or restart from here). Only then can the restore button have its restore at the next start. */
   close: (reason?: string, opts?: { operator?: boolean }) => Promise<void>;
   switchEvent: DeskEvents['switchTo'];
   deleteEvent: DeskEvents['deleteEvent'];
@@ -975,8 +975,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   let closed = false;
   let restartTimer: ReturnType<typeof setTimeout> | null = null;
   /** Restarts a moment from now, so the answer that says so gets out first. */
-  const restartSoon = (ms: number) => {
+  const restartSoon = (ms: number, restore = false) => {
     if (!options.requestRestart) return;
+    stager.restarts(restore);
     if (restartTimer) clearTimeout(restartTimer);
     restartTimer = setTimeout(() => {
       if (!closed) options.requestRestart?.();
@@ -1002,6 +1003,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     saved: () => log.settled(),
     restartSoon: () => restartSoon(options.switchRestartMs ?? SWITCH_RESTART_MS),
     cancelRestart: () => {
+      stager.restarts(false);
       if (restartTimer) clearTimeout(restartTimer);
     },
     closed: () => closed,
@@ -1107,8 +1109,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     afterSetupChange,
     updateHold: () => holdNow(),
     eventsLib: eventSwitch,
-    restart: options.requestRestart ? () => restartSoon(RESTART_ANSWER_MS) : null,
-    restoreArmed: () => stager.staged()?.armed === true,
+    restart: options.requestRestart ? (restore) => restartSoon(RESTART_ANSWER_MS, restore) : null,
+    restoreReady: () => stager.staged()?.armed === true,
     onExperimentalChange: (on) => {
       if (!on) void robot.act('setting', { value: 'off', reason: 'The experimental switch in Settings was turned off.' }, { roles: ['admin'], label: 'admin' });
     },

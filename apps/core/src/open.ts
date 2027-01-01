@@ -16,6 +16,7 @@ import type { CoreConfig } from './config.js';
 import { CoreStartError, startCore, type RunningCore, type StartOptions } from './core.js';
 import { SetupWriteError, eventInLog } from './desk/eventStore.js';
 import { LOBBY_KEY, fillEvent, resolveEventFolder, type ResolvedEvent } from './desk/library.js';
+import { newStart } from './desk/machine.js';
 import { holdFolder } from './folder-lock.js';
 import { EventFolder, readLater } from './folder.js';
 import { LogWriteError, checkLogWritesLater, readStreams } from './log.js';
@@ -28,6 +29,7 @@ const fromDisk = (err: unknown): boolean => err instanceof LogWriteError || err 
 /** Starts a core on the folder the event library names (pinned runs keep dataDir), and puts that folder in `config`. */
 export async function openCore(config: CoreConfig, options: StartOptions = {}): Promise<RunningCore> {
   let opened: ResolvedEvent;
+  newStart();
   try {
     opened = resolveEventFolder(config);
   } catch (err) {

@@ -5,7 +5,7 @@ import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { BACKUP_SAYS, BackupStore, RESTORE_GO, RESTORE_MARKER, RESTORE_PENDING, RESTORE_RESULT, RestoreStager, applyStagedRestore, backupFolderName, backupInfo, isInside, restoreFromBackup, sameDrive } from '../src/allinone/backup.js';
 
 // Renames and copies can be made to fail, the way Windows refuses a folder another program has open.
-const refuse = vi.hoisted(() => ({ rename: null as RegExp | null, code: 'EPERM', copy: false, onRename: null as ((to: string) => void) | null }));
+const refuse = vi.hoisted(() => ({ rename: null as RegExp | null, code: 'EPERM', copy: false, onRename: null as ((to: string) => void) | null, flushed: [] as string[] }));
 vi.mock('node:fs', async (original) => {
   const fs = await original<typeof import('node:fs')>();
   const refused = () => Object.assign(new Error('locked'), { code: refuse.code });
@@ -18,13 +18,21 @@ vi.mock('node:fs', async (original) => {
     if (refuse.copy) throw refused();
     fs.cpSync(from, to, options);
   };
-  return { ...fs, renameSync: rename, cpSync: cp };
+  const stream: typeof fs.createWriteStream = (path, options) => {
+    const fsync = (fd: number, done: (err: Error | null) => void) => {
+      refuse.flushed.push(String(path));
+      fs.fsync(fd, done);
+    };
+    return fs.createWriteStream(path, { ...(options as object), fs: { ...fs, fsync } } as never);
+  };
+  return { ...fs, renameSync: rename, cpSync: cp, createWriteStream: stream };
 });
 afterEach(() => {
   refuse.rename = null;
   refuse.copy = false;
   refuse.code = 'EPERM';
   refuse.onRename = null;
+  refuse.flushed = [];
 });
 
 const dir = mkdtempSync(join(tmpdir(), 'openarena-backup-'));
@@ -68,8 +76,13 @@ describe('backup folders', () => {
     const store = new BackupStore(join(dir, 'm2'), { defaultPath: join(dir, 'default-backups') });
     expect(store.target()).toMatchObject({ label: 'This computer', isDefault: true });
     expect(store.targetWarnings(ev)).toContain(BACKUP_SAYS.onThisComputer);
+    mkdirSync(join(ev, 'snapshots'));
+    writeFileSync(join(ev, 'snapshots', 'openarena-shop.json'), '{"throughSeq":42}');
     expect((await write(store, ev, 42)).ok).toBe(true);
     const out = join(dir, 'default-backups', backupFolderName('shop'));
+    // All of it was on the drive before the page says so.
+    expect(refuse.flushed.map((f) => f.slice(out.length + 1).replaceAll('\\', '/').replace(/\.\d+\.tmp$/, '')).sort()).toEqual(['event.json', 'logs/openarena-shop.ndjson', 'snapshots/openarena-shop.json']);
+    expect(readFileSync(join(out, 'snapshots', 'openarena-shop.json'), 'utf8')).toBe('{"throughSeq":42}');
     expect(backupInfo(out)).toMatchObject({ eventKey: 'shop', throughSeq: 42 });
     expect(await store.setTarget(join(dir, 'usb2'), 'USB', ev)).toEqual([]);
     expect(store.target()).toMatchObject({ label: 'USB', isDefault: false });
@@ -96,6 +109,7 @@ describe('backup folders', () => {
     mkdirSync(m, { recursive: true });
     const stager = new RestoreStager(m, ev);
     await stager.stage({ path: bad, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: null });
+    stager.restarts(true);
     stager.onCleanClose(true);
     return { stager, apply: () => applyStagedRestore(m, ev) };
   };
@@ -297,17 +311,26 @@ describe('a staged restore', () => {
     return join(dir, `${name}-bk`, backupFolderName('shop'));
   }
 
-  it('runs only after a clean stop the operator chose', async () => {
+  it('runs only after the restart of its own button, and stays ready after any other stop', async () => {
     const ev = eventFolder('live');
     const from = await backupOf('a');
     const stager = new RestoreStager(machine, ev);
     expect((await stager.stage({ path: from, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: 1 })).armed).toBe(true);
-    // A new stager is a new run: a crash restart is never armed.
-    expect(new RestoreStager(machine, ev).staged()?.armed).toBe(false);
+    // A power cut before the button, or right after it: still staged, and ready for the button of the next run.
+    stager.restarts(true);
+    expect(new RestoreStager(machine, ev).staged()?.armed).toBe(true);
     expect(applyStagedRestore(machine, ev)).toBeNull();
     expect(existsSync(join(machine, RESTORE_PENDING))).toBe(true);
     stager.onCleanClose(false);
     expect(existsSync(join(machine, RESTORE_GO))).toBe(false);
+    // An ordinary close and start, and one after a refused restart.
+    for (const close of [new RestoreStager(machine, ev), stager]) {
+      close.restarts(false);
+      close.onCleanClose(true);
+      expect(applyStagedRestore(machine, ev)).toBeNull();
+      expect(new RestoreStager(machine, ev).staged()?.armed).toBe(true);
+    }
+    stager.restarts(true);
     stager.onCleanClose(true);
     expect(existsSync(join(machine, RESTORE_GO))).toBe(true);
     expect(applyStagedRestore(machine, ev)).toMatchObject({ ok: true, from: 'usb' });
@@ -324,6 +347,7 @@ describe('a staged restore', () => {
     for (const f of files) chmodSync(join(from, f), 0o444);
     const stager = new RestoreStager(machine, ev);
     await stager.stage({ path: from, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: 1 });
+    stager.restarts(true);
     stager.onCleanClose(true);
     expect(applyStagedRestore(machine, ev)).toMatchObject({ ok: true });
     expect(readFileSync(join(ev, files[1]!), 'utf8')).toContain('restored');
@@ -348,10 +372,13 @@ describe('a staged restore', () => {
     mkdirSync(join(bad, 'event.json'));
     const stager = new RestoreStager(machine, ev);
     await stager.stage({ path: bad, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: null });
+    stager.restarts(true);
     stager.onCleanClose(true);
     expect(applyStagedRestore(machine, ev)).toMatchObject({ ok: false, problems: [BACKUP_SAYS.copyFailed] });
     expect(stager.lastFailure()).toMatchObject({ from: 'usb', problems: [BACKUP_SAYS.copyFailed] });
     expect(existsSync(join(machine, RESTORE_PENDING))).toBe(true);
+    // It ran and failed, so it is prepared again first.
+    expect(new RestoreStager(machine, ev).staged()?.armed).toBe(false);
     expect(await stager.cancel()).toBe(true);
     for (const f of [RESTORE_PENDING, RESTORE_GO, RESTORE_RESULT]) expect(existsSync(join(machine, f))).toBe(false);
     expect(await stager.cancel()).toBe(false);
