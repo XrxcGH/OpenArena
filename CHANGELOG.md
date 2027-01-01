@@ -16,7 +16,7 @@ Not released yet. Stops also reach the robot that OpenArena drives, scorer table
 **What changed**
 
 - **STOP MATCH, Abort, and End early also stop the robot that OpenArena drives.** Before, only Stop All did. Unloading a match stops it too. Every other robot is stopped by its own drive team, and the desk now says so at each stop.
-- **A backup drive that is slow or does not answer** no longer holds up Stop All, emergencies, or saving scores. The page says that the drive does not answer.
+- **A backup drive that is slow or does not answer** no longer holds up Stop All, emergencies, or saving scores. The page says that the drive does not answer, and you can choose a folder on another drive. A drive that is only busy is no longer called silent.
 - **A robot that lost its link for 2 seconds** does not start again by itself. Load its match again on the robot page. The same when this computer moves to the Wi-Fi of another hub. One failed look at the Wi-Fi does not cancel TeleOp.
 - **With two fields**, choose the robot's own match on the robot page. Then a stop on the other field leaves the robot alone. Until you choose, a stop on any field stops it.
 - **A start goes to the robot for 1 second only.** Before, it was 2. If the link drops right then, the robot does not start, instead of starting late.
@@ -28,7 +28,7 @@ Not released yet. Stops also reach the robot that OpenArena drives, scorer table
 - **A score that changed after the head referee looked at it** is not saved unseen. OpenArena asks to check it again. The same for a team that is marked as a no-show after the head referee submitted.
 - **An emptied box in a correction** is never saved as 0. The page asks for a whole number.
 - **A card counts only for the alliance that got it**, also when a correction changes who plays the match. The head referee tablet says when a card does not count.
-- **A prepared restore runs only from Restart now and restore.** After any other close or restart, it waits.
+- **A prepared restore runs only from Restart now and restore.** After any other close or restart, it waits. The button waits while OpenArena compares the backup with the open event. If it cannot compare them, the page says so.
 - **"Backup written" means that the files are on the drive**, so you can pull the USB stick out.
 - **A damaged settings file** is kept under another name, and OpenArena says so and what to check.
 - **The venue screens show what the season ranks by**, under its name, also in a season without ranking points.
