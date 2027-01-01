@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent } from '@openarena/domain';
 import type { EnvelopeInput } from '@openarena/event-log';
 import { BACKUP_SAYS, BackupStore } from '../src/allinone/backup.js';
@@ -295,11 +295,14 @@ describe.skipIf(process.platform !== 'win32')('drives that do not answer', () =>
     let back = (): void => undefined;
     void slow.add(() => new Promise<void>((done) => (back = done)));
     const store = new BackupStore(machine, { defaultPath: join(machine, 'stick'), line: slow });
-    const over = store.hung();
     mkdirSync(join(machine, 'event', 'logs'), { recursive: true });
-    expect(await store.write(join(machine, 'event'), 'shop')).toMatchObject({ ok: true });
-    over();
+    const write = () => store.write(join(machine, 'event'), 'shop');
+    vi.spyOn(store, 'target').mockReturnValueOnce({ path: '\\\\nobody\\there\\x', label: 'x', isDefault: false });
+    const first = write();
+    expect(await write()).toMatchObject({ ok: true });
     back();
+    expect(await first).toMatchObject({ ok: false });
+    expect(await write()).toMatchObject({ ok: true });
     rmSync(machine, { recursive: true, force: true });
   });
 

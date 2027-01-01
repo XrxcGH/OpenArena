@@ -61,7 +61,7 @@ export const BACKUP_SAYS = {
   noAnswer: 'The backup drive does not answer, so this backup is missing.',
   silent: 'The backup drive does not answer. Check that it is plugged in, then try again.',
   busy: 'OpenArena is still reading a backup. Wait a minute, then try again.',
-  twoSilent: 'Two drives do not answer, so OpenArena does not try another. Unplug those two, then try again. If that does not help, restart OpenArena.',
+  twoSilent: 'OpenArena still waits for drives that do not answer, so it does not try another. Unplug them, then try again. If that does not help, restart OpenArena.',
   copyFailed: 'OpenArena could not copy the backup. Check that the drive is plugged in.',
   diskFull: 'This computer has no room left for the copy. Free some space on the drive that holds the events.',
   inUse: 'Another program has a file of the backup open. Close it.',
@@ -210,9 +210,8 @@ export class BackupStore {
   unread = false;
   /** Saves of the chosen folder, one after another. */
   readonly #chosen = new Line();
-  /** Writes that do not come back, and meanwhile a line of its own for each drive: the shared one waits for them. */
-  #hung = 0;
-  readonly #aside = new Map<string, Line>();
+  /** The line of each drive that has writes to do, and how many. The shared line serves one drive at a time, so no drive waits for another. */
+  readonly #going = new Map<string, { line: Line; writes: number }>();
   /** Backup logs this run wrote or checked, by the log they copy, with their size and time then. */
   readonly #checked = new Map<string, string>();
 
@@ -328,20 +327,15 @@ export class BackupStore {
    * that much is copied, and no snapshot of more.
    */
   write(eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
-    let line = this.#line;
-    const target = this.#hung > 0 ? this.target() : null;
-    if (target) {
-      const drive = driveOf(target.path);
-      line = this.#aside.get(drive) ?? new Line();
-      this.#aside.set(drive, line);
-    }
-    return line.add(() => this.#write(eventDir, eventKey, saved));
-  }
-
-  /** A write does not come back (core.ts). The result says that it did. */
-  hung(): () => void {
-    this.#hung += 1;
-    return () => void (this.#hung -= 1);
+    const target = this.target();
+    const drive = target ? driveOf(target.path) : '';
+    const shared = [...this.#going.values()].some((g) => g.line === this.#line);
+    const going = this.#going.get(drive) ?? { line: shared ? new Line() : this.#line, writes: 0 };
+    this.#going.set(drive, going);
+    going.writes += 1;
+    return going.line.add(() => this.#write(target, eventDir, eventKey, saved)).finally(() => {
+      if ((going.writes -= 1) === 0) this.#going.delete(drive);
+    });
   }
 
   /** A backup still on its way ends at its next step: the event folder is soon another core's. */
@@ -349,8 +343,7 @@ export class BackupStore {
     this.#stopped = true;
   }
 
-  async #write(eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
-    const target = this.target();
+  async #write(target: ReturnType<BackupStore['target']>, eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
     if (!target) return { ok: false, reason: 'No backup location is set.', label: 'none', files: 0 };
     try {
       if (target.isDefault) await fs.mkdir(target.path, { recursive: true });

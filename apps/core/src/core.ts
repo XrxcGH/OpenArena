@@ -874,8 +874,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     const drive = driveOf(at?.path ?? config.dataDir);
     let stuck = stuckDrives.get(drive);
     if (!stuck) {
-      const [held, aside] = [at ? holdSilent(at.path) : () => undefined, backups.hung()];
-      stuckDrives.set(drive, (stuck = { out: 0, back: () => (held(), aside()) }));
+      stuckDrives.set(drive, (stuck = { out: 0, back: at ? holdSilent(at.path) : () => undefined }));
     }
     const mine = stuck;
     mine.out += 1;
