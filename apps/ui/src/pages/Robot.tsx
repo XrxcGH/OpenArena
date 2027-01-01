@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isPracticeMatch, type Role } from '@openarena/domain';
+import { matchShort, type OpenArenaState, type Role } from '@openarena/domain';
 import { post, useDesk } from '../desk.js';
 import { linkDown } from '../lib/link.js';
 import { RobotsLeft } from './allinone/Fun.js';
@@ -44,6 +44,15 @@ export function robotLink(s: Pick<RobotStationView, 'link' | 'linkFreshness' | '
   return { ok: true, text: s.rttMs !== null ? `${word} (${Math.round(s.rttMs)} ms)` : word };
 }
 
+/** The matches on the fields, each with its field's label: what the robot's match key can be. */
+export function fieldMatches(state: OpenArenaState | null): Array<{ key: string; label: string }> {
+  return Object.entries(state?.matches.onField ?? {}).flatMap(([fieldId, key]) => {
+    const record = key ? state!.matches.byKey[key] : undefined;
+    const field = state!.event.settings?.fields.find((f) => f.fieldId === fieldId)?.label || `Field ${fieldId}`;
+    return record ? [{ key: record.match.matchKey, label: `${matchShort(record.match)} on ${field}` }] : [];
+  });
+}
+
 /**
  * The field lead panel: Stop All, one tile per robot station, and the bench
  * controls. Stop All, Disable, and the team STOP never ask to confirm or sign
@@ -58,8 +67,7 @@ export function RobotPage({ state }: PageProps) {
   const session = desk.session as { role: Role; roles?: Role[] } | null;
   const roles = session ? (session.roles ?? [session.role]) : [];
   const fieldLead = roles.includes('fieldLead') || roles.includes('admin');
-  // The match card's default key: the practice match loaded on a field, if any (robot control is not linked to its clock).
-  const practiceKey = Object.values(state?.matches.onField ?? {}).find((k) => k != null && state.matches.byKey[k] && isPracticeMatch(state.matches.byKey[k]!.match)) ?? null;
+  const onField = fieldMatches(state);
 
   useEffect(() => {
     let cancelled = false;
@@ -184,7 +192,7 @@ export function RobotPage({ state }: PageProps) {
               <StationTile key={s.station} s={s} onDisable={() => void act('disable', { station: s.station })} />
             ))}
           </div>
-          {view === 'robot' && panel.stations[0] ? fieldLead ? <BenchControls s={panel.stations[0]} act={act} defaultKey={practiceKey} /> : <FieldLeadSignIn /> : null}
+          {view === 'robot' && panel.stations[0] ? fieldLead ? <BenchControls s={panel.stations[0]} act={act} matches={onField} oneField={state?.event.settings?.fields.length === 1} /> : <FieldLeadSignIn /> : null}
           <HubStatusPanel hub={panel.hub} />
         </>
       ) : (
@@ -244,9 +252,12 @@ function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => v
   );
 }
 
-function BenchControls({ s, act, defaultKey }: { s: RobotStationView; act: (action: string, body?: Record<string, unknown>) => Promise<void>; defaultKey: string | null }) {
+export function BenchControls({ s, act, matches, oneField }: { s: RobotStationView; act: (action: string, body?: Record<string, unknown>) => Promise<void>; matches: Array<{ key: string; label: string }>; oneField: boolean }) {
   const [typedKey, setMatchKey] = useState<string | null>(null);
-  const matchKey = typedKey ?? defaultKey ?? 'P1';
+  // The key the robot has stays while its match is on a field, so another match that loads changes nothing here.
+  const held = matches.find((m) => m.key === s.matchKey)?.key;
+  // Never a guess at an event with two fields, also when only one has a match: a wrong key would keep the robot going through a stop on its own field.
+  const matchKey = typedKey ?? held ?? ((oneField && matches[0]?.key) || 'P1');
   const normal = s.opModes.filter((n) => !n.startsWith('$'));
   const [auto, setAuto] = useState('');
   const [teleop, setTeleop] = useState('');
@@ -267,6 +278,14 @@ function BenchControls({ s, act, defaultKey }: { s: RobotStationView; act: (acti
           Robot is on the field
         </button>
       </div>
+      {matches.length > 0 ? (
+        <div className="row">
+          <span>Matches on the fields</span>
+          <Segmented<string> label="Matches on the fields" value={matchKey} options={matches.map((m) => ({ value: m.key, label: m.label }))} onChange={setMatchKey} />
+        </div>
+      ) : null}
+      {matches.length > 0 && !matches.some((m) => m.key === matchKey) ? <p>Until a match is chosen, a stop on any field stops this robot.</p> : null}
+      {s.matchKey !== null && s.matchKey !== matchKey ? <p>The robot has match key {s.matchKey}. Press New match to send {matchKey}.</p> : null}
       <div className="row">
         <label>
           AUTO{' '}

@@ -133,6 +133,8 @@ export class BenchService {
   private wifiReadTick = 0;
   private wifiError: string | null = null;
   private wifiReading: Promise<unknown> | null = null;
+  /** Completed Wi-Fi reads in a row in which Windows named no hub. */
+  private unnamedReads = 0;
 
   constructor(private readonly deps: BenchDeps) {
     this.store = new BenchStore(deps.machineDir);
@@ -184,6 +186,7 @@ export class BenchService {
       this.wifi = null;
       this.wifiError = 'OpenArena could not read Wi-Fi details on this computer. Type the hub hardware address instead.';
     }
+    this.unnamedReads = this.wifi?.bssid ? 0 : this.unnamedReads + 1;
     this.wifiReadAt = Date.now();
     this.wifiReadTick = performance.now();
     return this.wifi;
@@ -203,6 +206,11 @@ export class BenchService {
   /** The last Wi-Fi read names the hub under test. False when Windows did not say. */
   onHub(): boolean {
     return sameBssid(this.wifi?.bssid, this.hub()?.bssid);
+  }
+
+  /** For a match under way: Windows names another hub, or named none twice in a row. One failed read is no reason to cancel TeleOp. */
+  lostHub(): boolean {
+    return this.wifi?.bssid ? !this.onHub() : this.unnamedReads >= 2;
   }
 
   /** How old the last Wi-Fi read is, in ms; null before the first read. */

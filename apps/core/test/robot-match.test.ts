@@ -132,6 +132,23 @@ describe('the robot of a match that a person ends', () => {
     stopped();
   }, 30_000);
 
+  it('goes on through a stop on the other field while its own match is only loaded, and stops with its own', async () => {
+    const sides = [{ id: 'red', teams: ['99901', '99902'] }, { id: 'blue', teams: ['99903', '99904'] }];
+    const load = (number: number, fieldId: string) => {
+      const matchKey = `qm${number}`;
+      e.log('match.scheduled', { matchKey, level: 'qualification', number, fieldId, scheduledStart: '2027-02-06T09:00:00.000-08:00', sides });
+      e.log('match.loaded', { matchKey, fieldId, isReplay: false, sides });
+      return matchKey;
+    };
+    const [other, own] = [load(1, '1'), load(2, '2')];
+    await inAuto(own);
+    await e.ok('/api/match/abort', { matchKey: other });
+    run(500);
+    expect(robot()).toMatchObject({ opMode: { name: 'Auto Near', state: 'running' }, latch: 'none' });
+    await e.ok('/api/match/abort', { matchKey: own });
+    stopped();
+  });
+
   it('goes on in the match that runs on the other field, and stops when every match is stopped', async () => {
     const [first, second] = [await e.qualification(1), await e.qualification(2)];
     await inAuto(second);
