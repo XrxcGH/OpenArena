@@ -2,6 +2,25 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.17
+
+Not released yet. A match can be played again after its score is out, and emergencies show on every page.
+
+**Not tested**: on real robots, or at a real event.
+
+**Before you update**
+
+- **Load every open screen, desk page, and tablet again** once after the update.
+- **Do not open an event in an older version after a match was taken back in this one.** The older version still counts the old score until the match is played again.
+
+**What changed**
+
+- **Play a match again after its score is out.** On **Results and rankings**, use **Play a match again**. The head referee tablet has **REPLAY...** for the last match. OpenArena first says what changes. The old score stays in the log and no longer counts.
+- **A playoff match that was played by the wrong alliances** can be taken back. Its replay gets the right ones.
+- **A correction that a later match stands in the way of**: OpenArena names that match and says to take it back first.
+- **Emergency messages** also show on the front page and the test card.
+- **A very late day** no longer shows two blocks at the same time in the day plan.
+
 ## 0.1.0-beta.16
 
 Released 2026-12-31. Safer robot control, the Stop All button on a busy network, and many small fixes.
