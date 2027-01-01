@@ -54,7 +54,9 @@ export function scheduleSlice(slice: ScheduleSlice, ev: AnyEnvelope): ScheduleSl
     const d = ev.data as unknown as DeskScheduleEdited;
     const surrogateIn = d.kind === 'withdraw' ? (d.changes ?? []).filter((c) => (c.before as Side[]).some((s) => (s.surrogates ?? []).includes(d.team))).map((c) => c.matchKey) : [];
     const noShowIn = d.kind === 'withdraw' ? noShowsBefore(d.team, (d.changes ?? []) as unknown as ScheduleEditChange[]) : {};
-    const edit: ScheduleEdit = { seq: ev.seq, at: ev.at, kind: d.kind, team: d.team, replacement: d.replacement ?? null, counts: d.counts ?? null, surrogate: d.surrogate === true, matchKeys: d.matchKeys, ...(surrogateIn.length > 0 ? { surrogateIn } : {}), ...(Object.keys(noShowIn).length > 0 ? { noShowIn } : {}), reason: d.reason, byRole: d.byRole };
+    const replacement = d.kind === 'withdraw' ? d.replacement : null;
+    const replacementIn = replacement ? (d.changes ?? []).filter((c) => !(c.before as Side[]).some((s) => s.teams.includes(replacement))).map((c) => c.matchKey) : undefined;
+    const edit: ScheduleEdit = { seq: ev.seq, at: ev.at, kind: d.kind, team: d.team, replacement: d.replacement ?? null, counts: d.counts ?? null, surrogate: d.surrogate === true, matchKeys: d.matchKeys, ...(surrogateIn.length > 0 ? { surrogateIn } : {}), ...(Object.keys(noShowIn).length > 0 ? { noShowIn } : {}), ...(replacementIn ? { replacementIn } : {}), reason: d.reason, byRole: d.byRole };
     return { ...slice, edits: [...(slice.edits ?? []), edit] };
   }
   return slice;

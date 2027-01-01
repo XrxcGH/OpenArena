@@ -427,6 +427,53 @@ describe('a pick on a disk that refuses, hangs, or loses its power', () => {
   });
 });
 
+describe('an emergency and the selection clock (G-26)', () => {
+  let d: Desk;
+  beforeAll(async () => {
+    d = await open('siren', 'frc', 'frc-2026-alliance-score', 18);
+    await everyoneHere(d.desk, () => d.core.state());
+  }, 120_000);
+  afterAll(async () => {
+    await d.core.close();
+  });
+  const run = () => d.core.state().playoffs.selection.run!;
+  const now = () => clockNow(run().clock, d.clock.ms);
+  const emergency = async () => {
+    await ok(d.desk, '/api/emergency/raise', { kind: 'hold', confirm: true });
+    d.clock.ms += 10 * 60_000;
+  };
+  const clear = () => ok(d.desk, '/api/emergency/clear', { confirm: true, id: d.core.state().alerts.emergency?.eventId });
+
+  it('stops the break before selection', async () => {
+    await ok(d.desk, '/api/playoffs/roll-call/clock', { action: 'start' });
+    d.clock.ms += 60_000;
+    await emergency();
+    const clock = d.core.state().playoffs.rollCall!.clock!;
+    expect(clock).toMatchObject({ mode: 'hold', leftMs: clock.ofMs - 60_000 });
+    await clear();
+  });
+
+  it('stops a NEXT that starts by itself, and a running pick, also through a restart', async () => {
+    await ok(d.desk, '/api/event/rules', { changes: [{ key: 'selection.autoSec', value: 10 }] });
+    await ok(d.desk, `${S}start`);
+    expect(now()).toMatchObject({ mode: 'next', startsInMs: 10_000 });
+    await emergency();
+    expect(now()).toMatchObject({ mode: 'next', leftMs: 45_000, startsInMs: null });
+    await clear();
+
+    await ok(d.desk, `${S}clock`, { action: 'start', rev: run().rev });
+    d.clock.ms += 15_000;
+    await emergency();
+    expect(now()).toMatchObject({ mode: 'pause', leftMs: 30_000 });
+    const { port } = d.core;
+    await d.core.close();
+    d.core = await startCore({ dataDir: join(root, 'siren', 'data'), settingsDir: join(root, 'siren', 'machine'), lan: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port, eventKey: 'sel-siren', program: 'ftc', version: 'test' }, { loopbackIsDesk: false, now: () => new Date(d.clock.ms) });
+    expect(d.core.state().alerts.emergency).not.toBeNull();
+    expect(now()).toMatchObject({ mode: 'pause', leftMs: 30_000 });
+    expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
+  });
+});
+
 describe('FTC with three alliances', () => {
   it('has no clock, takes every pick back in one press, and plays a bracket with a bye', async () => {
     const d = await open('three', 'ftc', 'demo-fictional-ftc', 8);

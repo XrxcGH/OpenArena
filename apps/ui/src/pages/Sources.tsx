@@ -1,5 +1,6 @@
 import { says, type SourceState } from '@openarena/domain';
 import { useDesk } from '../desk.js';
+import { screenCounts } from '../shell/alerts.js';
 import { ago, gb } from '../lib/labels.js';
 import { stampOf } from '../lib/time.js';
 import { PageHeader } from '../shell/AdminGate.js';
@@ -44,6 +45,7 @@ export function SourcesPage(_props: PageProps) {
   const { desk } = useDesk();
   const second = useSecondDesk();
   const h = desk.health;
+  const seen = screenCounts(desk.screens);
   const tz = desk.event?.timeZone;
   const low = diskLow(desk);
   const certNote = certificateNote(desk);
@@ -142,8 +144,8 @@ export function SourcesPage(_props: PageProps) {
               ) : null}
               <dt>Restarts in the last 10 minutes</dt>
               <dd className={h.restarts === null ? undefined : 'mono'}>{h.restarts === null ? 'Not counted without the desktop app' : h.restarts}</dd>
-              <dt>Screens connected</dt>
-              <dd className="mono">{h.screensConnected}</dd>
+              <dt>Connected</dt>
+              <dd className="mono">{seen ? `Screens ${seen.screens}, tablets ${seen.tablets}` : h.screensConnected}</dd>
               <dt>Log entries</dt>
               <dd className="mono">{h.lastSeq}</dd>
             </dl>

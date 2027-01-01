@@ -5,11 +5,11 @@ import { dateOf, timeOf } from '../lib/time.js';
 import { Callout } from '../shell/pageKit.js';
 
 /** Null when every match starts now or later. */
-export function pastSays(matches: readonly ScheduledMatch[], now: number, timeZone: string | undefined): string | null {
+export function pastSays(matches: readonly ScheduledMatch[], now: number, timeZone: string | undefined, todo = 'Set a later first match above and make the schedule again.'): string | null {
   const past = matches.map((m) => m.scheduledStart).filter((at) => Date.parse(at) < now).sort((a, b) => Date.parse(a) - Date.parse(b));
   if (past.length === 0) return null;
   const many = past.length === 1 ? '1 match starts' : `${past.length} matches start`;
-  return `${many} at a time that has passed. The first is planned for ${timeOf(past[0]!, timeZone)} on ${dateOf(past[0]!, timeZone)}. Set a later first match above and make the schedule again.`;
+  return `${many} at a time that has passed. The first is planned for ${timeOf(past[0]!, timeZone)} on ${dateOf(past[0]!, timeZone)}. ${todo}`;
 }
 
 export function PastStarts({ says, accepted, onAccept }: { says: string | null; accepted: boolean; onAccept: (yes: boolean) => void }) {

@@ -12,9 +12,9 @@ export interface BoardStation {
   lastSeenMsAgo: number | null;
 }
 
-/** Each scorer tablet, with whether its count is in. One marked lost counts as in. */
+/** Each scorer tablet, with whether its count is in. One marked lost counts as in, and says so unless its count came. */
 export function waitTablets(stations: readonly BoardStation[], sentFinal: readonly string[], lost: readonly string[]): WaitTablet[] {
-  return stations.map((s) => ({ id: s.stationId, label: s.label.toUpperCase(), here: s.here, done: sentFinal.includes(s.stationId) || lost.includes(s.stationId) }));
+  return stations.map((s) => ({ id: s.stationId, label: s.label.toUpperCase(), here: s.here, done: sentFinal.includes(s.stationId) || lost.includes(s.stationId), ...(lost.includes(s.stationId) && !sentFinal.includes(s.stationId) ? { lost: true } : {}) }));
 }
 
 /** When the match clock reached 0:00: the length of the match, or the moment this page first saw it over when it was ended early. */

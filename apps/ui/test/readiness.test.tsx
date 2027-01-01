@@ -6,6 +6,7 @@ import { blankEvent, initialState, type DeskInfo, type MatchRecord, type MatchSt
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { joinTargets } from '../src/lib/joinTargets.js';
 import { JoinPage } from '../src/pages/Join.js';
+import { ReadinessList } from '../src/shell/Readiness.js';
 import { OverviewPage } from '../src/pages/Overview.js';
 import { RolesPage } from '../src/pages/Roles.js';
 import { fieldStatus } from '../src/shell/status.js';
@@ -220,4 +221,8 @@ describe('Join codes on this computer', () => {
     const cert = html.slice(html.indexOf('Trust the certificate'), html.indexOf('</section>', html.indexOf('Trust the certificate')));
     expect(cert).not.toContain('Open here');
   });
+});
+
+it('a ready check row about the crew has its button (L12)', () => {
+  expect(renderToString(<ReadinessList items={[{ id: 'scorers', label: 'Scorer tablets', page: 'crew', tone: 'warn', says: 'Not here.' }]} go={() => {}} />)).toContain('Go to Crew');
 });

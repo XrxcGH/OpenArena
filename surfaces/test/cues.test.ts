@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import demo from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
-import { CuePlayer, endedFrom } from '../shared/cues.js';
+import { CuePlayer, endedFrom, matchCues } from '../shared/cues.js';
 import { matchLength } from '../shared/match-clock.js';
 
 type Pack = Parameters<CuePlayer['passed']>[0];
@@ -143,5 +143,38 @@ describe('sound across a reload', () => {
     const p = load(broken);
     await tap(p);
     expect(p.state).toBe('on');
+  });
+});
+
+/** What a screen plays for these frames, each as [state, seconds since the start, link lost]. */
+function heard(...frames: Array<[string, number | null, boolean?]>): string[] {
+  const p = new Recorder();
+  let last = { key: '', sec: null as number | null, state: '' };
+  for (const [state, elapsed, lost] of frames) last = matchCues(p, pack, last, { key: 'qm1', state, elapsed, lost: lost === true });
+  return p.played;
+}
+
+describe('a match ended early', () => {
+  const end = matchLength(pack);
+  it('plays the end tone once, with a minute left', () => {
+    expect(heard(['running', end - 60.2], ['scoring', end - 60], ['scoring', end - 59.7])).toEqual(['end']);
+  });
+  it('leaves the normal end at one end tone', () => {
+    expect(heard(['running', end - 0.2], ['scoring', end + 0.1], ['scoring', end + 0.4])).toEqual(['end']);
+    expect(heard(['running', end - 0.1], ['running', end + 0.1], ['scoring', end + 0.3])).toEqual(['end']);
+  });
+  it('stays silent on a page that loads after the end, and on one that stood still past it', () => {
+    expect(heard(['scoring', end - 60], ['scoring', end - 59])).toEqual([]);
+    expect(heard(['running', end - 60], ['scoring', end + 30])).toEqual([]);
+  });
+});
+
+describe('a screen that lost its link', () => {
+  const end = matchLength(pack);
+  it('plays no cue of the match it still shows as running (L1)', () => {
+    const at = (pack as unknown as { periods: Array<{ durationSec: number }> }).periods[0]!.durationSec;
+    const frames = (lost: boolean) => heard(['running', at - 0.2], ['running', at + 0.1, lost], ['running', end - 0.2, lost], ['running', end + 0.1, lost]);
+    expect(frames(false).length).toBeGreaterThan(0);
+    expect(frames(true)).toEqual([]);
   });
 });

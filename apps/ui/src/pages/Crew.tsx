@@ -52,6 +52,7 @@ export function CrewPage({ state }: PageProps) {
   const [saved, setSaved] = useState<{ view: CrewView; at: number } | null>(null);
   /** `after`: what this page saved. Undo is there only while the crew is still that. */
   const [undo, setUndo] = useState<{ words: string; setup: CrewSetup; after: CrewSetup } | null>(null);
+  const [starting, setStarting] = useState(false);
   const [pack, setPack] = useState<SeasonPack | null>(null);
   const [pin, setPin] = useState(false);
   const settings = state.event.settings;
@@ -97,10 +98,36 @@ export function CrewPage({ state }: PageProps) {
           <Icon name="teams" size={72} />
           <h2>No crew is set up</h2>
           <p>Scoring works as before. With a crew, each referee has a tablet, and the head referee sends each result to the desk.</p>
-          <button type="button" className="btn primary" disabled={act.busy} onClick={() => void save(view.starting, null)}>
+          <button type="button" className="btn primary" disabled={act.busy} onClick={() => setStarting(true)}>
             Start with the full crew
           </button>
         </section>
+        {starting ? (
+          <Modal
+            title="Start with the full crew?"
+            onClose={() => setStarting(false)}
+            actions={
+              <>
+                <button type="button" className="btn" onClick={() => setStarting(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => {
+                    setStarting(false);
+                    void save(view.starting, null);
+                  }}
+                >
+                  Yes, set up the crew
+                </button>
+              </>
+            }
+          >
+            <p>This cannot be undone. The event then has a crew for good.</p>
+            <p>You can still change the places, and move the head referee job to the desk.</p>
+          </Modal>
+        ) : null}
         <ReplyLine reply={act.reply && !act.reply.ok ? act.reply : null} onRetry={act.retry} />
       </div>
     );

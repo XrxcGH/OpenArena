@@ -178,7 +178,7 @@ export function ReportsPage({ state }: PageProps) {
     <>
       <PageHeader title="Reports and backup" sub="Result exports, the backup folder and its status, and a restore." />
       <Section title="Exports">
-        <p className="aio-muted">Each file names the event and the time it was made. The files are safe to open in a spreadsheet.</p>
+        <p className="aio-muted">A file shows the event as it is when you download it. Its name does not say which event or what time, so keep the files of each event apart. The files are safe to open in a spreadsheet.</p>
         <div className="table-box">
           <table className="table">
             <thead>

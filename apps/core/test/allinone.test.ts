@@ -721,3 +721,8 @@ describe('send final, review counts, and points by part', () => {
     expect(gears).toMatchObject({ points: 4, credit: { to: 'self' }, period: 'auto' });
   });
 });
+
+it('keeps the typed reason of a mode switch off the feed (L20)', () => {
+  const switched = { type: 'event.mode.set', data: { fieldMode: 'linked', previous: 'allInOne', official: false, reason: 'Pat broke the field' } } as unknown as Parameters<typeof forViewers>[0];
+  expect(forViewers(switched).data).toEqual({ fieldMode: 'linked', previous: 'allInOne', official: false });
+});

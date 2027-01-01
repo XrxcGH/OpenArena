@@ -83,6 +83,16 @@ describe('field tools pages', () => {
     expect(html).not.toContain('class="qr"');
   });
 
+  it('Join codes at an event with a crew offers no plain scorer code, and points to Crew', () => {
+    const s = oneField();
+    s.event.settings!.scorerStations = [{ stationId: 'red', label: 'Red', side: 'red' }] as never;
+    expect(render(<JoinPage state={s} />, desk(LISTENING))).toContain('Red scorer');
+    s.crew = { setup: {} } as never;
+    const html = render(<JoinPage state={s} />, desk(LISTENING));
+    expect(html).not.toContain('Red scorer');
+    expect(html).toContain('Go to Crew');
+  });
+
   it('Join codes never opens a print window from the desk page, only from a tab made for it', () => {
     const page = () => render(<JoinPage state={oneField()} />, desk(LISTENING));
     expect(page()).toContain('>Open a tab to print<');

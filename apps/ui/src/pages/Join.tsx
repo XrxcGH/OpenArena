@@ -58,7 +58,18 @@ export function JoinPage({ state }: PageProps) {
   const field = fields.length > 1 ? fieldId || fields[0]!.fieldId : null;
   const custom = (state.event.settings?.scorerStations ?? []).map((s) => s.stationId);
   const scorers = custom.length > 0 ? custom : [...stationSides(stations), ...(fieldScorer ? [FIELD_STATION_SIDE] : [])];
-  const targets = endpoint ? joinTargets(endpoint.url, stations, field, scorers, screenName) : [];
+  // With a crew, a scorer joins with a code from Crew. The plain scorer codes are for an event without one.
+  const crewed = Boolean(state.crew?.setup);
+  const codes = crewed ? [] : scorers;
+  const toCrew = crewed ? (
+    <p className="hint">
+      {'Scorer tablets join with a code from the Crew page. '}
+      <button type="button" className="btn small" onClick={() => go('crew')}>
+        Go to Crew
+      </button>
+    </p>
+  ) : null;
+  const targets = endpoint ? joinTargets(endpoint.url, stations, field, codes, screenName) : [];
   const picked = choices.find((c) => c.id === displayId) ?? null;
   const openLabel = picked ? `Open on ${picked.label}` : 'Open here';
   const openHere = (t: JoinTarget) =>
@@ -109,10 +120,11 @@ export function JoinPage({ state }: PageProps) {
             {screenPicker}
           </div>
           <div className="join-grid">
-            {joinTargets(desk.lan.loopbackUrl ?? '/', stations, field, scorers, screenName).map((t) => (
+            {joinTargets(desk.lan.loopbackUrl ?? '/', stations, field, codes, screenName).map((t) => (
               <JoinCard key={t.id} target={t} qr={false} openLabel={openLabel} onOpen={() => openHere(t)} />
             ))}
           </div>
+          {toCrew}
         </>
       ) : (
         <>
@@ -178,6 +190,7 @@ export function JoinPage({ state }: PageProps) {
             return (
               <div key={group}>
                 <h2 className="join-section">{title}</h2>
+                {group === 'tablets' ? toCrew : null}
                 <div className="join-grid">
                   {list.map((t) => (
                     <JoinCard key={t.id} target={t} openLabel={openLabel} onOpen={() => openHere(t)} />

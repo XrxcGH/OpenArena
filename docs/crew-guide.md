@@ -118,8 +118,8 @@ A second computer on the event network can open the desk too, such as a laptop a
 
 **If a robot must stop, press the red button first and talk after.** It works at once, asks nothing, and needs no code.
 
-- **The red button** is at the far right of the top bar on every page: **Stop All**, or **Stop match** at an event where OpenArena does not control the robots. It stops the match on every field. A desktop key can do the same: set it on **Field tools**, in the **Stop All key** card (**Stop match key** at an event with no robot control).
-- **The head referee** has the same button on the tablet.
+- **The red button** is at the far right of the top bar on every page: **Stop All**, or **Stop match** at an event where OpenArena does not control the robots. **Stop All** stops the match on every field, and every robot that OpenArena drives. **Stop match** stops the match and the clock on every field. A desktop key can do the same: set it on **Field tools**, in the **Stop All key** card (**Stop match key** at an event with no robot control).
+- **STOP MATCH** on the head referee's tablet stops only the match on the head referee's field, and a robot that OpenArena drives in that match. A match on another field goes on. To stop every field, use the red button at the desk.
 - **EMERGENCY** on a referee or scorer tablet calls the desk. It does not stop the match. At the desk, press **Answer** and go there.
 - **OpenArena may not reach the robots.** At an FRC event, and at an FTC event without robot control, the button stops the match and the clock, not the robots. Tell every drive team to stop its robot, with its own Driver Station.
 - **If the page says that OpenArena is not answering,** no press is confirmed. Stop the robots by hand.
@@ -185,7 +185,7 @@ The first three points are for an event without a referee crew. With one, use th
 2. **Roll call:** every team starts as **NOT ASKED**. Tap a team when its representative stands at the field. For a team that has left the event, press **LEFT**, then **YES, IT LEFT**. **PAGE THESE TEAMS** shows the missing teams on the screens. Selection cannot start before every team is here or has left.
 3. On **Alliances** and **Pick clock**, check the number of alliances, the teams in each, and the times. **START SELECTION** locks the alliance settings.
 4. Press **START CLOCK**, tap the invited team, then press **JOINS** or **SAYS NO**. When the time is up, **SKIP** goes to the next alliance, and OpenArena asks the skipped one again after that pick. **UNDO** takes back the last step.
-5. Press **FINISH**, then **PUBLISH THE BRACKET**. The winner of each match moves on by itself.
+5. Press **FINISH**, then **PUBLISH THE BRACKET**. It asks first, because it cannot be undone: the alliances are set, and no team can be put back. The winner of each match moves on by itself.
 6. In alliances of 4, set who sits out under **Who plays the next match**: tap two teams to swap them. All 4 teams carry the cards and the result.
 
 The pick clock sounds on the audience screen only after somebody clicks that screen once.
@@ -243,7 +243,7 @@ Use this when the event laptop is broken or has to leave. You need the USB drive
 2. Install OpenArena on the new laptop and open it.
 3. Press **New event**, then **Start setup**, and finish the setup steps. These are placeholders that the restore replaces, except the admin code and the network, which stay with this laptop. Use the same admin code as before. Pick the event network. You can skip the teams.
 4. Plug in the USB drive. Open **Reports and backup** and find **Restore from a backup**.
-5. In **Backup folder to restore**, type the event's backup folder, such as `E:\OpenArena\openarena-backup-shop-scrimmage`. Press **Check this backup**.
+5. In **Backup folder to restore**, type the event's backup folder, such as `E:\OpenArena\openarena-backup-shop-scrimmage`. Press **Check this backup**. If there is also a folder whose name ends in `-2` or a higher number, check each one and take the one with the newest date.
 6. Read the date in the dialog. On a new laptop, a note that the backup is for another event is expected: it names your real event. If the dialog says **Missing after the restore**, the open event has scores or changes that the backup does not. Go on only if you want the older state (see the next section). Type the admin code and press **Prepare the restore**.
 7. Press **Restart now and restore**. Use that button. If OpenArena restarts any other way, the restore does not run, and you prepare it again.
 8. The head referee opens **Matches** and presses **Confirm the next match is** (the match it names). Nothing starts until then. Check the results and schedule against your paper records, because anything entered after the last backup is not there.

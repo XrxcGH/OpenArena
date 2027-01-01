@@ -5,7 +5,7 @@
  */
 
 import { canonicalize, formatAt, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readCrowd, readDayPlan, runDay, says, screenBreak, shapeFromProfile, solveDaySteps, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState, type ScreenBreak, type ScreenFun } from '@openarena/domain';
+import { MOST_MATCHES_PER_TEAM, breakContentSec, dayFacts, daySeason, differsWords, followSettings, lateWays, matchDay, newTimes, planSettings, qualDay, readCrowd, readDayPlan, runDay, says, screenBreak, shapeFromProfile, solveDaySteps, stableRun, takeSettings, type DayFacts, type DayPlan, type DayResult, type DaySeason, type OpenArenaState, type ScreenBreak, type ScreenFun } from '@openarena/domain';
 import { byOf, type Actor, type CommandResult, type Engine } from './engine.js';
 import type { PlanParts } from '../auto-facts.js';
 import { runInSlices } from './slices.js';
@@ -319,7 +319,8 @@ export class Day {
     if (input.way !== 'plan' && Object.values(this.d.state().matches.byKey).some((r) => r.state === 'running')) return refuse('A match is running. Choose after it ends.');
     const facts = this.#facts();
     const plan = followSettings(saved.plan, season);
-    const way = input.way === 'plan' ? { plan, run: runDay(plan, season, facts), title: '' } : lateWays(plan, season, facts).find((w) => w.id !== 'keep' && w.id === input.way);
+    const asNow = (r: ReturnType<typeof runDay>) => ('problem' in r ? r : stableRun(plan, season, facts, r));
+    const way = input.way === 'plan' ? { plan, run: asNow(runDay(plan, season, facts)), title: '' } : lateWays(plan, season, facts).find((w) => w.id !== 'keep' && w.id === input.way);
     if (!way) return refuse('The day has changed. Look at the ways again.', 409);
     if ('problem' in way.run) return refuse(way.run.problem);
     const changes = newTimes(facts, way.run).map((c) => ({ matchKey: c.matchKey, scheduledStart: formatAt(new Date(c.start)) }));

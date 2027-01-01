@@ -116,7 +116,8 @@ export function withdrawnTeams(edits: readonly ScheduleEdit[] = []): TeamNumber[
     else leaves(e.team, e.matchKeys);
     // A team that only filled the place loses it again.
     if (e.kind === 'putBack') for (const w of edits) if (w.kind === 'withdraw' && w.team === e.team && w.replacement) leaves(w.replacement, e.matchKeys.filter((k) => w.matchKeys.includes(k)));
-    if (e.replacement) plays(e.replacement, e.matchKeys);
+    // Where it was in the match already, it took no place, so a withdrawn one stays withdrawn.
+    if (e.replacement) plays(e.replacement, e.replacementIn ?? e.matchKeys);
   }
   return [...out].filter(([, t]) => t.back.size === 0).map(([team]) => team);
 }

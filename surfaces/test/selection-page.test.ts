@@ -76,6 +76,10 @@ describe('the alliance selection screen', () => {
     expect(clockSound(null, 9_900, 10)).toBeNull();
   });
 
+  it('does not sound under an emergency banner (G-26)', () => {
+    expect([clockSound(10_100, 9_900, 10, true), clockSound(200, 0, 10, true)]).toEqual([null, null]);
+  });
+
   it('is off for an event without it', () => {
     expect(selectionOf(stateWith([]))).toBeNull();
   });

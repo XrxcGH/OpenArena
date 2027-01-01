@@ -115,7 +115,7 @@ export function reviewHeading(review: { sentFinal: readonly string[]; stations: 
 
 /** The End early confirm: the question, and what happens. The route it runs is unchanged. */
 export function endEarlyWords(name: string): { title: string; body: string } {
-  return { title: `End ${name} now?`, body: 'The clock stops and scorers score what was played.' };
+  return { title: `End ${name} now?`, body: 'The clock stops and scorers score what was played. Tell the drive teams to stop their robots.' };
 }
 
 /** Whether the head referee checked the fouls, for the desk. The review state never says it: it only means the scorers are done. */

@@ -31,25 +31,35 @@ function showStatus() {
 /** @param {import('./front-view.js').FrontLink} l @param {HTMLElement | null} [sub] */
 const item = (l, sub = null) => h('li', {}, h('a', { href: l.href }, l.label), h('span', { class: 'link-note' }, l.note), sub);
 
+/** @type {any} */
+let season = null;
+/** Whether the links on the page are those of an event with a crew. */
+let crewDrawn = false;
+
 /**
  * Lists each screen, scorer, and station timer once, from this season. The
  * static hints stay only when the season cannot be read.
  */
 async function fillLinks() {
-  /** @type {any} */
-  let season;
   try {
     season = await fetchSeason();
   } catch {
     return; // The static hints stay.
   }
-  const links = frontLinks(season);
+  drawLinks();
+}
+
+function drawLinks() {
+  // Only an event with a crew has the card list in its public state.
+  crewDrawn = Boolean(last?.cards);
+  const links = frontLinks(season, crewDrawn);
   screens.replaceChildren(
     ...links.screens.map((l) => (l.href === '/s/timer/' && links.timers.length > 0 ? item(l, h('ul', { class: 'links sub' }, ...links.timers.map((t) => item(t)))) : item(l))),
   );
   // The scorers sit under one heading, as the station timers sit under the field timer.
   const scorers = links.scorers.length > 0 ? h('li', {}, h('span', { class: 'link-head' }, FRONT_WORDS.scorers), h('span', { class: 'link-note' }, FRONT_WORDS.scorersNote), h('ul', { class: 'links sub' }, ...links.scorers.map((l) => item(l)))) : null;
-  tablets.replaceChildren(...(scorers ? [scorers] : []), item(links.referee));
+  const joinByCode = h('li', {}, h('span', { class: 'link-head' }, FRONT_WORDS.scorers), h('span', { class: 'link-note' }, FRONT_WORDS.crewScorersNote));
+  tablets.replaceChildren(...(crewDrawn ? [joinByCode] : scorers ? [scorers] : []), item(links.referee));
   for (const el of document.querySelectorAll('[data-fallback]')) /** @type {HTMLElement} */ (el).hidden = true;
 }
 
@@ -59,6 +69,7 @@ connectPlate(byId('emergency'), {
     // The plate is at the top of the page, so somebody who reads further down sees a new one.
     if (state.alerts?.emergency && !last?.alerts?.emergency) scrollTo(0, 0);
     last = state;
+    if (season && Boolean(state.cards) !== crewDrawn) drawLinks();
     markSimulation(state);
     showStatus();
   },

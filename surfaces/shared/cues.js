@@ -29,6 +29,38 @@ export function endedFrom(last, key, state) {
   return ENDED_STATES.has(state) ? last.sec : null;
 }
 
+/**
+ * The sounds of one frame of a match screen, and what to keep for the next
+ * frame. A screen that lost its link plays no cue of a running match, since the
+ * match may be stopped. A match ended early plays the end tone: drive teams
+ * watch their robots, and listen.
+ * @param {CuePlayer} cues
+ * @param {import('./match-clock.js').ClockPack | null} pack
+ * @param {{ key: string, sec: number | null, state: string }} last
+ * @param {{ key: string, state: string, elapsed: number | null, lost: boolean }} now `elapsed`: seconds since the start, null before one.
+ * @returns {{ key: string, sec: number | null, state: string }}
+ */
+export function matchCues(cues, pack, last, { key, state, elapsed, lost }) {
+  if (key === last.key && state === 'aborted' && last.state === 'running') cues.abort();
+  // The core ends the match at 0:00, usually between two frames: play what was left up to the end.
+  const ended = endedFrom(last, key, state);
+  if (pack && ended !== null) {
+    const end = matchLength(pack);
+    // 2 s or more left is what passed() stays quiet about. Past the end now, it is a screen that stood still.
+    if (end - ended >= 2 && elapsed !== null && elapsed < end) cues.tone('end');
+    else cues.passed(pack, ended, end);
+  }
+  let sec = null;
+  if (pack && state === 'running' && elapsed !== null) {
+    sec = elapsed;
+    // A start seen live plays the start cue at 0 s.
+    const same = key === last.key;
+    const from = same && last.sec !== null ? last.sec : same && last.state === 'loaded' && sec < 2 ? -0.001 : null;
+    if (!lost) cues.passed(pack, from, sec);
+  }
+  return { key, sec, state };
+}
+
 /** @type {Record<ToneKind, Array<[number, number, number]>>} frequency, offset, and length in seconds */
 const PATTERNS = {
   start: [[880, 0, 0.6]],

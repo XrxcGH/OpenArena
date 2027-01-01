@@ -13,7 +13,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { eventDay } from './auto-marks.js';
 import { HERE_ONLY, MAIN_ONLY, type SecondDesk, type SecondRefusal } from './desk/second-desk.js';
 import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
-import { SCREEN_ID, bestOfDay, computeSideScores, crowdOn, crowdView, readCrowd, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type BestOfDay, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenFun, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { SCREEN_ID, bestOfDay, computeSideScores, crowdOn, crowdView, emptyCrew, readCrowd, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type BestOfDay, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenFun, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
@@ -351,13 +351,13 @@ export function withNow(shown: ReturnType<typeof publicState>, pause: ScreenBrea
 }
 
 /**
- * A public event as viewers get it. A correction's reason, and a send back's,
- * are the reviewer's own words and may name a person, so they stay in the log
+ * A public event as viewers get it. The reason for a correction, a send back,
+ * or a mode switch is somebody's own words and may name a person, so it stays in the log
  * and off the feed. The scorer tablets get a send back's reason from their own route.
  */
 export function forViewers(e: AnyEnvelope, playoffs?: OpenArenaState['playoffs']): AnyEnvelope {
   if (e.type === 'score.final' || e.type === 'score.corrected') e = withoutPlayed(e, playoffs);
-  if (e.type !== 'score.corrected' && e.type !== 'score.review.decided') return e;
+  if (e.type !== 'score.corrected' && e.type !== 'score.review.decided' && e.type !== 'event.mode.set') return e;
   if (!('reason' in (e.data as object))) return e;
   const { reason: _reason, ...data } = e.data as unknown as Record<string, unknown>;
   return { ...e, data } as unknown as AnyEnvelope;
@@ -672,12 +672,12 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
     }
     if (path === '/api/state') {
       // Any program on this computer may read this, so pits (locks, reasons, seed) come only from /api/pits, after a sign-in.
-      // The crew's fouls, answers, and cards stay out too.
-      const { pits: _pits, crew: _crew, ...state } = deps.getState();
+      // The crew's fouls, answers, and cards stay out too. The desk still reads whether there is a crew, and how it is set up.
+      const { pits: _pits, crew, ...state } = deps.getState();
       // The desk page counts its clocks by the core's own time.
       res.setHeader('Date', now().toUTCString());
       const breaks = deps.crowd?.live().breaks;
-      return sendJson(res, 200, { ...state, ...(deps.getStops ? { stops: deps.getStops() } : {}), ...(breaks ? { breaks } : {}) });
+      return sendJson(res, 200, { ...state, ...(crew ? { crew: { ...emptyCrew(), setup: crew.setup } } : {}), ...(deps.getStops ? { stops: deps.getStops() } : {}), ...(breaks ? { breaks } : {}) });
     }
     if (path === '/api/public-state') {
       // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.

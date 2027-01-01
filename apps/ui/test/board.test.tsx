@@ -7,8 +7,8 @@ import { CREW_EXAMPLES } from '../../../packages/domain/test/crew-examples.js';
 import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { crewPresets, moveOrder, presetOf, scorersEach, withPreset, withScorers } from '../src/lib/crew.js';
 import { MatchesPage } from '../src/pages/Matches.js';
-import { SEND_BACK_SCORERS, crewCanPost, headRefereeLost, overAt, savedHere, sendBackText, sinceClock } from '../src/pages/allinone/board.js';
-import { CardPanel, WaitingLine } from '../src/pages/allinone/MatchBoard.js';
+import { SEND_BACK_SCORERS, crewCanPost, headRefereeLost, overAt, savedHere, sendBackText, sinceClock, waitTablets } from '../src/pages/allinone/board.js';
+import { CardPanel, countMarks, Tiles, WaitingLine } from '../src/pages/allinone/MatchBoard.js';
 
 const readPack = (id: string) => JSON.parse(readFileSync(new URL(`../../../packages/schemas/data/packs/${id}.json`, import.meta.url), 'utf8'));
 const DESK = { session: { role: 'desk', roles: ['desk'], expiresAt: '2099-01-01T00:00:00.000Z' }, roles: [], screens: [] } as unknown as DeskInfo;
@@ -162,4 +162,14 @@ describe('the crews the Crew page offers', () => {
       expect(withPreset(withPreset(full, presets[0]!), presets[1]!).headReferee).toBe('tablet');
     });
   }
+});
+
+describe('a scorer tablet marked lost (L27)', () => {
+  it('is not a green count', () => {
+    const tablets = waitTablets([{ stationId: 'red', label: 'Red', side: 'red', here: false, lastSeenMsAgo: null }], [], ['red']);
+    const html = renderToString(<Tiles tiles={[{ label: 'Counting', value: '1 of 1', ok: true, marks: countMarks(tablets, () => 'red') }]} />);
+    expect(html).not.toContain('data-ok');
+    expect(html).not.toContain('data-done');
+    expect(html).toContain('RED: marked lost');
+  });
 });

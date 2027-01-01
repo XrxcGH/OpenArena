@@ -107,7 +107,7 @@ describe('the heading while a match waits for its result', () => {
 
 describe('End early asks first', () => {
   it('names the match and says what happens', () => {
-    expect(endEarlyWords('Qualification 14')).toEqual({ title: 'End Qualification 14 now?', body: 'The clock stops and scorers score what was played.' });
+    expect(endEarlyWords('Qualification 14')).toEqual({ title: 'End Qualification 14 now?', body: 'The clock stops and scorers score what was played. Tell the drive teams to stop their robots.' });
   });
 
   it('offers Go back and End match, and Go back comes first', () => {

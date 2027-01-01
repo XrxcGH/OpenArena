@@ -34,6 +34,7 @@ export const GO_LABEL: Record<string, string> = {
   displays: 'Go to Displays',
   roles: 'Go to Roles and access',
   join: 'Go to Join codes',
+  crew: 'Go to Crew',
   reports: 'Go to Reports and backup',
   robot: 'Go to Robot control',
 };

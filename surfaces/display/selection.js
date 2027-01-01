@@ -128,7 +128,7 @@ export function renderSelection(ctx, credit, note = '') {
   el.classList.remove('fs-hidden');
   const p = selectionPage(s, ctx.now());
   if (s.sound) {
-    const due = clockSound(lastLeft, p.leftMs, s.warnSec);
+    const due = clockSound(lastLeft, p.leftMs, s.warnSec, Boolean(ctx.state.alerts?.emergency));
     if (due) cues?.tone(due);
   }
   lastLeft = p.leftMs;

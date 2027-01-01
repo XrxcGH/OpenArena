@@ -20,6 +20,14 @@ Not released yet. A match can be played again after its score is out, and emerge
 - **A correction that a later match stands in the way of**: OpenArena names that match and says to take it back first.
 - **Emergency messages** also show on the front page and the test card.
 - **A very late day** no longer shows two blocks at the same time in the day plan.
+- **End early sounds on the field timer.** It plays the end tone, and the desk is reminded to tell the drive teams. A timer that lost its link stays quiet.
+- **An emergency stops the alliance selection clock** and its tones. A person starts it again.
+- **Questions before steps that cannot be undone**: publishing the bracket, and starting with the full crew. Day plan also asks before it publishes start times that have passed.
+- **New times after a late day** no longer count as late again at once.
+- **A team that withdrew stays withdrawn** when it is named as a replacement in a match it was in already.
+- **At an event with a crew**, the plain scorer codes are gone, and the ready check has a **Go to Crew** button.
+- **The reason you type for a change of mode** stays off the public feed.
+- **Smaller fixes**: the hold question on Matches is easy to read, a scorer tablet marked lost no longer counts as done, **Sources** counts screens and tablets apart, and the crew guide says what each stop button stops.
 
 ## 0.1.0-beta.16
 
@@ -119,7 +127,7 @@ Released 2026-12-28. Watch a whole made-up event on every screen before your rea
 
 **What changed**
 
-- **Simulate an event**: a new button on the Events page of the desktop app plays a whole made-up event, from the empty folder to the champion, so you can see every screen in use. Choose FRC or FTC and the speed. It runs in its own windows, on a core of its own, with SIMULATION in yellow on every page of its desk, every tablet, and every crowd screen. The crowd screens show it in large letters over an emergency. Result files you save from it say SIMULATION too. A step that fails is tried again and goes on where it was. It does not start while a real event is open, it ends when one opens, and it is deleted when it ends, or at the next start after a crash. It opens no network, writes no backup, opens no other event, and never talks to a robot. Stop All, Emergency and the Stop All key always go to the real system, never to the simulation.
+- **Simulate an event**: a new button on the Events page of the desktop app plays a whole made-up event, from the empty folder to the champion, so you can see every screen in use. Choose FRC or FTC and the speed. It runs in its own windows, on a core of its own, with SIMULATION in yellow on every page of its desk, every tablet, and every crowd screen. The crowd screens show it in large letters over an emergency. Result files you save from it say SIMULATION too. A step that fails is tried again and goes on where it was. It does not start while a real event is open, it ends when one opens, and it is deleted when it ends, or at the next start after a crash. It opens no network, writes no backup, opens no other event, and never talks to a robot. Stop All and Emergency on a simulation window act on the simulation only. Those on the OpenArena window and the Stop All key always go to the real system.
 - **No answer at the desk**: when OpenArena does not answer a press, the button comes back after about 10 seconds. It takes 15 for a press that also writes a backup, and 65 for one with a PIN or a code, which can wait for its turn. The desk says that it is not known whether it worked and to look first. It never sends the press again by itself, except Stop All, which keeps trying. Slow work, such as making a schedule or a backup, still takes the time it needs.
 - **Robot control with no answer**: a press on the robot page gives up after about 10 seconds and says that it is not known whether it worked. A stop says so after 4 seconds, and stays on its way. A press that got stuck and arrives more than 5 seconds late starts no robot.
 - **An emergency message of your own** shows in full on referee and scorer tablets. A long one was cut off at the edge. On a phone, every emergency message now shows in full too.

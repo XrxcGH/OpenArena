@@ -46,6 +46,7 @@ import { Lineups } from './playoffs/Lineups.js';
 import { RollCall } from './playoffs/RollCall.js';
 import { AllianceSettings, ClockSettings } from './playoffs/SelectionSettings.js';
 import { SelectionStage } from './playoffs/SelectionStage.js';
+import { Ask } from './playoffs/stage.js';
 import './Playoffs.css';
 
 type Pack = Pick<SeasonPack, 'alliances' | 'playoffFormats'>;
@@ -378,6 +379,33 @@ function StartPanel({ state, season, act }: { state: OpenArenaState; season: Pac
   );
 }
 
+/** Publishing the bracket is final, so it asks first. */
+export function PublishBracket({ className, label, fieldId, act }: { className: string; label: string; fieldId: string; act: Act }) {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <button type="button" className={className} disabled={act.busy} onClick={() => setAsking(true)}>
+        {label}
+      </button>
+      {asking ? (
+        <Ask
+          title="Publish the bracket?"
+          lines={[
+            ['send', 'The first playoff matches are scheduled.'],
+            ['warn', 'This cannot be undone. Selection cannot be reopened, and no team can be put back.'],
+          ]}
+          yes="YES, PUBLISH IT"
+          onNo={() => setAsking(false)}
+          onYes={() => {
+            setAsking(false);
+            void act.run('/api/playoffs/bracket/publish', fieldId ? { fieldId } : {});
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
 /** The picks, then the finished alliances with the way to the bracket. */
 function Running({ state, season, act }: { state: OpenArenaState; season: Pack; act: Act }) {
   const { selection } = state.playoffs;
@@ -411,9 +439,7 @@ function Running({ state, season, act }: { state: OpenArenaState; season: Pack; 
             <button type="button" disabled={act.busy} onClick={() => void act.run('/api/playoffs/selection/undo', { supersedes: state.playoffs.selection.finalEventId })}>
               REOPEN SELECTION
             </button>
-            <button type="button" className="go" disabled={act.busy} onClick={() => void act.run('/api/playoffs/bracket/publish', fieldId ? { fieldId } : {})}>
-              PUBLISH THE BRACKET
-            </button>
+            <PublishBracket className="go" label="PUBLISH THE BRACKET" fieldId={fieldId} act={act} />
           </>
         }
       />
@@ -618,9 +644,7 @@ function SelectionPanel({ state, pack, act }: { state: OpenArenaState; pack: Pac
                   </select>
                 </Labeled>
               ) : null}
-              <button type="button" className="btn primary" disabled={act.busy} onClick={() => void act.run('/api/playoffs/bracket/publish', fieldId ? { fieldId } : {})}>
-                Publish the bracket
-              </button>
+              <PublishBracket className="btn primary" label="Publish the bracket" fieldId={fieldId} act={act} />
             </>
           )}
         </div>

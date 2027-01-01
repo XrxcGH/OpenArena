@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addBlock, daySeason, firstDayPlan, lateWays, newTimes, randomInt, readDayPlan, runDay, screenBreak, seededRandom, setPlayoffs, solveDay, type DayFacts, type DayPlan, type DayRun } from '../src/index.js';
+import { addBlock, daySeason, firstDayPlan, lateWays, newTimes, randomInt, readDayPlan, runDay, screenBreak, seededRandom, setPlayoffs, solveDay, stableRun, type DayFacts, type DayPlan, type DayRun } from '../src/index.js';
 import { loadPack } from './data.js';
 
 const TZ = 'America/Los_Angeles';
@@ -530,5 +530,20 @@ describe.each([
     const times = newTimes(f, good(runDay(plan, s, f)));
     expect(times.length).toBeGreaterThan(10);
     expect(times.every((t) => t.start > t.was && t.start - t.was <= 21 * MIN)).toBe(true);
+  });
+});
+
+describe('new times after they are published (L22)', () => {
+  it('stay: two fields do not count as late again at once', () => {
+    const two = daySeason(loadPack('frc-2026-rebuilt'), { sideIds: ['red', 'blue'], teamsPerSide: 3 }, { fields: [{ fieldId: '1' }, { fieldId: '2' }], timeZone: TZ });
+    const plan = firstDayPlan(two, { startDate: '2026-11-14', endDate: '2026-11-15', teams: 30 });
+    const { starts } = solveDay(plan, two);
+    const matches = starts.map((given, i) => ({ key: `q${i + 1}`, number: i + 1, fieldId: String((i % 2) + 1), teams: Array.from({ length: 6 }, (_, k) => String((i * 6 + k) % 30)), given, started: i === 0 ? given + 47 * MIN : null, over: false, loaded: false }));
+    const f: DayFacts = { matches, live: { now: matches[0]!.started!, selection: 'none', played: {}, decided: false } };
+    const way = stableRun(plan, two, f, good(runDay(plan, two, f)));
+    const times = new Map(newTimes(f, way).map((c) => [c.matchKey, c.start]));
+    const told = { ...f, matches: f.matches.map((m) => ({ ...m, given: times.get(m.key) ?? m.given })) };
+    const after = good(runDay(plan, two, told));
+    expect([after.lateMin, newTimes(told, after)]).toEqual([0, []]);
   });
 });

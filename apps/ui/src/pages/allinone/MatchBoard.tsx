@@ -5,6 +5,7 @@
  */
 
 import { useCallback, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { DeskCrewView, HoldState, StoppedView, Waiting, WaitTablet } from '@openarena/domain';
 import { HOLD_WORDS } from '@openarena/domain';
 import { HoldDialog } from '../../shell/Hold.js';
@@ -74,28 +75,32 @@ export interface Tile {
   value: string;
   ok?: boolean;
   /** One mark for each tablet, in the color of its side. */
-  marks?: Array<{ id: string; side: string; done: boolean; title: string }>;
+  marks?: Array<{ id: string; side: string; done: boolean; lost?: boolean; title: string }>;
 }
 
 export function Tiles({ tiles }: { tiles: Tile[] }) {
   return (
     <div className="mb-tiles">
-      {tiles.map((t) => (
-        <div key={t.label} className="mb-tile" data-ok={t.ok ? '' : undefined}>
-          <small>{t.label}</small>
+      {tiles.map((t) => {
+        // A tablet marked lost lets the match go on, but its count is not there: no green.
+        const lost = t.marks?.filter((m) => m.lost).length ?? 0;
+        return (
+        <div key={t.label} className="mb-tile" data-ok={t.ok && lost === 0 ? '' : undefined}>
+          <small>{lost > 0 ? `${t.label}, ${lost} lost` : t.label}</small>
           <b>{t.value}</b>
           {t.marks && t.marks.length > 0 ? (
             <span className="mb-marks">
               {t.marks.map((m) => (
                 <i key={m.id} data-side={m.side} data-done={m.done ? '' : undefined} title={m.title}>
-                  <Icon name={m.done ? 'check' : 'matches'} size={22} />
+                  <Icon name={m.lost ? 'x' : m.done ? 'check' : 'matches'} size={22} />
                   <span className="sr-only">{m.title}</span>
                 </i>
               ))}
             </span>
           ) : null}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -159,7 +164,8 @@ export function HeldPanel({ hold, now }: { hold: HoldState; now: number }) {
       <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setOpen(true)}>
         {hold.heldBy === 'desk' ? 'End hold' : 'Why is it held?'}
       </button>
-      {open ? <HoldDialog hold={hold} onClose={close} /> : null}
+      {/* On the body: the panel's white text would color the dialog's too. */}
+      {open ? createPortal(<HoldDialog hold={hold} onClose={close} />, document.body) : null}
     </div>
   );
 }
@@ -346,7 +352,7 @@ export function SendBackDialog({ short, to, choices, busy, reply, onClose, onSen
 }
 
 /** One mark for each scorer tablet. */
-export const countMarks = (tablets: readonly WaitTablet[], side: (id: string) => string): Tile['marks'] => tablets.map((t) => ({ id: t.id, side: side(t.id), done: t.done, title: `${t.label}: ${t.done ? 'done' : 'not done'}` }));
+export const countMarks = (tablets: readonly WaitTablet[], side: (id: string) => string): Tile['marks'] => tablets.map((t) => ({ id: t.id, side: side(t.id), done: t.done && !t.lost, ...(t.lost ? { lost: true } : {}), title: `${t.label}: ${t.lost ? 'marked lost' : t.done ? 'done' : 'not done'}` }));
 
 const REPLAY_CAUSES = [
   { id: 'arenaFault', label: 'Arena fault', why: 'The field went wrong' },

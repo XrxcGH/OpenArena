@@ -156,14 +156,15 @@ export function selectionPage(s, nowMs) {
 
 /**
  * The sound that is due between two frames: a short one when little time is left, and one when the time is up.
- * Nothing after a jump, so a page that was asleep does not sound late.
+ * Nothing after a jump, so a page that was asleep does not sound late, and nothing under an emergency banner.
  * @param {number | null} was
  * @param {number | null} is
  * @param {number} warnSec
+ * @param {boolean} [emergency]
  * @returns {'cue' | 'end' | null}
  */
-export function clockSound(was, is, warnSec) {
-  if (was === null || is === null || is >= was || was - is >= 2000) return null;
+export function clockSound(was, is, warnSec, emergency = false) {
+  if (emergency || was === null || is === null || is >= was || was - is >= 2000) return null;
   if (was > 0 && is <= 0) return 'end';
   return was > warnSec * 1000 && is <= warnSec * 1000 ? 'cue' : null;
 }

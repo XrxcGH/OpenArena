@@ -192,3 +192,32 @@ describe('every confirm step on the desk', () => {
     expect(same).toEqual([]);
   });
 });
+
+/** Every node of the pages that a check picks, with its file. */
+function where(pick: (n: ts.Node) => boolean): Array<{ file: string; node: ts.Node }> {
+  const out: Array<{ file: string; node: ts.Node }> = [];
+  for (const { file, tree } of parsed) walk(tree, (n) => { if (pick(n)) out.push({ file, node: n }); });
+  return out;
+}
+const under = (n: ts.Node, see: (p: ts.Node) => boolean): boolean => (n.parent ? see(n.parent) || under(n.parent, see) : false);
+const inDialog = (n: ts.Node) => under(n, (p) => ts.isJsxElement(p) && /^(Modal|Ask)$/.test(nameOf(p.openingElement))) || under(n, (p) => ts.isJsxAttribute(p) && p.name.getText() === 'onYes');
+
+describe('what cannot be undone asks first', () => {
+  it('publishing the bracket (L9) and starting a crew (L13) are answers to a question', () => {
+    const calls = where((n) => ts.isCallExpression(n) && ((/run$/.test(n.expression.getText()) && n.arguments[0]?.getText() === "'/api/playoffs/bracket/publish'" && n.arguments.length > 1) || (n.expression.getText() === 'save' && n.arguments[0]?.getText() === 'view.starting')));
+    expect(calls.map((c) => c.file.split('/').pop()).sort()).toEqual(['Crew.tsx', 'Playoffs.tsx']);
+    expect(calls.filter((c) => !inDialog(c.node)).map((c) => c.file)).toEqual([]);
+  });
+
+  it('publishing from Day plan waits for a yes to past start times (L23)', () => {
+    const buttons = where((n) => isTag(n) && nameOf(n) === 'button' && /\/api\/day\/publish/.test(attr(n, 'onClick') ?? ''));
+    expect(buttons).toHaveLength(2);
+    for (const b of buttons) expect(attr(b.node as Tag, 'disabled')).toContain('!pastOk');
+  });
+
+  it('the hold dialog goes on the body, never inside a panel that colors its text (L16)', () => {
+    const dialogs = where((n) => isTag(n) && nameOf(n) === 'HoldDialog');
+    expect(dialogs.length).toBeGreaterThan(1);
+    expect(dialogs.filter((d) => !under(d.node, (p) => ts.isCallExpression(p) && p.expression.getText() === 'createPortal')).map((d) => d.file)).toEqual([]);
+  });
+});

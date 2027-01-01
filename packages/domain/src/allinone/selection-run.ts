@@ -110,6 +110,21 @@ export function clockNow(clock: PickClock, nowMs: number): { mode: PickClock['mo
   return { mode: clock.mode, leftMs: moves ? Math.max(0, clock.leftMs - gone) : clock.leftMs, ofMs: clock.ofMs, startsInMs: null };
 }
 
+/** An emergency stops every selection clock once, at the time it was raised. Only a person starts one again. */
+export function clocksStand(slice: PlayoffsSlice, at: string): PlayoffsSlice {
+  const stand = (clock: PickClock): PickClock => {
+    const c = clockNow(clock, Date.parse(at));
+    const mode = c.leftMs === 0 ? c.mode : c.mode === 'run' ? 'pause' : c.mode === 'break' ? 'hold' : c.mode;
+    return { mode, leftMs: c.leftMs, ofMs: c.ofMs, at };
+  };
+  const { rollCall, selection } = slice;
+  return {
+    ...slice,
+    ...(rollCall?.clock ? { rollCall: { ...rollCall, clock: stand(rollCall.clock) } } : {}),
+    ...(selection.run?.clock ? { selection: { ...selection, run: { ...selection.run, clock: stand(selection.run.clock) } } } : {}),
+  };
+}
+
 const NO_CLOCK = (at: string): PickClock => ({ mode: 'off', leftMs: 0, ofMs: 0, at });
 const pickMs = (s: SelectionSettings, round: number) => (s.pickSec[round - 1] ?? s.pickSec[s.pickSec.length - 1] ?? 45) * 1000;
 

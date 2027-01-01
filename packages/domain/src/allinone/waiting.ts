@@ -16,6 +16,8 @@ export interface WaitTablet {
   here: boolean;
   /** Its count is in, or it was marked lost. */
   done: boolean;
+  /** Marked lost, with no count. */
+  lost?: boolean;
 }
 
 export interface WaitFacts {

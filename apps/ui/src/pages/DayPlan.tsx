@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LATE_FROM_MIN, answersNow, dayFacts, dayFixes, daySeason, emptyPlayoffs, firstDayPlan, followSettings, lateWays, movedWords, newTimes, planSettings, runDay, says, solveDay, type DayFix, type DayPlan, type DayResult, type DayRun, type DaySeason, type DayWay, type OpenArenaState, type PlanSettings, type SavedDay } from '@openarena/domain';
+import { LATE_FROM_MIN, answersNow, dayFacts, dayFixes, daySeason, emptyPlayoffs, firstDayPlan, followSettings, lateWays, movedWords, newTimes, planSettings, runDay, says, solveDay, stableRun, type DayFix, type DayPlan, type DayResult, type DayRun, type DaySeason, type DayWay, type OpenArenaState, type PlanSettings, type SavedDay } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import { useDesk } from '../desk.js';
 import { useKept } from '../lib/kept.js';
@@ -18,6 +18,7 @@ import { Questions } from './day/Questions.js';
 import { SHEETS, Sheet } from './day/Sheets.js';
 import { NewTimes, Today } from './day/Today.js';
 import type { PageProps } from './index.js';
+import { PastStarts, pastSays } from './SchedulePast.js';
 import './DayPlan.css';
 
 /** The season and event as the planner takes them; null until the pack is here. */
@@ -188,6 +189,10 @@ export function DayPlanPage({ state }: PageProps) {
     setRefused(null);
   }, [checks, day?.draftId]);
 
+  /** The draft whose past start times were accepted. */
+  const [pastId, setPastId] = useState<string | null>(null);
+  /** The day as it stands with its new times published. */
+  const settled = useMemo(() => (run && plan && season ? stableRun(plan, season, facts, run) : run), [run, plan, season, facts]);
   if (!season || !plan || !event) {
     return (
       <div className="dayplan">
@@ -220,9 +225,14 @@ export function DayPlanPage({ state }: PageProps) {
   const amber = run ? run.problems : result && !none ? result.problems.filter((p) => p.level === 'amber') : [];
   const late = run !== null && isToday && (run.lateMin >= LATE_FROM_MIN || ways.length > 1);
   // A minute or two comes and goes. New times are offered once a match moves by as much as counts as late.
-  const moved = run ? newTimes(facts, run) : [];
+  const moved = settled ? newTimes(facts, settled) : [];
   const pending = moved.some((c) => c.start - c.was >= LATE_FROM_MIN * 60_000) ? moved : [];
   const drafted = Boolean(state.schedule.latestDraftId) && !published;
+
+  // The draft is published as it is, so its past times are asked about here too, as on Schedule.
+  const draft = !published && day?.draftId ? state.schedule.drafts[day.draftId] : undefined;
+  const past = draft ? pastSays(draft.matches, now, season.timeZone, 'Set a later first match in Questions and make the schedule again.') : null;
+  const pastOk = past === null || pastId === draft?.draftId;
 
   // Lines after the first are checks that somebody may accept. A plain no has none.
   const canAccept = refused !== null && refused.length > 1;
@@ -260,7 +270,7 @@ export function DayPlanPage({ state }: PageProps) {
     </button>
   ) : published ? (
     pending.length > 0 && !way && view !== 'print' ? (
-      <button type="button" className={late ? 'day-ghost' : 'day-go'} onClick={() => setWay({ id: 'plan', title: 'Times as they are now', run: run! })}>
+      <button type="button" className={late ? 'day-ghost' : 'day-go'} onClick={() => setWay({ id: 'plan', title: 'Times as they are now', run: settled! })}>
         See {many(pending.length, 'new time')}
       </button>
     ) : null
@@ -269,7 +279,7 @@ export function DayPlanPage({ state }: PageProps) {
       <button type="button" className="day-ghost" onClick={() => go('schedule')}>
         See the matches
       </button>
-      <button type="button" className="day-go" disabled={busy !== null} onClick={() => void act('publish', '/api/day/publish', { rev: day.rev, acceptFailedChecks: canAccept })}>
+      <button type="button" className="day-go" disabled={busy !== null || !pastOk} onClick={() => void act('publish', '/api/day/publish', { rev: day.rev, acceptFailedChecks: canAccept })}>
         {canAccept ? 'Publish anyway' : 'Publish the schedule'}
       </button>
     </>
@@ -334,10 +344,11 @@ export function DayPlanPage({ state }: PageProps) {
         </ul>
       ) : null}
       {refused ? <Problems items={refused.slice(0, 8)} /> : null}
+      {way ? null : <PastStarts says={past} accepted={pastOk} onAccept={(yes) => setPastId(yes ? (draft?.draftId ?? null) : null)} />}
       {refused && checks && checks === day?.draftId ? (
         <Settle on="checks">
           <div className="actions">
-            <button type="button" className="btn warn" disabled={busy !== null} onClick={() => void act('publish', '/api/day/publish', { rev: day.rev, acceptFailedChecks: true })}>
+            <button type="button" className="btn warn" disabled={busy !== null || !pastOk} onClick={() => void act('publish', '/api/day/publish', { rev: day.rev, acceptFailedChecks: true })}>
               Publish it anyway
             </button>
           </div>
@@ -446,7 +457,7 @@ export function bandOf({ plan, result, run, late, today, empty, was, times, way 
   const r = run ?? result;
   return [
     { value: String(r.each), label: 'Matches each', line: many(plan.teams, 'team'), ...(was ? { was: String(was), tone: 'warn' as const } : {}) },
-    { value: String(r.matches), label: 'Matches', line: r.days.length > 1 ? r.days.map((d) => d.matches).join(' and ') : r.surrogates > 0 ? `${r.surrogates} do not count` : '' },
+    { value: String(r.matches), label: 'Matches', line: r.days.length > 1 ? r.days.map((d) => d.matches).join(' and ') : r.surrogates > 0 ? `${many(r.surrogates, 'team')} ${r.surrogates === 1 ? 'plays' : 'play'} 1 extra` : '' },
     ...r.days.map((d, i): BandItem => ({ value: times.full(d.ends), label: `Day ${i + 1} ends`, line: d.ends === null ? 'Nothing planned' : `Room for delay ${d.roomMin} min`, ...(d.ends !== null && d.roomMin < 5 ? { tone: 'warn' as const } : {}) })),
   ];
 }

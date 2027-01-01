@@ -128,7 +128,11 @@ describe('an FRC event with a head referee tablet', () => {
     // The audience has the totals and nothing else.
     const shown = await e.public();
     expect(shown.text).not.toMatch(/foulId|f-fixture|refereeId|placeId/);
-    expect(JSON.stringify((await e.on('desk').get('/api/state')).body)).not.toContain('f-fixture');
+    const desk = (await e.on('desk').get('/api/state')).body;
+    expect(JSON.stringify(desk)).not.toContain('f-fixture');
+    // The desk reads that there is a crew, and nothing its referees entered (L12).
+    expect(desk.crew.setup).toEqual(e.state.crew!.setup);
+    expect([desk.crew.matches, desk.crew.cards]).toEqual([{}, {}]);
   });
 
   it('waits for every thumb, with the calls that go with it', async () => {

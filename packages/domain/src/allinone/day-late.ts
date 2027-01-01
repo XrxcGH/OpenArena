@@ -411,7 +411,33 @@ export function lateWays(saved: DayPlan, s: DaySeason, facts: DayFacts): DayWay[
     }
     if (lines.length > 0) ways.push({ id: 'shorter', title: funLines(best.plan).length > 0 ? 'Less fun, shorter breaks' : 'Shorter breaks', lines: [...funLines(best.plan), ...lines], plan: best.plan, run: best.run, pastMin: past(best.run, today) });
   }
-  return ways;
+  return ways.map((w) => {
+    if (w.id === 'keep') return w;
+    const settled = stableRun(w.plan, s, facts, w.run);
+    return { ...w, run: settled, pastMin: past(settled, today) };
+  });
+}
+
+/** How often a run is made again with its own times given. Two fields settle in two or three. */
+const SETTLE_ROUNDS = 10;
+
+/**
+ * The run whose new times stay once published. Publishing changes the gaps between given times that runDay reads,
+ * so without this a match can count as late again at once.
+ */
+export function stableRun(plan: DayPlan, s: DaySeason, facts: DayFacts, run: DayRun): DayRun {
+  let given = facts;
+  let last = run;
+  for (let round = 0; round < SETTLE_ROUNDS; round += 1) {
+    const moved = new Map(newTimes(given, last).map((c) => [c.matchKey, c.start]));
+    if (moved.size === 0) break;
+    given = { ...given, matches: given.matches.map((m) => ({ ...m, given: moved.get(m.key) ?? m.given })) };
+    const next = runDay(plan, s, given);
+    if ('problem' in next) break;
+    last = next;
+  }
+  // How late it is now still counts from the times the teams have.
+  return last === run ? run : { ...last, lateMin: run.lateMin };
 }
 
 export interface NewTime {

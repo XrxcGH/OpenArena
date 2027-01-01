@@ -32,6 +32,7 @@ export const FRONT_WORDS = {
   scorers: 'Scorers',
   scorersNote: 'Score entry, one tablet per station.',
   scorerNote: 'Score entry for this station.',
+  crewScorersNote: 'Score entry. Each tablet joins with a code from the Crew page at the desk.',
   fieldScorer: 'Field scorer',
   stationTimerNote: 'The station screen for this driver station.',
   /** @param {string} side */
@@ -49,9 +50,10 @@ export const FRONT_WORDS = {
  * driver station, and the head referee. Each appears once. With no season,
  * only the screens and the head referee.
  * @param {any} season The public season, or null.
+ * @param {boolean} [crew] The event has a referee crew, whose scorers join by code: no plain scorer links.
  * @returns {{ screens: FrontLink[], scorers: FrontLink[], timers: FrontLink[], referee: FrontLink }}
  */
-export function frontLinks(season) {
+export function frontLinks(season, crew = false) {
   /** @type {Array<{ id: string, label: string }>} */
   const sides = season?.profile?.sides ?? [];
   /** @type {Array<{ scope?: string, entry?: string }>} */
@@ -67,12 +69,12 @@ export function frontLinks(season) {
   const seen = new Set();
   /** @type {FrontLink[]} */
   const scorers = [];
-  for (const s of sides) {
+  for (const s of crew ? [] : sides) {
     if (seen.has(s.id)) continue;
     seen.add(s.id);
     scorers.push({ href: `/s/score/?station=${encodeURIComponent(s.id)}`, label: FRONT_WORDS.scorer(sideLabel(s.id, sides)), note: FRONT_WORDS.scorerNote });
   }
-  if (fields.some((f) => f.scope === 'field' && f.entry !== 'headReferee')) scorers.push({ href: '/s/score/?station=field', label: FRONT_WORDS.fieldScorer, note: FRONT_WORDS.scorerNote });
+  if (!crew && fields.some((f) => f.scope === 'field' && f.entry !== 'headReferee')) scorers.push({ href: '/s/score/?station=field', label: FRONT_WORDS.fieldScorer, note: FRONT_WORDS.scorerNote });
   const timers = [...new Set(stations)].map((st) => ({ href: `/s/timer/?station=${encodeURIComponent(st)}`, label: FRONT_WORDS.stationTimer(stationLabel(st, sides)), note: FRONT_WORDS.stationTimerNote }));
   return { screens, scorers, timers, referee: { href: '/s/ref/', label: FRONT_WORDS.referee, note: FRONT_WORDS.refereeNote } };
 }

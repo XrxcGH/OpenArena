@@ -45,6 +45,10 @@ describe('the front page links', () => {
     expect(new Set(all).size).toBe(all.length);
   });
 
+  it('lists no plain scorer link at an event with a crew (L14)', () => {
+    expect(frontLinks(season, true).scorers).toEqual([]);
+  });
+
   it('lists the field timer once, with no station, and keeps the head referee', () => {
     const links = frontLinks(season);
     expect(links.screens.filter((l) => l.href.startsWith('/s/timer/'))).toEqual([{ href: '/s/timer/', label: FRONT_WORDS.timer, note: FRONT_WORDS.timerNote }]);

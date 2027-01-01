@@ -2,10 +2,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { initialState, type OpenArenaState } from '@openarena/domain';
+import { initialState, withdrawnTeams, type OpenArenaState, type ScheduleSlice } from '@openarena/domain';
 import { canonicalize, type AnyEnvelope } from '@openarena/event-log';
 import { startCore, type RunningCore } from '../src/core.js';
 import { replay } from '../src/state/reduce.js';
+import { scheduleSlice } from '../src/state/slices/schedule.js';
 import { Engine } from '../src/allinone/engine.js';
 import { PackRegistry } from '../src/allinone/packs.js';
 import { Device } from './device.js';
@@ -334,4 +335,13 @@ describe('a schedule change in an FRC event', () => {
       await core.close();
     }
   }, 60_000);
+});
+
+it('keeps a withdrawn team withdrawn when a withdrawal names it but gives it no place (L24)', () => {
+  const edit = (seq: number, team: string, replacement: string | null, before: string[]) =>
+    ({ type: 'desk.schedule.edited', seq, at: '', data: { kind: 'withdraw', team, replacement, matchKeys: ['qm1'], changes: [{ matchKey: 'qm1', before: [{ id: 'red', teams: before }], after: [] }], reason: 'Fixture', byRole: 'admin' } }) as unknown as AnyEnvelope;
+  const empty = { drafts: {}, publishedLevels: [] } as unknown as ScheduleSlice;
+  // 99902 withdraws, then 99901 withdraws and names it, in a match 99902 is already in.
+  const slice = [edit(1, '99902', null, ['99901', '99902']), edit(2, '99901', '99902', ['99901', '99902'])].reduce(scheduleSlice, empty);
+  expect(withdrawnTeams(slice.edits).sort()).toEqual(['99901', '99902']);
 });
