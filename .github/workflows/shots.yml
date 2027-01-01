@@ -1,0 +1,42 @@
+name: Pictures of every screen
+on:
+  push:
+    branches: ['shots/**']
+permissions:
+  contents: read
+concurrency: { group: 'shots-${{ github.ref }}', cancel-in-progress: true }
+jobs:
+  shots:
+    name: Pictures, ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: tablets, files: 'surfaces/test/tablets-fit.test.ts surfaces/test/tablet-lines.test.ts surfaces/test/tablets-core.test.ts' }
+          - { name: screens, files: 'surfaces/test/screens-fit.test.ts surfaces/test/display-layout.test.ts surfaces/test/crowd-fit.test.ts surfaces/test/pit-list.test.ts surfaces/test/screen-order-fit.test.ts' }
+          - { name: desk, files: 'apps/ui/test/pages-shots.test.ts apps/ui/test/matches-fit.test.ts apps/ui/test/desk-taps.test.ts apps/ui/test/desk-app.test.ts' }
+          - { name: dialogs, files: 'apps/ui/test/two-yes.test.ts apps/ui/test/second-desk.test.ts apps/ui/test/second-desk-door.test.ts apps/ui/test/fun-desk.test.ts apps/ui/test/crowd-desk.test.ts apps/ui/test/crowd-checks.test.ts apps/ui/test/crowd-auto.test.ts' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx vitest run --maxWorkers=2 ${{ matrix.files }}
+        continue-on-error: true
+        env: { OPENARENA_SHOTS: '${{ github.workspace }}/shots', LAYOUT_SHOTS: '${{ github.workspace }}/shots' }
+      - name: Sheets of 4 pictures with their names
+        if: always()
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick > /dev/null
+          mkdir -p sheets shots && ls shots | wc -l
+          cd shots && montage $(ls *.png | sort) -label '%t' -tile 2x2 -geometry 960x720+8+8 -quality 82 ../sheets/${{ matrix.name }}-%03d.jpg
+          ls ../sheets | wc -l; du -sh ../sheets .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'sheets-${{ matrix.name }}', path: sheets, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'full-${{ matrix.name }}', path: shots, retention-days: 7 }
