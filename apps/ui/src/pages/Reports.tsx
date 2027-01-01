@@ -27,6 +27,17 @@ const EXPORTS: Array<[string, string]> = [
   ['bundle.json', 'Everything, with the event log, as JSON'],
 ];
 
+/** The restore that waits. `compareState` is absent from an older core. */
+interface StagedInfo {
+  label: string;
+  armed: boolean;
+  compare?: BackupCompare | null;
+  compareState?: 'done' | 'busy' | 'failed';
+}
+
+const COMPARING = 'OpenArena is still comparing this backup with the open event. Restart now and restore waits until that is done.';
+const NOT_COMPARED = 'OpenArena could not compare this backup with the open event, so results may be missing from it. Check that the drive is plugged in. If you restore anyway, check the results against the paper score sheets.';
+
 interface BackupReply {
   ok: boolean;
   status: number;
@@ -40,7 +51,7 @@ interface BackupReply {
   ageMs: number | null;
   amber: boolean;
   says: string | null;
-  staged?: { label: string; armed: boolean; compare?: BackupCompare | null } | null;
+  staged?: StagedInfo | null;
   restoreFailure?: { from: string; problems: string[]; at: string; keptIn?: string } | null;
 }
 
@@ -134,6 +145,31 @@ const minutesAgo = (ms: number) => {
   const n = Math.floor(ms / 60_000);
   return n < 1 ? 'less than a minute ago' : n === 1 ? '1 minute ago' : `${n} minutes ago`;
 };
+
+/** The restore that waits, with what it would leave behind and its two buttons. */
+export function StagedRestore({ staged, failed, banner, timeZone, restart, cancel, cancelBusy }: { staged: StagedInfo; failed: boolean; banner: boolean; timeZone?: string | undefined; restart: () => void; cancel: () => void; cancelBusy: boolean }) {
+  return (
+    <Callout kind="warn" role="status">
+      <p>{stagedSays(staged, failed, banner)}</p>
+      {staged.compare?.behind ? compareSays(staged.compare, 'The open event', MISSING_LEAD, timeZone).lines.map((l) => <p key={l}>{l}</p>) : null}
+      {staged.compareState === 'busy' ? <p>{COMPARING}</p> : staged.compareState === 'failed' ? <p>{NOT_COMPARED}</p> : null}
+      <Settle on={staged.label}>
+        <div className="actions">
+          <MainOnly>
+            {staged.armed ? (
+              <button type="button" className="btn warn" disabled={banner || staged.compareState === 'busy'} onClick={restart}>
+                Restart now and restore
+              </button>
+            ) : null}
+            <button type="button" className="btn" disabled={cancelBusy} onClick={cancel}>
+              Cancel the restore
+            </button>
+          </MainOnly>
+        </div>
+      </Settle>
+    </Callout>
+  );
+}
 
 /** Result exports, the backup location and status, and staging a restore. */
 export function ReportsPage({ state }: PageProps) {
@@ -274,24 +310,7 @@ export function ReportsPage({ state }: PageProps) {
 
       <Section title="Restore from a backup">
         {staged ? (
-          <Callout kind="warn" role="status">
-            <p>{stagedSays(staged, Boolean(backup?.restoreFailure), banner)}</p>
-            {staged.compare?.behind ? compareSays(staged.compare, 'The open event', MISSING_LEAD, timeZone).lines.map((l) => <p key={l}>{l}</p>) : null}
-            <Settle on={staged.label}>
-              <div className="actions">
-                <MainOnly>
-                {staged.armed ? (
-                  <button type="button" className="btn warn" disabled={banner} onClick={() => void restartCore(true)}>
-                    Restart now and restore
-                  </button>
-                ) : null}
-                <button type="button" className="btn" disabled={cancel.busy} onClick={() => void cancel.run('/api/backup/restore/cancel')}>
-                  Cancel the restore
-                </button>
-                </MainOnly>
-              </div>
-            </Settle>
-          </Callout>
+          <StagedRestore staged={staged} failed={Boolean(backup?.restoreFailure)} banner={banner} timeZone={timeZone} restart={() => void restartCore(true)} cancelBusy={cancel.busy} cancel={() => void cancel.run('/api/backup/restore/cancel')} />
         ) : null}
         <ReplyLine reply={cancel.reply} />
         <MainOnly>

@@ -6,7 +6,7 @@ import { DeskContext, type DeskContextValue } from '../src/desk.js';
 import { EmergencyDialog, EmergencyStrip, bannerReach } from '../src/shell/alerts.js';
 import { TeamImport } from '../src/pages/Teams.js';
 import { DisplaysPage } from '../src/pages/Displays.js';
-import { ReportsPage, RestoreSummary, backupNotes, restoreRows, stagedSays } from '../src/pages/Reports.js';
+import { ReportsPage, RestoreSummary, StagedRestore, backupNotes, restoreRows, stagedSays } from '../src/pages/Reports.js';
 import { AboutPage } from '../src/pages/About.js';
 import { SourcesPage } from '../src/pages/Sources.js';
 import { StatusBar } from '../src/shell/StatusBar.js';
@@ -290,6 +290,29 @@ describe('the restore question', () => {
     expect(ask({ behind: false, backupScored: null })).toContain('OpenArena could not read all of this backup, so it cannot say how many scored matches it has.');
     expect(ask({ behind: false, backupScored: null })).toContain('cd-callout warn');
     expect(ask({ eventScored: null, missingMatches: [], missingSince: null })).toContain('OpenArena could not read all of the log of the open event');
+  });
+});
+
+describe('a restore that waits for its comparison', () => {
+  const waiting = (compareState: 'done' | 'busy' | 'failed') => render(<StagedRestore staged={{ label: 'usb', armed: true, compare: null, compareState }} failed={false} banner={false} restart={() => {}} cancel={() => {}} cancelBusy={false} />, stubDesk());
+  const restart = (html: string) => /<button[^>]*>Restart now and restore/.exec(html)![0];
+
+  it('says that it is still comparing, and the button waits', () => {
+    const html = waiting('busy');
+    expect(html).toContain('OpenArena is still comparing this backup with the open event.');
+    expect(restart(html)).toContain('disabled');
+  });
+
+  it('says when it could not compare, and the button works', () => {
+    const html = waiting('failed');
+    expect(html).toContain('OpenArena could not compare this backup with the open event, so results may be missing from it.');
+    expect(restart(html)).not.toContain('disabled');
+  });
+
+  it('has a working button and neither line once compared', () => {
+    const html = waiting('done');
+    expect(html).not.toContain('compar');
+    expect(restart(html)).not.toContain('disabled');
   });
 });
 

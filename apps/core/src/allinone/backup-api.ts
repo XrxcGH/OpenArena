@@ -16,9 +16,9 @@ import { LIBRARY_SAYS } from '../desk/library.js';
 import { secondNever } from '../desk/second-desk.js';
 import { EventFolder } from '../folder.js';
 import { compareBackup, isOtherEvent } from '../log-compare.js';
-import { DriveSilentError, readOutside } from '../outside.js';
+import { DriveBusyError, DriveSilentError, readOutside } from '../outside.js';
 import type { ApiRoute } from './api.js';
-import { BACKUP_AMBER_MS, BACKUP_SAYS, backupInfo, backupProblems, sameDrive, type RestoreStager } from './backup.js';
+import { BACKUP_AMBER_MS, BACKUP_SAYS, backupInfo, backupProblems, driveSays, sameDrive, type RestoreStager } from './backup.js';
 
 type Deps = Parameters<ApiRoute['handle']>[0];
 type Ctx = Parameters<ApiRoute['handle']>[1];
@@ -47,11 +47,14 @@ const ADMIN: Role[] = ['admin'];
 /** How long a page that asks every few seconds waits for the backup drive, and a person who asked for a check. */
 const POLL_WAIT_MS = 4000;
 const CHECK_WAIT_MS = 30_000;
+/** After this long of nothing but "busy", a page is told that there is no comparison, so no button waits for good. */
+const BUSY_LIMIT_MS = 2 * CHECK_WAIT_MS;
+const busySince = new WeakMap<RestoreStager, number>();
 
 /** What `use` says about a backup folder, or that its drive does not answer. */
 const reading = (path: string, use: () => Reply): Promise<Reply> =>
   readOutside(path, CHECK_WAIT_MS, use).catch((err) => {
-    if (err instanceof DriveSilentError) return fail(503, BACKUP_SAYS.silent);
+    if (err instanceof DriveSilentError) return fail(503, driveSays(err));
     throw err;
   });
 
@@ -65,16 +68,24 @@ async function backupStatus(d: Deps, c: Ctx): Promise<Reply> {
   const kept = d.backups.kept();
   const failure = r?.stager.lastFailure() ?? null;
   // Matches go on after a restore is staged, so what it would leave behind is read again each time.
-  let silent = false;
+  let silent: string | null = null;
+  let busy = false;
   const compare = staged?.armed
     ? await readOutside(staged.path, POLL_WAIT_MS, () => (backupProblems(staged.path).length === 0 ? compareBackup(d.folder.root, staged.path) : null)).catch((err) => {
-        silent = err instanceof DriveSilentError;
+        if (err instanceof DriveBusyError) busy = true;
+        else if (err instanceof DriveSilentError) silent = driveSays(err);
         return null;
       })
     : null;
+  let compareState: 'done' | 'busy' | 'failed' = compare ? 'done' : 'failed';
+  if (r && busy) {
+    const since = busySince.get(r.stager) ?? performance.now();
+    busySince.set(r.stager, since);
+    if (performance.now() - since < BUSY_LIMIT_MS) compareState = 'busy';
+  } else if (r) busySince.delete(r.stager);
   return ok({
     target: t ? { label: t.label, path: c.loopback ? t.path : '', isDefault: t.isDefault, sameDrive: sameDrive(t.path, d.folder.root) } : null,
-    warnings: [...(silent ? [BACKUP_SAYS.silent] : []), ...d.backups.targetWarnings(d.folder.root)],
+    warnings: [...(silent ? [silent] : []), ...d.backups.targetWarnings(d.folder.root)],
     kept: kept && !c.loopback ? { ...kept, path: '' } : kept,
     lastBackup: d.engine.state.ops.lastBackup,
     lastGoodBackup: last,
@@ -83,7 +94,7 @@ async function backupStatus(d: Deps, c: Ctx): Promise<Reply> {
     says: !t ? says('backup.noLocation') : ageMs !== null && ageMs > BACKUP_AMBER_MS ? says('backup.stale') : null,
     restoredAwaitingConfirm: d.engine.state.ops.restoredAwaitingConfirm,
     // The staged restore names its backup by label; the full path stays on this computer.
-    staged: staged ? { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed, compare } : null,
+    staged: staged ? { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed, compare, ...(staged.armed ? { compareState } : {}) } : null,
     restoreFailure: failure && !c.loopback ? { ...failure, ...(failure.keptIn ? { keptIn: basename(failure.keptIn) } : {}) } : failure,
   });
 }
