@@ -324,6 +324,8 @@ describe.skipIf(!browser)('the desk on a second computer', () => {
     await open();
     await press('Day plan');
     await until(button('Publish the schedule'));
+    // The event is today, so some of its matches may be planned for earlier than now.
+    await page.run("document.querySelector('.day-go').disabled && [...document.querySelectorAll('label.checkbox')].find((l) => l.textContent.includes('have passed')).click()");
     await page.run(`(() => { const real = window.fetch; window.fetch = (u, o) => (String(u) === '/api/day/publish' ? Promise.resolve(new Response(JSON.stringify({ ok: false, says: 'Some checks did not pass.', problems: ['Team 25501 plays twice in a row.'] }), { status: 409 })) : real(u, o)); })()`);
     await press('Publish the schedule');
     await until(button('Publish it anyway'));

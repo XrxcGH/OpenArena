@@ -62,6 +62,16 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
       return out;
     })()`);
 
+  let seq = 0;
+  const play = async (matchKey: string) => {
+    await ok(admin.post('/api/match/load', { matchKey }));
+    await ok(admin.post('/api/match/start', { matchKey, override: true }));
+    await ok(admin.post('/api/match/end', { matchKey }));
+    for (const { stationId } of core.engine.stations()) await ok(admin.post('/api/score/entry', { matchKey, stationId, device: `taps-${stationId}`, seq: (seq += 1), values: {}, final: true }));
+    await ok(admin.post('/api/review/commit', { matchKey }));
+    await ok(admin.post('/api/match/post', { matchKey }));
+  };
+
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), 'openarena-desk-taps-'));
     const ui = fileURLToPath(new URL('..', import.meta.url));
@@ -78,15 +88,7 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
     const gen = await ok(admin.post('/api/schedule/generate', { matchesPerTeam: 1, minGapMatches: 0, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 300 }));
     await ok(admin.post('/api/schedule/publish', { draftId: gen.result.draftId, acceptFailedChecks: true }));
     await signIn();
-    let seq = 0;
-    for (const matchKey of core.state().matches.order) {
-      await ok(admin.post('/api/match/load', { matchKey }));
-      await ok(admin.post('/api/match/start', { matchKey, override: true }));
-      await ok(admin.post('/api/match/end', { matchKey }));
-      for (const { stationId } of core.engine.stations()) await ok(admin.post('/api/score/entry', { matchKey, stationId, device: `taps-${stationId}`, seq: (seq += 1), values: {}, final: true }));
-      await ok(admin.post('/api/review/commit', { matchKey }));
-      await ok(admin.post('/api/match/post', { matchKey }));
-    }
+    for (const matchKey of core.state().matches.order) await play(matchKey);
     page = await startDisplay(browser!);
   }, 180_000);
   afterAll(async () => {
@@ -205,6 +207,8 @@ describe.skipIf(!browser)('a double tap on the desk', { timeout: 90_000 }, () =>
 
   it('calls in one backup, never one for the next alliance too', async () => {
     await ok(admin.post('/api/playoffs/bracket/publish', { fieldId: '1' }));
+    // No backup comes in before the first match of its alliance (FRC T608).
+    await play(Object.keys(playoffs().bracket.matchSeries)[0]!);
     await open('Alliances and playoffs');
     await twice('Call in the backup', 250);
     expect(core.log.events.filter((e) => e.type === 'alliances.final' && 'backup' in (e.data as object))).toHaveLength(1);

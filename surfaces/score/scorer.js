@@ -227,7 +227,9 @@ async function refresh() {
   }
   // An answer that failed lists no matches, and that is not news about them.
   if (!r.ok) {
-    offline = true;
+    // Before the first good answer, the page says why there is none. After one, its matches stay.
+    offline = r.status === 0 || Boolean(context?.ok);
+    if (!offline) context = r;
     render();
     return;
   }
@@ -262,7 +264,7 @@ async function refresh() {
 
 /** Drops drafts from an earlier attempt and seeds from the desk's entry. Queued entries it takes out go to the held list, never away unseen. */
 function reconcile() {
-  if (!context) return;
+  if (!context?.ok) return;
   tidy();
   if (!station || !known()) return;
   for (const x of left.take({ drafts, queue, held, matches: context.matches ?? [], attemptOf: currentAttempt, stationId: station })) if (x.matchKey !== pendingKey) queueEntry(x.matchKey, false, x.stationId);

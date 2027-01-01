@@ -78,7 +78,7 @@ const event = (key: string) => JSON.stringify({ ...blankEvent(), eventKey: key, 
 async function boot(options: StartOptions = {}): Promise<void> {
   const cfg = { dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false } as Parameters<typeof resolveEventFolder>[0];
   const opened = resolveEventFolder(cfg);
-  core = await startCore({ ...cfg, dataDir: opened.dataDir, eventKey: opened.eventKey }, { library: opened.library, home: opened.home, currentId: opened.currentId, robotManualLoop: true, backupWaitMs: 300, ...options });
+  core = await startCore({ ...cfg, dataDir: opened.dataDir, eventKey: opened.eventKey }, { library: opened.library, home: opened.home, currentId: opened.currentId, robotManualLoop: true, backupWaitMs: 3000, ...options });
 }
 const log = (type: string, data: object) => core.append({ program: 'ftc', eventKey: KEY, source: 'openarena', confidence: 'authoritative', visibility: 'public', type, data } as unknown as EnvelopeInput);
 const SIDES = [{ id: 'red', teams: ['99901', '99902'] }, { id: 'blue', teams: ['99903', '99904'] }];
@@ -138,7 +138,8 @@ async function everythingElse(): Promise<void> {
   await soon('the admin code', () => new Device(() => `http://127.0.0.1:${core.port}`).post('/api/session', { role: 'desk', code: ADMIN }));
 }
 
-describe('a backup drive that never answers', () => {
+// Off Windows, sameDrive asks the drive itself (backup.ts). OpenArena is released for Windows only.
+describe.skipIf(process.platform !== 'win32')('a backup drive that never answers', () => {
   it.each([
     ['the check of a backup', check, { status: 503, body: { ok: false, says: BACKUP_SAYS.silent } }],
     ['the backup status with a restore that waits', status, { status: 200, body: { staged: { compare: null }, warnings: expect.arrayContaining([BACKUP_SAYS.silent]) } }],

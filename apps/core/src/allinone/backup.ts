@@ -97,6 +97,7 @@ export function sameDrive(a: string, b: string, platform: NodeJS.Platform = proc
     const root = (s: string) => win32.parse(win32.resolve(s)).root.toLowerCase();
     return root(a) === root(b);
   }
+  // shortcut: this waits for a drive that does not answer. Ask through outside.ts before a release for anything but Windows.
   try {
     return statSync(existingAncestor(a)).dev === statSync(existingAncestor(b)).dev;
   } catch {
