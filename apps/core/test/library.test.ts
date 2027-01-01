@@ -684,20 +684,20 @@ describe('EventLibrary', () => {
       }
     });
 
-    it('says a backup with this key is there when the log is too damaged to match it', () => {
+    it('says a backup with this key is there when the log is too damaged to match it', async () => {
       const event = writeEvent('shop-a', readyEvent('shop-a'), 'A');
       const backups = join(dir, 'backups');
       const backup = writeEvent('openarena-backup-shop-a', readyEvent('shop-a'), 'A', backups);
       writeFileSync(join(backup, 'backup.json'), JSON.stringify({ eventKey: 'shop-a', writtenAt: '2026-12-20T18:00:00.000Z', throughSeq: 2 }));
       const found = { path: backup, writtenAt: '2026-12-20T18:00:00.000Z', compare: { behind: false, backupScored: 1, eventScored: 1, missingMatches: [], missingSince: null } };
-      expect(fullestBackupOf(backups, event, 'shop-a')).toEqual(found);
+      expect(await fullestBackupOf(backups, event, 'shop-a')).toEqual(found);
       writeFileSync(log(event), Buffer.alloc(500));
-      expect(fullestBackupOf(backups, event, 'shop-a')).toEqual({ ...found, unproven: true, compare: { ...found.compare, behind: true, eventScored: null } });
-      expect(fullestBackupOf(backups, event, 'shop-b')).toBeNull();
+      expect(await fullestBackupOf(backups, event, 'shop-a')).toEqual({ ...found, unproven: true, compare: { ...found.compare, behind: true, eventScored: null } });
+      expect(await fullestBackupOf(backups, event, 'shop-b')).toBeNull();
     });
   });
 
-  it('names the backup that holds the most of the event, not the one written last', () => {
+  it('names the backup that holds the most of the event, not the one written last', async () => {
     const line = (id: string, type: string, matchKey?: string) => `${JSON.stringify({ id, type, data: { matchKey } })}\n`;
     const log = (d: string, ...parts: string[]) => writeFileSync(join(d, 'logs', 'openarena%3Ashop-a.ndjson'), parts.join(''));
     const [open, q1, q2, q3] = [line('A-1', 'log.opened'), line('A-2', 'match.committed', 'Q1'), line('A-3', 'match.committed', 'Q2'), line('A-4', 'match.committed', 'Q3')] as [string, string, string, string];
@@ -714,10 +714,10 @@ describe('EventLibrary', () => {
     backup(2, 22, open, q1);
     // More matches, but fewer of this event's.
     backup(3, 23, open, q1, line('B-3', 'match.committed', 'Q8'), line('B-4', 'match.committed', 'Q9'), line('B-5', 'match.committed', 'Q10'));
-    expect(fullestBackupOf(backups, event, 'shop-a')).toMatchObject({ path: fuller, compare: { behind: true, backupScored: 2, eventScored: 3, missingMatches: ['Q3'] } });
+    expect(await fullestBackupOf(backups, event, 'shop-a')).toMatchObject({ path: fuller, compare: { behind: true, backupScored: 2, eventScored: 3, missingMatches: ['Q3'] } });
     // Of two that hold the same, the newest.
     log(join(backups, 'openarena-backup-shop-a-2'), open, q1, q2);
-    expect(fullestBackupOf(backups, event, 'shop-a')!.path).toBe(join(backups, 'openarena-backup-shop-a-2'));
+    expect((await fullestBackupOf(backups, event, 'shop-a'))!.path).toBe(join(backups, 'openarena-backup-shop-a-2'));
   });
 
   it('refusal sentences carry no dash', () => {

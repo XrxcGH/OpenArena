@@ -254,6 +254,9 @@ export class StationRunner {
         }
         return;
       }
+      case 'held':
+        this.dispatch({ t: 'linkHeld', now, why: e.why });
+        return;
       case 'gaveUp': {
         const t = this.tracked.find((x) => x.handle.key === e.handle.key);
         if (t) this.resolve(t, null);

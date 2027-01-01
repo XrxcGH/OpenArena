@@ -154,7 +154,6 @@ export function afterAbort(state: Pick<OpenArenaState, 'matches' | 'crew'>, matc
 
 function AbortDialog({ ask, state, onClose }: { ask: AbortAsk; state: OpenArenaState; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
-  const robotUi = useRobotUi(state);
   const abort = async () => {
     // Robot control may have come on while the dialog was open: then Stop All is the only stop.
     if (state.robot.setting.value !== 'off') {
@@ -189,7 +188,7 @@ function AbortDialog({ ask, state, onClose }: { ask: AbortAsk; state: OpenArenaS
     >
       <p>
         The match clock stops on every screen and the abort sound plays. {afterAbort(state, ask.matchKey)}{' '}
-        {robotUi ? 'Abort does not send STOP to robots. Use Stop All for that.' : 'OpenArena does not stop robots: drive teams disable their own robots at their Driver Stations.'}
+        OpenArena does not stop robots: drive teams disable their own robots at their Driver Stations.
       </p>
     </Modal>
   );

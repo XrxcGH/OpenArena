@@ -25,6 +25,7 @@ export function modeSwitchRefusal(state: OpenArenaState, event: Pick<EventSettin
   if (event.fieldSystemMode === target) return `This event is already in ${target === 'linked' ? 'linked' : 'all-in-one'} mode.`;
   const blocking = matchBlockingModeSwitch(state);
   if (blocking) return `The mode cannot change while match ${blocking} is loaded, running, or under review. Post, abort, or unload it first.`;
+  if (target === 'linked' && state.robot.setting.value !== 'off') return 'Robot control is on, and linked mode never drives a robot. Turn it off on the Robot page first.';
   if (target === 'linked' && !fieldSystem) return 'Choose which field system runs the matches.';
   if (reason.trim().length < 4) return 'Type a reason for the switch. It goes in the audit log.';
   if (reason.length > 200) return 'Keep the reason to 200 characters.';

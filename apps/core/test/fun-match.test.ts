@@ -2,7 +2,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { FUN_FORMATS, changeCrowd, funTeamProblems, initialState, matchShort, readCrowd } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { replay } from '../src/state/reduce.js';
@@ -216,7 +216,11 @@ describe('a fun match with robots', () => {
       expect(r.status, r.says).toBe(200);
     };
     await raise();
+    // The robot OpenArena drives stops first, before the log has the end of the match.
+    const robot = vi.spyOn(core.robot, 'stopMatch').mockImplementation(() => expect(record(key)!.state).toBe('running'));
     core.engine.tickFun();
+    expect(robot).toHaveBeenCalledWith(key, 'openarena');
+    robot.mockRestore();
     expect(record(key)).toMatchObject({ state: 'aborted', stopped: { role: 'openarena', device: 'EMERGENCY' } });
     await clear();
     aheadMs += 61_000;

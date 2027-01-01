@@ -6,11 +6,12 @@
  */
 
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { copyFileSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { canonicalize, type DeskTeamsSet } from '@openarena/event-log';
 import { blankEvent, initialState, says, type EventSettings, type OpenArenaState, type SetupRepair, type StoredEvent, type Team } from '@openarena/domain';
 import { Line, atomicWriteLater, jsonText, prepareLater, removeLater, type EventFolder } from '../folder.js';
 import { readStreamFile, readStreams } from '../log.js';
+import { existsSync, readdirSync } from '../outside.js';
 import { replay } from '../state/reduce.js';
 
 /** event.json is damaged and the event log has no copy of the settings. Nothing was changed. */

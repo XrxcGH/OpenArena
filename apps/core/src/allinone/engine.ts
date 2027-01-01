@@ -143,6 +143,8 @@ export interface EngineDeps {
   closing?: () => boolean;
   /** True while anything here can still move a robot, also one that waits for its STOP. */
   robotsActive?: () => boolean;
+  /** STOP for a robot OpenArena drives, when a person or an emergency ends this match, or every match (null). Called before anything is logged. Never throws. */
+  stopRobot?: (matchKey: string | null, byRole: string) => void;
   /** The matches still to play with their expected starts, as the screens show them. Null: nobody knows. */
   comingStarts?: () => ReadonlyArray<{ record: MatchRecord; atMs: number | null }>;
   /** When the day plan expects the alliance selection, or null. */
@@ -790,6 +792,7 @@ export class Engine {
     if (record.state === 'aborted' && !has(actor, 'official') && !this.#deskDecidesReplays(record)) {
       return needOfficial('What happens to a stopped match is the Official\'s decision. Sign in as Official with the admin code.');
     }
+    if (record.state === 'loaded') this.d.stopRobot?.(record.match.matchKey, byOf(actor, ['desk', 'official']));
     return {
       ok: true,
       events: [this.#write('match.unloaded', { matchKey: record.match.matchKey }, { visibility: 'public', by: byOf(actor, ['desk', 'official']), matchKey: record.match.matchKey })],
@@ -895,7 +898,11 @@ export class Engine {
 
   /** Written by the match timer at the end of the last period, or by the desk to end early. */
   endMatch(actor: Actor | 'timer', input: { matchKey?: unknown }): CommandResult {
-    if (actor !== 'timer' && !has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
+    if (actor !== 'timer') {
+      if (!has(actor, 'desk')) return refuse(says('auth.needRole'), 403);
+      // Also when the match is over already: the robot's own clock may still run.
+      this.d.stopRobot?.(typeof input.matchKey === 'string' ? input.matchKey : null, 'desk');
+    }
     const record = this.#match(input.matchKey);
     if (!record) return refuse(says('aio.matchNotFound'), 404);
     const why = this.#canMove(record, 'end');
@@ -967,6 +974,8 @@ export class Engine {
    */
   abortMatch(actor: Actor, input: { matchKey?: unknown }): CommandResult {
     if (!has(actor, 'official', 'desk')) return refuse(says('auth.needRole'), 403);
+    // First, and whatever state the match is in: the robot's own clock may still run.
+    this.d.stopRobot?.(typeof input.matchKey === 'string' ? input.matchKey : null, byOf(actor, ['official', 'desk']));
     const all = input.matchKey === undefined || input.matchKey === null;
     const record = this.#match(input.matchKey);
     if (!all && !record) return refuse(says('aio.matchNotFound'), 404);
@@ -1939,6 +1948,7 @@ export class Engine {
   #closePractice(actor: Actor | null, record: MatchRecord, outcome: 'kept' | 'discarded'): AnyEnvelope[] {
     const matchKey = record.match.matchKey;
     const byRole = actor ? byOf(actor, ['desk']) : 'openarena';
+    if (record.state === 'loaded') this.d.stopRobot?.(matchKey, byRole);
     const events: AnyEnvelope[] = [];
     if (outcome === 'kept' && record.state === 'committed') events.push(this.#write('match.posted', { matchKey }, { visibility: 'public', by: 'desk', matchKey }));
     events.push(this.#write('desk.practice.closed', { matchKey, outcome, byRole }, { visibility: 'public', by: byRole, matchKey }));
@@ -2123,8 +2133,10 @@ export class Engine {
     for (const record of open) {
       const { matchKey } = record.match;
       const ends = this.#funOffAt(record) ?? Infinity;
-      if (emergency && record.state === 'running') this.#write('match.aborted', { matchKey, stoppedBy: { role: 'openarena', device: 'EMERGENCY' } }, { visibility: 'public', by: 'openarena', matchKey, safety: true });
-      else if ((emergency && record.state !== 'aborted') || this.d.now().getTime() >= ends) this.#closePractice(null, record, 'discarded');
+      if (emergency && record.state === 'running') {
+        this.d.stopRobot?.(matchKey, 'openarena');
+        this.#write('match.aborted', { matchKey, stoppedBy: { role: 'openarena', device: 'EMERGENCY' } }, { visibility: 'public', by: 'openarena', matchKey, safety: true });
+      } else if ((emergency && record.state !== 'aborted') || this.d.now().getTime() >= ends) this.#closePractice(null, record, 'discarded');
     }
   }
 

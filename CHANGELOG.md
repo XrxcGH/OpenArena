@@ -15,6 +15,13 @@ Not released yet. A match can be played again after its score is out, and emerge
 
 **What changed**
 
+- **STOP MATCH, Abort, and End early also stop the robot that OpenArena drives.** Before, only Stop All did. Unloading a match stops it too. Every other robot is stopped by its own drive team, and the desk now says so after each stop.
+- **A backup drive that is slow or does not answer** no longer holds up Stop All, emergencies, or saving scores. The page says that the drive does not answer.
+- **A robot that lost its link for 2 seconds** does not start again by itself. Load its match again on the robot page. The same when this computer moves to the Wi-Fi of another hub.
+- **An emergency ends a bench test** at once.
+- **The Matches page stays on its field** while a match is there. With two fields, it could change by itself.
+- **A match that waits for its replay** counts as the next one.
+- **Turn robot control off before you switch to linked mode.** OpenArena refuses the switch until then.
 - **Play a match again after its score is out.** On **Results and rankings**, use **Play a match again**. The head referee tablet has **REPLAY...** for the last match. OpenArena first says what changes. The old score stays in the log and no longer counts.
 - **A playoff match that was played by the wrong alliances** can be taken back. Its replay gets the right ones.
 - **A correction that a later match stands in the way of**: OpenArena names that match and says to take it back first.

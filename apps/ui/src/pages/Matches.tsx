@@ -145,10 +145,10 @@ const BOARD_SAYS = new Set(['/api/match/load', '/api/match/unload', '/api/match/
 const ACTIVE = new Set(['loaded', 'running', 'scoring', 'underReview', 'committed', 'aborted']);
 
 /** The next match waiting for a field, or for any field when none is given: scheduled or set for a replay, practice left out. */
-function nextOnField(state: OpenArenaState, fieldId: string | null, skip: string | null): MatchRecord | null {
+function nextOnField(state: OpenArenaState, fieldId: string | null): MatchRecord | null {
   for (const k of state.matches.order) {
     const m = state.matches.byKey[k]!;
-    if (k === skip || (fieldId !== null && m.match.fieldId !== fieldId) || isPracticeMatch(m.match)) continue;
+    if ((fieldId !== null && m.match.fieldId !== fieldId) || isPracticeMatch(m.match)) continue;
     if (m.state === 'scheduled' || m.state === 'replayPending') return m;
   }
   return null;
@@ -186,16 +186,18 @@ export function MatchesPage({ state }: PageProps) {
       fieldLabel: fieldId === null ? '' : (fields.find((f) => f.fieldId === fieldId)?.label ?? `Field ${fieldId}`),
       record,
       clock: clock && record?.state === 'running' ? `${clock.word} ${clock.time}`.trim() : '',
-      next: nextOnField(state, fieldId, key),
+      next: nextOnField(state, fieldId),
       shown: shownOn(state, fieldId, now, desk?.plannedBreak ?? null),
       idle: idleWords(publicPlayoffs(state), (state.rankings.standings?.rows.length ?? 0) > 0),
-      allPlayed: publicPlayoffs(state)?.bracket?.champion != null && !nextOnField(state, null, null),
+      allPlayed: publicPlayoffs(state)?.bracket?.champion != null && !nextOnField(state, null),
     };
   };
   const fieldsNow = fieldIds.map(fieldNow);
   // One field at a time fills the page; the tabs say what the others do.
   const [picked, setPicked] = useState('');
   const shown = fieldsNow.find((f) => f.fieldId === picked) ?? fieldsNow.find((f) => f.record) ?? fieldsNow[0];
+  // A match on another field never takes the page away from the one that is here.
+  if (shown?.record && shown.fieldId !== picked) setPicked(shown.fieldId);
   const card = state.alerts.statusCard?.kind ?? null;
   const emergency = state.alerts.emergency?.kind ?? null;
   const practiceCard = allInOne && state.event.settings ? (
@@ -647,8 +649,8 @@ function FieldConsole({
   const cutKey = !record && lastPosted && state.crew?.setup ? lastPosted.match.matchKey : null;
   const cutReply = usePoll(cutKey ? `/api/match/console?match=${encodeURIComponent(cutKey)}` : null, 3000);
   const cut = cutKey && cutReply?.ok ? ((cutReply as unknown as ConsoleReply).crew ?? null) : null;
-  const robotsStop = state.robot.setting.value !== 'off';
-  const notTold = std?.state === 'aborted' && std.startedAt !== null && record?.stopped && !record.stopped.driversTold && !robotsStop;
+  // Also with robot control on: OpenArena drives one robot at most, and the drivers stop the others.
+  const notTold = std?.state === 'aborted' && std.startedAt !== null && record?.stopped && !record.stopped.driversTold;
   const beforePost = waiting && review?.ok ? (review.view?.blockers ?? []).map((b) => (crew ? crewBlocker(b) : b)) : [];
 
   const body = ((): ReactNode => {

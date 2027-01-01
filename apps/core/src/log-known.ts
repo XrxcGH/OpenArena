@@ -4,17 +4,16 @@
  * whole. Nothing here changes a file, and no copy is used by itself: a person restores a backup.
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { canonicalize, type AnyEnvelope } from '@openarena/event-log';
 import { initialState, isPracticeMatch, matchShort, type LogDamage, type OpenArenaState } from '@openarena/domain';
 import { backupFolderName, backupInfo } from './allinone/backup.js';
 import { EventFolder } from './folder.js';
 import { readStreamFile, readStreams, streamFileName, streamName, type LogReadResult } from './log.js';
+import { askOutside, existsSync, readFileSync, readOutside } from './outside.js';
 import type { Snapshot } from './snapshots.js';
 import { replay } from './state/reduce.js';
-import { endsWithin } from './watchdog.js';
 
 /** A backup folder can be on a drive or a network that does not answer. The start does not wait longer for it. */
 const BACKUP_WAIT_MS = 3000;
@@ -68,7 +67,7 @@ const snapshotFile = (folder: EventFolder, stream: string): string => folder.pat
 /** The snapshot of a stream, whichever version wrote it: here only its last entry and its results count. */
 function fromSnapshot(folder: EventFolder, stream: string): KnownLog | null {
   try {
-    const snap = JSON.parse(readFileSync(snapshotFile(folder, stream), 'utf8')) as Snapshot;
+    const snap = JSON.parse(readFileSync(snapshotFile(folder, stream)).toString('utf8')) as Snapshot;
     if (snap.stream !== stream || !Number.isInteger(snap.throughSeq)) return null;
     return { throughSeq: snap.throughSeq, backup: null, results: resultsIn(snap.state) };
   } catch {
@@ -98,12 +97,12 @@ function logHere(folder: EventFolder, stream: string): LogHere | null {
  * A backup's copy of a stream, when it goes on after the last good entry of the log here. An entry's id is its own, so
  * the same id at the same place means the same log up to there. A log with no good entry goes by the event's setup. The
  * core logs each backup after it is made, so a log that nothing happened to is never the start of its backup. Throws
- * when the backup cannot be read.
+ * when the backup cannot be read. Only inside readOutside: it may be on a drive that does not answer.
  */
-async function fromBackup(folder: EventFolder, base: string, stream: string, here: LogHere, dir: string, name: string): Promise<(KnownLog & { sharedSeq?: number; sharedAt?: string | null }) | null> {
+function fromBackup(folder: EventFolder, base: string, stream: string, here: LogHere, dir: string, name: string): (KnownLog & { sharedSeq?: number; sharedAt?: string | null }) | null {
   const file = join('logs', streamFileName(stream));
   try {
-    const bytes = await readFile(join(dir, file));
+    const bytes = readFileSync(join(dir, file));
     // The usual case, and a quick one: a whole log that starts with everything its backup has.
     if (!here.damaged && here.bytes.length >= bytes.length && bytes.equals(here.bytes.subarray(0, bytes.length))) return null;
   } catch (err) {
@@ -154,31 +153,30 @@ export async function knownLogs(folder: EventFolder, base: string, eventKey: str
   for (const stream of streams) add(stream, fromSnapshot(folder, stream));
   if (!target) return { logs: known, parted, backupsUnread: false };
   const here = new Map(streams.map((s) => [s, logHere(folder, s)]));
-  let late = false;
   let unread = false;
-  const look = async (): Promise<void> => {
-    const first = backupFolderName(eventKey);
-    const names = await readdir(target.path).catch((err: NodeJS.ErrnoException) => {
-      // The folder on this computer is made with the first backup. Any other one may be on a drive that is not plugged in.
-      unread = !(target.isDefault && err.code === 'ENOENT');
-      return [] as string[];
-    });
-    for (const name of names.filter((x) => x === first || (x.startsWith(`${first}-`) && /^\d+$/.test(x.slice(first.length + 1))))) {
-      for (const stream of streams) {
-        const mine = here.get(stream);
-        if (!mine) continue;
-        const found = await fromBackup(folder, base, stream, mine, join(target.path, name), name).catch(() => {
-          unread = true;
-          return null;
-        });
-        if (late) return;
+  const until = performance.now() + BACKUP_WAIT_MS;
+  const first = backupFolderName(eventKey);
+  const names = await askOutside(target.path, BACKUP_WAIT_MS, (ask) => ask(() => readdir(target.path))).catch((err: NodeJS.ErrnoException) => {
+    // The folder on this computer is made with the first backup. Any other one may be on a drive that is not plugged in.
+    unread = !(target.isDefault && err.code === 'ENOENT');
+    return [] as string[];
+  });
+  for (const name of names.filter((x) => x === first || (x.startsWith(`${first}-`) && /^\d+$/.test(x.slice(first.length + 1))))) {
+    const dir = join(target.path, name);
+    const look = (stream: string): void => {
+      const mine = here.get(stream);
+      if (!mine) return;
+      try {
+        const found = fromBackup(folder, base, stream, mine, dir, name);
         if (found?.sharedSeq === undefined) add(stream, found);
         else if (found.throughSeq > (parted.get(streamFileName(stream))?.throughSeq ?? 0)) parted.set(streamFileName(stream), { ...found, sharedSeq: found.sharedSeq, sharedAt: found.sharedAt ?? null });
+      } catch {
+        unread = true;
       }
-    }
-  };
-  late = !(await endsWithin(look(), BACKUP_WAIT_MS));
-  return { logs: known, parted, backupsUnread: unread || late };
+    };
+    await readOutside(dir, until - performance.now(), () => streams.forEach(look)).catch(() => void (unread = true));
+  }
+  return { logs: known, parted, backupsUnread: unread };
 }
 
 /**

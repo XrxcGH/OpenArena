@@ -472,6 +472,11 @@ describe('a setup change on a disk that does not answer', () => {
     await x.ok('/api/session/sign-in', { role: 'official', code: CODE }, ref);
     await x.ok('/api/settings/experimental', { ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: CODE });
     await x.ok('/api/robot/setting', { value: 'test', transport: 'sim', adminCode: CODE, reason: 'Shop trial', acknowledgeUnverified: true, fieldLeadConfirmed: true });
+    if (only === LOGS) {
+      // Linked mode never drives a robot, so robot control goes off first.
+      expect(await send()).toMatchObject({ status: 409, body: { says: expect.stringContaining('Turn it off on the Robot page first') } });
+      await x.ok('/api/robot/setting', { value: 'off', reason: 'Linked now' });
+    }
     await x.core.saved();
     disk.only = only;
     disk.hold = true;

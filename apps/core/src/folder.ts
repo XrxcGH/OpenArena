@@ -8,8 +8,9 @@
  *   exports/    result exports
  */
 
-import { access, close, closeSync, existsSync, fstat, fsync, fsyncSync, mkdir, mkdirSync, open, openSync, readFile, readFileSync, rename, renameSync, rm, rmSync, truncate, write, writeSync } from 'node:fs';
+import { access, close, closeSync, fstat, fsync, fsyncSync, mkdir, mkdirSync, open, openSync, readFile, rename, renameSync, rm, rmSync, truncate, write, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from './outside.js';
 
 export const FOLDER_PARTS = ['logs', 'snapshots', 'audit', 'exports'] as const;
 
@@ -33,7 +34,7 @@ export class EventFolder {
   readJson<T>(name: string): T | null {
     const file = this.path(name);
     if (!existsSync(file)) return null;
-    return JSON.parse(readFileSync(file, 'utf8')) as T;
+    return JSON.parse(readFileSync(file).toString('utf8')) as T;
   }
 
   /** Like readJson, but a damaged file reads as missing instead of stopping the core. */

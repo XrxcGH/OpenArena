@@ -124,7 +124,7 @@ A second computer on the event network can open the desk too, such as a laptop a
 - **OpenArena may not reach the robots.** At an FRC event, and at an FTC event without robot control, the button stops the match and the clock, not the robots. Tell every drive team to stop its robot, with its own Driver Station.
 - **If the page says that OpenArena is not answering,** no press is confirmed. Stop the robots by hand.
 - **End early** is for a match that is over before its time. It asks first, then scores what was played.
-- **Abort** stops the match without a score.
+- **Abort** stops the match without a score. Like **End early**, it also stops a robot that OpenArena drives in that match. Tell the drive teams to stop all other robots.
 
 After a stop, **Matches** shows who stopped the match and when. The head referee decides what comes next. On a head referee tablet of a crew, the choices are **REPLAY...** and **SCORE WHAT WAS PLAYED**. When the desk has that job, the choices are on **Matches**:
 

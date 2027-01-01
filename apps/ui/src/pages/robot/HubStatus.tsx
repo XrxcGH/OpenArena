@@ -60,7 +60,7 @@ export function HubStatusPanel({ hub }: { hub: HubPanel | null | undefined }) {
             <dt>Paired again</dt>
             <dd>{link.rePairs === 0 ? 'Never' : link.rePairs === 1 ? 'Once' : `${link.rePairs} times`}</dd>
             <dt>Commands</dt>
-            <dd>{link.commandsBlocked ? 'Held: the link is not paired' : 'Allowed'}</dd>
+            <dd>{link.commandsBlocked ? 'Held until a new match' : 'Allowed'}</dd>
             <dt>This computer</dt>
             <dd className="mono">{hub.transport === 'sim' ? 'Simulator' : (hub.thisComputer ?? 'Not on a hub network')}</dd>
             <dt>Hub address</dt>

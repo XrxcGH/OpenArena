@@ -457,6 +457,9 @@ export function* b6bSecondSilence(ctx: ScriptCtx): BenchScript {
     let firstStopped: boolean | null = null;
     let secondStopped: boolean | null = null;
     for (const which of [1, 2] as const) {
+      // The silence before this one holds every INIT and START until a new match.
+      link.newMatch();
+      yield { until: () => link.ready, timeoutMs: PAIR_TIMEOUT_MS };
       if (!(yield* startOpMode(ctx, ctx.opMode, why))) {
         ctx.note(`Trial ${i}: the OpMode did not start before silence ${which}.`);
         break;

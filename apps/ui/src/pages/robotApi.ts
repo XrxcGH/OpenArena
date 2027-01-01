@@ -269,8 +269,9 @@ export function stoppedMatchesLine(aborted: readonly string[], overrides: readon
   return `${list} ${names.length === 1 ? 'is' : 'are'} stopped.${overrides.length > 0 ? ' The head referee decides what happens next: replay it, score what was played, or unload it.' : ''}`;
 }
 
+const TELL_DRIVERS = 'Tell every drive team to stop its robot now.';
 /** OpenArena has no link to the robots, so a stop here never stopped one. */
-export const ROBOTS_BY_HAND = 'OpenArena does not control the robots. Tell every drive team to stop its robot now.';
+export const ROBOTS_BY_HAND = `OpenArena does not control the robots. ${TELL_DRIVERS}`;
 
 export async function stopAll(): Promise<StopAllOutcome> {
   try {
@@ -287,7 +288,7 @@ export async function stopAll(): Promise<StopAllOutcome> {
     if (stops.length === 0 && json.waits?.saved === false) return { refused: [json.waits.says], says: '' };
     const unsaved = json.saved === false ? ' The stop is not saved to the event log yet.' : '';
     if (stops.length === 0) return { refused, stopped: json.aborted?.length || undefined, says: `${json.waits?.says ?? `${line || 'No match is running now.'}${json.note ? ` ${json.note}` : ''} ${ROBOTS_BY_HAND}`}${unsaved}` };
-    return { refused, says: `Stop All sent. Watch each tile for STOP received and OpMode ended.${stopped}` };
+    return { refused, says: `Stop All sent. Watch each tile for STOP received and OpMode ended.${stopped} ${TELL_DRIVERS}` };
   } catch {
     return { refused: [CORE_UNREACHABLE], says: '' };
   }

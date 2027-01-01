@@ -16,6 +16,7 @@ import { LIBRARY_SAYS } from '../desk/library.js';
 import { secondNever } from '../desk/second-desk.js';
 import { EventFolder } from '../folder.js';
 import { compareBackup, isOtherEvent } from '../log-compare.js';
+import { DriveSilentError, readOutside } from '../outside.js';
 import type { ApiRoute } from './api.js';
 import { BACKUP_AMBER_MS, BACKUP_SAYS, backupInfo, backupProblems, sameDrive, type RestoreStager } from './backup.js';
 
@@ -43,8 +44,19 @@ const pathOf = (c: Ctx): string => (typeof c.body.path === 'string' ? c.body.pat
 
 const ADMIN: Role[] = ['admin'];
 
+/** How long a page that asks every few seconds waits for the backup drive, and a person who asked for a check. */
+const POLL_WAIT_MS = 4000;
+const CHECK_WAIT_MS = 30_000;
+
+/** What `use` says about a backup folder, or that its drive does not answer. */
+const reading = (path: string, use: () => Reply): Promise<Reply> =>
+  readOutside(path, CHECK_WAIT_MS, use).catch((err) => {
+    if (err instanceof DriveSilentError) return fail(503, BACKUP_SAYS.silent);
+    throw err;
+  });
+
 /** Folder paths stay on this computer: any other device gets the names alone. */
-function backupStatus(d: Deps, c: Ctx): Reply {
+async function backupStatus(d: Deps, c: Ctx): Promise<Reply> {
   const t = d.backups.target();
   const last = d.engine.state.ops.lastGoodBackup;
   const ageMs = last ? d.now() - Date.parse(last.at) : null;
@@ -53,10 +65,16 @@ function backupStatus(d: Deps, c: Ctx): Reply {
   const kept = d.backups.kept();
   const failure = r?.stager.lastFailure() ?? null;
   // Matches go on after a restore is staged, so what it would leave behind is read again each time.
-  const compare = staged?.armed && backupProblems(staged.path).length === 0 ? compareBackup(d.folder.root, staged.path) : null;
+  let silent = false;
+  const compare = staged?.armed
+    ? await readOutside(staged.path, POLL_WAIT_MS, () => (backupProblems(staged.path).length === 0 ? compareBackup(d.folder.root, staged.path) : null)).catch((err) => {
+        silent = err instanceof DriveSilentError;
+        return null;
+      })
+    : null;
   return ok({
     target: t ? { label: t.label, path: c.loopback ? t.path : '', isDefault: t.isDefault, sameDrive: sameDrive(t.path, d.folder.root) } : null,
-    warnings: d.backups.targetWarnings(d.folder.root),
+    warnings: [...(silent ? [BACKUP_SAYS.silent] : []), ...d.backups.targetWarnings(d.folder.root)],
     kept: kept && !c.loopback ? { ...kept, path: '' } : kept,
     lastBackup: d.engine.state.ops.lastBackup,
     lastGoodBackup: last,
@@ -71,7 +89,7 @@ function backupStatus(d: Deps, c: Ctx): Reply {
 }
 
 
-/** Problems with a backup to restore, or the 409 for a key another event uses. */
+/** Problems with a backup to restore, or the 409 for a key another event uses. Only inside `reading`. */
 function checkBackup(d: Deps, r: RestoreDeps, path: string): Reply | null {
   const problems = path ? backupProblems(path) : ['Type the backup folder to restore from.'];
   if (problems.length > 0) return fail(422, 'Nothing was restored.', problems);
@@ -118,12 +136,14 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
       const r = restoreOf(d);
       if (!r) return fail(409, 'This run cannot restore. Restart OpenArena and try again.');
       const path = pathOf(c);
-      const refused = checkBackup(d, r, path);
-      if (refused) return refused;
-      const info = backupInfo(path);
-      const current = r.currentEventKey();
-      const otherEvent = info.eventKey && info.eventKey !== current ? BACKUP_SAYS.otherEvent(info.eventKey, current) : info.eventKey && isOtherEvent(d.folder.root, path) ? BACKUP_SAYS.sameKey : null;
-      return ok({ ok: true, label: basename(path), ...info, otherEvent, compare: compareBackup(d.folder.root, path), keptIn: r.eventsRoot ? null : dirname(d.folder.root), missing: setupFilesMissing(new EventFolder(path)) });
+      return reading(path, () => {
+        const refused = checkBackup(d, r, path);
+        if (refused) return refused;
+        const info = backupInfo(path);
+        const current = r.currentEventKey();
+        const otherEvent = info.eventKey && info.eventKey !== current ? BACKUP_SAYS.otherEvent(info.eventKey, current) : info.eventKey && isOtherEvent(d.folder.root, path) ? BACKUP_SAYS.sameKey : null;
+        return ok({ ok: true, label: basename(path), ...info, otherEvent, compare: compareBackup(d.folder.root, path), keptIn: r.eventsRoot ? null : dirname(d.folder.root), missing: setupFilesMissing(new EventFolder(path)) });
+      });
     },
   },
   {
@@ -142,9 +162,9 @@ export const BACKUP_API_ROUTES: ApiRoute[] = [
       const check = await d.access.check(codeDevice(c.req), code, { address: c.req.socket.remoteAddress ?? '', loopback: c.loopback });
       if (!check.ok) return fail(403, check.says);
       const path = pathOf(c);
-      const refused = checkBackup(d, r, path);
-      if (refused) return refused;
-      const info = backupInfo(path);
+      let info = null as ReturnType<typeof backupInfo> | null;
+      const refused = await reading(path, () => checkBackup(d, r, path) ?? ok((info = backupInfo(path))));
+      if (!info) return refused;
       const staged = await r.stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, new Date(d.now()));
       r.logChange({ section: 'restore', byRole: 'admin', action: 'staged' });
       return ok({ ok: true, says: BACKUP_SAYS.staged, staged: { label: staged.label, eventKey: staged.eventKey, writtenAt: staged.writtenAt, throughSeq: staged.throughSeq, stagedAt: staged.stagedAt, armed: staged.armed } });

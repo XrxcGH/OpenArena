@@ -2,6 +2,7 @@
 
 import { join } from 'node:path';
 import { says, type EventDeleteDetails, type EventLibraryInfo, type EventSummary, type OpenArenaState } from '@openarena/domain';
+import { DriveSilentError } from '../outside.js';
 import { RestoreStager, fullestBackupOf, isInside, returnEvent, type BackupStore } from '../allinone/backup.js';
 import type { Engine } from '../allinone/engine.js';
 import type { EventBus } from '../bus.js';
@@ -43,7 +44,7 @@ export interface DeskEvents {
    */
   switchTo(next: SwitchTarget, byRole: string, keepToken?: string): Promise<SwitchOutcome>;
   /** What deleting a listed event would lose, and its newest backup. Null when it is not listed. */
-  deleteDetails(id: string): EventDeleteDetails | null;
+  deleteDetails(id: string): Promise<EventDeleteDetails | null>;
   /** Deletes an event that is not open. No restart. */
   deleteEvent(id: string, byRole: string): Promise<DeleteDone>;
 }
@@ -319,12 +320,20 @@ export function createEventSwitch(deps: EventSwitchDeps): EventSwitch {
     keyTakenByOther: (key) => library?.keyTaken(key, currentId) ?? false,
     calledOff: () => calledOff && deps.state().alerts.emergency !== null,
     switchTo,
-    deleteDetails: (id) => {
+    deleteDetails: async (id) => {
       const folders = library?.foldersOf(id);
       if (!folders) return null;
       const { eventKey: key, keyUnknown, matchesScored, lastChangedAt } = EventLibrary.contents(folders);
       const backupFolder = backups.target()?.path ?? null;
-      return { matchesScored, lastChangedAt, backupFolder, backup: backupFolder ? fullestBackupOf(backupFolder, folders[0]!, key) : null, ...(keyUnknown ? { backupUnknown: true } : {}) };
+      let silent = false;
+      const backup = backupFolder
+        ? await fullestBackupOf(backupFolder, folders[0]!, key).catch((err) => {
+            if (!(err instanceof DriveSilentError)) throw err;
+            silent = true;
+            return null;
+          })
+        : null;
+      return { matchesScored, lastChangedAt, backupFolder, backup, ...(keyUnknown || silent ? { backupUnknown: true } : {}) };
     },
     deleteEvent,
     switching: () => switching,

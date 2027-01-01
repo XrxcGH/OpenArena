@@ -95,7 +95,7 @@ const win = {
 
 let root: Root;
 let createRoot: typeof import('react-dom/client').createRoot;
-let ui: { EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SchedulePage: typeof import('../src/pages/Schedule.js').SchedulePage; ScheduleChanges: typeof import('../src/pages/ScheduleChanges.js').ScheduleChanges; SelectionStage: typeof import('../src/pages/playoffs/SelectionStage.js').SelectionStage; EmergencyDialog: typeof import('../src/shell/alerts.js').EmergencyDialog; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
+let ui: { MatchesPage: typeof import('../src/pages/Matches.js').MatchesPage; EventPage: typeof import('../src/pages/Event.js').EventPage; Wizard: typeof import('../src/wizard/Wizard.js').Wizard; TeamsPage: typeof import('../src/pages/Teams.js').TeamsPage; PitsPage: typeof import('../src/pages/Pits.js').PitsPage; SchedulePage: typeof import('../src/pages/Schedule.js').SchedulePage; ScheduleChanges: typeof import('../src/pages/ScheduleChanges.js').ScheduleChanges; SelectionStage: typeof import('../src/pages/playoffs/SelectionStage.js').SelectionStage; EmergencyDialog: typeof import('../src/shell/alerts.js').EmergencyDialog; SignInAsk: typeof import('../src/shell/AdminGate.js').SignInAsk; Modal: typeof import('../src/shell/Modal.js').Modal };
 let signedIn = false;
 const sent: Array<[string, Record<string, unknown>]> = [];
 const kept = new Map<string, string>();
@@ -116,7 +116,7 @@ beforeAll(async () => {
   });
   // react-dom looks for the DOM when it loads.
   ({ createRoot } = await import('react-dom/client'));
-  ui = { ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/pages/Schedule.js')), ...(await import('../src/pages/ScheduleChanges.js')), ...(await import('../src/pages/playoffs/SelectionStage.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/alerts.js')), ...(await import('../src/shell/Modal.js')) };
+  ui = { ...(await import('../src/pages/Matches.js')), ...(await import('../src/pages/Event.js')), ...(await import('../src/pages/Teams.js')), ...(await import('../src/pages/Pits.js')), ...(await import('../src/pages/Schedule.js')), ...(await import('../src/pages/ScheduleChanges.js')), ...(await import('../src/pages/playoffs/SelectionStage.js')), ...(await import('../src/wizard/Wizard.js')), ...(await import('../src/shell/AdminGate.js')), ...(await import('../src/shell/alerts.js')), ...(await import('../src/shell/Modal.js')) };
   // Loading the pages is slow while the computer is busy.
 }, 60_000);
 afterAll(() => vi.unstubAllGlobals());
@@ -183,6 +183,28 @@ afterEach(async () => {
   await act(async () => root.unmount());
   body.childNodes = [];
   focused = body;
+});
+
+describe('the Matches page with two fields', () => {
+  it('never changes the field by itself while a match is on the one that is shown', async () => {
+    core = () => Response.json({ ok: false });
+    const s = initialState();
+    s.mode = { fieldMode: 'allInOne', fieldSystem: null, official: false, changedAt: null };
+    s.event = { settings: { eventKey: 'shop', name: 'Shop', programId: 'ftc', seasonPackId: 'x', timeZone: 'America/Los_Angeles', hostKind: 'teamHostedPractice', fields: [{ fieldId: '1', label: 'Field 1' }, { fieldId: '2', label: 'Field 2' }], scorerStations: [], tables: [] } } as never;
+    const record = (n: number, fieldId: string, state: string) => ({ match: { matchKey: `qm${n}`, level: 'qualification', number: n, fieldId, scheduledStart: '2027-02-06T10:42:00.000-08:00', sides: [] }, state, isReplay: false, period: null, startedAt: null });
+    s.matches = { byKey: { qm1: record(1, '1', 'scheduled'), qm2: record(2, '2', 'loaded') }, order: ['qm1', 'qm2'], onField: { '1': null, '2': 'qm2' } } as never;
+    const shown = () => body.all().filter((e) => e.nodeName === 'BUTTON' && e.attrs.get('aria-pressed') === 'true' && e.textContent.startsWith('Field ')).map((e) => e.textContent.slice(0, 7));
+    const now = async (change: () => void) => {
+      change();
+      await draw(desk(), () => <ui.MatchesPage state={{ ...s }} />);
+      return shown();
+    };
+    expect(await now(() => {})).toEqual(['Field 2']);
+    // Somebody loads a match on the first field.
+    expect(await now(() => void (s.matches = { ...s.matches, byKey: { ...s.matches.byKey, qm1: record(1, '1', 'loaded') as never }, onField: { '1': 'qm1', '2': 'qm2' } }))).toEqual(['Field 2']);
+    await click(find('Field 1', (e) => e.nodeName === 'BUTTON' && e.textContent.startsWith('Field 1')));
+    expect(await now(() => {})).toEqual(['Field 1']);
+  });
 });
 
 describe('the sign-in over another dialog', () => {

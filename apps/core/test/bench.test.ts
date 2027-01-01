@@ -393,6 +393,28 @@ describe('bench tests in the core', () => {
     svc.shutdown();
   });
 
+  it('a computer that moves to another hub in AUTO sends no start of its own any more', async () => {
+    const { svc, wifi } = service();
+    await svc.act('setting', on('udp'));
+    await passEverything(svc, await saveHubWithRules(svc));
+    expect((await svc.act('setting', on('udp', { purpose: 'practice' }))).ok).toBe(true);
+    for (const [action, body] of [['new-match', { matchKey: 'P1' }], ['on-field', {}], ['go', {}]] as const) expect((await svc.act(action, body, FL)).ok, action).toBe(true);
+    const inner = svc as unknown as { benchSvc: { wifiReadTick: number }; engine: { controller: { link: { commandsBlocked: boolean } } } };
+    const held = async () => {
+      // The last read is 6 s old, so Windows is asked again.
+      inner.benchSvc.wifiReadTick -= 6000;
+      svc.pump();
+      await new Promise((r) => setTimeout(r, 5));
+      svc.pump();
+      return inner.engine.controller.link.commandsBlocked;
+    };
+    expect(await held()).toBe(false);
+    wifi.current = { ...wifi.current!, bssid: 'aa:bb:cc:dd:ee:02' };
+    expect(await held()).toBe(true);
+    expect(svc.view().stations[0]!.says.join(' ')).toMatch(/Join the Wi-Fi of the right robot/);
+    svc.shutdown();
+  });
+
   it('a stop or turn-off during the Wi-Fi read refuses the practice turn-on, and no engine is left', async () => {
     for (const stop of ['stop-all', 'off'] as const) {
       const { svc, wifi, machineDir, bound, log } = service();
@@ -459,6 +481,35 @@ describe('a bench run and what comes after it', () => {
     saved();
     expect(await going).toMatchObject({ ok: false, says: expect.stringMatching(/so it did not start/) });
     expect(svc.benchRunning()).toBe(false);
+  });
+
+  it('the end of a match by a person stops the start that waits, and a bench test that runs', async () => {
+    const { svc } = service();
+    expect((await svc.act('setting', on('sim'), FL)).ok).toBe(true);
+    let saved = () => {};
+    void storeOf(svc).line.add(() => new Promise<void>((r) => (saved = r)));
+    const going = svc.act('bench-start', start, FL);
+    svc.stopMatch('qm1', 'desk');
+    await new Promise((r) => setTimeout(r, 5));
+    saved();
+    expect(await going).toMatchObject({ ok: false, says: expect.stringMatching(/so it did not start/) });
+    expect((await svc.act('bench-start', start, FL)).ok).toBe(true);
+    expect(svc.benchRunning()).toBe(true);
+    svc.stopMatch('qm1', 'desk');
+    expect(pumpUntil(svc, () => !svc.benchRunning(), 10_000)).toBe(true);
+    expect(svc.view().bench!.lastRun).toMatchObject({ aborted: true });
+  });
+
+  it('an emergency ends the run at once, and starts the robot no more', async () => {
+    const { svc, state } = service();
+    expect((await svc.act('setting', on('sim'), FL)).ok).toBe(true);
+    expect((await svc.act('bench-start', { test: 'B3', variant: '', opMode: 'GW Bench Auto', trials: 50 }, FL)).ok).toBe(true);
+    expect(pumpUntil(svc, () => (svc.view().bench!.run?.trial ?? 0) >= 2)).toBe(true);
+    state.alerts = { ...state.alerts, emergency: { kind: 'evacuate' } } as never;
+    const stop = vi.spyOn(svc as unknown as { stopBench: (by: string) => unknown }, 'stopBench');
+    expect(pumpUntil(svc, () => !svc.benchRunning(), 10_000)).toBe(true);
+    expect(svc.view().bench!.lastRun).toMatchObject({ aborted: true });
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 
   it('counts for the hub it ran on and for no other', async () => {
