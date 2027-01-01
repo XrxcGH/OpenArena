@@ -22,7 +22,7 @@ import { createOpenArenaServer, publicState, withNow, type RequestActor, type Ro
 import { asking, holdAnswer, savedOf, type Asking } from './answers.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
-import { driveSilent, holdSilent, readOutside } from './outside.js';
+import { DriveSilentError, driveOf, driveSilent, drivesFull, holdSilent, readOutside } from './outside.js';
 import { withChoices } from './log-loss.js';
 import { TwoYes } from './two-yes.js';
 import { reduce, replay } from './state/reduce.js';
@@ -47,7 +47,7 @@ import { MachineStore, UnreadableFileError } from './desk/machine.js';
 import { countedLevel, logTeams, settingsFromStored, syncSetup, tierLabel } from './desk/setupSync.js';
 import { LoopLagMonitor, endsWithin } from './watchdog.js';
 import { findApiRoute, handleApi } from './allinone/api.js';
-import { BACKUP_EVERY_MS, BACKUP_SAYS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, restoreRuns, takeRestoreMarker, type BackupWritten, type SavedLog } from './allinone/backup.js';
+import { BACKUP_EVERY_MS, BACKUP_SAYS, BackupStore, RESTORE_MARKER, RestoreStager, applyStagedRestore, backupInfo, eventAside, restoreAhead, restoreRuns, takeRestoreMarker, type BackupWritten, type SavedLog, driveSays } from './allinone/backup.js';
 import type { RestoreDeps } from './allinone/backup-api.js';
 import { Engine } from './allinone/engine.js';
 import { Crew } from './allinone/crew.js';
@@ -841,8 +841,11 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       .catch(() => undefined)
       .finally(() => (comparing = false));
   };
-  /** The drive has not answered a backup for BACKUP_WAIT_MS. Until it does, no other waits behind that one. */
-  let driveStuck = false;
+  /**
+   * Drives that have not answered a backup for BACKUP_WAIT_MS, each with how many backups are still out there. Until they
+   * are back, no other backup of that drive waits behind them. However many they are, they hold one file thread.
+   */
+  const stuckDrives = new Map<string, { out: number; back: () => void }>();
   /** Backups still going, with the log line about each. */
   const backing = new Set<Promise<unknown>>();
   type BackupReason = 'commit' | 'manual' | 'interval';
@@ -861,18 +864,26 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     await log.settled().catch(() => undefined);
     const whole = log.held.length === 0;
     const { saved } = log;
-    if (driveStuck) return { ok: false, reason: BACKUP_SAYS.noAnswer };
     const at = backups.target();
+    if (at && stuckDrives.has(driveOf(at.path))) return { ok: false, reason: BACKUP_SAYS.noAnswer };
     // A read of this drive hangs already (outside.ts).
     if (at && driveSilent(at.path)) return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.noAnswer, label: at.label });
+    if (at && drivesFull()) return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.twoSilent, label: at.label });
     const written = backups.write(config.dataDir, engine.eventKey(), saved);
     if (await endsWithin(written, options.backupWaitMs ?? BACKUP_WAIT_MS)) return record(why, whole, saved, await written);
-    driveStuck = true;
-    const back = at ? holdSilent(at.path) : () => undefined;
+    const drive = driveOf(at?.path ?? config.dataDir);
+    let stuck = stuckDrives.get(drive);
+    if (!stuck) {
+      stuckDrives.set(drive, (stuck = { out: 0, back: at ? holdSilent(at.path) : () => undefined }));
+    }
+    const mine = stuck;
+    mine.out += 1;
     // It may still end, and then it is as good as any.
     void written.then((r) => {
-      driveStuck = false;
-      back();
+      if ((mine.out -= 1) === 0) {
+        stuckDrives.delete(drive);
+        mine.back();
+      }
       return closed ? undefined : record(why, whole, saved, r);
     });
     return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.noAnswer, label: at?.label ?? 'none' });
@@ -976,8 +987,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     backupNow,
     // Bound to this event folder, so a restore staged here never lands in another event. It runs only after a restart from here.
     stageRestore: async (path: string) => {
-      const info = await readOutside(path, BACKUP_WAIT_MS, () => backupInfo(path)).catch(() => null);
-      if (!info) return [BACKUP_SAYS.silent];
+      const info = await readOutside(path, BACKUP_WAIT_MS, () => backupInfo(path)).catch((err) => (err instanceof DriveSilentError ? err : null));
+      if (!info || info instanceof DriveSilentError) return [info ? driveSays(info) : BACKUP_SAYS.silent];
       await stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, nowFn());
       return [];
     },
@@ -1388,7 +1399,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
       await stopLan(lanState);
       await endServer(server);
       // A backup on its way logs a line, and that goes before the last one. One on a drive that does not answer ends here.
-      const stuck = driveStuck || !(await endsWithin(Promise.all([...backing, slowLine.empty()]), CLOSE_BACKUP_MS));
+      const stuck = stuckDrives.size > 0 || !(await endsWithin(Promise.all([...backing, slowLine.empty()]), CLOSE_BACKUP_MS));
       backups.stop();
       await log.settled().catch(() => undefined);
       try {

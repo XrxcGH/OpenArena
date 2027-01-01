@@ -10,13 +10,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { blankEvent } from '@openarena/domain';
 import type { EnvelopeInput } from '@openarena/event-log';
-import { BACKUP_SAYS } from '../src/allinone/backup.js';
+import { BACKUP_SAYS, BackupStore } from '../src/allinone/backup.js';
 import { startCore, type RunningCore, type StartOptions } from '../src/core.js';
 import { resolveEventFolder } from '../src/desk/library.js';
-import { askOutside, DriveSilentError } from '../src/outside.js';
+import { Line } from '../src/folder.js';
+import { askOutside, DriveBusyError, DriveSilentError, DrivesFullError, drivesFull, readOutside } from '../src/outside.js';
 import { Device } from './device.js';
 import { until } from './held-disk.js';
 
@@ -24,7 +25,8 @@ const ADMIN = 'Kestrel-Harbor-42';
 const KEY = 'shop-silent';
 const DRIVE = /[\\/]backups([\\/]|$)/;
 
-const drive = { dead: false, open: 0, most: 0, sync: 0 };
+/** `only`: while it is set, just the reads of such a file hang. */
+const drive = { dead: false, open: 0, most: 0, sync: 0, only: null as RegExp | null };
 /** Holds one of the system's file threads until the drive is back. */
 const hang = async (): Promise<void> => {
   drive.open += 1;
@@ -43,7 +45,7 @@ beforeAll(() => {
   const onDrive = (path: unknown): boolean => drive.dead && DRIVE.test(String(path));
   for (const name of LATER) {
     (fsp as any)[name] = async (path: string, ...rest: unknown[]) => {
-      if (onDrive(path)) await hang();
+      if (onDrive(path) && (!drive.only || (name === 'readFile' && drive.only.test(String(path))))) await hang();
       return real.fsp![name]!(path, ...rest);
     };
   }
@@ -90,7 +92,7 @@ function match(n: number, ...then: string[]): string {
 }
 
 beforeEach(async () => {
-  Object.assign(drive, { dead: false, open: 0, most: 0, sync: 0 });
+  Object.assign(drive, { dead: false, open: 0, most: 0, sync: 0, only: null });
   dir = mkdtempSync(join(tmpdir(), 'openarena-silent-'));
   for (const id of ['default', 'other']) mkdirSync(join(dir, 'events', id, 'logs'), { recursive: true });
   writeFileSync(join(dir, 'events', 'default', 'event.json'), event(KEY));
@@ -185,6 +187,36 @@ describe.skipIf(process.platform !== 'win32')('a backup drive that never answers
     expect(await check()).toMatchObject({ status: 503 });
     expect(drive).toMatchObject({ sync: 0, most: 1 });
   }, 30_000);
+
+  it('counts two backups that wait for one drive as one hang', async () => {
+    drive.dead = true;
+    await Promise.all([admin.post('/api/backup/now'), admin.post('/api/backup/now')]);
+    expect(drivesFull()).toBe(false);
+  }, 30_000);
+
+  it('says busy, not silent, to a poll that waits behind a long check', async () => {
+    const long = askOutside(backups(), 30_000, (ask) => ask(() => new Promise<void>((done) => setTimeout(done, 5000))));
+    const { body } = await status();
+    expect(body.staged).toMatchObject({ compare: null, compareState: 'busy' });
+    expect(body.warnings).not.toContain(BACKUP_SAYS.silent);
+    await long;
+    expect((await status()).body.staged).toMatchObject({ compare: { behind: false }, compareState: 'done' });
+  }, 30_000);
+
+  it('uses a log that was read too late the next time', async () => {
+    // A longer log than the one that was read for the restore.
+    match(2, 'match.loaded', 'match.started', 'match.ended', 'score.review.started', 'match.committed');
+    await core.saved();
+    expect((await admin.post('/api/backup/now')).status).toBe(200);
+    Object.assign(drive, { dead: true, only: /\.ndjson$/ });
+    await expect(readOutside(backups(), 300, () => true)).rejects.toBeInstanceOf(DriveSilentError);
+    drive.dead = false;
+    await until(() => drive.open === 0);
+    await new Promise((done) => setTimeout(done, 100));
+    // The log would hang again, were it read again.
+    drive.dead = true;
+    expect(await readOutside(backups(), 1000, () => true)).toBe(true);
+  }, 30_000);
 });
 
 describe('a drive that is back after the start', () => {
@@ -224,5 +256,62 @@ describe('one reader of a drive', () => {
     await new Promise((done) => setTimeout(done, 5));
     await askOutside('E:\\x', 50, (ask) => ask(async () => void asked.push(5)));
     expect(asked).toEqual([1, 2, 5]);
+  });
+});
+
+// Off Windows every folder counts as one drive.
+describe.skipIf(process.platform !== 'win32')('drives that do not answer', () => {
+  /** A read of this drive that comes back only when told to. */
+  async function hung(path: string): Promise<() => Promise<void>> {
+    let back = (): void => undefined;
+    await expect(askOutside(path, 30, (ask) => ask(() => new Promise<void>((done) => (back = done))))).rejects.toBeInstanceOf(DriveSilentError);
+    return async () => {
+      back();
+      await new Promise((done) => setTimeout(done, 5));
+    };
+  }
+  const answers = (path: string) => askOutside(path, 1000, (ask) => ask(async () => 'there'));
+
+  it('leave another drive to be chosen, a third one not while two hang, and are asked again once back', async () => {
+    const machine = mkdtempSync(join(tmpdir(), 'openarena-drives-'));
+    const store = new BackupStore(machine);
+    const choose = () => store.setTarget(join(machine, 'stick'), 'Stick', join(machine, 'event'));
+    const e = await hung('E:\\x');
+    await expect(answers('E:\\y')).rejects.toBeInstanceOf(DriveSilentError);
+    expect(await choose()).toEqual([]);
+    const f = await hung('F:\\x');
+    await expect(answers('G:\\x')).rejects.toBeInstanceOf(DrivesFullError);
+    expect(await choose()).toEqual([BACKUP_SAYS.twoSilent]);
+    await e();
+    expect(await answers('E:\\y')).toBe('there');
+    await f();
+    expect(await answers('G:\\x')).toBe('there');
+    rmSync(machine, { recursive: true, force: true });
+  });
+
+  it('do not hold up a write to another folder in the line of slow writes', async () => {
+    const machine = mkdtempSync(join(tmpdir(), 'openarena-drives-'));
+    const slow = new Line();
+    let back = (): void => undefined;
+    void slow.add(() => new Promise<void>((done) => (back = done)));
+    const store = new BackupStore(machine, { defaultPath: join(machine, 'stick'), line: slow });
+    mkdirSync(join(machine, 'event', 'logs'), { recursive: true });
+    const write = () => store.write(join(machine, 'event'), 'shop');
+    vi.spyOn(store, 'target').mockReturnValueOnce({ path: '\\\\nobody\\there\\x', label: 'x', isDefault: false });
+    const first = write();
+    expect(await write()).toMatchObject({ ok: true });
+    back();
+    expect(await first).toMatchObject({ ok: false });
+    expect(await write()).toMatchObject({ ok: true });
+    rmSync(machine, { recursive: true, force: true });
+  });
+
+  it('are not what a drive is called that is only busy, and a job that gave up in the line never runs', async () => {
+    const long = askOutside('E:\\x', 1000, (ask) => ask(() => new Promise<void>((done) => setTimeout(done, 300))));
+    let ran = false;
+    await expect(askOutside('E:\\y', 50, async () => void (ran = true))).rejects.toBeInstanceOf(DriveBusyError);
+    await long;
+    expect(await answers('E:\\y')).toBe('there');
+    expect(ran).toBe(false);
   });
 });

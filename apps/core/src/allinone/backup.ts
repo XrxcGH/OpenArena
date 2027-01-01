@@ -32,7 +32,7 @@ import { atomicWrite, atomicWriteLater, existsLater, jsonText, Line, makeDirLate
 import { firstEntryId, streamFileName, type EventLog } from '../log.js';
 import { compareBackup, logGap } from '../log-compare.js';
 import * as outside from '../outside.js';
-import { DriveSilentError, askOutside, readOutside } from '../outside.js';
+import { DriveBusyError, DriveSilentError, DrivesFullError, askOutside, driveOf, readOutside } from '../outside.js';
 
 export const BACKUP_EVERY_MS = 5 * 60_000;
 export const BACKUP_AMBER_MS = 10 * 60_000;
@@ -60,6 +60,8 @@ export const BACKUP_SAYS = {
   failed: (from: string, problem: string) => `The restore from ${from} did not finish: ${problem} The event folder is as it was before.`,
   noAnswer: 'The backup drive does not answer, so this backup is missing.',
   silent: 'The backup drive does not answer. Check that it is plugged in, then try again.',
+  busy: 'OpenArena is still reading a backup. Wait a minute, then try again.',
+  twoSilent: 'OpenArena still waits for drives that do not answer, so it does not try another. Unplug them, then try again. If that does not help, restart OpenArena.',
   copyFailed: 'OpenArena could not copy the backup. Check that the drive is plugged in.',
   diskFull: 'This computer has no room left for the copy. Free some space on the drive that holds the events.',
   inUse: 'Another program has a file of the backup open. Close it.',
@@ -71,6 +73,9 @@ export const BACKUP_SAYS = {
   keptOther: (kept: string, used: string) => says('backup.keptOther').replace('{kept}', kept).replace('{used}', used),
   committedButFailed: (reason: string) => `Committed, but the backup failed: ${reason}`,
 };
+
+/** What to tell a person who waited for an outside drive and got no answer. */
+export const driveSays = (err: DriveSilentError): string => (err instanceof DriveBusyError ? BACKUP_SAYS.busy : err instanceof DrivesFullError ? BACKUP_SAYS.twoSilent : BACKUP_SAYS.silent);
 
 /** True when `child` is `parent` or inside it. Windows paths compare without case. */
 export function isInside(child: string, parent: string, platform: NodeJS.Platform = process.platform): boolean {
@@ -205,6 +210,8 @@ export class BackupStore {
   unread = false;
   /** Saves of the chosen folder, one after another. */
   readonly #chosen = new Line();
+  /** The line of each drive that has writes to do, and how many. The shared line serves one drive at a time, so no drive waits for another. */
+  readonly #going = new Map<string, { line: Line; writes: number }>();
   /** Backup logs this run wrote or checked, by the log they copy, with their size and time then. */
   readonly #checked = new Map<string, string>();
 
@@ -263,7 +270,7 @@ export class BackupStore {
     try {
       await askOutside(p, TARGET_WAIT_MS, (ask) => ask(() => fs.mkdir(p, { recursive: true })));
     } catch (err) {
-      if (err instanceof DriveSilentError) return [BACKUP_SAYS.silent];
+      if (err instanceof DriveSilentError) return [driveSays(err)];
       return ['OpenArena cannot create or write that folder. Check the drive is plugged in.'];
     }
     await this.#chosen.add(async () => {
@@ -320,7 +327,15 @@ export class BackupStore {
    * that much is copied, and no snapshot of more.
    */
   write(eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
-    return this.#line.add(() => this.#write(eventDir, eventKey, saved));
+    const target = this.target();
+    const drive = target ? driveOf(target.path) : '';
+    const shared = [...this.#going.values()].some((g) => g.line === this.#line);
+    const going = this.#going.get(drive) ?? { line: shared ? new Line() : this.#line, writes: 0 };
+    this.#going.set(drive, going);
+    going.writes += 1;
+    return going.line.add(() => this.#write(target, eventDir, eventKey, saved)).finally(() => {
+      if ((going.writes -= 1) === 0) this.#going.delete(drive);
+    });
   }
 
   /** A backup still on its way ends at its next step: the event folder is soon another core's. */
@@ -328,8 +343,7 @@ export class BackupStore {
     this.#stopped = true;
   }
 
-  async #write(eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
-    const target = this.target();
+  async #write(target: ReturnType<BackupStore['target']>, eventDir: string, eventKey: string, saved?: SavedLog): Promise<BackupWritten> {
     if (!target) return { ok: false, reason: 'No backup location is set.', label: 'none', files: 0 };
     try {
       if (target.isDefault) await fs.mkdir(target.path, { recursive: true });
