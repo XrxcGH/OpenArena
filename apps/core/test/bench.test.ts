@@ -415,6 +415,31 @@ describe('bench tests in the core', () => {
     svc.shutdown();
   });
 
+  it('one Wi-Fi read that names no hub cancels nothing; two in a row do, counted by reads and not by loop turns', async () => {
+    const { svc, wifi } = service();
+    await svc.act('setting', on('udp'));
+    await passEverything(svc, await saveHubWithRules(svc));
+    expect((await svc.act('setting', on('udp', { purpose: 'practice' }))).ok).toBe(true);
+    for (const [action, body] of [['new-match', { matchKey: 'P1' }], ['on-field', {}], ['go', {}]] as const) expect((await svc.act(action, body, FL)).ok, action).toBe(true);
+    const inner = svc as unknown as { benchSvc: { wifiReadTick: number }; engine: { controller: { link: { commandsBlocked: boolean } } } };
+    const good = wifi.current!;
+    const held = async (read: WifiInfo | null) => {
+      wifi.current = read;
+      inner.benchSvc.wifiReadTick -= 6000;
+      svc.pump();
+      await new Promise((r) => setTimeout(r, 5));
+      for (let i = 0; i < 5; i += 1) svc.pump();
+      return inner.engine.controller.link.commandsBlocked;
+    };
+    expect(await held(good)).toBe(false);
+    expect(await held(null)).toBe(false);
+    expect(await held(good)).toBe(false);
+    // Connected, but Windows hides the address: it names no hub either.
+    expect(await held({ ...good, bssid: null })).toBe(false);
+    expect(await held(null)).toBe(true);
+    svc.shutdown();
+  });
+
   it('a stop or turn-off during the Wi-Fi read refuses the practice turn-on, and no engine is left', async () => {
     for (const stop of ['stop-all', 'off'] as const) {
       const { svc, wifi, machineDir, bound, log } = service();

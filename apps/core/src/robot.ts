@@ -710,7 +710,7 @@ export class RobotService {
   /**
    * STOP for the robot when a person or an emergency ends a match, or every match (null). It goes before anything is
    * logged, and it also ends a bench test and a start that is on its way. Only a robot that is surely in another match
-   * that runs goes on. The match key of a robot is typed on its page, so in doubt it stops.
+   * that is loaded or runs goes on. The match key of a robot is typed on its page, so in doubt it stops.
    */
   stopMatch(matchKey: string | null, byRole: string): void {
     this.stopGen += 1;
@@ -719,7 +719,8 @@ export class RobotService {
     const c = this.engine?.controller;
     if (!c) return;
     const own = c.runner.state.matchKey;
-    if (matchKey !== null && own !== null && own !== matchKey && this.deps.getState().matches.byKey[own]?.state === 'running') return;
+    const ownState = own === null ? undefined : this.deps.getState().matches.byKey[own]?.state;
+    if (matchKey !== null && own !== matchKey && (ownState === 'loaded' || ownState === 'running')) return;
     try {
       c.stopMatch(byRole);
     } catch (err) {
@@ -1044,7 +1045,7 @@ export class RobotService {
     const s = e.controller.runner.state;
     if (e.transport !== 'udp' || !this.benchSvc || s.autoStartMs === null || s.teleopRunDone || s.aborted || this.purpose() !== 'practice') return;
     this.benchSvc.refreshWifiSoon(HUB_CHECK_MS);
-    if (!this.benchSvc.onHub()) e.controller.link.hold('otherHub');
+    if (this.benchSvc.lostHub()) e.controller.link.hold('otherHub');
   }
 
   private ensureLoop(): void {
