@@ -4,14 +4,22 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## 0.1.0-beta.17
 
-Not released yet. Stops also reach the robot that OpenArena drives, scorer tablets keep every count, and emergencies show on every page.
+Released 2027-01-01. Stops also reach the robot that OpenArena drives, scorer tablets keep every count, and emergencies show on every page.
 
-**Not tested**: on real robots, or at a real event.
+**Who needs this update**
+
+- **You use the experimental robot control.** STOP MATCH, Abort, and End early did not stop a robot that OpenArena drives.
+- **You score on tablets.** A tablet could lose the counts from the first seconds of a match, or show an old count in a replay.
+- **You back up to a USB stick or a network drive.** A drive that did not answer could hold up the whole desk, also Stop All.
+- **Your head referee gives cards.** A rule typed for a card could be read by any device on the event network.
+
+**Not tested**: on real robots, with a real dead drive, or at a real event. Nobody has looked at the new rows on the robot page and the restore page in a browser yet. Repeat the bench tests before you use robot control with this version.
 
 **Before you update**
 
 - **Beta 12 to 16 can install this version by themselves**, when you close them or start them with no event in progress. Beta 11.1 and older cannot: install it by hand, once.
 - **Load every open screen, desk page, and tablet again** once after the update.
+- **Do not go back to beta 16 in the middle of an event.** The faults above come back with it.
 
 **What changed**
 
