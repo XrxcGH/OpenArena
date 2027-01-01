@@ -71,7 +71,8 @@ const health = async () => (await get(api('/api/health'), {}, 2000)).json();
 let cookie = '';
 const call = async (path, body) => {
   const r = await fetch(api(path), { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', cookie }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(30_000) });
-  check(r.ok, `${path} answered ${r.status}`);
+  // Quiet when it works: one of these is asked again and again.
+  if (!r.ok) throw new Error(`${path} answered ${r.status}.`);
   const set = r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
   if (set) cookie = set;
   return r.json();
