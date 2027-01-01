@@ -5,13 +5,14 @@
 // and writes to Documents/OpenArena, so it runs only on GitHub's machines, or with OPENARENA_UPDATE_TEST_HERE=1.
 // Run after `npm ci`.
 
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { apps, check, closeByHand, contents, cores, installed, makeEvent, processes, ps, until } from './installed-app.mjs';
 import { HOOK } from './update-hook.mjs';
 
 if (process.platform !== 'win32' || (process.env.GITHUB_ACTIONS !== 'true' && process.env.OPENARENA_UPDATE_TEST_HERE !== '1')) {
@@ -24,7 +25,6 @@ const out = join(root, 'release-update-test');
 const A = '99.0.0-beta.9';
 const B = '99.0.0-beta.10';
 const exeName = (v) => `OpenArena-${v}-win-x64.exe`;
-const ps = (script) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${script}`], { encoding: 'utf8' }).trim();
 const userData = join(process.env.APPDATA, 'OpenArena');
 const settings = join(userData, 'machine');
 const events = join(ps("[Environment]::GetFolderPath('MyDocuments')"), 'OpenArena', 'events');
@@ -32,65 +32,11 @@ const stateFile = join(userData, 'update.json');
 const updates = join(userData, 'updates');
 const cached = join(process.env.LOCALAPPDATA, 'openarena-updater');
 
-const check = (ok, says) => {
-  if (!ok) throw new Error(`Failed: ${says}`);
-  console.log(`ok: ${says}`);
-};
-async function until(says, seconds, test) {
-  for (const end = Date.now() + seconds * 1000; ; ) {
-    const v = await Promise.resolve().then(test).catch(() => null);
-    if (v) {
-      console.log(`ok: ${says}`);
-      return v;
-    }
-    if (Date.now() > end) throw new Error(`Failed: ${says} (waited ${seconds} s)`);
-    await sleep(1000);
-  }
-}
 const run = (cmd, args, env = {}) => {
   const r = spawnSync(cmd, args, { stdio: 'inherit', cwd: root, env: { ...process.env, ...env }, shell: cmd === 'npm' });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed with ${r.status}.`);
 };
 const readState = () => JSON.parse(readFileSync(stateFile, 'utf8'));
-
-/** The installed app: its folder and version from the installer's own registry entry. A new Windows account has no such list yet. */
-function installed() {
-  const text = ps("$key = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall'; if (-not (Test-Path $key)) { exit 0 }; Get-ChildItem $key | Get-ItemProperty | Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like 'OpenArena*' } | ForEach-Object { $_.DisplayVersion + '|' + $_.UninstallString }");
-  const [version, uninstall] = text.split('|');
-  const file = /"([^"]+)"/.exec(uninstall ?? '')?.[1];
-  return file ? { version, dir: dirname(file), uninstaller: file } : null;
-}
-/** The OpenArena processes of this installation, with the kind Chromium gives each. No kind is the app itself. */
-function processes(dir) {
-  const text = ps(`Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${dir}\\') } | ForEach-Object { [string]$_.ProcessId + '|' + $_.CommandLine }`);
-  return text.split(/\r?\n/).filter(Boolean).map((l) => ({ pid: Number(l.slice(0, l.indexOf('|'))), command: l.slice(l.indexOf('|') + 1) }));
-}
-const apps = (list) => list.filter((p) => !p.command.includes('--type='));
-const cores = (list) => list.filter((p) => p.command.includes('--utility-sub-type=node.mojom.NodeService'));
-
-/** Every file under a folder, by its path in it. */
-const contents = (dir) => new Map(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => [relative(dir, join(e.parentPath, e.name)), readFileSync(join(e.parentPath, e.name))]));
-
-/** Closes the OpenArena window as a person does, and answers its question with Stop OpenArena. */
-function closeByHand(pid) {
-  ps(`
-    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-    $user32 = Add-Type -PassThru -Namespace Test -Name User32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr a, IntPtr b);'
-    (Get-Process -Id ${pid}).CloseMainWindow() | Out-Null
-    $ofApp = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, ${pid})
-    $named = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Stop OpenArena')
-    for ($i = 0; $i -lt 60; $i++) {
-      foreach ($w in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $ofApp)) {
-        if ($w.Current.Name -ne 'Stop OpenArena?') { continue }
-        $b = $w.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $named)
-        # A command link has no pattern to press it, so it gets the click itself (BM_CLICK).
-        if ($b) { $user32::PostMessage([IntPtr]$b.Current.NativeWindowHandle, 0xF5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null; exit 0 }
-      }
-      Start-Sleep -Milliseconds 500
-    }
-    throw 'The question before OpenArena stops did not show.'
-  `);
-}
 
 /** GitHub as the updater sees it, for this computer only. */
 function serve(file) {
@@ -128,14 +74,9 @@ try {
   if (!process.argv.includes('--built')) build();
   check(!readFileSync(join(out, 'b', 'win-unpacked', 'resources', 'app.asar')).includes(HOOK), 'the normal build has no test hook');
 
-  // An event with a log, made by the core itself, then closed. A finished day looks the same to the updater.
+  // An event with a log, made by the core itself, then closed.
   const id = 'update-test';
-  mkdirSync(join(events, id, 'logs'), { recursive: true });
-  mkdirSync(settings, { recursive: true });
-  const event = { eventKey: id, name: 'Update test', shortName: 'Update', startDate: '2020-01-04', endDate: '2020-01-04', timeZone: 'America/Chicago', programId: 'ftc', seasonPackId: 'demo-fictional-ftc', eventTier: 'standard', fieldSystemMode: 'allInOne', fieldSystemSource: null, official: false, hostKind: 'groundworkInHouse', hostName: '', venueName: null, playoffFormat: null, allianceCount: null, fields: [{ fieldId: 'field1', label: 'Field 1' }], tables: [], language: 'en', scorerStations: [], backupLocationLabel: null, robotControl: 'off', fieldLeadRefs: {}, safetyTestRecords: [], groundworkCredit: true, wizardCompletedAt: '2020-01-01T12:00:00.000Z' };
-  writeFileSync(join(events, id, 'event.json'), JSON.stringify(event));
-  writeFileSync(join(events, id, 'teams.json'), JSON.stringify([]));
-  writeFileSync(join(settings, 'library.json'), JSON.stringify({ version: 1, roots: { [events]: { version: 1, current: id, openedAt: {}, openMarker: null, made: [] } } }));
+  makeEvent(events, settings, id);
 
   site = await serve(join(out, 'b', exeName(B)));
   const health = () => fetch('http://127.0.0.1:8720/api/health', { signal: AbortSignal.timeout(2000) }).then((r) => r.ok);

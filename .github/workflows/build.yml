@@ -2,7 +2,7 @@ name: Build
 
 on:
   push:
-    branches: ['**', '!sim-day/**', '!release-check/**']
+    branches: ['**', '!sim-day/**', '!release-check/**', '!published-update/**']
   pull_request:
   workflow_dispatch:
 

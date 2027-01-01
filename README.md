@@ -87,7 +87,7 @@ npm run build
 npm run dist:win    # Windows installer and SHA256SUMS.txt in release/
 ```
 
-`scripts/test-update.mjs` proves a real update from one build to another. It installs and removes OpenArena, so it runs on GitHub only (the **Update test** workflow). A copy run from source, or not put there by the installer, never updates itself. A release counts for updates only when its tag is `v` and the version, and it has both `OpenArena-<version>-win-x64.exe` and `SHA256SUMS.txt`.
+`scripts/test-update.mjs` proves a real update from one build to another. It installs and removes OpenArena, so it runs on GitHub only (the **Update test** workflow). After each release, the **Published update test** workflow proves that the release before it updates itself to the new one from GitHub: start it by hand, or push to `published-update/<name>`. A copy run from source, or not put there by the installer, never updates itself. A release counts for updates only when its tag is `v` and the version, and it has both `OpenArena-<version>-win-x64.exe` and `SHA256SUMS.txt`.
 
 `npm run dev` opens the app with live reload for the operator UI.
 

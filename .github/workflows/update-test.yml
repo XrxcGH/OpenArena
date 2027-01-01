@@ -4,7 +4,7 @@ name: Update test
 on:
   workflow_dispatch:
   push:
-    branches: ['**']
+    branches: ['**', '!published-update/**']
     paths:
       - 'apps/desktop/src/updat*.ts'
       - 'apps/desktop/src/main.ts'
@@ -16,6 +16,7 @@ on:
       - 'scripts/dist-win.mjs'
       - 'scripts/update-hook.mjs'
       - 'scripts/test-update.mjs'
+      - 'scripts/installed-app.mjs'
       - '.github/workflows/update-test.yml'
 
 permissions:
