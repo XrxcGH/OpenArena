@@ -11,6 +11,8 @@
  *   discovery until a PEER reply, then re-reads state before any command.
  * - Going silent (escalation) sends nothing at all; INIT and RUN stay refused
  *   until a new match.
+ * - Nothing from the Robot Controller for 2 s: the queue is dropped, and INIT and
+ *   RUN stay refused until a new match. It may be another robot that answers next.
  *
  * The link sends only to 192.168.43.1:20884 and opens no TCP connection.
  */
@@ -53,6 +55,9 @@ export interface CommandHandle {
   firstSentAt: number;
 }
 
+/** Why nothing may start until a new match: the Robot Controller was silent, or this computer is on another hub. */
+export type LinkHold = 'silent' | 'otherHub';
+
 export type LinkEvent =
   | { t: 'state'; state: LinkState; why: string }
   | { t: 'ready'; ready: boolean }
@@ -61,6 +66,8 @@ export type LinkEvent =
   | { t: 'opModeList'; list: OpModeInfo[] }
   | { t: 'ack'; handle: CommandHandle; at: number }
   | { t: 'gaveUp'; handle: CommandHandle }
+  /** INIT and RUN are refused from now on until a new match, and what was queued is gone. */
+  | { t: 'held'; why: LinkHold }
   | { t: 'versionRefused'; version: number }
   | { t: 'takeoverGuard' }
   /** A TELEMETRY packet's payload, header stripped. Display only: the link does not parse it. */
@@ -96,6 +103,8 @@ export interface LinkOptions {
 export const LINK_STALE_MS = 500;
 export const LINK_LOST_MS = 2000;
 const INBOUND_DEDUPE = 64;
+/** A RUN is sent for 1 s at most: after that the robot would start when nobody expects it. */
+const RUN_MAX_SENDS = 5;
 
 interface Pending {
   handle: CommandHandle;
@@ -142,7 +151,7 @@ export class RcLink {
   peerVersion: number | null = null;
   /** The Robot Controller's SDK version fields from its latest discovery reply. */
   peerSdk: SdkVersion | null = null;
-  /** INIT and RUN are refused until the next match after the link went silent. */
+  /** INIT and RUN are refused until the next match after the link went silent, in either direction. */
   commandsBlocked = false;
   readonly counters = { sent: 0, received: 0, unreadable: 0, gapRediscoveries: 0, gaveUp: 0, duplicatesIgnored: 0 };
 
@@ -249,6 +258,7 @@ export class RcLink {
   tick(): void {
     const now = this.clock.now();
     if (this._state === 'idle' || this._state === 'halted') return;
+    this.checkLost();
     if (this._state === 'silent') {
       if (now < this.resumeAt) return;
       // PROPOSED: discovery only after silence; INIT and RUN stay refused until a new match.
@@ -291,6 +301,19 @@ export class RcLink {
     return true;
   }
 
+  /** Checked before a packet is taken and before anything is sent, so the first packet after a silence starts nothing. */
+  private checkLost(): void {
+    if (!this.commandsBlocked && this.freshness() === 'lost') this.hold('silent');
+  }
+
+  /** Drops every INIT and RUN on its way, and refuses them until a new match. STOP always goes. */
+  hold(why: LinkHold): void {
+    if (this.commandsBlocked) return;
+    this.flushQueue();
+    this.commandsBlocked = true;
+    this.emit({ t: 'held', why });
+  }
+
   private transmit(p: Pending): void {
     p.sends += 1;
     p.lastSentAt = this.clock.now();
@@ -316,7 +339,7 @@ export class RcLink {
       if (!this.ready) return { refused: 'The link has not read the OpMode list and robot state yet.' };
       if (this.robotState !== RobotState.Running) return { refused: 'The Robot Controller does not report RUNNING.' };
     }
-    return this.queue(name, extra, this.cmdResendMs, this.maxSends, false);
+    return this.queue(name, extra, this.cmdResendMs, name === Cmd.RunOpMode ? Math.min(RUN_MAX_SENDS, this.maxSends) : this.maxSends, false);
   }
 
   private queue(name: string, extra: string, resendMs: number, maxSends: number, isStop: boolean): CommandHandle {
@@ -400,8 +423,17 @@ export class RcLink {
     if (from.address !== this.rc.address) return;
     const now = this.clock.now();
     this.counters.received += 1;
+    this.checkLost();
+    const wasLost = this.freshness() === 'lost';
     this.lastRxAt = now;
     if (this.checkGap(now)) this.sendDiscovery();
+    // Another robot may answer now, so its OpMode list is read again. The pairing stays, for a STOP that still waits for its ack.
+    else if (wasLost && this._state === 'paired') {
+      const wasReady = this.ready;
+      this.opModeList = null;
+      if (wasReady) this.emit({ t: 'ready', ready: false });
+      this.sendCommandUnchecked(Cmd.RequestOpModeList, '');
+    }
     const d = decode(buf);
     if (!d.ok) {
       this.counters.unreadable += 1;

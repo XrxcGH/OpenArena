@@ -22,6 +22,7 @@ import { createOpenArenaServer, publicState, withNow, type RequestActor, type Ro
 import { asking, holdAnswer, savedOf, type Asking } from './answers.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
+import { driveSilent, holdSilent, readOutside } from './outside.js';
 import { withChoices } from './log-loss.js';
 import { TwoYes } from './two-yes.js';
 import { reduce, replay } from './state/reduce.js';
@@ -73,6 +74,8 @@ const KEEP_AFTER_MS = 50;
 const TELL_MS = 8;
 /** An answer and an event switch wait this long for a backup. The drive it goes to may never answer. */
 const BACKUP_WAIT_MS = 10_000;
+/** The longest compareAgain waits for a moment without a running match. */
+const COMPARE_LATEST_MS = 30 * 60_000;
 /** A quit waits this long. The desktop app ends a core that takes 5 s. */
 const CLOSE_BACKUP_MS = 2000;
 /** An entry that waits this long for the disk makes the desk say that the log is not writing. */
@@ -214,6 +217,8 @@ export interface StartOptions {
   } | null;
   /** BACKUP_WAIT_MS (tests shorten it). */
   backupWaitMs?: number;
+  /** COMPARE_LATEST_MS (tests shorten it). */
+  compareLatestMs?: number;
   /** The first REOPEN_MS (tests shorten it). */
   reopenMs?: number;
   /** Called before this start copies a backup, with its name, and with null after it. The copy can take minutes and gives no sign of life, so it waits for this. */
@@ -566,6 +571,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     closing: () => switching(),
     late: (value, matchKey) => stopCount.late(value, matchKey),
     robotsActive: (): boolean => robot.active(),
+    stopRobot: (matchKey, byRole) => robot.stopMatch(matchKey, byRole),
     selectionAt: (): number | null => apiDeps.day.parts()?.selectionAt ?? null,
     comingStarts: (): Array<{ record: MatchRecord; atMs: number | null }> => (publicTimes as (s: object, now: number, field: null) => Array<{ record: MatchRecord; atMs: number | null }>)(publicState(readable(), {}, engine.pack()), nowFn().getTime(), null),
     stoppedNone: () => stopCount.stopped('match'),
@@ -817,9 +823,16 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   /** What the event log lost, and what people decided about it. */
   const losses = (): LogDamage[] => withChoices(withMissing(log.damaged, known, readable(), entries), entries);
   let comparing = false;
-  /** The backup folder did not answer at the start. Now it does, so the event is compared with its backups after all. */
+  let compareSince: number | null = null;
+  /**
+   * The backup folder did not answer at the start. Now it does, so the event is compared with its backups after all.
+   * That reads whole logs, so it waits for a good backup while no match runs. With a match on some field all the time,
+   * it is done after COMPARE_LATEST_MS anyway.
+   */
   const compareAgain = (): void => {
     if (comparing) return;
+    compareSince ??= performance.now();
+    if (performance.now() - compareSince < (options.compareLatestMs ?? COMPARE_LATEST_MS) && Object.values(state.matches.byKey).some((r) => r.state === 'running')) return;
     comparing = true;
     void knownLogs(folder, `openarena:${eventKey}`, eventKey, backups.target())
       .then((now) => {
@@ -849,15 +862,20 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     const whole = log.held.length === 0;
     const { saved } = log;
     if (driveStuck) return { ok: false, reason: BACKUP_SAYS.noAnswer };
+    const at = backups.target();
+    // A read of this drive hangs already (outside.ts).
+    if (at && driveSilent(at.path)) return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.noAnswer, label: at.label });
     const written = backups.write(config.dataDir, engine.eventKey(), saved);
     if (await endsWithin(written, options.backupWaitMs ?? BACKUP_WAIT_MS)) return record(why, whole, saved, await written);
     driveStuck = true;
+    const back = at ? holdSilent(at.path) : () => undefined;
     // It may still end, and then it is as good as any.
     void written.then((r) => {
       driveStuck = false;
+      back();
       return closed ? undefined : record(why, whole, saved, r);
     });
-    return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.noAnswer, label: backups.target()?.label ?? 'none' });
+    return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.noAnswer, label: at?.label ?? 'none' });
   };
   /** Logs how a backup went. */
   const record = async (why: BackupReason, whole: boolean, saved: SavedLog, r: Omit<BackupWritten, 'files'>) => {
@@ -958,7 +976,8 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     backupNow,
     // Bound to this event folder, so a restore staged here never lands in another event. It runs only after a restart from here.
     stageRestore: async (path: string) => {
-      const info = backupInfo(path);
+      const info = await readOutside(path, BACKUP_WAIT_MS, () => backupInfo(path)).catch(() => null);
+      if (!info) return [BACKUP_SAYS.silent];
       await stager.stage({ path, label: basename(path), eventKey: info.eventKey, writtenAt: info.writtenAt, throughSeq: info.throughSeq }, nowFn());
       return [];
     },

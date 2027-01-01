@@ -162,12 +162,11 @@ export function readinessHeadline(items: ReadyItem[], started = false): string {
   return `${n} ${n === 1 ? 'thing' : 'things'} to check${started ? '' : ' before the first match'}.`;
 }
 
-/** The next scheduled match to play: not practice, scheduled or waiting for a replay, and not on a field now. */
+/** The next scheduled match to play: not practice, scheduled or waiting for a replay. A replay that waits keeps its place on the field, and is still to play. */
 export function nextMatch(state: OpenArenaState): MatchRecord | null {
-  const onField = new Set(Object.values(state.matches.onField).filter((k): k is string => k != null));
   for (const key of state.matches.order) {
     const r = state.matches.byKey[key];
-    if (!r || isPracticeMatch(r.match) || onField.has(key)) continue;
+    if (!r || isPracticeMatch(r.match)) continue;
     if (r.state === 'scheduled' || r.state === 'replayPending') return r;
   }
   return null;

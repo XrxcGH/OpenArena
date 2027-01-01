@@ -190,14 +190,19 @@ export class BenchService {
   }
 
   /** Starts a Wi-Fi read when the cached one is stale, and never waits for it. One read at a time. */
-  refreshWifiSoon(): void {
+  refreshWifiSoon(maxAgeMs = WIFI_FRESH_MS): void {
     if (this.wifiReading) return;
-    if ((this.wifiAgeMs() ?? Infinity) < WIFI_FRESH_MS) return;
-    this.wifiReading = this.refreshWifi()
+    if ((this.wifiAgeMs() ?? Infinity) < maxAgeMs) return;
+    this.wifiReading = this.refreshWifi(true)
       .catch(() => null)
       .finally(() => {
         this.wifiReading = null;
       });
+  }
+
+  /** The last Wi-Fi read names the hub under test. False when Windows did not say. */
+  onHub(): boolean {
+    return sameBssid(this.wifi?.bssid, this.hub()?.bssid);
   }
 
   /** How old the last Wi-Fi read is, in ms; null before the first read. */

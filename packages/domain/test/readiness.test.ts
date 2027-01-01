@@ -205,8 +205,12 @@ describe('nextMatch', () => {
     s.matches.order = recs.map((r) => r.match.matchKey);
     s.matches.onField = { field1: 'qm2' };
     expect(nextMatch(s)?.match.matchKey).toBe('qm3');
+    // Set for a replay, it is still on the field.
+    s.matches.onField = { field1: 'qm3' };
+    expect(nextMatch(s)?.match.matchKey).toBe('qm3');
     s.matches.byKey.qm3!.state = 'posted';
     expect(nextMatch(s)?.match.matchKey).toBe('qm4');
+    s.matches.byKey.qm4!.state = 'loaded';
     s.matches.onField = { field1: 'qm4' };
     expect(nextMatch(s)).toBeNull();
   });

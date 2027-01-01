@@ -66,8 +66,14 @@ describe('the match board', () => {
     for (const t of ['Stopped by HEAD REFEREE', 'HEAD REFEREE TABLET', 'Robots are not stopped', 'Drivers told']) expect(html).toContain(t);
     const told = page({ ...record(1, 'aborted'), stopped: { ...stopped, driversTold: '2027-02-06T10:43:20.000-08:00' } }, record(2, 'scheduled'));
     expect(told).not.toContain('Robots are not stopped');
-    // With robot control on, Stop All stops the robots too, so the line would be wrong.
-    expect(page({ ...record(1, 'aborted'), stopped }, record(2, 'scheduled'), (s) => void (s.robot.setting = { ...s.robot.setting, value: 'on' } as never))).not.toContain('Robots are not stopped');
+    // Robot control drives one robot at most, and the simulator none.
+    expect(page({ ...record(1, 'aborted'), stopped }, record(2, 'scheduled'), (s) => void (s.robot.setting = { ...s.robot.setting, value: 'test', transport: 'sim' } as never))).toContain('Robots are not stopped');
+  });
+
+  it('names a match that waits for its replay as the next one', () => {
+    const html = page(record(1, 'replayPending'), record(2, 'scheduled'));
+    expect(html).toContain('Up next Q1');
+    expect(html).not.toContain('Up next Q2');
   });
 
   it('locks CARD ANNOUNCED until the head referee sent it, and the post until it was read', () => {

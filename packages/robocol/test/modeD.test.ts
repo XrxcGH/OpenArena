@@ -397,3 +397,101 @@ describe('R1 in Mode D after an escalation to silence', () => {
     expect(w.ds.runner.alarms.at(-1)?.says).toMatch(/STOP could not be sent: The link is silent/);
   });
 });
+
+describe('a lost link in a match', () => {
+  /** Nothing from the hub for `ms`, then the link is back. */
+  const silence = (w: ModeDWorld, ms: number) => {
+    w.net.sever('192.168.43.1');
+    w.run(ms);
+    w.net.restore('192.168.43.1');
+  };
+
+  it('a GO pressed while nothing comes from the robot never starts it later', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.net.sever('192.168.43.1');
+    w.run(500);
+    w.ds.go();
+    w.run(1600);
+    const back = w.clock.now();
+    w.net.restore('192.168.43.1');
+    w.run(5000);
+    expect(w.ds.link.ready).toBe(true);
+    expect(w.rc.liveStarts().filter((t) => t > back)).toEqual([]);
+    expect(w.rc.active.state === 'running' && w.rc.active.name !== STOP_OPMODE).toBe(false);
+  });
+
+  it('after 2 s of silence in AUTO no TeleOp starts by itself, and after a new match with new presses the robot starts again', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.go();
+    w.runToMatchTime(5000);
+    const at = w.clock.now();
+    silence(w, 2500);
+    w.runToMatchTime(60_000);
+    expect(w.rc.liveStarts().filter((t) => t > at)).toEqual([]);
+    expect(w.rc.active.name).toBe(STOP_OPMODE);
+    expect(w.ds.runner.state.linkHeld).toBe('silent');
+    w.ds.stopAll('fieldLead');
+    w.run(300);
+    w.ready('Q2');
+    w.ds.go();
+    w.run(100);
+    expect(w.rc.active).toEqual({ name: 'Auto Near', state: 'running' });
+  });
+
+  it('a STOP pressed during the silence still goes out when the link is back', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.go();
+    w.run(1000);
+    w.net.sever('192.168.43.1');
+    w.run(300);
+    w.ds.stopMatch('desk');
+    w.run(150);
+    w.net.restore('192.168.43.1');
+    w.run(200);
+    expect(w.rc.active.name).toBe(STOP_OPMODE);
+    expect(w.ds.runner.state).toMatchObject({ stopReceived: true, opModeEnded: true });
+  });
+
+  it('on another hub the running OpMode still gets its STOP, and no TeleOp starts', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.go();
+    w.runToMatchTime(5000);
+    w.ds.link.hold('otherHub');
+    const at = w.clock.now();
+    w.run(100);
+    expect(w.rc.active).toEqual({ name: 'Auto Near', state: 'running' });
+    w.runToMatchTime(60_000);
+    expect(w.rc.active.name).toBe(STOP_OPMODE);
+    expect(w.rc.liveStarts().filter((t) => t > at)).toEqual([]);
+  });
+
+  it('another robot that answers after the silence is read again before anything else', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    const list = w.ds.link.opModeList;
+    silence(w, 2200);
+    (w.rc as unknown as { opModes: unknown }).opModes = [{ name: 'Other Auto', flavor: 'AUTONOMOUS', group: '' }];
+    w.run(1500);
+    expect(w.ds.link.opModeList).not.toEqual(list);
+    expect(w.ds.link.opModeList?.map((o) => o.name)).toEqual(['Other Auto']);
+  });
+});
+
+describe('a match that a person ends', () => {
+  it('stops the robot, and no START follows', () => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.go();
+    w.runToMatchTime(10_000);
+    const at = w.clock.now();
+    w.ds.stopMatch('desk');
+    w.runToMatchTime(60_000);
+    expect(w.rc.active.name).toBe(STOP_OPMODE);
+    expect(w.rc.liveStarts().filter((t) => t > at)).toEqual([]);
+    expect(w.ds.runner.state).toMatchObject({ aborted: true, latch: 'match' });
+  });
+});

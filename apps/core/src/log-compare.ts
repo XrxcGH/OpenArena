@@ -4,10 +4,10 @@
  * compared by content, up to the entry where they part, and never by their dates or lengths.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BackupCompare } from '@openarena/domain';
 import { parseMatchKey } from '@openarena/event-log';
+import { existsSync, readdirSync, readFileSync, statSync } from './outside.js';
 
 /** Entries OpenArena writes on its own when it opens, closes, or backs up an event: nothing is lost with them. */
 export const HOUSEKEEPING_TYPES: readonly string[] = ['log.opened', 'log.closed', 'desk.event.opened', 'desk.event.closed', 'desk.event.deleted', 'desk.backup.written', 'desk.backup.restored'];
@@ -98,7 +98,7 @@ function readGap(dir: string, other: string): LogGap {
   try {
     for (const name of logFiles(dir)) {
       const mine = readFileSync(join(dir, 'logs', name));
-      let theirs = Buffer.alloc(0);
+      let theirs: Buffer = Buffer.alloc(0);
       try {
         theirs = readFileSync(join(other, 'logs', name));
       } catch {

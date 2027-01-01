@@ -51,6 +51,7 @@ import {
   type LatchScope,
   type StopPhase,
 } from '@openarena/domain';
+import type { LinkHold } from './link.js';
 import type { RobotLogEvent } from './log.js';
 import { ROBOT_STATE_NAMES, RobotState, STOP_OPMODE, isSystemOpMode } from './wire.js';
 
@@ -180,6 +181,8 @@ export interface StationState {
   /** Dropped to cue control for this match, with the reason. */
   cue: string | null;
   silent: boolean;
+  /** The link went silent, or this computer went to another hub, since the match was loaded: nothing starts until a new match. */
+  linkHeld: LinkHold | null;
   lastAlarm: string | null;
   /** The emergency banner went up past GO, so this match gets no TeleOp. */
   emergency: boolean;
@@ -197,9 +200,12 @@ export type StationEvent =
   | { t: 'rcNotify'; now: number; kind: 'init' | 'run'; name: string }
   | { t: 'robotState'; now: number; state: number }
   | { t: 'link'; now: number; ready: boolean }
+  | { t: 'linkHeld'; now: number; why: LinkHold }
   | { t: 'stopAcked'; now: number }
   | { t: 'stopAll'; now: number; byRole: string }
   | { t: 'disable'; now: number; byRole: string }
+  /** A person or an emergency ended the robot's match. */
+  | { t: 'matchStopped'; now: number; byRole: string }
   | { t: 'watchdog'; now: number; kind: 'openarena' | 'ds' }
   | { t: 'dsInitForwarded'; now: number; name: string }
   /** Mode D only: the team uses the laptop's INIT control, as it would its own Driver Station. */
@@ -262,6 +268,7 @@ export function createStation(cfg: StationConfig): StationState {
     opModeEnded: false,
     cue: null,
     silent: false,
+    linkHeld: null,
     lastAlarm: null,
     emergency: false,
   };
@@ -339,12 +346,14 @@ class Step {
     this.push({ a: 'flushQueue' });
     this.push({ a: 'sendStop', origin });
     const alreadyStopped = s.opMode?.name === STOP_OPMODE;
+    // An INIT on its way may still reach the robot before this STOP, so the OpMode is not known to have ended.
+    const initOnWay = s.openArenaInitPending !== null || s.dsInitSinceNotify;
     const pending = stopPending(s);
     // A second STOP while one is still unconfirmed keeps the first deadline, so escalation is never pushed back.
     const fsStop: OpenArenaStop = pending
       ? { ...s.fsStop!, origin, expectNotify: s.fsStop!.expectNotify || !alreadyStopped }
       : { origin, firstSentAtMs: now, ackedAtMs: null, notifiedAtMs: null, expectNotify: !alreadyStopped, escalated: false };
-    this.set({ fsStop, stopReceived: false, opModeEnded: alreadyStopped, lastStopAtMs: now, runSentAtMs: null, stopSinceInit: true, awaitingStopNotify: !alreadyStopped || s.awaitingStopNotify });
+    this.set({ fsStop, stopReceived: false, opModeEnded: alreadyStopped && !initOnWay, lastStopAtMs: now, runSentAtMs: null, stopSinceInit: true, awaitingStopNotify: !alreadyStopped || s.awaitingStopNotify });
   }
 }
 
@@ -365,11 +374,17 @@ function stopStateOf(s: StationState) {
 
 const EMERGENCY_SAYS = 'The emergency banner went up in this match, so TeleOp does not start. When it is safe, clear the banner, press Stop All, and load a new match.';
 
+const HELD_SAYS: Record<LinkHold, string> = {
+  silent: 'Blocked: nothing came from this robot for 2 s. When its link is back, load the match again here before any INIT or START.',
+  otherHub: 'Blocked: Windows does not say that this computer is still on the hub of this robot. Join the Wi-Fi of the right robot, then load the match again here.',
+};
+
 /** A1, A2, and A6 for a RUN of `name` now. Returns the reason it may not go, or null when it may. */
 export function runRefusal(s: StationState, openPeriod: StopPhase, expected: string | null): string | null {
   if (s.silent) return 'Blocked: OpenArena went silent toward this robot after an escalation.';
   if (s.emergency) return EMERGENCY_SAYS;
   if (s.latch !== 'none') return latchSays(s);
+  if (s.linkHeld) return HELD_SAYS[s.linkHeld];
   if (!s.onField) return 'Blocked: no on-field tap for this robot this match.';
   if (!s.linkReady) return 'Blocked: the link to the Robot Controller is not ready.';
   if (s.robotState !== RobotState.Running) return robotNotReady(s.robotState);
@@ -389,6 +404,7 @@ function initRefusal(s: StationState, name: string | null): string | null {
   if (s.emergency) return EMERGENCY_SAYS;
   if (s.disabledThisMatch || s.latchedForMatch || s.latch !== 'none') return latchSays(s);
   if (!s.loaded) return 'No match is loaded for this robot.';
+  if (s.linkHeld) return HELD_SAYS[s.linkHeld];
   if (!s.onField) return 'Waiting for this match\'s on-field tap before any INIT.';
   if (!s.linkReady) return 'Blocked: the link to the Robot Controller is not ready.';
   if (s.robotState !== RobotState.Running) return robotNotReady(s.robotState);
@@ -410,7 +426,7 @@ export function latchSays(s: StationState): string {
     case 'stopAll':
       return 'Latched until a new match: Stop All.';
     case 'operatorDisable':
-      return 'Latched until a new match: disabled by the field lead or operator.';
+      return s.aborted ? 'Latched until a new match: the match was stopped.' : 'Latched until a new match: disabled by the field lead or operator.';
     case 'escalation':
       return 'Latched until a new match: the robot did not confirm a STOP, so OpenArena went silent.';
     case 'openArenaWatchdog':
@@ -479,6 +495,7 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
         opModeEnded: false,
         cue: null,
         silent: false,
+        linkHeld: null,
         lastAlarm: null,
         emergency: false,
       });
@@ -504,6 +521,11 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
       break;
     case 'link':
       st.set({ linkReady: ev.ready });
+      break;
+    case 'linkHeld':
+      st.set({ linkHeld: ev.why });
+      // A match that is over has nothing left to start.
+      if (st.s.loaded && !st.s.aborted && !st.s.matchEndDone) st.alarm(HELD_SAYS[ev.why]);
       break;
     case 'robotState':
       st.set({ robotState: ev.state });
@@ -535,11 +557,12 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
       if (st.s.fsStop && st.s.fsStop.ackedAtMs === null) st.set({ fsStop: { ...st.s.fsStop, ackedAtMs: ev.now }, stopReceived: true });
       break;
     case 'stopAll':
+    case 'matchStopped':
     case 'disable': {
       const cause: LatchCause = ev.t === 'stopAll' ? 'stopAll' : 'operatorDisable';
       st.stop(ev.t === 'stopAll' ? 'stopAll' : 'disable', ev.now);
-      st.latch(openArenaStopLatch(cause), cause, ev.t === 'stopAll' ? `Stop All by ${ev.byRole}.` : `Disabled for the match by ${ev.byRole}.`);
-      if (ev.t === 'stopAll') st.set({ aborted: st.s.loaded, period: st.s.loaded ? 'afterMatch' : st.s.period });
+      st.latch(openArenaStopLatch(cause), cause, ev.t === 'stopAll' ? `Stop All by ${ev.byRole}.` : ev.t === 'matchStopped' ? `The match was stopped by ${ev.byRole}.` : `Disabled for the match by ${ev.byRole}.`);
+      if (ev.t !== 'disable') st.set({ aborted: st.s.loaded, period: st.s.loaded ? 'afterMatch' : st.s.period });
       break;
     }
     case 'watchdog': {
@@ -837,6 +860,7 @@ export function stationSays(s: StationState, now: number): string {
   if (s.emergency) return EMERGENCY_SAYS;
   if (s.latch !== 'none' || s.disabledThisMatch || s.latchedForMatch) return latchSays(s);
   if (!s.loaded) return 'No match is loaded for this robot.';
+  if (s.linkHeld && !s.matchEndDone) return HELD_SAYS[s.linkHeld];
   if (s.cue) return `On cue control: ${s.cue}`;
   const period = periodAt(s, now);
   if (period === 'beforeGo') {

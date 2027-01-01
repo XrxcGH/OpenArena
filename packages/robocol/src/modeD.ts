@@ -129,6 +129,11 @@ export class ModeDController {
     this.log({ type: 'desk.robot.stopAll', data: { matchKey, byRole, ...(via ? { via } : {}) } });
   }
 
+  /** The robot's match was stopped or ended early: as Stop All for this robot, without its log line. */
+  stopMatch(byRole: string): void {
+    this.runner.dispatch({ t: 'matchStopped', now: this.now(), byRole });
+  }
+
   disable(byRole: string): void {
     this.runner.dispatch({ t: 'disable', now: this.now(), byRole });
   }

@@ -227,6 +227,8 @@ const RECENT_MAX = 30;
 const PRESSES_KEPT = 100;
 /** A Wi-Fi read older than this does not decide a practice action. */
 const WIFI_STALE_MS = 15_000;
+/** How often Windows is asked which hub this computer is on while a practice match still has a start ahead. */
+const HUB_CHECK_MS = 5_000;
 const STOPPED_WHILE_CHECKING = 'Robot control was turned off or Stop All was pressed while this was being checked. Turn it on again if you still want it.';
 const PRACTICE_ACTIONS = new Set(['new-match', 'on-field', 'init-auto', 'set-teleop', 'team-init', 'go']);
 /** The robot page gives a press up after 10 s. One that got stuck on its way must not start a robot when nobody expects it any more. The two clocks may differ by a second or two. */
@@ -252,6 +254,8 @@ export class RobotService {
   private logFailures = 0;
   /** The running bench run, if any. */
   private bench: BenchRunSlot | null = null;
+  /** The bench run that the emergency ended already. */
+  private benchStoppedFor: BenchRunSlot | null = null;
   /** Whether the last retired engine's robot confirmed STOP (OpMode ended) when its link closed. */
   private lastRetireConfirmed = true;
   /** The answers to the last presses of Stop All, by press id: the page and the app send copies until one is answered. */
@@ -703,6 +707,27 @@ export class RobotService {
     return { ok: true, view: this.view(), stops, ...(aborts ? aborts : {}), ...(later ? { later } : {}) };
   }
 
+  /**
+   * STOP for the robot when a person or an emergency ends a match, or every match (null). It goes before anything is
+   * logged, and it also ends a bench test and a start that is on its way. Only a robot that is surely in another match
+   * that runs goes on. The match key of a robot is typed on its page, so in doubt it stops.
+   */
+  stopMatch(matchKey: string | null, byRole: string): void {
+    this.stopGen += 1;
+    this.deps.stops?.stopped('robot');
+    this.stopBench(byRole);
+    const c = this.engine?.controller;
+    if (!c) return;
+    const own = c.runner.state.matchKey;
+    if (matchKey !== null && own !== null && own !== matchKey && this.deps.getState().matches.byKey[own]?.state === 'running') return;
+    try {
+      c.stopMatch(byRole);
+    } catch (err) {
+      // The match still ends. Stop All sends it again.
+      console.error(`STOP for the robot failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   /** In a fun match only the drivers start the robots, and they may still stand on the field after it. */
   private funRefusal(): RobotResult | null {
     const state = this.deps.getState();
@@ -978,8 +1003,18 @@ export class RobotService {
   /** One loop turn. The timer calls this every 10 ms; tests call it by hand. */
   pump(now = systemClock.now()): void {
     // Before the engine's turn, so that no TeleOp START goes out with the banner up.
-    if (this.engine && this.deps.getState().alerts.emergency) this.engine.controller.emergency();
-    if (this.engine) this.pumpEngine(this.engine, now);
+    if (this.deps.getState().alerts.emergency) {
+      this.engine?.controller.emergency();
+      // Once per run: it still counts as running while its STOP settles.
+      if (this.bench && this.bench !== this.benchStoppedFor && this.bench.running()) {
+        this.benchStoppedFor = this.bench;
+        this.stopBench('emergency');
+      }
+    }
+    if (this.engine) {
+      this.checkHub(this.engine);
+      this.pumpEngine(this.engine, now);
+    }
     const r = this.retiring;
     if (r) {
       this.pumpEngine(r.engine, now);
@@ -1002,6 +1037,14 @@ export class RobotService {
       clearInterval(this.timer);
       this.timer = null;
     }
+  }
+
+  /** Windows can move this computer to another saved hub in a match. Then the starts that come by themselves do not go out. */
+  private checkHub(e: Engine): void {
+    const s = e.controller.runner.state;
+    if (e.transport !== 'udp' || !this.benchSvc || s.autoStartMs === null || s.teleopRunDone || s.aborted || this.purpose() !== 'practice') return;
+    this.benchSvc.refreshWifiSoon(HUB_CHECK_MS);
+    if (!this.benchSvc.onHub()) e.controller.link.hold('otherHub');
   }
 
   private ensureLoop(): void {

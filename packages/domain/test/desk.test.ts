@@ -43,6 +43,9 @@ describe('mode switch', () => {
     expect(modeSwitchRefusal(s, event, 'linked', 'ftclive', 'A good reason')).toMatch(/match Q3/);
   });
   it('needs a reason and a field system for linked', () => {
+    const robotOn = initialState();
+    robotOn.robot.setting = { ...robotOn.robot.setting, value: 'test' };
+    expect(modeSwitchRefusal(robotOn, event, 'linked', 'ftclive', 'A good reason')).toMatch(/Turn it off on the Robot page first/);
     expect(modeSwitchRefusal(initialState(), event, 'linked', null, 'A good reason')).toMatch(/which field system/);
     expect(modeSwitchRefusal(initialState(), event, 'linked', 'ftclive', '')).toMatch(/reason/);
     expect(modeSwitchRefusal(initialState(), event, 'linked', 'ftclive', 'Field system arrived')).toBeNull();

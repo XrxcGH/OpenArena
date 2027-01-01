@@ -446,3 +446,22 @@ describe('a new match soon after a stop', () => {
   });
 });
 
+
+describe('a STOP right after an INIT was sent', () => {
+  it('does not say that the OpMode ended before the robot says so', () => {
+    const b = new Bench();
+    b.ev({ t: 'newMatch', now: 0, matchKey: 'Q1' });
+    b.ev({ t: 'link', now: 0, ready: true });
+    b.ev({ t: 'robotState', now: 0, state: 2 });
+    b.ev({ t: 'onFieldTap', now: 0 });
+    b.ev({ t: 'rcNotify', now: 5, kind: 'init', name: STOP_OPMODE });
+    b.robot = false;
+    b.ev({ t: 'openArenaInit', now: 10, name: 'Auto Near' });
+    expect(sends(b.actions, 'sendInit')).toHaveLength(1);
+    b.ev({ t: 'stopAll', now: 20, byRole: 'desk' });
+    expect(b.s).toMatchObject({ stopReceived: false, opModeEnded: false });
+    b.ev({ t: 'stopAcked', now: 30 });
+    b.ev({ t: 'rcNotify', now: 40, kind: 'init', name: STOP_OPMODE });
+    expect(b.s).toMatchObject({ stopReceived: true, opModeEnded: true });
+  });
+});

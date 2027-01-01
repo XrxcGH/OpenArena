@@ -221,6 +221,9 @@ describe('start reasons and stop lines', () => {
       expect(await stopAll()).toEqual({ refused: [], says: 'It stops Practice 1 in Shop A as soon as that event opens again.' });
       answer({ saved: false, waits: { saved: false, says: 'This Stop All is not saved.' } });
       expect(await stopAll()).toEqual({ refused: ['This Stop All is not saved.'], says: '' });
+      // OpenArena drives one robot at most, so the drivers of the others are always told.
+      answer({ stops: [{ queued: true, says: 'STOP sent.' }] });
+      expect((await stopAll()).says).toBe('Stop All sent. Watch each tile for STOP received and OpMode ended. Tell every drive team to stop its robot now.');
       answer({});
       expect((await stopAll()).says).toBe('No match is running now. OpenArena does not control the robots. Tell every drive team to stop its robot now.');
     } finally {

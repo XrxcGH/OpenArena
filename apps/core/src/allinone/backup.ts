@@ -31,6 +31,8 @@ import { says, type EventDeleteDetails } from '@openarena/domain';
 import { atomicWrite, atomicWriteLater, existsLater, jsonText, Line, makeDirLater, removeLater, renameLater } from '../folder.js';
 import { firstEntryId, streamFileName, type EventLog } from '../log.js';
 import { compareBackup, logGap } from '../log-compare.js';
+import * as outside from '../outside.js';
+import { DriveSilentError, askOutside, readOutside } from '../outside.js';
 
 export const BACKUP_EVERY_MS = 5 * 60_000;
 export const BACKUP_AMBER_MS = 10 * 60_000;
@@ -58,6 +60,7 @@ export const BACKUP_SAYS = {
   noneStaged: 'No restore is waiting.',
   failed: (from: string, problem: string) => `The restore from ${from} did not finish: ${problem} The event folder is as it was before.`,
   noAnswer: 'The backup drive does not answer, so this backup is missing.',
+  silent: 'The backup drive does not answer. Check that it is plugged in, then try again.',
   copyFailed: 'OpenArena could not copy the backup. Check that the drive is plugged in.',
   diskFull: 'This computer has no room left for the copy. Free some space on the drive that holds the events.',
   inUse: 'Another program has a file of the backup open. Close it.',
@@ -117,6 +120,9 @@ export interface KeptBackup {
   writtenAt: string | null;
   throughSeq: number | null;
 }
+
+/** The longest a new backup folder is waited for. */
+const TARGET_WAIT_MS = 10_000;
 
 /** More numbered folders than any drive should hold for one event key. */
 const MAX_BACKUP_FOLDERS = 99;
@@ -253,8 +259,9 @@ export class BackupStore {
     if (isInside(p, eventDir)) return [BACKUP_SAYS.insideEvent];
     if (eventsRoot && isInside(p, eventsRoot)) return [BACKUP_SAYS.insideLibrary];
     try {
-      await fs.mkdir(p, { recursive: true });
-    } catch {
+      await askOutside(p, TARGET_WAIT_MS, (ask) => ask(() => fs.mkdir(p, { recursive: true })));
+    } catch (err) {
+      if (err instanceof DriveSilentError) return [BACKUP_SAYS.silent];
       return ['OpenArena cannot create or write that folder. Check the drive is plugged in.'];
     }
     await this.#chosen.add(async () => {
@@ -341,18 +348,18 @@ export class BackupStore {
   }
 }
 
-/** Plain problems with a backup folder; empty when it can be restored from. */
+/** Plain problems with a backup folder; empty when it can be restored from. While the core runs, only inside readOutside, and so for the two below. */
 export function backupProblems(backupDir: string): string[] {
-  if (!existsSync(backupDir)) return ['That folder does not exist.'];
+  if (!outside.existsSync(backupDir)) return ['That folder does not exist.'];
   const logs = join(backupDir, 'logs');
-  if (!existsSync(logs) || !readdirSync(logs).some((n) => n.endsWith('.ndjson'))) return ['That folder has no OpenArena event log. Choose the openarena-backup folder for the event.'];
+  if (!outside.existsSync(logs) || !outside.readdirSync(logs).some((n) => n.endsWith('.ndjson'))) return ['That folder has no OpenArena event log. Choose the openarena-backup folder for the event.'];
   return [];
 }
 
 /** What a backup folder's backup.json says, with nulls for what it does not. */
 export function backupInfo(dir: string): BackupInfo {
   try {
-    return infoIn(readFileSync(join(dir, 'backup.json'), 'utf8'));
+    return infoIn(outside.readFileSync(join(dir, 'backup.json')).toString('utf8'));
   } catch {
     return infoIn('');
   }
@@ -383,24 +390,33 @@ function infoIn(text: string): BackupInfo {
  * The backup under `root` that holds the most of this event's own log, or null: the one that lacks the fewest of its
  * scores, then of its other entries, then the one with the most scored matches, then the newest. Another event's
  * backup with the same key is not one. When the event's log is too damaged to tell, one with its key is given as unproven.
+ * Rejects with DriveSilentError when the drive does not answer within `waitMs`.
  */
-export function fullestBackupOf(root: string, eventDir: string, eventKey: string): EventDeleteDetails['backup'] {
+export async function fullestBackupOf(root: string, eventDir: string, eventKey: string, waitMs = 10_000): Promise<EventDeleteDetails['backup']> {
   if (!eventKey) return null;
+  const until = performance.now() + waitMs;
   const file = join('logs', streamFileName(`openarena:${eventKey}`));
   const first = firstEntryId(join(eventDir, file));
   let best: { backup: NonNullable<EventDeleteDetails['backup']>; rank: Array<number | string> } | null = null;
-  for (let n = 1; n <= MAX_BACKUP_FOLDERS; n += 1) {
-    const path = join(root, n === 1 ? backupFolderName(eventKey) : `${backupFolderName(eventKey)}-${n}`);
-    if (first && firstEntryId(join(path, file)) !== first) continue;
+  const there = await askOutside(root, waitMs, (ask) => ask(() => fs.readdir(root))).catch((err) => {
+    if (err instanceof DriveSilentError) throw err;
+    return [] as string[];
+  });
+  const look = (path: string): void => {
+    if (first && firstEntryId(join(path, file)) !== first) return;
     const { writtenAt, eventKey: key } = backupInfo(path);
-    if (!first && key !== eventKey) continue;
+    if (!first && key !== eventKey) return;
     const { entries, matches } = logGap(eventDir, path);
     const compare = compareBackup(eventDir, path);
     const rank = [-matches.length, -entries, compare.backupScored ?? -1, writtenAt ?? ''];
     const at = best ? rank.findIndex((v, i) => v !== best!.rank[i]) : 0;
     if (!best || (at >= 0 && rank[at]! > best.rank[at]!)) best = { backup: { path, writtenAt, ...(first ? {} : { unproven: true }), compare }, rank };
+  };
+  for (let n = 1; n <= MAX_BACKUP_FOLDERS; n += 1) {
+    const name = n === 1 ? backupFolderName(eventKey) : `${backupFolderName(eventKey)}-${n}`;
+    if (there.includes(name)) await readOutside(join(root, name), until - performance.now(), () => look(join(root, name)));
   }
-  return best?.backup ?? null;
+  return (best as { backup: NonNullable<EventDeleteDetails['backup']> } | null)?.backup ?? null;
 }
 
 /** Tries for a rename Windows refuses, while a virus scanner or Explorer has a file of the folder open. */

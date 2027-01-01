@@ -21,7 +21,7 @@
  *   ends before the last entry known to have been in it (log-known.ts).
  */
 
-import { closeSync, existsSync, fstatSync, fsyncSync, openSync, readFileSync, readSync, truncateSync } from 'node:fs';
+import { closeSync, fstatSync, fsyncSync, openSync, truncateSync } from 'node:fs';
 import {
   SCHEMA_VERSION,
   createUlidFactory,
@@ -37,6 +37,7 @@ import {
 } from '@openarena/event-log';
 import { says, type LogDamage } from '@openarena/domain';
 import { atomicWriteLater, checkOpensLater, existsLater, fsyncLater, removeLater, sizeLater, truncateLater, writeAll, writeAllLater, type EventFolder } from './folder.js';
+import { existsSync, firstBytes, readFileSync } from './outside.js';
 
 export class LogAppendError extends Error {
   constructor(
@@ -129,25 +130,20 @@ export function streamFileName(stream: string): string {
  * the same one hold the same event's log: a backup, or a copy a restore moved aside.
  */
 export function firstEntryId(file: string): string | null {
-  let fd: number | null = null;
   try {
-    fd = openSync(file, 'r');
-    const buf = Buffer.alloc(64 * 1024);
-    const text = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0)).toString('utf8');
+    const text = firstBytes(file, 64 * 1024).toString('utf8');
     const end = text.indexOf('\n');
     const id = end < 0 ? null : (JSON.parse(text.slice(0, end)) as { id?: unknown }).id;
     return typeof id === 'string' && id ? id : null;
   } catch {
     return null;
-  } finally {
-    if (fd !== null) closeSync(fd);
   }
 }
 
 /** Reads one stream's file: good events in order, stopping at the first damage. */
 export function readStreamFile(file: string, stream: string): LogReadResult {
   if (!existsSync(file)) return { events: [], damaged: false, tornTail: false };
-  const text = readFileSync(file, 'utf8');
+  const text = readFileSync(file).toString('utf8');
   const lines = text.split('\n');
   const endsClean = text.length === 0 || text.endsWith('\n');
   const events: AnyEnvelope[] = [];

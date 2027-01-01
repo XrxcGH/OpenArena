@@ -306,9 +306,9 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     json(ctx, 200, { ok: true });
   });
 
-  on('GET', '/api/events/details', (ctx) => {
+  on('GET', '/api/events/details', async (ctx) => {
     if (!needEventAdmin(ctx)) return;
-    const details = deps.eventsLib.deleteDetails(ctx.url.searchParams.get('id') ?? '');
+    const details = await deps.eventsLib.deleteDetails(ctx.url.searchParams.get('id') ?? '');
     if (!details) return refuse(ctx, 404, LIBRARY_SAYS.unknown);
     json(ctx, 200, { ok: true, details });
   });
