@@ -825,7 +825,7 @@ export function startHead(app, o) {
         h('div', { class: `dt${all ? ' al2' : ''}` }, ...match.sides.map(col)),
         h('div', { class: 'dc' }, kind('warning', icon('talk')), kind('yellow', cardMark('yellow')), kind('red', cardMark('red'))),
         h('div', { class: 'ru', style: `grid-template-columns:auto repeat(${rules.length + 1},1fr)` }, h('span', { class: 'lab' }, 'RULE'), ...rules.map((/** @type {any} */ r) => stays(`rule ${r.code}`, btn(!b.typed && b.rule === r.code ? 'on' : '', () => { Object.assign(b, { rule: r.code, typed: false }); redraw(); }, r.code, r.label ? h('small', {}, r.label) : null))), btn(b.typed ? 'on' : '', () => { b.typed = true; redraw(); }, 'OTHER', h('small', {}, 'Type it'))),
-        b.typed ? typed('The rule in a few words', b.text, 60, (t) => { b.text = t; }) : null,
+        b.typed ? typed('Rule number', b.text, 60, (t) => { b.text = t; }) : null,
         known?.cardNeedsMajor && !only() && b.side ? h('div', { class: 'mf' }, h('span', {}, icon('flag'), 'THIS RULE IS ALSO A MAJOR FOUL'), major ? h('span', { class: 'en' }, icon('check'), `${major.clock ? `${major.clock} ` : ''}ENTERED`) : btn('en ad', () => { addFoul(b.side, 'major', b.team, b.rule); redraw(); }, icon('plus'), `ADD IT, +${match.points.major} ${other(b.side).toUpperCase()}`)) : null,
         h('div', { class: 'eq num' }, ...(e ? [...[pic].flat(), h('div', {}, h('div', { class: 'num' }, e.head), h('p', {}, e.says))] : [h('div', {}, h('p', {}, lockd ? `${lockd[0]}${lockd.slice(1).toLowerCase()}.` : ''))])),
         h('div', { class: 'da two2' }, cancel, lockd ? btn('lockd', null, icon('lock'), lockd) : stays(`give ${b.id} ${b.side} ${b.team} ${rule} ${e?.button}`, btn('go', saveCard, e?.button ?? ''))),

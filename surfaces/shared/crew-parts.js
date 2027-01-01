@@ -472,7 +472,7 @@ export function foulBox(o) {
         [['OTHER', h('small', {}, 'Type it')], d.typed, () => set({ typed: true })],
         ['NONE', !d.typed && d.rule === null, () => set({ rule: null, typed: false })],
       ]),
-      d.typed ? typed('The rule in a few words', d.text, 60, (t) => { d.text = t; }) : null,
+      d.typed ? typed('Rule number', d.text, 60, (t) => { d.text = t; }) : null,
       h(
         'div',
         { class: `da ${o.remove ? 'ed3' : 'two2'}` },

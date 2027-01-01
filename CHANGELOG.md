@@ -10,6 +10,7 @@ Not released yet. Stops also reach the robot that OpenArena drives, scorer table
 
 **Before you update**
 
+- **Beta 12 to 16 can install this version by themselves**, when you close them or start them with no event in progress. Beta 11.1 and older cannot: install it by hand, once.
 - **Load every open screen, desk page, and tablet again** once after the update.
 
 **What changed**
