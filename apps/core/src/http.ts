@@ -13,7 +13,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { eventDay } from './auto-marks.js';
 import { HERE_ONLY, MAIN_ONLY, type SecondDesk, type SecondRefusal } from './desk/second-desk.js';
 import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
-import { SCREEN_ID, bestOfDay, computeSideScores, crowdOn, crowdView, emptyCrew, readCrowd, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenRanking, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type BestOfDay, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenFun, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { SCREEN_ID, bestOfDay, computeSideScores, crowdOn, crowdView, emptyCrew, isRuleCode, readCrowd, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenRanking, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type BestOfDay, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenFun, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
@@ -272,9 +272,17 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
   }
   return out;
 }
+/** A card, or its event, as anyone may read it: with a rule's code, and never with the head referee's own words. */
+function publicCard<T extends object>(card: T): T {
+  if (!('rule' in card) || isRuleCode(card.rule)) return card;
+  const { rule: _rule, ...rest } = card;
+  return rest as T;
+}
+
 const keptResults = new WeakMap<MatchResult, { key: string; pack: SeasonPack | null | undefined; playoffs: OpenArenaState['playoffs'] | undefined; shown: MatchResult }>();
 
-function shownResult(k: string, { wasThere: _wasThere, ...r }: MatchResult, pack: SeasonPack | null | undefined, playoffs: OpenArenaState['playoffs'] | undefined): MatchResult {
+function shownResult(k: string, { wasThere: _wasThere, ...full }: MatchResult, pack: SeasonPack | null | undefined, playoffs: OpenArenaState['playoffs'] | undefined): MatchResult {
+  const r = full.cards ? { ...full, cards: full.cards.map(publicCard) } : full;
   if (!pack || Object.keys(r.breakdown?.sides ?? {}).length === 0) return publicResult(playoffs, r);
   const scores = computeSideScores(pack, r.sides.map((s) => s.id), r.breakdown);
   const zero = zeroedSides(playoffs, k, r);
@@ -354,10 +362,15 @@ export function withNow(shown: ReturnType<typeof publicState>, pause: ScreenBrea
 /**
  * A public event as viewers get it. The reason for a correction, a send back,
  * or a mode switch is somebody's own words and may name a person, so it stays in the log
- * and off the feed. The scorer tablets get a send back's reason from their own route.
+ * and off the feed. The same for a rule the head referee typed. The scorer tablets get a send back's reason from their own route.
  */
 export function forViewers(e: AnyEnvelope, playoffs?: OpenArenaState['playoffs']): AnyEnvelope {
-  if (e.type === 'score.final' || e.type === 'score.corrected') e = withoutPlayed(e, playoffs);
+  if (e.type === 'card.issued') return { ...e, data: publicCard(e.data) };
+  if (e.type === 'score.final' || e.type === 'score.corrected') {
+    const { pack } = e.data as { pack?: Partial<CommitPack> };
+    if (pack?.cards) e = { ...e, data: { ...e.data, pack: { ...pack, cards: pack.cards.map(publicCard) } } } as unknown as AnyEnvelope;
+    e = withoutPlayed(e, playoffs);
+  }
   if (e.type !== 'score.corrected' && e.type !== 'score.review.decided' && e.type !== 'event.mode.set') return e;
   if (!('reason' in (e.data as object))) return e;
   const { reason: _reason, ...data } = e.data as unknown as Record<string, unknown>;
@@ -678,7 +691,9 @@ export function createOpenArenaServer(deps: ServerDeps): Server {
       // The desk page counts its clocks by the core's own time.
       res.setHeader('Date', now().toUTCString());
       const breaks = deps.crowd?.live().breaks;
-      return sendJson(res, 200, { ...state, ...(crew ? { crew: { ...emptyCrew(), setup: crew.setup } } : {}), ...(deps.getStops ? { stops: deps.getStops() } : {}), ...(breaks ? { breaks } : {}) });
+      const withoutTyped = ([k, r]: [string, MatchResult]) => [k, r.cards ? { ...r, cards: r.cards.map(publicCard) } : r];
+      const scoring = { ...state.scoring, results: Object.fromEntries(Object.entries(state.scoring.results).map(withoutTyped)) };
+      return sendJson(res, 200, { ...state, ...(crew ? { scoring, crew: { ...emptyCrew(), setup: crew.setup } } : {}), ...(deps.getStops ? { stops: deps.getStops() } : {}), ...(breaks ? { breaks } : {}) });
     }
     if (path === '/api/public-state') {
       // The desk's preview of the screen after the post. Anyone else who asks gets what every screen gets.

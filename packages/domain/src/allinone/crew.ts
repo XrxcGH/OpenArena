@@ -290,6 +290,9 @@ export function crewRules(packId: string | null | undefined): readonly CrewRule[
   return CREW_RULES[packId ?? ''] ?? [];
 }
 
+/** True for a code of a season's list. Anything else is somebody's own words and may name a person, so it stays with the crew. */
+export const isRuleCode = (rule: unknown): boolean => Object.values(CREW_RULES).some((list) => list.some((r) => r.code === rule));
+
 /** By season pack id: how many robots of one side may have a box. At an event with a crew only, so older results stay. */
 const CREW_LIMITS: Record<string, Readonly<Record<string, number>>> = { 'frc-2026-rebuilt': { autoTower: 2 } };
 

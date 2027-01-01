@@ -263,5 +263,6 @@ export interface CommittedCard {
   alliance: number | null;
   card: 'yellow' | 'red';
   second: boolean;
-  rule: string;
+  /** A rule code or the head referee's own words. What anyone may read has the code only. */
+  rule?: string;
 }

@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect } from 'vitest';
+import WebSocket from 'ws';
 import { initialState } from '@openarena/domain';
 import { startCore, type RunningCore } from '../src/core.js';
 import { replay, stateDigestInput } from '../src/state/reduce.js';
@@ -178,6 +179,26 @@ export class Event {
   async public(): Promise<{ state: any; text: string }> {
     const r = await new Device(() => `http://127.0.0.1:${this.core.port}`).get('/api/public-state');
     return { state: r.body, text: r.text };
+  }
+  /** All that a program without a sign-in can read of the event: the public state, the events after it, the same on a live link, and the state on this computer. */
+  async openTexts(): Promise<string[]> {
+    const viewer = new Device(() => `http://127.0.0.1:${this.core.port}`);
+    const state = await viewer.get('/api/public-state');
+    const live = await new Promise<string>((done, fail) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${this.core.port}/ws?surface=display`);
+      let text = '';
+      ws.on('error', fail);
+      ws.on('open', () => ws.send(JSON.stringify({ t: 'resume', stream: state.body.meta.stream, afterSeq: 0 })));
+      ws.on('message', (raw) => {
+        const m = JSON.parse(String(raw));
+        if (m.t !== 'events') return;
+        text += String(raw);
+        if (m.more) return;
+        ws.terminate();
+        done(text);
+      });
+    });
+    return [state.text, JSON.stringify(await this.feed()), live, (await viewer.get('/api/state')).text];
   }
   /** Every event a screen gets. */
   async feed(): Promise<any[]> {

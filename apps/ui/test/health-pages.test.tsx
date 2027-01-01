@@ -74,10 +74,9 @@ describe('Sources and health', () => {
   });
 });
 
-it('the emergency question names the pages that do not show the banner', () => {
+it('the emergency question says that every screen and tablet shows the banner', () => {
   const html = render(<EmergencyDialog mode="raise" state={initialState()} onClose={() => {}} />, stubDesk());
-  expect(html).toContain('The front page and the test card do not show it.');
-  expect(html).not.toContain('every connected screen');
+  expect(html).toContain('The banner shows on every public screen and tablet until it is cleared.');
 });
 
 describe('disk and certificate notices', () => {

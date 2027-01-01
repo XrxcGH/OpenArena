@@ -1486,7 +1486,7 @@ export class Crew {
     // Cards of other matches before this one. A posted match keeps showing what it started with.
     const before = cards.filter((c) => c.matchKey !== match.matchKey && c.part === part && c.now !== 'warning' && (startedAt === null || Date.parse(c.at) <= Date.parse(startedAt)));
     const all = this.#cardSides(m.record);
-    const away = cards.filter((c) => c.matchKey === match.matchKey && this.#cardSide(m.record, c) === null).map((c) => `${c.team !== null ? `Team ${c.team}` : `Alliance ${c.alliance}`} does not play this match now. Its ${c.now === 'warning' ? 'warning' : `${c.now} card`} here does not count.`);
+    const away = cards.filter((c) => c.matchKey === match.matchKey && this.#cardSide(m.record, c) === null).map((c) => `${c.team !== null ? `Team ${c.team}` : `Alliance ${c.alliance}`} does not play this match now. Its ${c.now === 'warning' ? 'warning' : `${c.now} card`} here does not count.${c.now === 'warning' ? '' : ' It still counts for its later matches.'}`);
     const red = new Set(part === 'playoff' && !['scheduled', 'loaded', 'running', 'aborted', 'replayPending'].includes(state) ? this.#matchCards(m.record).filter((c) => c.now === 'red').map((c) => c.side) : []);
     return {
       matchKey: match.matchKey,

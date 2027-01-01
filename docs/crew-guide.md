@@ -88,7 +88,7 @@ To change a tablet, press **Free** on its place, then give the new tablet a **Jo
 During the day:
 
 - **Lunch or a delay:** **Event** menu, then **Show a status card…**. Pick the kind, add a line and a return time if you like, and press **Show card**. Press **Clear card** at the top of the window when you resume.
-- **Emergency:** press **Emergency** on the top bar. The banner stays on the audience display, field timer, pit display, and tablets until someone clears it. To change it, press **Emergency** again, choose the new one, and press **Change banner**. If OpenArena does not answer, tell people by voice: the desk keeps sending the banner, and **Take it back** ends that. The front page and the test card do not show it, so do not leave a public screen on those.
+- **Emergency:** press **Emergency** on the top bar. The banner stays on every public screen and tablet until someone clears it. To change it, press **Emergency** again, choose the new one, and press **Change banner**. If OpenArena does not answer, tell people by voice: the desk keeps sending the banner, and **Take it back** ends that.
 
 ## When the day runs late
 
@@ -120,6 +120,7 @@ A second computer on the event network can open the desk too, such as a laptop a
 
 - **The red button** is at the far right of the top bar on every page: **Stop All**, or **Stop match** at an event where OpenArena does not control the robots. **Stop All** stops the match on every field, and every robot that OpenArena drives. **Stop match** stops the match and the clock on every field. A desktop key can do the same: set it on **Field tools**, in the **Stop All key** card (**Stop match key** at an event with no robot control).
 - **STOP MATCH** on the head referee's tablet stops only the match on the head referee's field, and a robot that OpenArena drives in that match. A match on another field goes on. To stop every field, use the red button at the desk.
+- **With two fields and robot control on**, choose the robot's own match on the **Robot control** page, then press **New match**. Until you do, a stop on either field stops the robot. Never choose the match of the other field: a stop on the robot's own field would then not stop it.
 - **EMERGENCY** on a referee or scorer tablet calls the desk. It does not stop the match. At the desk, press **Answer** and go there.
 - **OpenArena may not reach the robots.** At an FRC event, and at an FTC event without robot control, the button stops the match and the clock, not the robots. Tell every drive team to stop its robot, with its own Driver Station.
 - **If the page says that OpenArena is not answering,** no press is confirmed. Stop the robots by hand.

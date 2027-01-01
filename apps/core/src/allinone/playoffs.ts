@@ -21,6 +21,7 @@ import {
   emptyPlayoffs,
   matchName,
   newPlayoffStart,
+  clockStands,
   nextClock,
   playoffBreaks,
   notBackupSays,
@@ -177,7 +178,8 @@ export class Playoffs {
     if (missing.length > 0) return refuse(PLAYOFF_SAYS.rollCallOpen(missing), 409, missing);
     const run = { size: set.size, playing: this.e.pack()!.alliances!.playing ?? this.e.pack()!.alliances!.size, count, down: set.down, skippedCaptains: set.skippedCaptains, absent: seedOrder.filter((t) => out.includes(t)) };
     const at = this.d.now().toISOString();
-    const clock = nextClock(runView(seedOrder, { ...run, steps: [], clock: { mode: 'off', leftMs: 0, ofMs: 0, at }, invite: null, rev: 0 }), set, at);
+    const first = nextClock(runView(seedOrder, { ...run, steps: [], clock: { mode: 'off', leftMs: 0, ofMs: 0, at }, invite: null, rev: 0 }), set, at);
+    const clock = state.alerts.emergency ? clockStands(first, at) : first;
     this.e.clearFuns(actor, cancel);
     const ev = this.#write(actor, 'alliances.selection.started', {
       run: { ...run, clock },

@@ -8,6 +8,7 @@ import {
   PLAYOFF_SAYS,
   allianceMembers,
   clockNow,
+  clockStands,
   emptyPlayoffs,
   inviteProblem,
   nextClock,
@@ -134,6 +135,11 @@ export class SelectionDesk {
     return still.mode === 'run' && still.leftMs > 0 ? { ...still, mode: 'pause' } : still;
   }
 
+  /** A clock that would start by itself stands still while an emergency is up. A person starts it. */
+  #calm(clock: PickClock): PickClock {
+    return this.d.state().alerts.emergency ? clockStands(clock, this.#at()) : clock;
+  }
+
   #breakPress(clock: PickClock, input: Input): PickClock | null {
     const c = this.#rebased(clock);
     if (c.mode !== 'break' && c.mode !== 'hold') return null;
@@ -175,7 +181,7 @@ export class SelectionDesk {
       }
       case 'endBreak':
         // Once the break is over the next alliance is asked and its clock starts at once.
-        if (c.mode === 'hold' || c.mode === 'break') next = c.leftMs > 0 ? nextClock(o.view, o.s, at, false) : runningClock(o.view, o.s, at);
+        if (c.mode === 'hold' || c.mode === 'break') next = this.#calm(c.leftMs > 0 ? nextClock(o.view, o.s, at, false) : runningClock(o.view, o.s, at));
         break;
       default:
         next = this.#breakPress(o.run.clock, input);
@@ -233,8 +239,8 @@ export class SelectionDesk {
   }
 
   #timeBack(inv: NonNullable<SelectionRun['invite']>, spent = false): PickClock {
-    const now = this.d.now().getTime();
-    const gone = spent && inv.clock.mode === 'run' ? now - Date.parse(inv.at) : 0;
+    const until = inv.clock.mode === 'run' ? this.d.now().getTime() : Date.parse(inv.clock.at);
+    const gone = spent ? until - Date.parse(inv.at) : 0;
     return { ...inv.clock, leftMs: Math.max(0, inv.clock.leftMs - gone), at: this.#at() };
   }
 
@@ -253,6 +259,7 @@ export class SelectionDesk {
       if (after.none || o.view.none) clock = nextClock(after, s, at, false);
       else clock = run.invite ? this.#timeBack(run.invite) : run.clock;
     } else clock = nextClock(after, s, at);
+    clock = this.#calm(clock);
     const back = run.invite ? this.#standing({ ...run.invite.clock, at }) : this.#standing(run.clock);
     const events = [this.d.write(actor, 'alliances.selection.step', { ...step, back, clock }), this.d.updated(actor)];
     const text = step.kind === 'join' ? PLAYOFF_SAYS.accepted(team, runView(seeds, run).now) : step.kind === 'no' ? [PLAYOFF_SAYS.declined(team, o.view.now), PLAYOFF_SAYS.declinedNote(team)].join(' ') : step.kind === 'notHere' ? PLAYOFF_SAYS.out(team) : step.kind === 'here' ? PLAYOFF_SAYS.back(team) : '';
@@ -280,7 +287,7 @@ export class SelectionDesk {
     const last = o.run.steps.at(-1);
     if (!last?.eventId) return refuse(PLAYOFF_SAYS.nothingToUndo);
     if (input.supersedes !== undefined && input.supersedes !== last.eventId) return refuse(PLAYOFF_SAYS.oldPress);
-    const clock = { ...(last.back ?? { mode: 'off' as const, leftMs: 0, ofMs: 0 }), at: this.#at() };
+    const clock = this.#calm({ ...(last.back ?? { mode: 'off' as const, leftMs: 0, ofMs: 0 }), at: this.#at() });
     const events = [this.d.write(actor, 'alliances.selection.undone', { supersedes: last.eventId, clock }), this.d.updated(actor)];
     const says = last.kind === 'join' || last.kind === 'no' ? PLAYOFF_SAYS.undone({ team: last.team ?? '', alliance: last.alliance ?? 0, response: last.kind === 'join' ? 'accepted' : 'declined' }) : undefined;
     return { ok: true, events, ...(says ? { says } : {}) };

@@ -208,6 +208,7 @@ describe('an FRC event with a head referee tablet', () => {
     const shown = await e.public();
     expect(shown.state.cards).toEqual({ teams: { [team]: 'yellow' }, alliances: {} });
     expect(shown.text).not.toMatch(/f-fixture|refereeId|placeId/);
+    for (const text of await e.openTexts()) expect(text).toContain('"rule":"G417"');
     // Known, but it no longer changes the score.
     expect(ok(await e.foul('ref3', first, 'red', 'major')).late).toBe('afterPost');
     expect(e.state.scoring.results[first]!.sides[1]!.score).toBe(50);
@@ -398,6 +399,12 @@ describe('an FTC event with the head referee at the desk', () => {
     await e.post(matchKey, { allSeen: true });
     const result = e.state.scoring.results[matchKey]!;
     expect(result.sides.map((s) => [s.score, s.disqualified])).toEqual([[0, []], [5, [card.team]]]);
+    // The typed rule may name a person: the crew reads it, and nothing that needs no sign-in has it.
+    expect(result.cards![0]!.rule).toBe('Fixture words');
+    for (const text of await e.openTexts()) {
+      expect(text).toContain(card.cardId);
+      expect(text).not.toContain('Fixture words');
+    }
     // In FTC the referees stay.
     expect(e.state.crew!.placed['1']).toEqual({ redRef: 'ref1', blueRef: 'ref2' });
     e.sound();
@@ -580,7 +587,7 @@ describe('red cards in playoffs', () => {
     await correct([]);
     expect(seriesOf(matchKey)[side]).toBe(first.blue);
     ok(await desk.post('/api/match/load', { matchKey }));
-    expect(await shown()).toEqual([[], [`Alliance ${first.red} does not play this match now. Its red card here does not count.`], []]);
+    expect(await shown()).toEqual([[], [`Alliance ${first.red} does not play this match now. Its red card here does not count. It still counts for its later matches.`], []]);
     // A tablet that is behind changes the card: it does not move to the other alliance.
     no(await desk.post('/api/card/give', { ...card, version: 2 }), 'cardMoved');
 

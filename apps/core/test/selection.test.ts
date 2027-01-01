@@ -455,6 +455,12 @@ describe('an emergency and the selection clock (G-26)', () => {
 
   it('stops a NEXT that starts by itself, and a running pick, also through a restart', async () => {
     await ok(d.desk, '/api/event/rules', { changes: [{ key: 'selection.autoSec', value: 10 }] });
+    // Started under the banner, it waits for a person.
+    await emergency();
+    await ok(d.desk, `${S}start`);
+    expect(now()).toMatchObject({ mode: 'next', leftMs: 45_000, startsInMs: null });
+    await clear();
+    await ok(d.desk, `${S}restart`);
     await ok(d.desk, `${S}start`);
     expect(now()).toMatchObject({ mode: 'next', startsInMs: 10_000 });
     await emergency();
@@ -471,6 +477,80 @@ describe('an emergency and the selection clock (G-26)', () => {
     expect(d.core.state().alerts.emergency).not.toBeNull();
     expect(now()).toMatchObject({ mode: 'pause', leftMs: 30_000 });
     expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
+    await clear();
+  });
+
+  // The alliance has 30 s left, asks a team, and the banner goes up 5 s later for 10 minutes.
+  const press = (action: string) => ok(d.desk, `${S}step`, { action, rev: run().rev });
+  const undo = async () => {
+    await ok(d.desk, `${S}undo`, { rev: run().rev });
+    expect(now()).toMatchObject({ mode: 'pause', leftMs: 30_000 });
+  };
+  const ask = async () => {
+    await ok(d.desk, `${S}clock`, { action: 'go', rev: run().rev });
+    const { seedOrder } = d.core.state().playoffs.selection;
+    await ok(d.desk, `${S}invite`, { team: seedOrder.at(-1), rev: run().rev });
+    d.clock.ms += 5000;
+    await emergency();
+  };
+  const aMinuteLater = () => {
+    d.clock.ms += 60_000;
+    return now();
+  };
+
+  it.each([true, false])('stands still while an invited team has not answered (answered under the banner: %s)', async (under) => {
+    const raised = async () => {
+      await ask();
+      if (!under) await clear();
+    };
+    await raised();
+    await press('wrongTap');
+    expect(aMinuteLater()).toMatchObject({ mode: 'pause', leftMs: 30_000 });
+    if (under) await clear();
+
+    await raised();
+    await press('joins');
+    if (under) expect(aMinuteLater()).toMatchObject({ mode: 'next', leftMs: 45_000, startsInMs: null });
+    else expect(now()).toMatchObject({ mode: 'next', startsInMs: 10_000 });
+    await undo();
+    if (under) await clear();
+
+    await raised();
+    await press('saysNo');
+    // A no gives a full clock. Without a banner it runs at once.
+    expect(under ? aMinuteLater() : now()).toMatchObject({ mode: under ? 'pause' : 'run', leftMs: 45_000 });
+    await undo();
+    if (under) await clear();
+
+    await raised();
+    await press('doesNotCount');
+    expect(aMinuteLater()).toMatchObject({ mode: 'pause', leftMs: 25_000 });
+    if (under) await clear();
+    // Back to 30 s for the second round.
+    await ok(d.desk, `${S}clock`, { action: 'more15', rev: run().rev });
+    await ok(d.desk, `${S}clock`, { action: 'go', rev: run().rev });
+    d.clock.ms += 10_000;
+    await ok(d.desk, `${S}clock`, { action: 'pause', rev: run().rev });
+    expect(rebuilt(d.core)).toBe(stateDigestInput(d.core.state()));
+  });
+
+  it('keeps the break on hold after UNDO, and the next alliance waiting after END BREAK', async () => {
+    await ok(d.desk, '/api/event/rules', { changes: [{ key: 'selection.breakSec', value: 120 }] });
+    const teams = [...d.core.state().playoffs.selection.seedOrder].reverse();
+    for (let i = 0; now().mode !== 'break'; i += 1) {
+      await ok(d.desk, `${S}clock`, { action: now().mode === 'next' ? 'start' : 'go', rev: run().rev });
+      await ok(d.desk, `${S}invite`, { team: teams[i], rev: run().rev });
+      await press('joins');
+    }
+    const left = teams.find((t) => !selectionView(d.core.state().playoffs)!.alliances.some((a) => a.members!.includes(t)))!;
+    await ok(d.desk, `${S}taking-part`, { team: left, takingPart: false, confirm: true });
+    await emergency();
+    await ok(d.desk, `${S}undo`, { rev: run().rev });
+    expect(aMinuteLater()).toMatchObject({ mode: 'hold', leftMs: 120_000 });
+    await ok(d.desk, `${S}clock`, { action: 'endBreak', rev: run().rev });
+    // The second round gives 90 s.
+    expect(aMinuteLater()).toMatchObject({ mode: 'next', leftMs: 90_000, startsInMs: null });
+    await clear();
   });
 });
 

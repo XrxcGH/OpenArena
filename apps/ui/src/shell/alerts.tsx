@@ -34,7 +34,7 @@ export function NotAnswering({ since, timeZone }: { since: number; timeZone?: st
   );
 }
 
-/** Where an emergency banner shows. The front page and the test card do not show it, and a crew tablet warns no crowd. */
+/** Whom an emergency banner reaches. The front page and the test card show it too, but no crowd looks at them, and a crew tablet warns no crowd. */
 export function bannerReach(screens: ReadonlyArray<Pick<ScreenSeen, 'kind'>> | undefined): { says: string; seen: boolean } {
   if (!screens) return { says: 'Sent to the connected screens.', seen: true };
   const count = (kinds: ReadonlyArray<ScreenSeen['kind']>, one: string) => {

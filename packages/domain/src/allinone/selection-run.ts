@@ -110,18 +110,23 @@ export function clockNow(clock: PickClock, nowMs: number): { mode: PickClock['mo
   return { mode: clock.mode, leftMs: moves ? Math.max(0, clock.leftMs - gone) : clock.leftMs, ofMs: clock.ofMs, startsInMs: null };
 }
 
+/** The clock as it stands at `at`, and no longer counting. */
+export function clockStands(clock: PickClock, at: string): PickClock {
+  const c = clockNow(clock, Date.parse(at));
+  const mode = c.leftMs === 0 ? c.mode : c.mode === 'run' ? 'pause' : c.mode === 'break' ? 'hold' : c.mode;
+  return { mode, leftMs: c.leftMs, ofMs: c.ofMs, at };
+}
+
 /** An emergency stops every selection clock once, at the time it was raised. Only a person starts one again. */
 export function clocksStand(slice: PlayoffsSlice, at: string): PlayoffsSlice {
-  const stand = (clock: PickClock): PickClock => {
-    const c = clockNow(clock, Date.parse(at));
-    const mode = c.leftMs === 0 ? c.mode : c.mode === 'run' ? 'pause' : c.mode === 'break' ? 'hold' : c.mode;
-    return { mode, leftMs: c.leftMs, ofMs: c.ofMs, at };
-  };
   const { rollCall, selection } = slice;
+  const invite = selection.run?.invite;
+  // The time at the invitation stays, for WRONG TAP. `at` says until when the invited team used it, for DOES NOT COUNT.
+  const invited = invite?.clock.mode === 'run' ? { invite: { ...invite, clock: { ...invite.clock, mode: 'pause' as const, at } } } : {};
   return {
     ...slice,
-    ...(rollCall?.clock ? { rollCall: { ...rollCall, clock: stand(rollCall.clock) } } : {}),
-    ...(selection.run?.clock ? { selection: { ...selection, run: { ...selection.run, clock: stand(selection.run.clock) } } } : {}),
+    ...(rollCall?.clock ? { rollCall: { ...rollCall, clock: clockStands(rollCall.clock, at) } } : {}),
+    ...(selection.run?.clock ? { selection: { ...selection, run: { ...selection.run, clock: clockStands(selection.run.clock, at), ...invited } } } : {}),
   };
 }
 

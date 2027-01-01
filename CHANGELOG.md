@@ -4,20 +4,21 @@ What changed in each version of OpenArena: the desktop app, the core, the operat
 
 ## 0.1.0-beta.17
 
-Not released yet. A match can be played again after its score is out, and emergencies show on every page.
+Not released yet. Stops also reach the robot that OpenArena drives, scorer tablets keep every count, and emergencies show on every page.
 
 **Not tested**: on real robots, or at a real event.
 
 **Before you update**
 
 - **Load every open screen, desk page, and tablet again** once after the update.
-- **Do not open an event in an older version after a match was taken back in this one.** The older version still counts the old score until the match is played again.
 
 **What changed**
 
-- **STOP MATCH, Abort, and End early also stop the robot that OpenArena drives.** Before, only Stop All did. Unloading a match stops it too. Every other robot is stopped by its own drive team, and the desk now says so after each stop.
+- **STOP MATCH, Abort, and End early also stop the robot that OpenArena drives.** Before, only Stop All did. Unloading a match stops it too. Every other robot is stopped by its own drive team, and the desk now says so at each stop.
 - **A backup drive that is slow or does not answer** no longer holds up Stop All, emergencies, or saving scores. The page says that the drive does not answer.
-- **A robot that lost its link for 2 seconds** does not start again by itself. Load its match again on the robot page. The same when this computer moves to the Wi-Fi of another hub.
+- **A robot that lost its link for 2 seconds** does not start again by itself. Load its match again on the robot page. The same when this computer moves to the Wi-Fi of another hub. One failed look at the Wi-Fi does not cancel TeleOp.
+- **With two fields**, choose the robot's own match on the robot page. Then a stop on the other field leaves the robot alone. Until you choose, a stop on any field stops it.
+- **A start goes to the robot for 1 second only.** Before, it was 2. If the link drops right then, the robot does not start, instead of starting late.
 - **An emergency ends a bench test** at once.
 - **The Matches page stays on its field** while a match is there. With two fields, it could change by itself.
 - **A match that waits for its replay** counts as the next one.
@@ -32,13 +33,11 @@ Not released yet. A match can be played again after its score is out, and emerge
 - **The venue screens show what the season ranks by**, under its name, also in a season without ranking points.
 - **With two fields**, the front page and the Overview have a display and a timer link for each field.
 - **An FRC backup team** can come in only after the first playoff match of its alliance has started.
-- **Play a match again after its score is out.** On **Results and rankings**, use **Play a match again**. The head referee tablet has **REPLAY...** for the last match. OpenArena first says what changes. The old score stays in the log and no longer counts.
-- **A playoff match that was played by the wrong alliances** can be taken back. Its replay gets the right ones.
-- **A correction that a later match stands in the way of**: OpenArena names that match and says to take it back first.
 - **Emergency messages** also show on the front page and the test card.
 - **A very late day** no longer shows two blocks at the same time in the day plan.
 - **End early sounds on the field timer.** It plays the end tone, and the desk is reminded to tell the drive teams. A timer that lost its link stays quiet.
-- **An emergency stops the alliance selection clock** and its tones. A person starts it again.
+- **An emergency stops the alliance selection clock** and its tones, also while an invited team has not answered. A person starts it again.
+- **A rule that the head referee types for a card stays private.** Any device on the event network could read it, without a sign-in. No crowd screen showed it. A rule picked from the list is still public.
 - **Questions before steps that cannot be undone**: publishing the bracket, and starting with the full crew. Day plan also asks before it publishes start times that have passed.
 - **New times after a late day** no longer count as late again at once.
 - **A team that withdrew stays withdrawn** when it is named as a replacement in a match it was in already.
