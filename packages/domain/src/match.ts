@@ -230,6 +230,10 @@ export const MATCH_STATE_TONE: Record<MatchState, 'off' | 'info' | 'ok' | 'warn'
   posted: 'ok',
 };
 
+/** The state of one match in words. A fun match the desk ended without a score keeps its state, and nobody scores it. */
+export const matchStateWord = (m: { state: MatchState; endedAt?: string | undefined }): string => (m.endedAt ? 'Ended' : MATCH_STATE_LABELS[m.state]);
+export const matchStateTone = (m: { state: MatchState; endedAt?: string | undefined }) => (m.endedAt ? 'info' : MATCH_STATE_TONE[m.state]);
+
 export const ACTION_WORDS: Record<MatchAction, string> = {
   load: 'loaded',
   unload: 'unloaded',

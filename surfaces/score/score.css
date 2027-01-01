@@ -159,7 +159,7 @@
   .scorer .mstrip { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding-left: 26px; }
   .scorer .mstrip .right { justify-content: space-between; }
   .scorer .mstrip .when { justify-items: start; }
-  .scorer .mstrip .who .tlabel { font-size: 13px; }
+  .scorer .mstrip .who .tlabel { font-size: 13px; white-space: normal; }
   .scorer .band, .scorer .band b { font-size: 15px; }
   .scorer .sc-size.long { display: none; }
   .scorer .frow { flex-wrap: wrap; padding: var(--space-2) 0; row-gap: var(--space-2); }

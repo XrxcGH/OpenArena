@@ -168,6 +168,7 @@ describe.skipIf(!browser)('crew tablets in a browser', () => {
         const at = `${n} fouls at ${size.width} x ${size.height}`;
         const got = await b.run<{ rows: number; under: string[] }>(`(() => { const c = [...document.querySelectorAll('.dlg button')].find((x) => x.textContent === 'CLOSE').getBoundingClientRect(); return { rows: document.querySelectorAll('.dlg .lst .r').length, under: [...document.querySelectorAll('.hh .fl button')].filter((x) => { const r = x.getBoundingClientRect(); return r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top; }).map((x) => x.textContent) }; })()`);
         expect(got.rows, at).toBe(n);
+        if (n === 0) expect(await b.run("parseFloat(getComputedStyle(document.querySelector('.dlg .lst > p')).fontSize)"), at).toBeGreaterThanOrEqual(20);
         out.push(...got.under.map((w) => `${at}: ${w}`), ...(await b.run<string[]>(PROBLEMS.replace('window.CALLS !==', 'false !=='))).map((w) => `${at}: ${w}`));
         if (shots) writeFileSync(join(shots, `all-fouls-${n}-${size.width}.png`), await b.screenshot());
       }

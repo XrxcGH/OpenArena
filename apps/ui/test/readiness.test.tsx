@@ -86,6 +86,8 @@ describe('fieldStatus', () => {
   it('names the match on the field and what it is doing', () => {
     expect(fieldStatus(allInOne([record('qm4', 4, 'running')], { '1': 'qm4' }), desk)).toMatchObject({ tone: 'info', icon: 'dot', text: 'Field: Q4 running' });
     expect(fieldStatus(allInOne([record('qm4', 4, 'loaded')], { '1': 'qm4' }), desk).text).toBe('Field: Q4 loaded');
+    // A fun match the desk ended without a score stays in scoring, and nobody scores it.
+    expect(fieldStatus(allInOne([{ ...record('qm4', 4, 'scoring'), endedAt: '2027-02-06T17:05:00.000Z' }], { '1': 'qm4' }), desk)).toMatchObject({ tone: 'info', text: 'Field: Q4 ended' });
     expect(fieldStatus(allInOne([record('qm4', 4, 'aborted')], { '1': 'qm4' }), desk)).toMatchObject({ tone: 'err', icon: 'x', text: 'Field: Q4 stopped' });
   });
 

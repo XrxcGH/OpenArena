@@ -1,4 +1,4 @@
-import { MATCH_STATE_LABELS, matchShort, modeBadge, matchPace, nextMatch, type MatchRecord } from '@openarena/domain';
+import { matchShort, matchStateWord, modeBadge, matchPace, nextMatch, type MatchRecord } from '@openarena/domain';
 import { useDesk } from '../desk.js';
 import { fieldSystemLabel } from '../lib/labels.js';
 import { openSurface } from '../lib/openSurface.js';
@@ -75,7 +75,7 @@ export function OverviewPage({ state }: PageProps) {
               <dd>
                 {onField.length === 0
                   ? 'No match is loaded yet.'
-                  : onField.map(([field, key]) => `${fieldLabel(field)}: ${matchShort(state.matches.byKey[key!]!.match)}, ${MATCH_STATE_LABELS[state.matches.byKey[key!]!.state].toLowerCase()}`).join('. ')}
+                  : onField.map(([field, key]) => `${fieldLabel(field)}: ${matchShort(state.matches.byKey[key!]!.match)}, ${matchStateWord(state.matches.byKey[key!]!).toLowerCase()}`).join('. ')}
               </dd>
               <dt>Next match</dt>
               <dd>

@@ -10,6 +10,8 @@ import {
   isPracticeMatch,
   matchName,
   matchShort,
+  matchStateTone,
+  matchStateWord,
   message,
   publicPlayoffs,
   says,
@@ -234,7 +236,7 @@ export function MatchesPage({ state }: PageProps) {
               {fieldsNow.map((f) => (
                 <button key={f.fieldId} type="button" aria-pressed={f === shown} data-state={f.record?.state} onClick={() => setPicked(f.fieldId)}>
                   {f.fieldLabel}
-                  <small>{f.record ? `${matchShort(f.record.match)} ${MATCH_STATE_LABELS[f.record.state]}` : 'No match'}</small>
+                  <small>{f.record ? `${matchShort(f.record.match)} ${matchStateWord(f.record)}` : 'No match'}</small>
                 </button>
               ))}
             </div>
@@ -285,7 +287,7 @@ export function MatchesPage({ state }: PageProps) {
                             ))}
                           </td>
                           <td>
-                            <span className={`badge ${MATCH_STATE_TONE[m.state]}`}>{MATCH_STATE_LABELS[m.state]}</span>
+                            <span className={`badge ${matchStateTone(m)}`}>{matchStateWord(m)}</span>
                           </td>
                           <td className="num">{r ? <ScoreCell result={r} /> : ''}</td>
                         </tr>

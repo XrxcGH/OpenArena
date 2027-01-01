@@ -243,6 +243,15 @@
   margin: 0;
   font: 800 22px/1.2 var(--font-head);
 }
+/* Its longest word, CONNECTED, stays beside the picture in the narrowest window. */
+@media (max-width: 900px) {
+  .cr-pic dl {
+    min-width: 0;
+  }
+  .cr-now dd {
+    font-size: 17px;
+  }
+}
 .cr-acts,
 .cr-picks,
 .cr-break {

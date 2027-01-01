@@ -12,7 +12,7 @@
  */
 
 import { useRef } from 'react';
-import { MATCH_STATE_LABELS, MATCH_STATE_TONE, matchName, matchShort, modeBadge, robotControlBadge, type DeskInfo, type OpenArenaState } from '@openarena/domain';
+import { matchName, matchShort, matchStateTone, matchStateWord, modeBadge, robotControlBadge, type DeskInfo, type OpenArenaState } from '@openarena/domain';
 import { KEPT_COPY, keptCopySays } from '../lib/backupCompare.js';
 import { fieldSystemLabel, modeWord } from '../lib/labels.js';
 import { linkDown } from '../lib/link.js';
@@ -85,13 +85,13 @@ export function EventBar({ state, desk, now, theme, onTheme, onEmergency }: { st
           ) : null}
           {onField.map(([fieldId, k]) => {
             const m = state.matches.byKey[k];
-            const s = m?.state ?? 'scheduled';
+            const s = m ?? { state: 'scheduled' as const };
             return (
               <span key={fieldId} className="connbar-match">
                 <span className="chip mono" title={`Field ${fieldId}${m ? `: ${matchName(m.match)}` : ''}`}>
                   {m ? matchShort(m.match) : k}
                 </span>
-                {level < 2 ? <span className={`badge ${MATCH_STATE_TONE[s]} connbar-state`}>{MATCH_STATE_LABELS[s]}</span> : null}
+                {level < 2 ? <span className={`badge ${matchStateTone(s)} connbar-state`}>{matchStateWord(s)}</span> : null}
               </span>
             );
           })}

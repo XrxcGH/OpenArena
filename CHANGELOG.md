@@ -44,7 +44,7 @@ Not released yet. A match can be played again after its score is out, and emerge
 - **A team that withdrew stays withdrawn** when it is named as a replacement in a match it was in already.
 - **At an event with a crew**, the plain scorer codes are gone, and the ready check has a **Go to Crew** button.
 - **The reason you type for a change of mode** stays off the public feed.
-- **Smaller fixes**: the hold question on Matches is easy to read, a scorer tablet marked lost no longer counts as done, **Sources** counts screens and tablets apart, and the crew guide says what each stop button stops.
+- **Smaller fixes**: the hold question on Matches is easy to read, a scorer tablet marked lost no longer counts as done, **Sources** counts screens and tablets apart, and the crew guide says what each stop button stops. A fun match the desk ended says **Ended**, not **Scoring**, in the top and bottom bars. Words that were tiny, cut off, or under a button are whole on the **Crowd** page, the head referee tablet, and a scorer's phone.
 
 ## 0.1.0-beta.16
 

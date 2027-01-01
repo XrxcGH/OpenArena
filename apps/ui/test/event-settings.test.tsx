@@ -42,6 +42,7 @@ describe('the Event page', () => {
     s.schedule.publishedLevels = ['qualification'];
     expect(publishedEach(s)).toBe(3);
     expect(renderToStaticMarkup(<Hub rows={rowsOf()} event={event} system="All-in-one" each={3} open={nothing} unsaved={false} footer={null} />)).toContain('3 matches for each team');
+    expect(renderToStaticMarkup(<Hub rows={rowsOf()} event={event} system="All-in-one" each={1} open={nothing} unsaved={false} footer={null} />)).toContain('1 match for each team');
   });
 
   it('shows a value before it is saved, and says what undo does', () => {

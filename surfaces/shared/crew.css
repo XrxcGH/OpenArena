@@ -815,6 +815,7 @@ body { font-family: var(--body); color: var(--ink); font-variant-numeric: tabula
 .nump .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px }
 .nump .keys button { height: 92px; background: var(--soft); font: 800 44px var(--head) }
 .lst { display: grid; gap: 8px; max-height: 470px; overflow-y: auto; align-content: start }
+.lst > p { font: 600 25px var(--body) }
 .lst.two { grid-template-columns: 1fr 1fr; gap: 10px 20px }
 .lst .vl { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--soft); border-left: 12px solid var(--c, var(--edge)); border-radius: var(--radius-sm); padding: 6px 8px 6px 14px; font: 600 20px var(--body); min-height: 66px }
 .lst .vl button { height: 54px; min-width: 104px; padding: 0 14px; background: var(--paper); font: 800 28px var(--head); flex: none }

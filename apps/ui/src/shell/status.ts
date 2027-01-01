@@ -4,7 +4,7 @@
  * only cue. Kinetic says "Robot: connected"; OpenArena says "Field: connected".
  */
 
-import { DISK_LOW_BYTES, MATCH_STATE_LABELS, MATCH_STATE_TONE, lossOpen, matchShort, message, says, type DeskInfo, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
+import { DISK_LOW_BYTES, lossOpen, matchShort, matchStateTone, matchStateWord, message, says, type DeskInfo, type OpenArenaState, type RestartReason, type SourceState } from '@openarena/domain';
 import { coreNow } from '../lib/coreClock.js';
 import { eventTimeToIso } from '../lib/time.js';
 
@@ -35,9 +35,9 @@ export function fieldStatus(state: OpenArenaState | null, desk: DeskInfo | null)
   const m = state.matches.byKey[on[1]!]!;
   const fields = state.event.settings?.fields ?? desk?.event?.fields ?? [];
   const prefix = fields.length > 1 ? (fields.find((f) => f.fieldId === on[0])?.label ?? on[0]) : 'Field';
-  const t = MATCH_STATE_TONE[m.state];
+  const t = matchStateTone(m);
   const tone: Exclude<Tone, 'off'> = t === 'off' ? 'info' : t;
-  return { tone, icon: TONE_ICON[tone], text: `${prefix}: ${matchShort(m.match)} ${MATCH_STATE_LABELS[m.state === 'scheduled' ? 'loaded' : m.state].toLowerCase()}` };
+  return { tone, icon: TONE_ICON[tone], text: `${prefix}: ${matchShort(m.match)} ${matchStateWord(m.state === 'scheduled' ? { state: 'loaded' } : m).toLowerCase()}` };
 }
 
 export function fieldWord(s: SourceState): StatusWord {

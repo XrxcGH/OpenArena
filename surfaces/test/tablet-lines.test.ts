@@ -47,6 +47,8 @@ describe.skipIf(!browser)('the lines of the list tablets', () => {
     same([(await edges('.sc-match > .note', 'left', true))[0]!, (await edges('.card-body', 'left'))[0]! + 16], 1);
     await open('21a-list-check', PHONE);
     same([(await edges('.tb-mark', 'left'))[0]!, (await edges('.mstrip', 'left'))[0]!, (await edges('.tb-actions .btn', 'left'))[0]!]);
+    // Whose side it is stays whole on a phone.
+    expect(await b.run("(() => { const e = document.querySelector('.mstrip .who .tlabel'); return e.scrollWidth - e.clientWidth; })()")).toBe(0);
   }, 40_000);
 
   it('head referee: one left edge for card titles, table heads and rows, and heads end with their numbers', async () => {

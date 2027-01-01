@@ -43,7 +43,7 @@ export function tilesOf(rows: readonly SettingRow[], event: StoredEvent, system:
     { id: 'times', icon: 'matches', title: 'MATCH TIMES', lines: [`AUTO ${words(rows, 'match.autoSec')}`, `TELEOP ${words(rows, 'match.teleopSec')}`] },
     { id: 'scoring', icon: 'results', title: 'SCORING', lines: [goals.length > 0 ? `${used} of ${goals.length} ranking bonuses` : 'Points and fouls', tier?.words ?? ''] },
     { id: 'alliances', icon: 'teams', title: 'ALLIANCES', lines: [`${words(rows, 'selection.teamsPerAlliance')} teams in each`, words(rows, 'selection.allianceCount') === 'BY TEAMS' ? 'Count by teams' : `${words(rows, 'selection.allianceCount')} alliances`] },
-    { id: 'schedule', icon: 'schedule', title: 'SCHEDULE', lines: [`${each ?? words(rows, 'schedule.matchesPerTeam')} matches for each team`, `${words(rows, 'schedule.restMin')} rest`] },
+    { id: 'schedule', icon: 'schedule', title: 'SCHEDULE', lines: [`${each ?? words(rows, 'schedule.matchesPerTeam')} ${String(each ?? words(rows, 'schedule.matchesPerTeam')) === '1' ? 'match' : 'matches'} for each team`, `${words(rows, 'schedule.restMin')} rest`] },
     { id: 'playoffs', icon: 'clipboard', title: 'PLAYOFFS', lines: [`${words(rows, 'playoffs.restMin')} rest`, plural(breaks.filter((b) => b.value !== 0).length, 'BREAK').toLowerCase()] },
     { id: 'screens', icon: 'displays', title: 'SCREENS', lines: [`${words(rows, 'screens.theme')} colors`, `Pit list ${words(rows, 'screens.pitList').toLowerCase()}`] },
     { id: 'system', icon: 'sources', title: 'FIELD SYSTEM', lines: [system, 'Who runs the matches'] },

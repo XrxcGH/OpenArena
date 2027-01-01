@@ -222,8 +222,9 @@ export async function startDisplay(browser: string): Promise<Display> {
       await setSize(size);
       await send('Page.navigate', { url });
       // A page may go to another one first, which ends whatever runs in it.
-      for (let left = 100; !(await run(`Boolean(${ready})`).catch(() => false)); left -= 1) {
-        if (left === 0) throw new Error(`The page never drew: ${await run('document.body?.innerText')}`);
+      // The same 25 seconds as above: the first page of a busy build machine can take more than ten.
+      for (let left = 250; !(await run(`Boolean(${ready})`).catch(() => false)); left -= 1) {
+        if (left === 0) throw new Error(`The page never drew: ${await run("location.href + ' ' + document.readyState + ' ' + document.body?.innerText")}`);
         await new Promise((done) => setTimeout(done, 100));
       }
       await run('document.fonts.ready.then(() => true)');
@@ -276,7 +277,7 @@ export async function startDisplay(browser: string): Promise<Display> {
       await send('Page.reload');
       // Longer than a page waits for a script that gets no answer (load-again.js).
       for (let left = 300; !(await run(`!window.old && Boolean(${ready})`).catch(() => false)); left -= 1) {
-        if (left === 0) throw new Error(`The page never drew: ${await run('document.body?.innerText')}`);
+        if (left === 0) throw new Error(`The page never drew: ${await run("location.href + ' ' + document.readyState + ' ' + document.body?.innerText")}`);
         await new Promise((done) => setTimeout(done, 100));
       }
     },
