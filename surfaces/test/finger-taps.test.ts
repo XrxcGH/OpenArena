@@ -460,10 +460,11 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     // The match starts: the page before had nothing to tap.
     const d = await open('01i-scorer-wait');
     const api = d.api!;
+    const run = { state: 'running', startedAt: new Date().toISOString(), startedSeq: 1 };
     let runs = false;
     d.api = (path, body) => {
       const a = api(path, body) as any;
-      if (runs && path.startsWith('/api/score/context')) a.body.matches[0].state = 'running';
+      if (runs && path.startsWith('/api/score/context')) Object.assign(a.body.matches[0], run);
       return a;
     };
     const ready = `document.querySelector('.cnt .lead1')`;

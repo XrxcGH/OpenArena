@@ -135,6 +135,7 @@ export const PLAYOFF_SAYS = {
   backupOver: (alliance: number) => `Alliance ${alliance} has no match left, so it cannot call in a backup.`,
   backupNotFree: (team: string) => `Team ${team} is already on an alliance.`,
   replacedNotOn: (team: string, alliance: number) => `Team ${team} is not on alliance ${alliance}.`,
+  backupFirst: (alliance: number) => `Alliance ${alliance} has not played its first playoff match yet. Call in the backup after that match.`,
   backupBusy: (alliance: number) => `Alliance ${alliance} is on the field. Call in the backup before its next match is loaded.`,
   backupPool: (teams: string[]) => (teams.length > 0 ? `In rank order: ${teams.join(', ')}.` : 'There are no backup teams left.'),
   status: { waiting: 'Waiting', scheduled: 'Up next', onField: 'On the field', decided: 'Decided', tied: 'Tied', notNeeded: 'Not needed' } as Record<SeriesStatus, string>,

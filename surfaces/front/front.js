@@ -33,8 +33,9 @@ const item = (l, sub = null) => h('li', {}, h('a', { href: l.href }, l.label), h
 
 /** @type {any} */
 let season = null;
-/** Whether the links on the page are those of an event with a crew. */
-let crewDrawn = false;
+/** What of the state the links on the page were drawn from. */
+let drawnFor = '';
+const linksKey = () => JSON.stringify([Boolean(last?.cards), last?.event?.fields]);
 
 /**
  * Lists each screen, scorer, and station timer once, from this season. The
@@ -50,16 +51,18 @@ async function fillLinks() {
 }
 
 function drawLinks() {
-  // Only an event with a crew has the card list in its public state.
-  crewDrawn = Boolean(last?.cards);
-  const links = frontLinks(season, crewDrawn);
+  drawnFor = linksKey();
+  const links = frontLinks(season, last);
   screens.replaceChildren(
-    ...links.screens.map((l) => (l.href === '/s/timer/' && links.timers.length > 0 ? item(l, h('ul', { class: 'links sub' }, ...links.timers.map((t) => item(t)))) : item(l))),
+    ...links.screens.map((l) => {
+      const timers = l.href.startsWith('/s/timer/') ? links.timers.filter((t) => t.field === l.field) : [];
+      return item(l, timers.length > 0 ? h('ul', { class: 'links sub' }, ...timers.map((t) => item(t))) : null);
+    }),
   );
   // The scorers sit under one heading, as the station timers sit under the field timer.
   const scorers = links.scorers.length > 0 ? h('li', {}, h('span', { class: 'link-head' }, FRONT_WORDS.scorers), h('span', { class: 'link-note' }, FRONT_WORDS.scorersNote), h('ul', { class: 'links sub' }, ...links.scorers.map((l) => item(l)))) : null;
   const joinByCode = h('li', {}, h('span', { class: 'link-head' }, FRONT_WORDS.scorers), h('span', { class: 'link-note' }, FRONT_WORDS.crewScorersNote));
-  tablets.replaceChildren(...(crewDrawn ? [joinByCode] : scorers ? [scorers] : []), item(links.referee));
+  tablets.replaceChildren(...(last?.cards ? [joinByCode] : scorers ? [scorers] : []), item(links.referee));
   for (const el of document.querySelectorAll('[data-fallback]')) /** @type {HTMLElement} */ (el).hidden = true;
 }
 
@@ -69,7 +72,7 @@ connectPlate(byId('emergency'), {
     // The plate is at the top of the page, so somebody who reads further down sees a new one.
     if (state.alerts?.emergency && !last?.alerts?.emergency) scrollTo(0, 0);
     last = state;
-    if (season && Boolean(state.cards) !== crewDrawn) drawLinks();
+    if (season && linksKey() !== drawnFor) drawLinks();
     markSimulation(state);
     showStatus();
   },

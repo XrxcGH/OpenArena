@@ -97,8 +97,8 @@ const RESTART_POLL_MS = 1000;
  * Restarts the core from a plain browser on this computer: asks the core, waits until the new one answers, then
  * loads the page again. A refusal, or a core that does not come back, stays on screen until it is closed.
  */
-export async function restartFromBrowser(reload: () => void = () => window.location.reload(), waitMs = RESTART_WAIT_MS): Promise<boolean> {
-  const r = await post<{ startedAt: string }>('/api/core/restart', {});
+export async function restartFromBrowser(reload: () => void = () => window.location.reload(), waitMs = RESTART_WAIT_MS, restore = false): Promise<boolean> {
+  const r = await post<{ startedAt: string }>('/api/core/restart', restore ? { restore } : {});
   if (!r.ok) {
     notify(r.says, 'err', 0);
     return false;

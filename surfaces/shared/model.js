@@ -44,13 +44,13 @@ import {
  * @typedef {{ match: Match, state: string, isReplay: boolean, period: string | null, startedAt: string | null, postedAt?: string, postedSeq?: number, startedSeq?: number, since?: string, savedAt?: string, endedAt?: string, stopped?: { at: string }, goalFirst?: { side: string, by: string } }} MatchRecord
  * @typedef {{ id: string, teams: string[], score: number, rankingPoints?: Record<string, number>, parts?: Array<{ period: string, points: number }> }} SideResult
  * @typedef {{ matchKey: string, official: boolean, source: string, sides: SideResult[], result?: { winner: string | null, tie: boolean }, outcome?: { winner: string | null, tie: boolean, reason: 'disqualification' | 'tiebreak', criterion?: string }, committedAt?: string, cards?: Array<{ side: string, team: string | null, card: 'yellow' | 'red' }> }} MatchResult
- * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number }} RankingRow
+ * @typedef {{ rank: number, team: string, matchesCounted: number, wins: number, losses: number, ties: number, rankingScore: number, tiebreakers?: Record<string, number> }} RankingRow
  * @typedef {{
  *   meta: { stream: string | null, lastSeq: number, eventKey: string | null, program: string | null },
  *   mode: { fieldMode: 'linked' | 'allInOne' | null, fieldSystem: string | null, official: boolean },
  *   matches: { byKey: Record<string, MatchRecord>, order: string[], onField: Record<string, string | null>, starts?: Record<string, number> },
  *   results: Record<string, MatchResult>,
- *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null, moves?: { matchKey: string, before: Record<string, number> } },
+ *   rankings: { standings: { asOfMatch: string | null, official: boolean, rows: RankingRow[] } | null, moves?: { matchKey: string, before: Record<string, number> }, column?: { id: string, word: string, decimals: number } },
  *   alerts: { emergency: { kind: string, message: string } | null, statusCard: { kind: string, message: string, returnAt: string | null, fieldId?: string | null } | null },
  *   screens?: { resultSec: number, leadSec: number | null, results: Array<{ matchKey: string, from: number | null, until: number | null, strip?: number }>, again: Array<{ matchKey: string, until: number }>, untilNext?: true, crowd?: CrowdScreens, heldAt?: number, break?: { kind: string, title: string, from: number, to: number } | null, fun?: { title: string, from: number, to: number, notNow?: true } | null },
  *   simulation?: boolean,
@@ -568,11 +568,13 @@ export function shownScoreView(state, record, live = {}, labels = []) {
  * `top` marks ranks 1 to 3 (an accent-filled rank cell); `played` marks the
  * teams of the match the standings were last worked out after (an accent edge).
  * @param {PublicState} state
- * @returns {{ rows: Array<RankingRow & { name: string, record: string, score: string, top: boolean, played: boolean }>, label: string, asOf: string } | null}
+ * `word` is the heading of the score column: RP, or what a season with no ranking points ranks by.
+ * @returns {{ rows: Array<RankingRow & { name: string, record: string, score: string, top: boolean, played: boolean }>, word: string, label: string, asOf: string } | null}
  */
 export function rankingsView(state) {
   const standings = state.rankings.standings;
   if (!standings || standings.rows.length === 0) return null;
+  const column = state.rankings.column ?? { id: 'rankingScore', word: 'RP', decimals: 2 };
   const asOfRecord = standings.asOfMatch ? state.matches.byKey[standings.asOfMatch] : undefined;
   const played = new Set(asOfRecord ? asOfRecord.match.sides.flatMap((s) => s.teams) : []);
   return {
@@ -582,10 +584,11 @@ export function rankingsView(state) {
         ...row,
         name: teamName(state, row.team),
         record: `${row.wins}-${row.losses}-${row.ties}`,
-        score: row.rankingScore.toFixed(2),
+        score: (column.id === 'rankingScore' ? row.rankingScore : (row.tiebreakers?.[column.id] ?? 0)).toFixed(column.decimals),
         top: row.rank <= 3,
         played: played.has(row.team),
       })),
+    word: column.word,
     label: standings.official ? RECORD_LINE : unofficialLabel(recordSystem(state)),
     asOf: asOfRecord ? `After ${matchTitle(asOfRecord.match)}` : '',
   };

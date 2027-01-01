@@ -33,6 +33,7 @@ async function tablet(first: Record<string, number>, saved: Record<string, unkno
     signedOut,
     claim: 'free',
     down: false,
+    broken: false,
     state: 'running',
     final: false,
     listed: true,
@@ -45,6 +46,7 @@ async function tablet(first: Record<string, number>, saved: Record<string, unkno
       return { status: 200, body: { ok: true } };
     }
     if (desk.signedOut) return { status: 401, body: { ok: false, says: 'Sign in first.' } };
+    if (desk.broken) return { status: 500, body: { ok: false } };
     if (url.startsWith('/api/score/context')) {
       const m = { ...match, state: desk.state, paths: { [AUTO]: count('AUTO gears'), [TELEOP]: count('TELEOP gears') }, myEntry: { ...desk.entry, enteredAt: T1, ...(desk.final ? { final: true } : {}) }, sentBack: desk.sentBack, revs: { red: desk.entry.rev }, returns: 0 };
       return { status: 200, body: { ok: true, packName: 'Demo', stations: [{ stationId: 'red', label: 'Red scorer', side: 'red' }], matches: desk.listed ? [m] : [], says: null, stationClaim: desk.claim, stationSays: desk.claim === 'other' ? 'Another tablet has it.' : null } };
@@ -205,6 +207,25 @@ describe('a spare scorer tablet', () => {
     expect(t.shown()).toEqual(['6', '0']);
     await t.more('AUTO gears');
     expect(t.desk.entry.flat).toEqual({ [AUTO]: 7 });
+  });
+});
+
+describe('the counts on a scorer tablet', () => {
+  it('stay when the desk answers with an error', async () => {
+    const t = await tablet({ [AUTO]: 1 });
+    t.desk.broken = true;
+    await t.more('TELEOP gears');
+    await t.poll();
+    expect(t.shown()).toEqual(['1', '1']);
+    t.desk.broken = false;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.desk.entry.flat).toEqual({ [AUTO]: 1, [TELEOP]: 1 });
+  });
+
+  it('stay when a page that was open for more than a day is opened again in the match', async () => {
+    const mine = { attempt: `demo|${T1}`, values: { [AUTO]: 1, [TELEOP]: 4 }, rev: 1, unsent: true };
+    const t = await tablet({ [AUTO]: 1 }, { draftsAt: Date.now() - 90_000_000, 'drafts.v2': { [KEY]: mine } });
+    expect(t.shown()).toEqual(['1', '4']);
   });
 });
 

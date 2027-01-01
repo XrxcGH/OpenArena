@@ -7,7 +7,7 @@
  * was refused. Nothing here touches a surface or the network.
  */
 
-import { formatAt, formatMatchKey, type AnyEnvelope, type EventType, type StoppedBy, type StopVia, type Confidence, type EnvelopeInput, type MatchOutcome, type Visibility } from '@openarena/event-log';
+import { canonicalize, formatAt, formatMatchKey, type AnyEnvelope, type EventType, type StoppedBy, type StopVia, type Confidence, type EnvelopeInput, type MatchOutcome, type Visibility } from '@openarena/event-log';
 import {
   Clock,
   clockWords,
@@ -729,6 +729,7 @@ export class Engine {
     }
     const recorded = kind === 'noShow' ? (counts ?? 'zero') : kind === 'withdraw' && !replacement ? 'notCounted' : null;
     events.push(this.#write('desk.schedule.edited', { kind, team, replacement, counts: recorded, surrogate, matchKeys, changes: plan.changes, reason, byRole }, { visibility: 'private', by: byRole }));
+    for (const k of matchKeys) events.push(...this.#crewChanged(k));
     return { ok: true, events, body: { matchKeys, notes: plan.notes, dryRun: false }, says: [plan.says, ...plan.notes].join(' ') };
   }
 
@@ -1743,11 +1744,11 @@ export class Engine {
    * missing. `screen` says where it was pressed: a commit from the desk is
    * the desk's, even with an Official signed in there, and asks first when the
    * fouls are not checked. One from the head referee panel counts as checked.
-   * A `screen` also sends the disqualified teams it showed (`dq`), so a mark
-   * that changed since is never committed unseen.
+   * A `screen` also sends the disqualified teams (`dq`) and the scores
+   * (`totals`) it showed, so what changed since is never committed unseen.
    * `viaCrew` as in postMatch.
    */
-  commit(actor: Actor, input: { matchKey?: unknown; dq?: unknown; screen?: unknown; confirm?: unknown }, viaCrew = false): CommandResult {
+  commit(actor: Actor, input: { matchKey?: unknown; dq?: unknown; totals?: unknown; screen?: unknown; confirm?: unknown }, viaCrew = false): CommandResult {
     const fromDesk = input.screen === 'desk' || (input.screen !== 'headReferee' && !has(actor, 'official'));
     const role = fromDesk && has(actor, 'desk') ? 'desk' : this.#reviewer(actor);
     if (!role) return refuse('Commit needs the desk or an Official. Sign in with the admin code.', 403);
@@ -1776,6 +1777,7 @@ export class Engine {
     if (input.screen !== undefined && [...marks].sort().join() !== [...dq.teams].sort().join()) return refuse(says('aio.dqChanged'));
     const view = this.reviewView(record.match.matchKey)!;
     if (view.blockers.length > 0) return refuse('The result cannot be committed yet.', 409, view.blockers);
+    if (input.totals !== undefined && canonicalize(input.totals) !== canonicalize(view.totals)) return refuse(says('aio.scoreChanged'));
     const pack = this.pack()!;
     const matchKey = record.match.matchKey;
     // It asks, and never locks: one person at one computer can commit anyway. Practice counts for nothing, so it does not ask.

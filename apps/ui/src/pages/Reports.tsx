@@ -114,21 +114,20 @@ export function RestoreSummary({ info, timeZone }: { info: RestoreCheck; timeZon
       ))}
       <p>{info.compare?.behind ? `The open event is kept as it is now. After the restore, find it ${where}.` : 'The current event folder is moved aside and kept.'}</p>
       <p>
-        The event goes back to this backup. The head referee confirms the next match before anything starts. The restore runs only when you restart OpenArena from here, never
-        after a crash.
+        The event goes back to this backup. The head referee confirms the next match before anything starts. The restore runs only when you press Restart now and restore.
       </p>
     </>
   );
 }
 
-/** The core's words (LIBRARY_SAYS.emergency): a restart now would drop the restore, not run it. */
+/** The core's words (LIBRARY_SAYS.emergency): a restore now would take the banner off every screen. */
 const BANNER_UP = 'The emergency banner is up. Clear it first, so no screen drops it without someone deciding to.';
 
 /** What the staged restore waits for. One that ran and failed is told apart from one that never ran. */
 export function stagedSays(staged: { label: string; armed: boolean }, failed: boolean, banner = false): string {
   if (banner) return `A restore from ${staged.label} is waiting. ${BANNER_UP}${staged.armed ? '' : ' Then prepare the restore again, or cancel it.'}`;
-  if (staged.armed) return `A restore from ${staged.label} is ready. It runs when you restart OpenArena from here.`;
-  return failed ? `The restore from ${staged.label} did not finish. Prepare it again, or cancel it.` : 'OpenArena restarted on its own, so the restore did not run. Prepare it again, or cancel it.';
+  if (staged.armed) return `A restore from ${staged.label} is ready. It runs only when you press Restart now and restore. After any other close or restart, it still waits here.`;
+  return failed ? `The restore from ${staged.label} did not finish. Prepare it again, or cancel it.` : `The restore from ${staged.label} did not run. Prepare it again, or cancel it.`;
 }
 
 const minutesAgo = (ms: number) => {
@@ -282,7 +281,7 @@ export function ReportsPage({ state }: PageProps) {
               <div className="actions">
                 <MainOnly>
                 {staged.armed ? (
-                  <button type="button" className="btn warn" disabled={banner} onClick={() => void restartCore()}>
+                  <button type="button" className="btn warn" disabled={banner} onClick={() => void restartCore(true)}>
                     Restart now and restore
                   </button>
                 ) : null}
@@ -298,8 +297,8 @@ export function ReportsPage({ state }: PageProps) {
         <MainOnly>
           <AdminGate what="restore from a backup">
             <p className="aio-muted">
-              Use this when the desk computer is replaced, or when the event log lost results. Type the backup folder and check it. The restore runs when you restart OpenArena from here, and the head referee confirms
-              the next match before anything starts.
+              Use this when the desk computer is replaced, or when the event log lost results. Type the backup folder and check it. The restore runs when you press Restart now and restore, and the head referee
+              confirms the next match before anything starts.
             </p>
             <div className="field-grid">
               <Labeled label="Backup folder to restore" wide>

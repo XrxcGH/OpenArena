@@ -22,6 +22,16 @@ Not released yet. A match can be played again after its score is out, and emerge
 - **The Matches page stays on its field** while a match is there. With two fields, it could change by itself.
 - **A match that waits for its replay** counts as the next one.
 - **Turn robot control off before you switch to linked mode.** OpenArena refuses the switch until then.
+- **Scorer tablets keep every count** when a match starts, stops, or is played again. Before, a tablet could lose the counts from the first seconds, or show an old count in a replay.
+- **A score that changed after the head referee looked at it** is not saved unseen. OpenArena asks to check it again. The same for a team that is marked as a no-show after the head referee submitted.
+- **An emptied box in a correction** is never saved as 0. The page asks for a whole number.
+- **A card counts only for the alliance that got it**, also when a correction changes who plays the match. The head referee tablet says when a card does not count.
+- **A prepared restore runs only from Restart now and restore.** After any other close or restart, it waits.
+- **"Backup written" means that the files are on the drive**, so you can pull the USB stick out.
+- **A damaged settings file** is kept under another name, and OpenArena says so and what to check.
+- **The venue screens show what the season ranks by**, under its name, also in a season without ranking points.
+- **With two fields**, the front page and the Overview have a display and a timer link for each field.
+- **An FRC backup team** can come in only after the first playoff match of its alliance has started.
 - **Play a match again after its score is out.** On **Results and rankings**, use **Play a match again**. The head referee tablet has **REPLAY...** for the last match. OpenArena first says what changes. The old score stays in the log and no longer counts.
 - **A playoff match that was played by the wrong alliances** can be taken back. Its replay gets the right ones.
 - **A correction that a later match stands in the way of**: OpenArena names that match and says to take it back first.

@@ -584,11 +584,15 @@ describe('FRC alliances of three, with a backup team', () => {
     expect(view.available).toHaveLength(1);
     const pool = view.available[0]!;
     const replaced = view.alliances[1]!.picks[0]!;
-    expect((await c.desk.post('/api/match/load', { matchKey: 'sf2m1' })).status).toBe(200);
+    const early = await c.desk.post('/api/playoffs/backup', { alliance: 2, replaced, backup: pool });
+    expect([early.status, early.body.says]).toEqual([409, 'Alliance 2 has not played its first playoff match yet. Call in the backup after that match.']);
+    await play(core, c, 'sf1m1', 'red', 'allianceScore');
+    await play(core, c, 'sf2m1', 'red', 'allianceScore');
+    expect((await c.desk.post('/api/match/load', { matchKey: 'sf4m1' })).status).toBe(200);
     const busy = await c.desk.post('/api/playoffs/backup', { alliance: 2, replaced, backup: pool });
     expect(busy.status).toBe(409);
     expect(busy.body.says).toBe('Alliance 2 is on the field. Call in the backup before its next match is loaded.');
-    expect((await c.desk.post('/api/match/unload', { matchKey: 'sf2m1' })).status).toBe(200);
+    expect((await c.desk.post('/api/match/unload', { matchKey: 'sf4m1' })).status).toBe(200);
     const mark = core.log.lastSeq;
     const ok = await c.desk.post('/api/playoffs/backup', { alliance: 2, replaced, backup: pool });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
@@ -596,19 +600,17 @@ describe('FRC alliances of three, with a backup team', () => {
     const events = since(core, mark);
     expect(events.map((e) => e.type)).toEqual(['alliances.final', 'match.scheduled']);
     expect((events[0]!.data as { backup: unknown }).backup).toEqual({ alliance: 2, replaced, backup: pool });
-    const red = core.state().matches.byKey.sf2m1!.match.sides[0]!.teams;
-    expect(red).toContain(pool);
-    expect(red).not.toContain(replaced);
+    const now = core.state().matches.byKey.sf4m1!.match.sides[1]!.teams;
+    expect(now).toContain(pool);
+    expect(now).not.toContain(replaced);
     // A power cut may leave only the first of the two lines, and the match has the backup all the same.
     const cut = replay([...core.log.previous, ...core.log.events].filter((e) => e.id !== events[1]!.id), initialState());
-    expect(cut.matches.byKey.sf2m1!.match.sides).toEqual(core.state().matches.byKey.sf2m1!.match.sides);
-    const twice = await c.desk.post('/api/playoffs/backup', { alliance: 2, replaced: red[0], backup: pool });
+    expect(cut.matches.byKey.sf4m1!.match.sides).toEqual(core.state().matches.byKey.sf4m1!.match.sides);
+    const twice = await c.desk.post('/api/playoffs/backup', { alliance: 2, replaced: now[0], backup: pool });
     expect(twice.body.says).toBe('Alliance 2 has already called in a backup.');
   });
 
   it('keeps the backup team when a correction gives the next matches other alliances', async () => {
-    await play(core, c, 'sf1m1', 'red', 'allianceScore');
-    await play(core, c, 'sf2m1', 'red', 'allianceScore');
     const lineup = selectionView(core.state().playoffs)!.alliances[1]!;
     const teams = (key: string) => core.state().matches.byKey[key]!.match.sides.map((s) => s.teams);
     // The captain stands in the middle until the desk sets who plays (FRC manual 10.6.4).

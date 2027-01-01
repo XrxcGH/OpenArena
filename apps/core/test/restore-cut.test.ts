@@ -67,6 +67,7 @@ async function setup() {
   writeFileSync(join(machine, 'library.json'), JSON.stringify({ version: 1, roots: { [root]: { version: 1, current: 'shop', openedAt: {}, openMarker: null, made: [] } } }));
   const stager = new RestoreStager(machine, event);
   await stager.stage({ path: backup, label: 'usb', eventKey: 'shop', writtenAt: null, throughSeq: null });
+  stager.restarts(true);
   stager.onCleanClose(true);
   /** What a start does up to the point where it opens the event. */
   const start = () => {
@@ -120,9 +121,9 @@ describe('a restore that is cut off', () => {
         expect(said, where).toBeNull();
         expect(existsSync(join(s.machine, RESTORE_PENDING)), where).toBe(false);
       } else {
-        // Still staged, never run by itself, and never taken for a restore that did not start once it did.
+        // Still staged, never run by itself, and ready for its button only when it never began.
         expect(s.stager.staged(), where).toMatchObject({ label: 'usb', armed: true });
-        expect(new RestoreStager(s.machine, s.event).staged()?.armed, where).toBe(false);
+        expect(new RestoreStager(s.machine, s.event).staged()?.armed, where).toBe(said === null);
         expect(said?.keptIn, where).toBeUndefined();
       }
       seen.add(`${now} ${outcome ? (outcome.ok ? 'finished' : 'failed') : 'none'}`);

@@ -105,9 +105,12 @@ export function logDamageNotes(desk: DeskInfo | null, open = false): string[] {
   });
 }
 
+/** The short word for a damaged file: of this computer, or of the event. */
+export const damagedWord = (file: string): string => (file === 'settings.json' || file === 'library.json' ? 'Settings file damaged' : 'Event file damaged');
+
 /** What each setup file this start found damaged means, one sentence pair per file. */
 export function setupRepairNotes(desk: DeskInfo | null): string[] {
-  return (desk?.health?.setupRepairs ?? []).map((r) => r.level ? says('setup.levelBack').replaceAll('{was}', r.level.was).replaceAll('{now}', r.level.now) : r.keptAs === null ? says(r.file === 'event.json' ? 'setup.eventMissing' : 'setup.teamsMissing') : says(r.file === 'event.json' ? 'setup.eventRepaired' : r.fromLog ? 'setup.teamsRepaired' : 'setup.teamsLost').replace('{kept}', r.keptAs));
+  return (desk?.health?.setupRepairs ?? []).map((r) => r.level ? says('setup.levelBack').replaceAll('{was}', r.level.was).replaceAll('{now}', r.level.now) : r.keptAs === null ? says(r.file === 'event.json' ? 'setup.eventMissing' : 'setup.teamsMissing') : says(r.file === 'settings.json' ? 'setup.settingsLost' : r.file === 'library.json' ? 'setup.libraryLost' : r.file === 'event.json' ? 'setup.eventRepaired' : r.fromLog ? 'setup.teamsRepaired' : 'setup.teamsLost').replace('{kept}', r.keptAs));
 }
 
 /** The desk plans for a new certificate from this long before it is made, or as soon as it falls before the event ends. */
@@ -145,7 +148,7 @@ export function deskFaults(desk: DeskInfo | null): DeskFault[] {
   const damage = logDamageNotes(desk).filter((_n, i) => !desk?.health?.logDamage?.[i]?.confirmedLost);
   if (damage.length > 0) faults.push({ tone: 'err', text: desk?.health?.logDamage?.every((d) => d.parted) ? 'Results missing' : 'Event log damaged', says: damage.join(' ') });
   const repairs = setupRepairNotes(desk);
-  if (repairs.length > 0) faults.push({ tone: 'warn', text: desk?.health?.setupRepairs?.some((r) => r.keptAs !== null) ? 'Event file damaged' : desk?.health?.setupRepairs?.every((r) => r.level) ? 'Event level set back' : 'Event file missing', says: repairs.join(' ') });
+  if (repairs.length > 0) faults.push({ tone: 'warn', text: desk?.health?.setupRepairs?.some((r) => r.keptAs !== null) ? damagedWord(desk.health.setupRepairs.find((r) => r.keptAs !== null)!.file) : desk?.health?.setupRepairs?.every((r) => r.level) ? 'Event level set back' : 'Event file missing', says: repairs.join(' ') });
   if (desk?.health?.snapshotOk === false) faults.push({ tone: 'warn', text: 'Disk write failed', says: says('log.snapshotFailed') });
   if (desk?.lan?.tls?.authorityReplacedAt) faults.push({ tone: 'warn', text: 'New certificate', says: newCertificate(desk) });
   else if (desk?.lan?.tls?.oldAuthorityUntil) faults.push({ tone: 'warn', text: 'Old certificate', says: certificateNote(desk)! });

@@ -6,6 +6,7 @@ import { dateRange, modeWord } from '../lib/labels.js';
 import { AdminGate, PageHeader } from '../shell/AdminGate.js';
 import { Problems } from '../shell/Modal.js';
 import { Callout, Card, EmptyState, TableBox } from '../shell/pageKit.js';
+import { setupRepairNotes } from '../shell/status.js';
 import { fetchEvents, type EventsList } from './eventsApi.js';
 import type { EventRequest } from './EventDialogs.js';
 import { SimulateButton } from './SimulateDialog.js';
@@ -184,6 +185,11 @@ export function EventsHome({ onRequest }: { onRequest: (r: EventRequest) => void
           </button>
         )}
       </PageHeader>
+      {setupRepairNotes(desk).map((n) => (
+        <Callout key={n} kind="err" role="alert">
+          {n}
+        </Callout>
+      ))}
       {desk.library?.openFailed ? (
         <Callout kind="err" role="alert">
           {desk.library.openFailed}

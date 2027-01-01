@@ -192,7 +192,7 @@ describe('the rankings and the alliances in the pit', () => {
     const ranks = rankingsPages({ ...schedule(2, 'loaded'), rankings: { standings: { rows, asOfMatch: 'demo:qm1', official: true } } });
     expect(ranks?.pages.map((p) => p.length)).toEqual([PIT_RANKS, 14 - PIT_RANKS]);
     expect(ranks?.pages[0]?.[0]).toEqual({ rank: 1, team: '99901', score: '3.00' });
-    expect(ranks?.asOf).toBe('AFTER Q1');
+    expect([ranks?.asOf, ranks?.word]).toEqual(['AFTER Q1', 'RP']);
     expect(rankingsPages(schedule(2, 'loaded'))).toBeNull();
   });
 

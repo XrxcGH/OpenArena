@@ -186,10 +186,10 @@ export interface LogDamage {
   confirmedLost?: boolean;
 }
 
-/** A setup file that was damaged, missing, or empty at start. OpenArena keeps a damaged one under another name and goes on with a new one. */
+/** A setup file of the event or of this computer that was damaged, missing, or empty at start. OpenArena keeps a damaged one under another name and goes on with a new one. */
 export interface SetupRepair {
   file: string;
-  /** The damaged file's name in the event folder now. Null when it was missing or empty. */
+  /** The damaged file's name in its folder now. Null when it was missing or empty. */
   keptAs: string | null;
   /** True when the event log had a copy; false when the new file is empty. */
   fromLog: boolean;

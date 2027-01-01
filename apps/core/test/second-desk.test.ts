@@ -59,7 +59,6 @@ const CHOICES: Record<string, 'page' | 'yes' | 'stop' | 'no'> = {
   'POST /api/codes/sign-out': 'yes',
   'POST /api/settings/network': 'no',
   'POST /api/settings/devices-set-up': 'no',
-  'POST /api/settings/desk-trust': 'no',
   'POST /api/settings/second-desk': 'no',
   'POST /api/settings/second-desk/end': 'no',
   'POST /api/settings/experimental': 'yes',

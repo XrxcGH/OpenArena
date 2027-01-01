@@ -263,6 +263,11 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
       number: m.match.number,
       fieldId: m.match.fieldId,
       state: m.state,
+      // Which run of the match this is, in which event, so a tablet can tell this answer from a newer or older public state.
+      eventKey: state.meta.eventKey,
+      startedAt: m.startedAt,
+      startedSeq: m.startedSeq ?? 0,
+      goalFirst: m.goalFirst ?? null,
       sides: m.match.sides,
       paths: station && pack ? Object.fromEntries([...pathsForStation(pack, station, m.match.sides)].map(([p, info]) => [p, { label: info.label, kind: info.field.kind, min: info.field.min ?? null, max: info.field.max ?? null, choices: info.field.choices ?? null, side: info.side, entry: info.field.entry }])) : {},
       myEntry: station ? (state.scoring.entries[m.match.matchKey]?.[station.stationId] ?? null) : null,

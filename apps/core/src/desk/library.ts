@@ -8,7 +8,7 @@
  * sign-in still work and log somewhere.
  */
 
-import { readIfThere } from './machine.js';
+import { keepDamaged, parseObject, readIfThere } from './machine.js';
 import { existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -269,16 +269,15 @@ export class EventLibrary {
   private readAll(): Record<string, Partial<LibraryFile>> {
     // Only a missing file is empty: taken for empty, it would forget which event was open.
     const text = readIfThere(this.file);
-    return text === null ? {} : this.roots(text);
+    if (text === null) return {};
+    const roots = this.roots(text);
+    if (!roots) keepDamaged(this.machineDir, 'library.json');
+    return roots ?? {};
   }
 
-  private roots(text: string): Record<string, Partial<LibraryFile>> {
-    try {
-      const raw = JSON.parse(text) as { version?: unknown; roots?: unknown };
-      return raw.roots && typeof raw.roots === 'object' ? (raw.roots as Record<string, Partial<LibraryFile>>) : {};
-    } catch {
-      return {};
-    }
+  private roots(text: string): Record<string, Partial<LibraryFile>> | null {
+    const roots = parseObject<{ roots?: unknown }>(text)?.roots;
+    return isSettings(roots) ? (roots as Record<string, Partial<LibraryFile>>) : null;
   }
 
   private read(): LibraryFile | null {
@@ -286,7 +285,7 @@ export class EventLibrary {
   }
 
   private parse(text: string): LibraryFile | null {
-    return this.entry(this.roots(text)[this.root]);
+    return this.entry(this.roots(text)?.[this.root]);
   }
 
   private entry(raw: Partial<LibraryFile> | undefined): LibraryFile | null {

@@ -1084,8 +1084,8 @@ function FieldConsole({
                 reply={act.reply}
                 onClose={closeDialogs}
                 onCommit={() => {
-                  // The marks this sheet shows go with it: the core refuses the commit when they changed since.
-                  void run('/api/review/commit', { matchKey: key, screen: 'desk', dq: review.view!.dqMarks ?? [], ...(review.view!.foulsChecked ? {} : { confirm: true }) }).then((r) => {
+                  // The marks and scores this sheet shows go with it: the core refuses the commit when they changed since.
+                  void run('/api/review/commit', { matchKey: key, screen: 'desk', dq: review.view!.dqMarks ?? [], totals: review.view!.totals, ...(review.view!.foulsChecked ? {} : { confirm: true }) }).then((r) => {
                     if (r.ok) setCommitting(false);
                   });
                 }}

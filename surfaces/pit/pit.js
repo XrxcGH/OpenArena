@@ -142,7 +142,7 @@ function draw(ctx) {
   byId('now-view').toggleAttribute('data-no-next', !champion && (picking || !crowdOn(state, 'upNext')));
   renderNext(byId('next'), next, labels, champion, noneLeft(state));
   if (alliances.length) renderAlliances(byId('ranks'), alliances);
-  else renderRanks(byId('ranks'), ranks?.pages[page] ?? [], [ranks?.asOf ?? '', (ranks?.pages.length ?? 0) > 1 ? `${page + 1} OF ${ranks?.pages.length}` : '']);
+  else renderRanks(byId('ranks'), ranks?.pages[page] ?? [], ranks?.word ?? 'RP', [ranks?.asOf ?? '', (ranks?.pages.length ?? 0) > 1 ? `${page + 1} OF ${ranks?.pages.length}` : '']);
   const live = strip.kind === 'field' ? strip : null;
   byId('bar').classList.toggle('fs-hidden', !live);
   if (live) renderBar(byId('bar'), live.bar, live.lost);
@@ -214,12 +214,12 @@ function renderNext(el, { rows, about }, labels, champion, none) {
   );
 }
 
-/** @param {HTMLElement} el @param {Array<{ rank: number, team: string, score: string }>} rows @param {string[]} notes */
-function renderRanks(el, rows, notes) {
-  if (same(el, [rows, notes])) return;
+/** @param {HTMLElement} el @param {Array<{ rank: number, team: string, score: string }>} rows @param {string} word The heading of the score. @param {string[]} notes */
+function renderRanks(el, rows, word, notes) {
+  if (same(el, [rows, word, notes])) return;
   el.removeAttribute('data-alliances');
   el.replaceChildren(
-    h('div', { class: 'r hd' }, h('span', {}, 'RANK'), h('span', {}, 'TEAM'), h('span', {}, 'RP')),
+    h('div', { class: 'r hd' }, h('span', {}, 'RANK'), h('span', {}, 'TEAM'), h('span', {}, word)),
     ...rows.map((r) => h('div', { class: 'r' }, h('span', { class: 'k' }, String(r.rank)), h('span', {}, r.team), h('span', { class: 'p' }, r.score))),
     ...(rows.length ? [h('div', { class: 'foot' }, ...notes.map((n) => h('span', {}, n)))] : [h('p', { class: 'none-left' }, 'NO RANKINGS YET')]),
   );

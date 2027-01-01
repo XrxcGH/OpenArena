@@ -618,6 +618,39 @@ describe('a damaged settings file', () => {
     expect(keptOf('event')).toHaveLength(1);
   });
 
+  it.each([['cut short', '{"bindings":[{"addr'], ['empty', ''], ['zeros', '\0\0\0\0'], ['not settings', 'null']])('a damaged file of this computer (%s) is kept, and the desk says so, never an empty one in silence', async (_how, bad) => {
+    writeFileSync(join(machine, 'settings.json'), bad);
+    await boot();
+    const kept = (name: string) => readdirSync(machine).filter((f) => f.startsWith(`${name}-damaged-`));
+    expect((await desk()).health.setupRepairs).toEqual([{ file: 'settings.json', keptAs: kept('settings')[0], fromLog: false }]);
+    expect(readFileSync(join(machine, kept('settings')[0]!), 'utf8')).toBe(bad);
+    await restart();
+    expect((await desk()).health.setupRepairs).toEqual([]);
+    // Which event was open is lost with the other file: the Events home opens and says so.
+    await core!.close();
+    core = null;
+    writeFileSync(join(machine, 'library.json'), bad);
+    await boot();
+    const info = await desk();
+    expect(info.library).toMatchObject({ home: true });
+    expect(info.health.setupRepairs).toEqual([{ file: 'library.json', keptAs: kept('library')[0], fromLog: false }]);
+    expect(readFileSync(join(machine, kept('library')[0]!), 'utf8')).toBe(bad);
+    // A later start has nothing to say, and nothing is lost.
+    await restart();
+    expect((await desk()).health.setupRepairs).toEqual([]);
+    expect(kept('library')).toHaveLength(1);
+  });
+
+  it('a damaged settings file is told on the Events home too, when the event cannot open either', async () => {
+    writeFileSync(join(machine, 'settings.json'), '');
+    for (const f of readdirSync(join(root, 'shop-a', 'logs'))) rmSync(join(root, 'shop-a', 'logs', f));
+    writeFileSync(eventFile(), '{ not json');
+    await boot();
+    const info = await desk();
+    expect(info.library?.openFailed).toContain('event.json, is damaged');
+    expect(info.health.setupRepairs).toMatchObject([{ file: 'settings.json' }]);
+  });
+
   it('an event that is not open is listed by the name in its log, and opening it repairs its settings file', async () => {
     await withTeams();
     const bad = readFileSync(eventFile(), 'utf8').slice(0, 40);

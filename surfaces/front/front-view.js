@@ -8,11 +8,11 @@
  * The link words live here, not in the tablets' word file.
  */
 
-import { sideLabel, stationLabel } from '../shared/model.js';
+import { fieldLabel, sideLabel, stationLabel } from '../shared/model.js';
 import { SAYS } from '../shared/says.js';
 
 /**
- * @typedef {{ href: string, label: string, note: string }} FrontLink
+ * @typedef {{ href: string, label: string, note: string, field?: string }} FrontLink
  * @typedef {'connecting' | 'live' | 'reconnecting'} LinkStatus
  * @typedef {{ icon: 'check' | 'clock' | 'bang', what: string, todo: string, event: string }} FrontStatus
  */
@@ -48,12 +48,24 @@ export const FRONT_WORDS = {
  * timer once, with no station), one scorer per side and the field scorer
  * when the pack has field-wide values the scorers enter, one timer per
  * driver station, and the head referee. Each appears once. With no season,
- * only the screens and the head referee.
+ * only the screens and the head referee. With more than one field, each
+ * screen of a field has one link per field: without one it shows whichever
+ * field has a match.
  * @param {any} season The public season, or null.
- * @param {boolean} [crew] The event has a referee crew, whose scorers join by code: no plain scorer links.
+ * @param {any} [state] The public state, or null before the first. Only an event with a crew has its card list: the scorers join by code there, with no plain links.
  * @returns {{ screens: FrontLink[], scorers: FrontLink[], timers: FrontLink[], referee: FrontLink }}
  */
-export function frontLinks(season, crew = false) {
+export function frontLinks(season, state = null) {
+  const crew = Boolean(state?.cards);
+  /** @type {Array<{ fieldId: string }>} */
+  const places = state?.event?.fields ?? [];
+  /** @param {string} path @param {string} label @param {string} note @param {string} [station] @returns {FrontLink[]} */
+  const perField = (path, label, note, station) => {
+    const own = station ? [`station=${encodeURIComponent(station)}`] : [];
+    const link = (/** @type {string[]} */ q) => `${path}${q.length > 0 ? `?${q.join('&')}` : ''}`;
+    if (places.length < 2) return [{ href: link(own), label, note }];
+    return places.map(({ fieldId }) => ({ href: link([...own, `field=${encodeURIComponent(fieldId)}`]), label: `${label}, ${fieldLabel(state, fieldId)}`, note, field: fieldId }));
+  };
   /** @type {Array<{ id: string, label: string }>} */
   const sides = season?.profile?.sides ?? [];
   /** @type {Array<{ scope?: string, entry?: string }>} */
@@ -61,8 +73,8 @@ export function frontLinks(season, crew = false) {
   /** @type {string[]} */
   const stations = season?.pack?.stations ?? [];
   const screens = [
-    { href: '/s/display/', label: FRONT_WORDS.display, note: FRONT_WORDS.displayNote },
-    { href: '/s/timer/', label: FRONT_WORDS.timer, note: FRONT_WORDS.timerNote },
+    ...perField('/s/display/', FRONT_WORDS.display, FRONT_WORDS.displayNote),
+    ...perField('/s/timer/', FRONT_WORDS.timer, FRONT_WORDS.timerNote),
     { href: '/s/pit/', label: FRONT_WORDS.pit, note: FRONT_WORDS.pitNote },
     { href: '/s/testcard/', label: FRONT_WORDS.testcard, note: FRONT_WORDS.testcardNote },
   ];
@@ -75,7 +87,7 @@ export function frontLinks(season, crew = false) {
     scorers.push({ href: `/s/score/?station=${encodeURIComponent(s.id)}`, label: FRONT_WORDS.scorer(sideLabel(s.id, sides)), note: FRONT_WORDS.scorerNote });
   }
   if (!crew && fields.some((f) => f.scope === 'field' && f.entry !== 'headReferee')) scorers.push({ href: '/s/score/?station=field', label: FRONT_WORDS.fieldScorer, note: FRONT_WORDS.scorerNote });
-  const timers = [...new Set(stations)].map((st) => ({ href: `/s/timer/?station=${encodeURIComponent(st)}`, label: FRONT_WORDS.stationTimer(stationLabel(st, sides)), note: FRONT_WORDS.stationTimerNote }));
+  const timers = [...new Set(stations)].flatMap((st) => perField('/s/timer/', FRONT_WORDS.stationTimer(stationLabel(st, sides)), FRONT_WORDS.stationTimerNote, st));
   return { screens, scorers, timers, referee: { href: '/s/ref/', label: FRONT_WORDS.referee, note: FRONT_WORDS.refereeNote } };
 }
 

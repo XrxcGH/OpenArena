@@ -175,7 +175,7 @@ export function App() {
   const running = live ? runningMatches(live) : null;
 
   const second = Boolean(desk?.secondDesk?.here);
-  const restartCore = useCallback(async () => {
+  const restartCore = useCallback(async (restore = false) => {
     if (second) {
       toast(MAIN_ONLY_SAYS, 'info');
       return;
@@ -194,12 +194,13 @@ export function App() {
       return;
     }
     const bridge = window.openarena?.desktop;
-    if (bridge?.restartCore) {
+    // The core itself restarts for a restore, so a restart it refuses never leaves one waiting for the next close.
+    if (bridge?.restartCore && !restore) {
       const r = await bridge.restartCore();
       if (r.ok) toast('OpenArena restarts. Screens keep their last picture.', 'info');
       else toast(r.says, 'err');
     } else {
-      await restartFromBrowser();
+      await restartFromBrowser(undefined, undefined, restore);
     }
   }, [toast, matchRunning, second]);
 

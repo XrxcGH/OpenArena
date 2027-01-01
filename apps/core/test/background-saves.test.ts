@@ -322,7 +322,6 @@ describe('a setup change on a disk that does not answer', () => {
     ['/api/teams/save', () => ({ teams })],
     ['/api/teams/import', () => ({ csv: 'number,displayName\n99901,One\n' })],
     ['/api/settings/network', () => ({ bindings: [], port: 8879 })],
-    ['/api/settings/desk-trust', () => ({ trustBrowsersOnThisComputer: true, adminCode: CODE })],
     ['/api/settings/experimental', () => ({ ftcRobotControlUnverified: true, acknowledgeUnverified: true, adminCode: CODE })],
     ['/api/codes/change', () => ({ code: 'Heron-Canyon-58', confirm: 'Heron-Canyon-58', adminCode: CODE })],
     ['/api/backup/location', () => ({ path: join(x.dir, 'usb') })],

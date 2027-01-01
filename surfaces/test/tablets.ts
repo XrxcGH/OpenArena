@@ -107,7 +107,7 @@ export function desk(o: Setup): Desk {
       if (o.answers?.[path]) return o.answers[path]!;
       if (path === '/api/emergency/call') return ok({ callId: url.split('call=')[1], answered: out.answered });
       if (path === '/api/referee/context') return o.referee ? { status: 200, body: { ...view, now: new Date().toISOString() } } : no;
-      if (path === '/api/score/context') return st ? ok({ packName: 'Demo', stations: [st], station: st, matches: view.match === null || o.unlisted ? [] : [{ ...match, state: o.state, paths, myEntry: entry, sentBack: o.entry?.sentBack ?? null, revs: {}, returns: 0 }], says: null, stationClaim: 'you', stationSays: null }) : no;
+      if (path === '/api/score/context') return st ? ok({ packName: 'Demo', stations: [st], station: st, matches: view.match === null || o.unlisted ? [] : [{ ...match, state: o.state, startedAt, startedSeq: 0, paths, myEntry: entry, sentBack: o.entry?.sentBack ?? null, revs: {}, returns: 0 }], says: null, stationClaim: 'you', stationSays: null }) : no;
       if (path === '/api/crew') return o.head ? ok({ now: '', foulRecord: 'full', setup: { headReferee: 'tablet' }, pinSet: true, seats: [], referees: [], fields: [{ fieldId: '1', label: 'Field 1', now: view.now, next: view.next, rotation: view.rotation, closed: view.match?.state === 'running' ? 'Places change between matches.' : null, head: view.head }] }) : no;
       if (path === '/api/review' && o.plain) return ok(plainReview(p, match, { ...o, plain: view }));
       if (path === '/api/review') return o.head ? ok({ mode: 'manual', candidates: [], matchKey: view.match?.matchKey ?? null, view: view.match ? reviewOf(p, match, o.review) : null, stations: o.review?.stations ?? stationsOf(p), crew: view }) : no;

@@ -343,7 +343,7 @@ describe('a disqualification on the head referee panel', () => {
     expect(p.text()).toContain('99907 disqualified');
     const sheet = await p.commit();
     expect(sheet).toContain('Disqualified: 99907');
-    expect(p.core.commits).toEqual([{ matchKey: 'demo:qm4', screen: 'headReferee', dq: ['99907'] }]);
+    expect(p.core.commits).toEqual([{ matchKey: 'demo:qm4', screen: 'headReferee', dq: ['99907'], totals: { red: 90, blue: 64 } }]);
   });
 
   it('stays when the commit stopped before saving a score, so committing again sends it', async () => {
@@ -366,7 +366,7 @@ describe('a disqualification on the head referee panel', () => {
     await p.poll();
     expect(p.text()).not.toContain('99907 disqualified');
     expect(await p.commit()).toContain('No team disqualified.');
-    expect(p.core.commits.at(-1)).toEqual({ matchKey: 'demo:qm5', screen: 'headReferee', dq: [] });
+    expect(p.core.commits.at(-1)).toMatchObject({ matchKey: 'demo:qm5', screen: 'headReferee', dq: [] });
   });
 
   it('stays with its own match when the panel moves to another one and back', async () => {

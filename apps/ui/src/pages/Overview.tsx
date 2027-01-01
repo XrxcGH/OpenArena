@@ -12,9 +12,9 @@ import { upcomingStart } from './allinone/console.js';
 import type { PageProps } from './index.js';
 
 /** Screens the Overview opens on this computer, in an app window in the desktop app. */
-const OPEN_HERE: ReadonlyArray<{ label: string; path: string }> = [
-  { label: 'Open audience display', path: '/s/display/' },
-  { label: 'Open field timer', path: '/s/timer/' },
+const OPEN_HERE: ReadonlyArray<{ label: string; path: string; perField?: true }> = [
+  { label: 'Open audience display', path: '/s/display/', perField: true },
+  { label: 'Open field timer', path: '/s/timer/', perField: true },
   { label: 'Open pit display', path: '/s/pit/' },
   { label: 'Open head referee panel', path: '/s/ref/' },
 ];
@@ -116,7 +116,10 @@ export function OverviewPage({ state }: PageProps) {
               </>
             )}
             <div className="actions" aria-label="Open on this computer" style={{ marginTop: 'var(--space-3)' }}>
-              {OPEN_HERE.map((o) => (
+              {OPEN_HERE.flatMap((o) =>
+                // Without a field, a screen shows whichever field has a match.
+                o.perField && fields.length > 1 ? fields.map((f) => ({ label: `${o.label}, ${fieldLabel(f.fieldId)}`, path: `${o.path}?field=${encodeURIComponent(f.fieldId)}` })) : [o],
+              ).map((o) => (
                 <button key={o.path} type="button" className="btn" onClick={() => open(o.path)}>
                   {o.label}
                 </button>

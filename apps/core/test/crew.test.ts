@@ -271,7 +271,18 @@ describe('an FRC event with a head referee tablet', () => {
     await turn({ direction: 'clockwise' });
     expect(await goes()).toEqual(['ref4', 'ref1', 'ref2', 'ref3']);
     expect((await e.review()).next).toMatchObject({ inMatches: 1 });
-    await e.submit(second);
+    const seen = await e.submit(second);
+    // A no-show marked now was not on the page the head referee sent: it comes back, and with the mark taken out too.
+    const absent = e.sides(second)[side === 'red' ? 'blue' : 'red'][0]!;
+    const mark = async (kind: string) => ok(await e.on('admin').post('/api/schedule/edit', { kind, matchKey: second, team: absent, ...(kind === 'noShow' ? { counts: 'zero' } : {}), reason: 'Fixture' }));
+    const since = e.core.log.lastSeq;
+    await mark('noShow');
+    expect(e.types(since)).toEqual(['match.scheduled', 'desk.schedule.edited', 'desk.review.takenBack']);
+    no(await e.on('desk').post('/api/review/post', { matchKey: second, fingerprint: seen }), 'changed');
+    expect((await e.review()).submit.state).toBe('changed');
+    expect(ok(await e.on('head').get('/api/review')).view.noShows).toMatchObject([{ team: absent, counts: 'zero' }]);
+    await mark('clearNoShow');
+    expect(await e.submit(second)).toBe(seen);
     await e.post(second);
     const result = e.state.scoring.results[second]!;
     expect(result.sides.flatMap((s) => s.disqualified)).toEqual([team]);
@@ -542,6 +553,44 @@ describe('red cards in playoffs', () => {
     const result = await play(matchKey, [{ side: 'red', card: 'red', clock: 50 }, { side: 'blue', card: 'red', clock: 40 }]);
     expect(result.sides.map((s) => s.score)).toEqual([0, 0]);
     expect(result.outcome).toMatchObject({ winner: 'red', tie: false });
+    e.sound();
+  });
+
+  it('counts a card only for the alliance that got it, when a correction brings another one to the match, and when it comes back', async () => {
+    const desk = e.on('desk');
+    const matchKey = e.state.matches.order.find((k) => e.state.playoffs.bracket.matchSeries[k] && e.state.matches.byKey[k]!.state === 'scheduled')!;
+    const first = seriesOf('sf1m1');
+    const side = seriesOf(matchKey).red === first.red ? 'red' : 'blue';
+    expect(seriesOf(matchKey)[side]).toBe(first.red);
+    const cardId = id('c');
+    const card = { cardId, matchKey, side, team: null, card: 'red', rule: 'Fixture words', matchClock: null, pin: PIN };
+    const official = await e.signIn('official', 'official');
+    const correct = async (dq: string[]) => ok(await official.post('/api/correction', { matchKey: 'sf1m1', values: {}, dq, reason: 'Fixture reason', confirm: true, pin: PIN }));
+    const shown = async () => {
+      const { cards, match } = await e.console(matchKey);
+      return [cards.map((c: any) => [c.cardId, c.side, c.alliance]), match.cardsAway, e.core.engine.crew!.redTeams(e.state.matches.byKey[matchKey]!)];
+    };
+    const dq = e.sides('sf1m1').red;
+    const lost = e.sides(matchKey)[side];
+    ok(await desk.post('/api/match/load', { matchKey }));
+    ok(await desk.post('/api/card/give', { ...card, version: 1 }));
+    expect(await shown()).toEqual([[[cardId, side, first.red]], undefined, lost]);
+
+    ok(await desk.post('/api/match/unload', { matchKey }));
+    await correct([]);
+    expect(seriesOf(matchKey)[side]).toBe(first.blue);
+    ok(await desk.post('/api/match/load', { matchKey }));
+    expect(await shown()).toEqual([[], [`Alliance ${first.red} does not play this match now. Its red card here does not count.`], []]);
+    // A tablet that is behind changes the card: it does not move to the other alliance.
+    no(await desk.post('/api/card/give', { ...card, version: 2 }), 'cardMoved');
+
+    ok(await desk.post('/api/match/unload', { matchKey }));
+    await correct(dq);
+    expect(seriesOf(matchKey)[side]).toBe(first.red);
+    ok(await desk.post('/api/match/load', { matchKey }));
+    expect(await shown()).toEqual([[[cardId, side, first.red]], undefined, lost]);
+    ok(await desk.post('/api/card/take-back', { cardId, version: 1, reason: 'Fixture reason', pin: PIN }));
+    ok(await desk.post('/api/match/unload', { matchKey }));
     e.sound();
   });
 

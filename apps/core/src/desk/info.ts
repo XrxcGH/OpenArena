@@ -3,7 +3,7 @@ import { packChoices, programChoices } from './catalog.js';
 import { diskSpace, lastBackupAt, sourceRows } from './health.js';
 import type { DeskDeps } from './kit.js';
 import { interfaceInfo } from './lan.js';
-import type { MachineSettings } from './machine.js';
+import { damagedFiles, type MachineSettings } from './machine.js';
 import type { Ctx } from './request.js';
 
 /** The served networks as one comparable string: each non-loopback address with its kind, sorted. */
@@ -90,7 +90,7 @@ export function createDeskInfo(deps: DeskDeps): (ctx: Ctx) => DeskInfo {
         unsavedKept: deps.unsavedKept(),
         logDamage: second ? damage.map((d) => (d.backup ? { ...d, backup: { ...d.backup, path: d.backup.name } } : d)) : damage,
         backupsUnread: deps.backupsUnread(),
-        setupRepairs: deps.events.repairs,
+        setupRepairs: [...damagedFiles(deps.machine.dir), ...deps.events.repairs],
         snapshotOk: deps.snapshotOk(),
         loopLagMs: Math.round(deps.loop().lagMs),
         maxLoopLagMs: Math.round(deps.loop().maxLagMs),

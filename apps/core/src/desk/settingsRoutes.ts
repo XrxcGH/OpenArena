@@ -31,16 +31,6 @@ export function settingsRoutes({ deps, on, needAdmin, needDesk, stepUp, configCh
     json(ctx, 200, { ok: true, restartNeeded: true, says: says('setup.restartNeeded') });
   });
 
-  on('POST', '/api/settings/desk-trust', async (ctx) => {
-    if (!needAdmin(ctx)) return;
-    const on = ctx.body.trustBrowsersOnThisComputer;
-    if (typeof on !== 'boolean') return refuse(ctx, 400, 'Choose on or off.');
-    if (on && !(await stepUp(ctx))) return;
-    await deps.machine.update({ trustBrowsersOnThisComputer: on });
-    configChanged('deskTrust', 'admin');
-    json(ctx, 200, { ok: true, trustBrowsers: on, says: on ? 'Every browser on this computer now acts as the desk.' : 'Browsers on this computer now sign in as Desk with the admin code. The OpenArena window is still the desk.' });
-  });
-
   /** The newest turn-off of robot control. One to turn it on that was asked for before that never comes after it. */
   let lastOff = 0;
   on('POST', '/api/settings/experimental', async (ctx) => {

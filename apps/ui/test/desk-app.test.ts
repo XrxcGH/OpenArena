@@ -118,6 +118,8 @@ describe.skipIf(!browser)('the desk window', () => {
       await shot(`asks-${at}`);
       await page.mouse(yes.x, yes.y, 1);
       await until(`window.posts.some((x) => x.path === '${path}')`);
+      // The scores that the question showed go with the yes, so the core refuses it when they changed.
+      if (at === 'underReview') expect((await posts()).find((x) => x.path === path)!.body.totals).toEqual({ red: 87, blue: 64 });
     });
 
   it('keeps three teams of a side in one row beside scores of 100 and more', { timeout: 60_000 }, async () => {

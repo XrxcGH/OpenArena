@@ -207,7 +207,11 @@ describe('a trustworthy committed result', () => {
     const stale = await d.desk.post('/api/review/commit', { matchKey: 'qm1', screen: 'desk', dq: [] });
     expect(stale.status).toBe(409);
     expect(stale.body.says).toMatch(/disqualified teams changed/i);
-    const asked = await d.desk.post('/api/review/commit', { matchKey: 'qm1', screen: 'desk', dq: [team] });
+    // The same for the scores, and then nothing of it is saved.
+    const { totals } = (await d.ref.get('/api/review?match=qm1')).body.view;
+    const older = await d.ref.post('/api/review/commit', { matchKey: 'qm1', screen: 'headReferee', dq: [team], totals: { ...totals, red: totals.red + 1 } });
+    expect([older.status, older.body.says]).toEqual([409, 'The score changed since this screen showed it. Check it, then commit again.']);
+    const asked = await d.desk.post('/api/review/commit', { matchKey: 'qm1', screen: 'desk', dq: [team], totals });
     expect(asked.status).toBe(409);
     expect(asked.body).toMatchObject({ code: 'confirm', says: 'The fouls for this match are not marked as checked. Ask the head referee to mark them, or commit anyway.' });
     expect(core.state().scoring.results.qm1).toBeUndefined();

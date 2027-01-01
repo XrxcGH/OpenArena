@@ -13,6 +13,7 @@ import { followSeason, restartOnError } from '../shared/client.js';
 import { goalAt } from '../shared/goal-shifts.js';
 import { matchShort, matchTitle } from '../shared/model.js';
 import { onTabletState, tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
+import { newestRun } from './drafts.js';
 import { READING_SAYS, load, robotPaths, save, startEntry } from './entry.js';
 
 const KNOWN = ['autoFuel', 'teleopFuel', 'autoTower', 'towerLevel', 'autoLeave', 'autoPark', 'autoTips', 'teleopTips', 'cellElements', 'gardenElements', 'teleopPark', 'flowerOwner', 'flowerElements', 'flowerBottomNectar'];
@@ -30,6 +31,13 @@ export function layoutOf(paths) {
 /** The four FLOWERS where the FTC manual draws them, seen from the audience with red on the left. */
 const SPOTS = [['FAR SIDE', 33, 4], ['BLUE SIDE', 96, 34], ['RED SIDE', 4, 66], ['AUDIENCE SIDE', 67, 96]];
 const FTC_BOXES = [['teleopTips', 'TELEOP TIPS'], ['cellElements', 'LEFT IN CELL'], ['gardenElements', 'GARDEN']];
+
+/**
+ * Whether this scorer's answer about the HUBs goes out again: it was made in this run, and the core had none when it was
+ * asked just now. The public state alone may be older than another person's answer.
+ * @param {{ run: string, first: string | null }} mem @param {string} run @param {any} m the match in the newest context @param {any} record
+ */
+export const sayAgain = (mem, run, m, record) => mem.first !== null && mem.run === run && m.state === 'running' && !m.goalFirst && !record?.goalFirst;
 
 export function startHand() {
   restartOnError();
@@ -76,8 +84,8 @@ export function startHand() {
     const by = (/** @type {string} */ s) => mine.find((m) => m.state === s);
     return by('running') ?? by('scoring') ?? by('underReview') ?? by('loaded') ?? mine[0] ?? null;
   };
-  const record = (/** @type {any} */ m) => tabletState()?.matches?.byKey?.[m?.matchKey];
-  const stateOf = (/** @type {any} */ m) => (record(m)?.state === 'running' || record(m)?.state === 'aborted' ? record(m).state : m.state);
+  const record = (/** @type {any} */ m) => newestRun(tabletState()?.matches?.byKey?.[m?.matchKey], m);
+  const stateOf = (/** @type {any} */ m) => (['loaded', 'running', 'aborted'].includes(record(m)?.state) ? record(m).state : m.state);
   const clock = () => {
     const m = match();
     const r = record(m);
@@ -89,9 +97,9 @@ export function startHand() {
   const bySide = (/** @type {string} */ f) => `s.${shape().side}.${f}`;
   const count = (/** @type {string} */ p) => Number(values()[p] ?? 0);
 
+  const runOf = (/** @type {any} */ m) => (m ? `${m.matchKey}|${record(m)?.startedAt ?? ''}` : '');
   const remember = () => {
-    const m = match();
-    const run = m ? `${m.matchKey}|${record(m)?.startedAt ?? ''}` : '';
+    const run = runOf(match());
     if (run && run !== mem.run) {
       mem = { run, checked: [], first: null, undo: [] };
       Object.assign(ui, { tab: null, box: null, reopened: '' });
@@ -486,7 +494,7 @@ export function startHand() {
         params.set('look', 'list');
         return void location.replace(`${location.pathname}?${params}`);
       }
-      if (r.ok && m && mem.first && !record(m)?.goalFirst && stateOf(m) === 'running' && mem.run.startsWith(`${m.matchKey}|`)) void say(mem.first);
+      if (r.ok && m && mem.first && sayAgain(mem, runOf(m), m, record(m))) void say(mem.first);
       page ??= mountStage(app, view);
       redraw();
     } finally {

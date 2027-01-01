@@ -159,6 +159,8 @@ If a tablet loses its link, keep going. It keeps your calls and sends them later
 3. Press **Post**, or **Post and load** when the next match is ready.
 4. If something is wrong, press **Send back**, pick **Wrong card**, **Wrong score**, or **Other**, and press **Yes, send it back**.
 
+**A wrong card after the score is posted:** OpenArena cannot take the card back. If the card was red, correct the score: press **Take back** next to each team it disqualified, then **Correct the score**. The card still counts later: the next yellow card for that team or alliance becomes a red. If the head referee decides that the first card was wrong, give a **WARNING** instead of that yellow, and write it down.
+
 **When the head referee is at the desk,** press **Open the review** on **Matches** and do the same steps there. The head referee types their PIN for each card.
 
 **When the head referee's tablet stops working:**
@@ -245,7 +247,7 @@ Use this when the event laptop is broken or has to leave. You need the USB drive
 4. Plug in the USB drive. Open **Reports and backup** and find **Restore from a backup**.
 5. In **Backup folder to restore**, type the event's backup folder, such as `E:\OpenArena\openarena-backup-shop-scrimmage`. Press **Check this backup**. If there is also a folder whose name ends in `-2` or a higher number, check each one and take the one with the newest date.
 6. Read the date in the dialog. On a new laptop, a note that the backup is for another event is expected: it names your real event. If the dialog says **Missing after the restore**, the open event has scores or changes that the backup does not. Go on only if you want the older state (see the next section). Type the admin code and press **Prepare the restore**.
-7. Press **Restart now and restore**. Use that button. If OpenArena restarts any other way, the restore does not run, and you prepare it again.
+7. Press **Restart now and restore**. Use that button. If OpenArena restarts any other way, the restore does not run. It stays prepared, so open **Reports and backup** and press the button.
 8. The head referee opens **Matches** and presses **Confirm the next match is** (the match it names). Nothing starts until then. Check the results and schedule against your paper records, because anything entered after the last backup is not there.
 9. Set the USB backup folder again (see above).
 10. Set up each tablet and screen again. The new laptop has a new address and certificate, so open **Displays** and follow **Set up each device once**, then use **Join codes**. With a referee crew, set the head referee PIN again on **Crew**, and give each place a new **Join code** there.

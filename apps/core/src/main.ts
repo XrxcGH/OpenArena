@@ -101,7 +101,7 @@ async function main(): Promise<void> {
 
   let stopping = false;
   let restarting: Promise<void> | null = null;
-  // operator: a stop the operator chose (quit, or restart from here), so a staged restore runs at the next start.
+  // operator: a stop the operator chose (quit, or restart from here). Only such a stop lets the restore button's restore run at the next start.
   // SIGTERM is the system's or a supervisor's stop, so it never applies one.
   const stop = async (reason?: string, operator = false) => {
     if (stopping) return;

@@ -40,7 +40,7 @@ const config = (over: Partial<CoreConfig> = {}): CoreConfig => ({
 async function boot(): Promise<void> {
   const cfg = config();
   const opened = resolveEventFolder(cfg);
-  core = await startCore({ ...cfg, dataDir: opened.dataDir, eventKey: opened.eventKey }, { library: opened.library, home: opened.home, currentId: opened.currentId, robotManualLoop: true, restoring: (from) => void restoring.push(from) });
+  core = await startCore({ ...cfg, dataDir: opened.dataDir, eventKey: opened.eventKey }, { library: opened.library, home: opened.home, currentId: opened.currentId, robotManualLoop: true, requestRestart: () => undefined, restoring: (from) => void restoring.push(from) });
 }
 
 async function restart(): Promise<void> {
@@ -64,6 +64,7 @@ const check = async () => (await admin.post('/api/backup/restore/check', { path:
 /** Restores the backup into the open event, the way the Reports page does. */
 async function restore(path = backupDir()): Promise<void> {
   expect((await admin.post('/api/backup/restore', { path, confirm: true, adminCode: ADMIN })).status).toBe(200);
+  expect((await admin.post('/api/core/restart', { restore: true })).status).toBe(200);
   await restart();
   expect(core.log.events.map((e) => e.type)).toContain('desk.backup.restored');
   expect(restoring).toEqual([basename(path), null]);
@@ -117,6 +118,7 @@ describe('a restore from a backup that is behind the open event', () => {
     expect((await admin.post('/api/backup/restore', { path: backupDir(), confirm: true, adminCode: ADMIN })).status).toBe(200);
     await score(5);
     expect((await admin.get('/api/backup')).body.staged.compare).toMatchObject({ behind: true, eventScored: 5, missingMatches: ['Q2', 'Q3', 'Q4', 'Q5'] });
+    expect((await admin.post('/api/core/restart', { restore: true })).status).toBe(200);
     await restart();
 
     const rows = await list();

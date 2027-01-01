@@ -144,6 +144,8 @@ export interface CrewMatchView {
   }>;
   points: { minor: number; major: number };
   stopped: StoppedView | null;
+  /** One sentence for each card that was given here to an alliance that no longer plays this match. Absent without one. */
+  cardsAway?: string[];
 }
 
 export interface StoppedView {

@@ -55,7 +55,8 @@ export interface DeskContextValue {
   refresh: () => Promise<void>;
   toast: (text: string, kind?: 'ok' | 'err' | 'info' | 'warn') => void;
   /** Restarts the core, through the desktop app or, in a browser, the core itself. */
-  restartCore: () => Promise<void>;
+  /** `restore`: the restore button, the only restart that runs a prepared restore. */
+  restartCore: (restore?: boolean) => Promise<void>;
   /** Moves to another page. */
   go: (pageId: string) => void;
   /** A match clock is running: the restart controls wait until it ends, so Stop All keeps its path to the core. */

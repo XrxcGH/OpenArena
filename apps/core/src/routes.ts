@@ -74,7 +74,6 @@ export const ROUTES: readonly RouteRule[] = [
   { method: 'POST', path: '/api/codes/sign-out', role: 'admin', ...secondMay('Signs devices out, with the admin sign-in. It gives nobody a right.'), says: 'Sign out a session or every session of a role.' },
   { method: 'POST', path: '/api/settings/network', role: 'admin', ...secondNever('Networks and the port are set where the cable is.'), says: 'Pick the networks and port to serve on.' },
   { method: 'POST', path: '/api/settings/devices-set-up', role: 'desk', ...secondNever('Certificates are handled only there.'), says: 'Every device has the new certificate, so its notice goes.' },
-  { method: 'POST', path: '/api/settings/desk-trust', role: 'admin', ...secondNever('It is about the browsers of that computer.'), says: 'Whether every browser on this computer acts as the desk, or only the OpenArena window.' },
   { method: 'POST', path: '/api/settings/second-desk', role: 'desk', ...secondNever('The door is opened and closed from inside.'), says: 'Turns the second desk on, with the admin code, or off, which signs every one out.' },
   { method: 'POST', path: '/api/settings/second-desk/end', role: 'desk', ...secondNever('The main desk decides who else is a desk.'), says: 'Signs one second desk out.' },
   { method: 'POST', path: '/api/settings/experimental', role: 'admin', ...secondMay('Turning robot control off only. The route refuses to turn it on from here.'), says: 'The experimental, unverified FTC robot control switch.' },

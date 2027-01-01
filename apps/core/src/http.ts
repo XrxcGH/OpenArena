@@ -13,7 +13,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { eventDay } from './auto-marks.js';
 import { HERE_ONLY, MAIN_ONLY, type SecondDesk, type SecondRefusal } from './desk/second-desk.js';
 import { formatAt, type AnyEnvelope, type ScoreFinal } from '@openarena/event-log';
-import { SCREEN_ID, bestOfDay, computeSideScores, crowdOn, crowdView, emptyCrew, readCrowd, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type BestOfDay, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenFun, type ScreenKind, type ScreenSeen } from '@openarena/domain';
+import { SCREEN_ID, bestOfDay, computeSideScores, crowdOn, crowdView, emptyCrew, readCrowd, publicResult, publicCards, publicPits, publicPlayoffs, qualificationStandings, resultFlag, says, screenRanking, screenTimes, unpostedMatches, unpostedPlayoffMatches, withoutUnposted, zeroedSides, type BestOfDay, type CommitPack, type CrowdLive, type MatchResult, type OpenArenaState, type Role, type ScreenBreak, type ScreenFun, type ScreenKind, type ScreenSeen } from '@openarena/domain';
 import type { SeasonPack } from '@openarena/schemas';
 import type { LiveSides } from './allinone/live-score.js';
 import type { EventBus } from './bus.js';
@@ -307,7 +307,8 @@ export function publicState(full: OpenArenaState, live: Record<string, LiveSides
     mode: state.mode,
     matches: state.matches,
     results: publicResults(state.scoring.results, pack, state.playoffs),
-    rankings: { ...state.rankings, ...(moves ? { moves } : {}) },
+    // `column`: what the teams are ranked by. Another system's standings have ranking points.
+    rankings: { ...state.rankings, ...(moves ? { moves } : {}), ...(pack && state.mode.fieldMode === 'allInOne' ? { column: screenRanking(pack.ranking) } : {}) },
     alerts: state.alerts,
     event: state.event.settings
       ? { name: state.event.settings.name, shortName: state.event.settings.shortName, programId: state.event.settings.programId, seasonPackId: state.event.settings.seasonPackId, timeZone: state.event.settings.timeZone, fields: state.event.settings.fields, ...(state.event.rulesSeq ? { rulesSeq: state.event.rulesSeq } : {}) }

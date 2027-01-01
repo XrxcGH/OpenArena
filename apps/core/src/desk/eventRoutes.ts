@@ -6,6 +6,7 @@ import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
 import { LIBRARY_SAYS } from './library.js';
+import { BACKUP_SAYS } from '../allinone/backup.js';
 import { updateRefusal } from '../update-hold.js';
 import { MAX_BODY, json, refuse, str, type Ctx, type Handler } from './request.js';
 
@@ -282,19 +283,22 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
   on('POST', '/api/events/open', switchRoute('open'));
   on('POST', '/api/events/close', switchRoute('home'));
 
-  // For a browser on this computer. The OpenArena window restarts the core through its own bridge.
+  // For a browser on this computer. The OpenArena window restarts the core through its own bridge, except with
+  // `restore: true`, the restore button: no other restart or close runs a prepared restore.
   on('POST', '/api/core/restart', (ctx) => {
     if (!needEventAdmin(ctx)) return;
     if (!deps.restart) return refuse(ctx, 409, says('core.restartNotHere'));
+    const restore = ctx.body.restore === true;
+    if (restore && !deps.restoreReady()) return refuse(ctx, 409, BACKUP_SAYS.noneStaged);
     if (deps.eventsLib.calledOff()) return refuse(ctx, 409, says('events.switchCalledOff'));
-    if (deps.state().alerts.emergency && deps.restoreArmed()) return refuse(ctx, 409, LIBRARY_SAYS.emergency);
+    if (deps.state().alerts.emergency && restore) return refuse(ctx, 409, LIBRARY_SAYS.emergency);
     // The core may not start again on a log it cannot write, and Stop All goes with it.
     if (deps.unsaved() > 0) return refuse(ctx, 409, says(deps.unsavedKept() ? 'log.restartWaits' : 'log.restartLoses'));
     // A chosen event has already stopped the robots and ended any running match.
     const { byKey } = deps.state().matches;
     if (!deps.eventsLib.info().restartPending && Object.values(byKey).some((m) => robotsMayRun(m.state))) return refuse(ctx, 409, says('core.restartMatch'));
     json(ctx, 200, { ok: true, startedAt: deps.startedAt });
-    deps.restart();
+    deps.restart(restore);
   });
 
   // Changes nothing. The desktop app asks this with the page's own sign-in before an admin's update starts, or before
