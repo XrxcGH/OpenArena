@@ -32,7 +32,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick > /dev/null
           mkdir -p sheets shots && ls shots | wc -l
-          cd shots && montage $(ls *.png | sort) -label '%t' -tile 2x2 -geometry 960x720+8+8 -quality 82 ../sheets/${{ matrix.name }}-%03d.jpg
+          cd shots && montage -label '%t' $(ls *.png | sort) -tile 2x2 -geometry 960x720+8+8 -quality 82 ../sheets/${{ matrix.name }}-%03d.jpg
           ls ../sheets | wc -l; du -sh ../sheets .
       - uses: actions/upload-artifact@v4
         if: always()
