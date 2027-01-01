@@ -59,6 +59,69 @@ export function applyDisplayParams(params) {
 }
 
 /**
+ * The emergency plate of a page with no match on it (the front page and the test card): the link of
+ * `connect`, with the plate drawn from the state, the event, and the beat, as `startSurface` draws it.
+ * @param {HTMLElement} el
+ * @param {{ onState?: (state: any) => void, onStatus?: (status: 'connecting' | 'live' | 'reconnecting') => void, reconnectStrip?: HTMLElement }} [options]
+ *   `onState` also gets a state that only an event or a beat changed.
+ */
+export function connectPlate(el, options = {}) {
+  restartOnError();
+  const clock = coreClock();
+  /** @type {any} */
+  let state = null;
+  let differs = '';
+  let askedFor = '';
+  let status = 'connecting';
+  let lostAt = Date.now();
+  /** @param {any} next */
+  const show = (next) => {
+    state = next;
+    showEmergency(el, state.alerts?.emergency ?? null);
+    options.onState?.(state);
+  };
+  const strip = options.reconnectStrip;
+  const syncReconnect = () => {
+    if (strip) strip.classList.toggle('fs-hidden', !state || !showReconnecting({ status, lostForMs: Date.now() - lostAt }));
+  };
+  const link = connect({
+    onClock: clock.hello,
+    onState: show,
+    onUrgent: (change) => {
+      if (state) show(change(state));
+      else showEmergency(el, change({}).alerts?.emergency ?? null);
+    },
+    onBeat: (beat) => {
+      if (beat.n !== undefined && isLate(beat, clock.now())) return;
+      if (!state) {
+        if (beat.emergency) showEmergency(el, beat.emergency);
+        return;
+      }
+      const missed = missedEmergency(state, beat);
+      if (missed) show({ ...state, alerts: { ...state.alerts, emergency: missed } });
+      const was = differs;
+      differs = missed ? was : behind(state, beat);
+      if ((missed || (differs && differs === was)) && askedFor !== JSON.stringify([beat.emergency, beat.fields])) {
+        askedFor = JSON.stringify([beat.emergency, beat.fields]);
+        link.reload();
+      }
+    },
+    onRead: syncReconnect,
+    onStatus: (s, silentMs = 0) => {
+      if (s !== 'live' && status === 'live') lostAt = Date.now() - silentMs;
+      status = s;
+      options.onStatus?.(s);
+      syncReconnect();
+    },
+  });
+  if (strip) {
+    strip.textContent = SAYS.reconnecting.what;
+    setInterval(syncReconnect, TICK_MS);
+  }
+  return link;
+}
+
+/**
  * Starts a surface.
  * @param {{
  *   render: (ctx: SurfaceContext) => void,

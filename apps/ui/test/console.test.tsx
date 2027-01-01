@@ -428,9 +428,9 @@ describe('the screens card', () => {
     expect(timer({ allPlayed: true, next: field('loaded').next })).toBe('Waiting for the next match');
   });
 
-  it('names the emergency message, which covers every screen but the test card', () => {
+  it('names the emergency message, which covers every screen', () => {
     const screens = [screen('display', { field: '1' }), screen('pit'), screen('timer', { field: '1', sound: true }), screen('testcard')];
-    expect(screenRows(screens, [field('loaded')], 'lunch', undefined, 'medical').map((r) => r.shows)).toEqual(['Emergency message: Medical', 'Emergency message: Medical', 'Emergency message: Medical, sound on', 'Test card']);
+    expect(screenRows(screens, [field('loaded')], 'lunch', undefined, 'medical').map((r) => r.shows)).toEqual(['Emergency message: Medical', 'Emergency message: Medical', 'Emergency message: Medical, sound on', 'Emergency message: Medical']);
   });
 
   it('names what the display puts first, by its own order', () => {

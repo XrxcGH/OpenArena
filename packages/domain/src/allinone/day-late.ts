@@ -246,6 +246,8 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
     pressedBefore(t);
     for (const o of todo.filter((x) => !x.fixed)) place(o, Math.max(startOf(o), t));
     begun(t, t);
+    // A block that still runs, or is still to come, begins after it.
+    clear.set(selecting, Math.max(clear.get(selecting) ?? -Infinity, t));
     const format = live.selection === 'open' && dayFormat(plan, s);
     if (format) clear.set(qDay, Math.max(clear.get(qDay) ?? -Infinity, now + selectionSec(format.alliances, plan.selection!.pickSec, s.event?.breakSec) * 1000));
   }
@@ -269,7 +271,10 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
     if (played.has(day)) for (const o of inOrder) if (o.to > until && o.from - until < 60 * MIN) [until, off] = [o.to, o.match ? o.to : off];
     evenings.push(...endBlocks(c, day, off, placed.flat()));
   }
-  const after = runAfter(c, from, hasMatches, placed.map((list, day) => (day === qDay ? [...evenings.map((b) => ({ from: b.start, to: b.end })), ...list] : list)), gone, live, qDay);
+  // Selection that waits into a morning goes after its opening, not into it.
+  const openings = openingBlocks(c);
+  const opening = openings.filter((b) => b.day === qDay && b.kind !== 'doors').map((b) => ({ from: b.start, to: b.end }));
+  const after = runAfter(c, from, hasMatches, placed.map((list, day) => (day === qDay ? [...opening, ...evenings.map((b) => ({ from: b.start, to: b.end })), ...list] : list)), gone, live, qDay);
   const today = dayAt(c, now);
   // With every qualification match played, the day's end against the same day on time says how late it is.
   if (next && last && today >= qDay) {
@@ -277,7 +282,10 @@ export function runDay(saved: DayPlan, s: DaySeason, facts: DayFacts): DayRun | 
     // On a day where nothing was to end, the last match says it.
     if (onTime !== undefined) late = (after.ends.get(today) ?? 0) - onTime;
   }
-  around.push(...openingBlocks(c), ...evenings, ...after.blocks);
+  // Selection can begin before a morning's first match time. The opening of that day is over then, as everything before selection is (runAfter).
+  const picked = live.selection === 'none' ? undefined : after.blocks.find((b) => b.id === 'selection');
+  if (picked) for (const b of openings) if (b.day === picked.day) [b.start, b.end] = [Math.min(b.start, picked.start), Math.min(b.end, picked.start)];
+  around.push(...openings, ...evenings, ...after.blocks);
   const blocks = [...around, ...qualificationBlocks(c, starts, around)].sort(byTime);
   const days = dayEnds(c, starts, blocks);
   const each = facts.matches.length > 0 && plan.teams > 0 ? Math.floor((facts.matches.length * s.perMatch) / Math.max(1, new Set(facts.matches.flatMap((m) => m.teams)).size)) : 0;

@@ -2,12 +2,13 @@
 /**
  * Test card readouts: the real pixel size of the display and the time of
  * day, a live clock at the match clock's size that shows the picture is live,
- * a gray ramp, and the theme's colors. Needs no event and no feed, so it
- * works on a display before anything else is set up. It asks the core once
- * whether this is a simulation, and again only while no answer came.
+ * a gray ramp, and the theme's colors. Needs no event, so it works on a
+ * display before anything else is set up. It follows the core's feed for the
+ * emergency plate, and for the mark of a simulation.
  */
 
-import { fetchPublicState, markSimulation } from '../shared/client.js';
+import { markSimulation } from '../shared/client.js';
+import { connectPlate } from '../shared/surface.js';
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -76,5 +77,4 @@ tick();
 addEventListener('resize', size);
 setInterval(tick, 250);
 
-const askCore = () => void fetchPublicState().then((state) => markSimulation(state), () => setTimeout(askCore, 5000));
-askCore();
+connectPlate($('emergency'), { onState: (state) => markSimulation(state), reconnectStrip: $('reconnect') });

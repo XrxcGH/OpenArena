@@ -12,6 +12,8 @@
 .simulation .brd .hb { padding-top: calc(21 * var(--px)); }
 .simulation #emergency.crew { padding-top: 21px; padding-bottom: 5px; }
 /* An emergency that is not real must not send anybody out: large, and black, since a plate can be yellow. */
-.fs-emergency:not(.fs-hidden) ~ .sim-mark.venue {
+/* The front page and the test card have the small mark, so their plate asks for the large one itself. */
+.fs-emergency:not(.fs-hidden) ~ .sim-mark.venue, .fs-emergency[data-full]:not(.fs-hidden) ~ .sim-mark {
+  top: 0; left: 0; right: 0; transform: none; padding: 0; border-radius: 0; text-align: center;
   height: calc(96 * var(--px)); font-size: calc(72 * var(--px)); line-height: calc(96 * var(--px)); background: #000; color: #ffb000;
 }

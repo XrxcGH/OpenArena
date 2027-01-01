@@ -40,8 +40,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Every page that shows the plate runs in one of these two shells. */
-const SHELLS = ['surface', 'tablet'] as const;
+/** Every page that shows the plate runs in one of these shells. `plate`: the front page and the test card. */
+const SHELLS = ['surface', 'tablet', 'plate'] as const;
 
 /** Opens a page. Each state fetch waits until the test answers it with `land`. */
 async function open(shell: (typeof SHELLS)[number]) {
@@ -66,6 +66,15 @@ async function open(shell: (typeof SHELLS)[number]) {
         scores.push(structuredClone(c.live));
       },
       emergency: plate as never,
+    });
+  } else if (shell === 'plate') {
+    const { connectPlate } = await import('../shared/surface.js');
+    const { markSimulation } = await import('../shared/client.js');
+    connectPlate(plate as never, {
+      onState: (s: any) => {
+        markSimulation(s);
+        drawn.push(s);
+      },
     });
   } else {
     const { startTablet } = await import('../shared/tablet.js');
@@ -105,7 +114,12 @@ it('has the look of the mark on every page, above the plate', () => {
   for (const dir of pages) {
     expect(read(`${dir}/index.html`), dir).toContain('/s/shared/simulation.css');
     // The front page and the test card have no shell, so they ask for it themselves.
-    if (dir === 'front' || dir === 'testcard') expect(read(`${dir}/${dir}.js`), dir).toMatch(/markSimulation\b(?!.*from)/);
+    if (dir === 'front' || dir === 'testcard') {
+      expect(read(`${dir}/${dir}.js`), dir).toMatch(/markSimulation\b(?!.*from)/);
+      expect(read(`${dir}/${dir}.js`), dir).toMatch(/connectPlate\((byId|\$)\('emergency'\)/);
+      expect(read(`${dir}/index.html`), dir).toContain('/s/shared/surface.css');
+      expect(read(`${dir}/index.html`), dir).toContain('/s/shared/brand/theme.css');
+    }
   }
   expect(z(read('shared/simulation.css'), '\\.sim-mark')).toBeGreaterThan(z(read('shared/surface.css'), '\\.fs-emergency'));
 });

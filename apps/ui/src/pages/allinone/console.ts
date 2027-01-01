@@ -463,7 +463,7 @@ export function screenRows(screens: readonly ScreenSeen[], fields: readonly Fiel
       const where = s.station ? stationWord(s.station) : s.field && f ? f.fieldLabel : '';
       const label = `${s.name ? `${s.name}: ` : ''}${KIND_LABEL[s.kind]}${where ? `, ${where}` : ''}${n > 1 ? ` (${n})` : ''}`;
       let shows = 'Test card';
-      if (emergency && s.kind !== 'testcard') shows = `Emergency message: ${EMERGENCY_LABELS[emergency]}${soundWords(sound)}`;
+      if (emergency) shows = `Emergency message: ${EMERGENCY_LABELS[emergency]}${soundWords(sound)}`;
       else if (s.kind === 'display') shows = f ? displayWords(f, card, s) : card ? cardWords(card) : 'Standby';
       else if (s.kind === 'timer') shows = `${f ? timerWords(f) : 'Waiting for the next match'}${soundWords(sound)}`;
       else if (s.kind === 'pit') {

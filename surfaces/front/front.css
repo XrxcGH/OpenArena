@@ -1,7 +1,11 @@
 /* The front page: the operator tokens in their Iris look, flat. Sections are cards with the Iris Deep head of the
    desk's page cards; no glow, no gradient, and no shadow but the focus ring. Text is 12 px or larger. */
 * { box-sizing: border-box; }
-html, body { margin: 0; min-height: 100%; }
+html, body { margin: 0; height: auto; min-height: 100%; }
+/* A page to use, not a venue screen: it scrolls, has a pointer, and its words can be copied (surface.css sets all three off). */
+body { overflow: auto; cursor: auto; user-select: auto; font-variant-numeric: normal; }
+/* The plate leaves a strip of the page in view: staff scroll past it, as they may need a tablet's link just then. */
+#emergency { position: relative; inset: auto; min-height: 86vh; }
 body { background: var(--bg); color: var(--text); font-family: var(--font-ui); font-size: 16px; line-height: 1.5; }
 .front { max-width: 46rem; margin: 0 auto; padding: var(--space-8) var(--page-pad); display: grid; gap: var(--space-5); }
 

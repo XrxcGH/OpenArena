@@ -210,6 +210,8 @@ export function runAfter(c: DayContext, from: number, hasMatches: boolean, spans
       const ms = last.end - last.start;
       last.start = Math.min(last.start, live.selectionEnd ?? live.now);
       last.end = t = live.selection === 'open' ? Math.max(last.start + ms, live.now) : (live.selectionEnd ?? Math.min(t, live.now));
+      // A block that was held before it ended is not under it.
+      for (const b of spans[day] ?? []) if (b.to > last.start && b.to <= last.end) last.start = b.to;
       ends.set(day, t);
       // What stood before it is over.
       for (const b of blocks) if (b !== last) [b.start, b.end] = [Math.min(b.start, last.start), Math.min(b.end, last.start)];

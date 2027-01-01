@@ -209,8 +209,8 @@ describe('surface files', () => {
       for (const m of html.matchAll(/(?:href|src)="\/s\/([^"]+)"/g)) {
         expect(() => statSync(new URL(m[1]!, root)), `${dir} links ${m[1]}`).not.toThrow();
       }
+      expect(html, dir).toMatch(/id="emergency"[^>]*role="alert"/);
       if (dir !== 'testcard' && dir !== 'front') {
-        expect(html, dir).toMatch(/id="emergency"[^>]*role="alert"/);
         expect(html, dir).toMatch(/Connecting to OpenArena\./);
       }
     }

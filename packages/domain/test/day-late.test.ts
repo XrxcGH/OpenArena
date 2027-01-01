@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addBlock, daySeason, firstDayPlan, lateWays, newTimes, readDayPlan, runDay, screenBreak, setPlayoffs, solveDay, type DayFacts, type DayPlan, type DayRun } from '../src/index.js';
+import { addBlock, daySeason, firstDayPlan, lateWays, newTimes, randomInt, readDayPlan, runDay, screenBreak, seededRandom, setPlayoffs, solveDay, type DayFacts, type DayPlan, type DayRun } from '../src/index.js';
 import { loadPack } from './data.js';
 
 const TZ = 'America/Los_Angeles';
@@ -457,6 +457,45 @@ describe('the day as it goes', () => {
     const plan = fern();
     const old = { ...plan, least: { ...plan.least, lunchMin: 30 } };
     expect(readDayPlan(old, FRC)).toEqual({ ok: true, plan });
+  });
+
+  it('selection the next morning waits for the opening, and one that began in it ends the opening there', () => {
+    const plan = fern((p) => ({ ...p, blocks: [...p.blocks, { id: 'open2', kind: 'ceremony', title: 'Opening', min: 30, place: { at: 'start', day: 1 } }] }));
+    const f = facts(plan, 0, 0);
+    f.matches.forEach((m) => Object.assign(m, { started: Math.min(m.given, Date.parse('2026-11-14T23:00:00-08:00')), over: true }));
+    for (const [selection, time] of [['open', '08:20'], ['open', '08:40'], ['final', '08:40']] as const) {
+      const now = Date.parse(`2026-11-15T${time}:00-08:00`);
+      const r = good(runDay(plan, FRC, { ...f, live: { ...f.live, now, selection, ...(selection === 'final' ? { selectionEnd: now } : {}) } }));
+      expect(r.blocks.find((b) => b.id === 'selection')!.day).toBe(1);
+      clean(r, Infinity, `${selection} ${time}`);
+    }
+    // The last matches ran past midnight and selection has not begun in the morning: it follows the opening.
+    f.matches.slice(-6).forEach((m, i) => (m.started = Date.parse('2026-11-15T00:10:00-08:00') + i * 7 * MIN));
+    const r = good(runDay(plan, FRC, { ...f, live: { ...f.live, now: Date.parse('2026-11-15T08:20:00-08:00') } }));
+    expect(say(r.blocks.find((b) => b.id === 'selection')!.start)).toBe('9:00');
+    clean(r, Infinity, 'none');
+  });
+
+  it('no two blocks of one day plan ever stand on each other, over many seeded days', () => {
+    const rand = seededRandom('day-blocks');
+    const pick = (n: number) => randomInt(rand, n);
+    const block = (id: string, place: DayPlan['blocks'][number]['place']) => ({ id, kind: 'ceremony' as const, title: id, min: 10 + pick(50), place });
+    const bases = Array.from({ length: 6 }, (_, i) => {
+      const plan = fern((p) => ({ ...p, selection: { ...p.selection!, day: i % 2 }, blocks: [...p.blocks, block('open1', { at: 'start', day: 0 }), block('open2', { at: 'start', day: 1 }), ...(i > 2 ? [block('talk', { at: 'qualEnd' }), block('noon', { at: 'time', day: 1, time: '10:30' })] : [])] }));
+      return { plan, matches: facts(plan, 0, 0).matches };
+    });
+    const morning = Date.parse('2026-11-15T07:00:00-08:00');
+    for (let round = 0; round < 300; round += 1) {
+      const { plan, matches } = bases[pick(bases.length)]!;
+      const over = pick(2) === 0;
+      const played = over ? matches.length : pick(matches.length);
+      const late = pick(360) * MIN;
+      const done = matches.map((m, i) => (i < played ? { ...m, started: Math.min(m.given + late, morning - (matches.length - i) * MIN), over: true } : m));
+      const now = over ? morning + pick(6 * 60) * MIN : played ? done[played - 1]!.started! + pick(30) * MIN : done[0]!.given - 60 * MIN;
+      const selection = over ? (['none', 'open', 'final'] as const)[pick(3)]! : 'none';
+      const r = good(runDay(plan, FRC, { matches: done, live: { now, selection, ...(selection === 'final' ? { selectionEnd: now } : {}), played: {}, decided: false } }));
+      clean(r, Infinity, `round ${round}, ${selection} at ${say(now)}`);
+    }
   });
 
   it('once every match is played, the day end says how late it is', () => {

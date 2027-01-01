@@ -9,11 +9,13 @@
     <link rel="icon" href="/s/shared/brand/openarena-icon.png" type="image/png" sizes="512x512" />
     <link rel="stylesheet" href="/s/shared/brand/fonts.css" />
     <link rel="stylesheet" href="/s/shared/brand/theme.css" />
+    <link rel="stylesheet" href="/s/shared/surface.css" />
     <link rel="stylesheet" href="/s/testcard/testcard.css" />
     <link rel="stylesheet" href="/s/shared/simulation.css" />
     <script src="/s/shared/theme-boot.js"></script>
   </head>
   <body>
+    <div id="emergency" data-full class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
     <div id="frame" aria-hidden="true"></div>
     <div class="wedge tl" aria-hidden="true"></div>
     <div class="wedge tr" aria-hidden="true"></div>
@@ -45,6 +47,7 @@
     <div class="ramp" id="ramp" aria-label="Gray ramp, 11 steps"></div>
     <p id="sweep-label" class="strip-label">Motion check: the bar below crosses the screen every 4 s. A jump or a stutter means dropped frames.</p>
     <div id="sweep" aria-hidden="true"></div>
+    <div id="reconnect" class="fs-reconnect fs-hidden" role="status"></div>
     <script type="module" src="/s/testcard/testcard.js"></script>
   </body>
 </html>

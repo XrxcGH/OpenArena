@@ -3,9 +3,10 @@
  * The front page: the event this computer has open, and a link to every
  * screen and tablet. The links and the status line come from front-view.js.
  */
-import { connect, fetchSeason, markSimulation, restartOnError } from '../shared/client.js';
+import { fetchSeason, markSimulation, restartOnError } from '../shared/client.js';
 import { h } from '../shared/dom.js';
 import { icon } from '../shared/icons.js';
+import { byId, connectPlate } from '../shared/surface.js';
 import { FRONT_WORDS, frontLinks, frontStatus } from './front-view.js';
 
 restartOnError();
@@ -53,8 +54,10 @@ async function fillLinks() {
 }
 
 showStatus();
-connect({
+connectPlate(byId('emergency'), {
   onState: (state) => {
+    // The plate is at the top of the page, so somebody who reads further down sees a new one.
+    if (state.alerts?.emergency && !last?.alerts?.emergency) scrollTo(0, 0);
     last = state;
     markSimulation(state);
     showStatus();

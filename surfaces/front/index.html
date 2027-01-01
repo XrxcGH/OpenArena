@@ -8,11 +8,15 @@
     <link rel="icon" href="/s/shared/brand/openarena-icon.svg" type="image/svg+xml" />
     <link rel="icon" href="/s/shared/brand/openarena-icon.png" type="image/png" sizes="512x512" />
     <link rel="stylesheet" href="/s/shared/brand/fonts.css" />
+    <link rel="stylesheet" href="/s/shared/brand/theme.css" />
+    <!-- surface.css draws the emergency plate. It comes first, so the looks of this page win. -->
+    <link rel="stylesheet" href="/s/shared/surface.css" />
     <link rel="stylesheet" href="/s/shared/brand/tokens.css" />
     <link rel="stylesheet" href="/s/front/front.css" />
     <link rel="stylesheet" href="/s/shared/simulation.css" />
   </head>
   <body>
+    <div id="emergency" data-full class="fs-emergency fs-hidden" role="alert" aria-live="assertive"></div>
     <main class="front">
       <header class="front-head">
         <!-- The OpenArena mark, drawn as /s/shared/brand/openarena-mark.svg draws it, so its brackets take the text color. -->
