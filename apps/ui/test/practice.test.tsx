@@ -56,25 +56,29 @@ function render(id: string, state: OpenArenaState): string {
 
 describe('the match key the robot page suggests', () => {
   const qm = (number: number, fieldId: string): MatchRecord => ({ ...pm2, state: 'loaded', match: { ...pm2.match, matchKey: `qm${number}`, level: 'qualification', number, fieldId } });
-  const page = (records: MatchRecord[], robotKey: string | null = null) => {
+  const page = (records: MatchRecord[], robotKey: string | null = null, oneField = false) => {
     const s = practiceState();
     s.event = { settings: { ...SETTINGS, fields: [{ fieldId: '1', label: 'North field' }, { fieldId: '2', label: 'South field' }] } as typeof SETTINGS };
     s.matches = { byKey: Object.fromEntries(records.map((r) => [r.match.matchKey, r])), order: records.map((r) => r.match.matchKey), onField: Object.fromEntries(records.map((r) => [r.match.fieldId, r.match.matchKey])) };
     const station = { matchKey: robotKey, opModes: [], autoOpMode: null, teleopOpMode: null } as never;
-    return renderToString(<BenchControls s={station} act={async () => {}} matches={fieldMatches(s)} />).replaceAll('<!-- -->', '');
+    return renderToString(<BenchControls s={station} act={async () => {}} matches={fieldMatches(s)} oneField={oneField} />).replaceAll('<!-- -->', '');
   };
   const warning = 'a stop on any field stops this robot';
 
   it('is P1 with no match, and the match of any kind with one', () => {
     expect(page([])).toContain('value="P1"');
     expect(page([])).not.toContain('Matches on the fields');
-    const one = page([qm(2, '2')]);
+    const one = page([qm(2, '2')], null, true);
     expect(one).toContain('value="qm2"');
     expect(one).toContain('Q2 on South field');
     expect(one).not.toContain(warning);
   });
 
   it('is never a guess between two fields: both are offered, and the page says what P1 does', () => {
+    // The robot may be on the field that has no match yet.
+    const other = page([qm(2, '2')]);
+    expect(other).toContain('value="P1"');
+    expect(other).toContain(warning);
     const two = page([qm(1, '1'), qm(2, '2')]);
     expect(two).toContain('value="P1"');
     expect(two).toContain('Q1 on North field');
@@ -88,7 +92,7 @@ describe('the match key the robot page suggests', () => {
     expect(two).toContain('value="qm2"');
     expect(two).not.toContain(warning);
     // Its match left the field: the page says which key the robot still has.
-    expect(page([qm(3, '2')], 'qm2')).toContain('The robot has match key qm2. Press New match to send qm3.');
+    expect(page([qm(3, '2')], 'qm2', true)).toContain('The robot has match key qm2. Press New match to send qm3.');
   });
 });
 

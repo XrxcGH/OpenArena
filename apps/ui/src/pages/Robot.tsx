@@ -192,7 +192,7 @@ export function RobotPage({ state }: PageProps) {
               <StationTile key={s.station} s={s} onDisable={() => void act('disable', { station: s.station })} />
             ))}
           </div>
-          {view === 'robot' && panel.stations[0] ? fieldLead ? <BenchControls s={panel.stations[0]} act={act} matches={onField} /> : <FieldLeadSignIn /> : null}
+          {view === 'robot' && panel.stations[0] ? fieldLead ? <BenchControls s={panel.stations[0]} act={act} matches={onField} oneField={state?.event.settings?.fields.length === 1} /> : <FieldLeadSignIn /> : null}
           <HubStatusPanel hub={panel.hub} />
         </>
       ) : (
@@ -252,12 +252,12 @@ function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => v
   );
 }
 
-export function BenchControls({ s, act, matches }: { s: RobotStationView; act: (action: string, body?: Record<string, unknown>) => Promise<void>; matches: Array<{ key: string; label: string }> }) {
+export function BenchControls({ s, act, matches, oneField }: { s: RobotStationView; act: (action: string, body?: Record<string, unknown>) => Promise<void>; matches: Array<{ key: string; label: string }>; oneField: boolean }) {
   const [typedKey, setMatchKey] = useState<string | null>(null);
   // The key the robot has stays while its match is on a field, so another match that loads changes nothing here.
   const held = matches.find((m) => m.key === s.matchKey)?.key;
-  // Never a guess between two fields: a wrong key would keep the robot going through a stop on its own field.
-  const matchKey = typedKey ?? held ?? (matches.length === 1 ? matches[0]!.key : 'P1');
+  // Never a guess at an event with two fields, also when only one has a match: a wrong key would keep the robot going through a stop on its own field.
+  const matchKey = typedKey ?? held ?? ((oneField && matches[0]?.key) || 'P1');
   const normal = s.opModes.filter((n) => !n.startsWith('$'));
   const [auto, setAuto] = useState('');
   const [teleop, setTeleop] = useState('');
@@ -284,7 +284,7 @@ export function BenchControls({ s, act, matches }: { s: RobotStationView; act: (
           <Segmented<string> label="Matches on the fields" value={matchKey} options={matches.map((m) => ({ value: m.key, label: m.label }))} onChange={setMatchKey} />
         </div>
       ) : null}
-      {matches.length > 1 && !matches.some((m) => m.key === matchKey) ? <p>Until a match is chosen, a stop on any field stops this robot.</p> : null}
+      {matches.length > 0 && !matches.some((m) => m.key === matchKey) ? <p>Until a match is chosen, a stop on any field stops this robot.</p> : null}
       {s.matchKey !== null && s.matchKey !== matchKey ? <p>The robot has match key {s.matchKey}. Press New match to send {matchKey}.</p> : null}
       <div className="row">
         <label>
