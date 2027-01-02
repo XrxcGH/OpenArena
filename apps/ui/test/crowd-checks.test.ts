@@ -115,6 +115,10 @@ describe.skipIf(!browser)('the crowd features beside an event', () => {
     await says(desk, 'KEEP BREAK COUNTDOWN? 0:');
     await says(desk, 'ON 1 OF 1');
     await look('keep');
+    // The same with no screen that answers: the words on the small picture are whole.
+    await desk.run(`void (document.querySelector('.cr-tv span') ?? document.querySelector('.cr-tv').insertAdjacentHTML('beforeend', '<span data-probe>WHAT A SCREEN WOULD SHOW</span>'))`);
+    await look('keep, no screen');
+    await desk.run(`void document.querySelector('[data-probe]')?.remove()`);
     const old = (await view()).live.item!.until;
     await press('YES, KEEP IT');
     await expect.poll(async () => (await view()).live.item?.until ?? 0).toBeGreaterThan(old + 60_000);

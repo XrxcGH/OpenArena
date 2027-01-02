@@ -217,6 +217,8 @@ export interface StartOptions {
   } | null;
   /** BACKUP_WAIT_MS (tests shorten it). */
   backupWaitMs?: number;
+  /** SAFETY_ANSWER_MS (a test that wants the stop saved gives a slow disk longer). */
+  safetyAnswerMs?: number;
   /** COMPARE_LATEST_MS (tests shorten it). */
   compareLatestMs?: number;
   /** The first REOPEN_MS (tests shorten it). */
@@ -490,7 +492,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
   const safetySaved = (): Promise<boolean> =>
     Promise.race([
       Promise.all([log.heldSettled().then((ok) => ok || keepHeld().then(() => false)), keepStops(), callingOff()]).then(([ok]) => ok),
-      new Promise<boolean>((done) => setTimeout(() => done(false), SAFETY_ANSWER_MS).unref()),
+      new Promise<boolean>((done) => setTimeout(() => done(false), options.safetyAnswerMs ?? SAFETY_ANSWER_MS).unref()),
     ]);
   /** How many stops and banner changes the disk has not taken, once that is worth a word: a healthy save is over sooner. */
   const unsaved = (): number => (logError !== null || log.waitedMs > KEEP_AFTER_MS ? log.held.length : 0);

@@ -68,7 +68,7 @@ let core: RunningCore | null = null;
 let readOnly: string[] = [];
 
 const config = (): CoreConfig => ({ dataDir: join(dir, 'unused'), settingsDir: machine, eventsDir: root, pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan: false });
-const boot = async (options: StartOptions = {}) => (core = await openCore(config(), { robotManualLoop: true, ...options }));
+const boot = async (options: StartOptions = {}) => (core = await openCore(config(), { robotManualLoop: true, safetyAnswerMs: 5000, ...options }));
 const restart = async (options: StartOptions = {}) => {
   await core!.close();
   core = null;

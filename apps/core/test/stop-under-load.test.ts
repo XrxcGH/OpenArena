@@ -79,8 +79,8 @@ describe('Stop All under a flood from a device that is not signed in', () => {
       const loaded = await presses();
       console.log(`Stop All with posts to ${path}: quiet middle ${quiet.middle} ms, slowest ${quiet.slowest} ms. Under load middle ${loaded.middle} ms, slowest ${loaded.slowest} ms.`);
       // On GitHub the middle was about 600 ms before the size limit, and 4 ms with it.
-      // On a slow disk every answer waits SAFETY_ANSWER_MS (250 ms) for the save, also with no load.
-      expect(loaded.middle).toBeLessThan(400);
+      // On a slow disk every answer waits SAFETY_ANSWER_MS (250 ms) for the save, also with no load, and it can turn slow at any time.
+      expect(loaded.middle).toBeLessThan(Math.max(300, quiet.middle + 150));
       expect(loaded.slowest).toBeLessThan(1500);
     } finally {
       await flood.terminate();

@@ -622,6 +622,19 @@ describe('the core on a failing disk', () => {
     writeFileSync(join(dir, 'machine', kept[0]!), copy);
     core = await startCore(config());
     expect(types(core.log.events).slice(3)).toEqual(['desk.robot.stopAll', 'match.aborted', 'emergency.raised']);
+    expect(core.log.events.filter((e) => held.includes(e.id))).toHaveLength(3);
+    expect(core.state().matches.byKey[k]!.state).toBe('aborted');
+    expect(core.state().alerts.emergency).toMatchObject({ kind: 'evacuate' });
+    expect(keptFiles()).toEqual([]);
+    // Nor does it bring back a banner that was cleared since.
+    const desk = new Device(() => `http://127.0.0.1:${core.port}`);
+    await desk.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency!.eventId });
+    expect(core.state().alerts.emergency).toBeNull();
+    await core.close();
+    writeFileSync(join(dir, 'machine', kept[0]!), copy);
+    core = await startCore(config());
+    expect(core.state().alerts.emergency).toBeNull();
+    expect(core.log.events.filter((e) => held.includes(e.id))).toHaveLength(3);
     expect(keptFiles()).toEqual([]);
     await core.close();
   });
@@ -683,7 +696,8 @@ describe('the core on a failing disk', () => {
     await vi.waitFor(async () => expect(await health(core.port)).toMatchObject({ unsaved: 3, unsavedKept: true }));
     fault.write = null;
     await vi.waitFor(async () => expect(await health(core.port)).toMatchObject({ unsaved: 0, unsavedKept: true }));
-    expect(keptFiles()).toEqual([]);
+    // The file goes just after the log has them.
+    await vi.waitFor(() => expect(keptFiles()).toEqual([]));
     await core.close();
   });
 

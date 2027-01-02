@@ -206,6 +206,11 @@
 .cr-main:has(.cr-picks ~ .cr-break, .cr-ask ~ .cr-break, .cr-picks ~ .cr-ask) .cr-tv {
   width: calc(9vh * 16 / 9);
 }
+/* All three lines of its words fit in the smallest picture. */
+.cr-main:has(.cr-picks ~ .cr-break, .cr-ask ~ .cr-break, .cr-picks ~ .cr-ask) .cr-tv span {
+  padding: 2px 4px;
+  font-size: 12px;
+}
 .cr-main:has(.cr-picks ~ .cr-ask ~ .cr-break) .cr-tv {
   display: none;
 }
