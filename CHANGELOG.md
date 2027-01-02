@@ -8,10 +8,15 @@ Not released yet. An emergency also stops a robot that OpenArena drives, and one
 
 **Not tested**: on real robots, with a real dead drive, or at a real event. Repeat the bench tests before you use robot control with this version.
 
+**Before you update**
+
+- **Beta 12 to 17 can install this version by themselves**, when you close them or start them with no event in progress. Beta 11.1 and older cannot: install it by hand, once.
+- **Load every open screen, desk page, and tablet again** once after the update.
+
 **What changed**
 
 - **An emergency stops a robot that OpenArena drives**, in AUTO, in TeleOp, and before the start. Before, AUTO ran to its end, and a TeleOp that ran went on. Clearing the banner starts nothing: load a new match on the robot page first. The match and its clock go on, and every other robot is stopped by its own drive team or with **Stop All**. This has not been tried on a real robot.
-- **One dead backup drive** never blocks another one. Before, it could count as two dead drives, and OpenArena then took no new backup folder until you unplugged it.
+- **One dead backup drive** no longer blocks another one. Before, it could count as two dead drives, and OpenArena then took no new backup folder until you unplugged it.
 - **A pit screen that is opened after a match was stopped** says STOPPED. Before, it showed a sign with no word.
 - **One long pit number** no longer makes the other pit numbers in its column small.
 - **The robot page** says the period, the OpMode, and why a robot is stopped in plain words.

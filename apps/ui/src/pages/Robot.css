@@ -121,7 +121,7 @@
 .robot-panel .bench-form > .btn {
   align-self: flex-start;
 }
-.robot-panel .bench-form fieldset {
+.robot-panel .bench-form fieldset.row {
   gap: var(--space-4);
   padding: 0;
   border: 0;
