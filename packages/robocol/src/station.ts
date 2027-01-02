@@ -509,16 +509,21 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
       // Before GO or after the match, an OpMode can be on the robot, or an INIT on its way. One that the robot reports later is stopped then.
       // A robot that answers and has not said what is on it may have one too.
       const onRobot = s.opMode ? s.opMode.name !== STOP_OPMODE : s.linkReady;
-      const initOnWay = (s.openArenaInitPending !== null || s.dsInitSinceNotify) && !s.stopSinceInit;
+      const initOnWay = s.openArenaInitPending !== null || s.dsInitSinceNotify;
+      // One STOP is enough for an INIT on its way. When the robot reports it later, it is on the robot and gets its own.
+      const answered = { openArenaInitPending: null, dsInitSinceNotify: false };
       if (s.loaded && !s.matchEndDone && !s.aborted && (s.autoStartMs !== null || onRobot || initOnWay)) {
         st.stop('disable', ev.now);
         st.latch(openArenaStopLatch('operatorDisable'), 'operatorDisable', 'The emergency banner went up.');
-        st.set({ emergency: true, aborted: true, period: 'afterMatch' });
+        st.set({ ...answered, emergency: true, aborted: true, period: 'afterMatch' });
         break;
       }
       // People may be on the field now, so a tap from before does not count.
       st.set({ onField: false });
-      if ((onRobot || initOnWay) && !s.silent && !stopPending(s)) st.stop('disable', ev.now);
+      if ((onRobot || initOnWay) && !s.silent && !stopPending(s)) {
+        st.stop('disable', ev.now);
+        st.set(answered);
+      }
       break;
     }
     case 'setOpModes': {

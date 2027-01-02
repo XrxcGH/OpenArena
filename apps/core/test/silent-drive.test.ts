@@ -295,7 +295,7 @@ describe.skipIf(process.platform !== 'win32')('drives that do not answer', () =>
       expect(drivesFull()).toBe(false);
       expect(await answers('F:\\x')).toBe('there');
       let wrote = (): void => undefined;
-      const backup = writtenWithin(new Promise<void>((done) => (wrote = done)), 5000);
+      const backup = writtenWithin('F:\\x', new Promise<void>((done) => (wrote = done)), 5000);
       await expect(answers('F:\\x')).rejects.toBeInstanceOf(DriveBusyError);
       wrote();
       expect(await backup).toBe(true);
@@ -308,6 +308,23 @@ describe.skipIf(process.platform !== 'win32')('drives that do not answer', () =>
       for (const b of back) await b();
     }
     expect(await answers('E:\\x')).toBe('there');
+  });
+
+  it('keep one file thread free while a backup to the first drive is still waited for', async () => {
+    const back = await hung('E:\\x');
+    const wrote: Array<() => void> = [];
+    const backup = (path: string) => writtenWithin(path, new Promise<void>((done) => wrote.push(done)), 5000);
+    const going = [backup('E:\\x')];
+    try {
+      expect(readFirst()).toBe(false);
+      going.push(backup('F:\\x'));
+      await expect(answers('F:\\x')).rejects.toBeInstanceOf(DriveBusyError);
+    } finally {
+      for (const w of wrote) w();
+      await Promise.all(going);
+      await back();
+    }
+    expect(await answers('F:\\x')).toBe('there');
   });
 
   it('do not hold up a write to another folder in the line of slow writes', async () => {

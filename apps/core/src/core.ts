@@ -875,7 +875,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     if (at && drivesFull()) return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.twoSilent, label: at.label });
     if (at && readFirst()) return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.busy, label: at.label });
     const written = backups.write(config.dataDir, engine.eventKey(), saved);
-    if (await writtenWithin(written, options.backupWaitMs ?? BACKUP_WAIT_MS)) return record(why, whole, saved, await written);
+    if (await writtenWithin(at?.path ?? config.dataDir, written, options.backupWaitMs ?? BACKUP_WAIT_MS)) return record(why, whole, saved, await written);
     const drive = driveOf(at?.path ?? config.dataDir);
     let stuck = stuckDrives.get(drive);
     if (!stuck) {

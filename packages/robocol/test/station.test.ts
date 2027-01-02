@@ -457,17 +457,36 @@ describe('the emergency banner in a match', () => {
     b.ev({ t: 'rcNotify', now: 40, kind: 'init', name: 'Auto Near' });
     b.ev({ t: 'rcNotify', now: 41, kind: 'init', name: STOP_OPMODE });
     b.robot = false;
-    b.s = { ...b.s, stopSinceInit: false };
     b.ev({ t: 'openArenaInit', now: 50, name: 'Auto Near' });
+    expect(sends(b.actions, 'sendInit')).toHaveLength(1);
     b.actions = [];
     b.ev({ t: 'emergency', now: 55 });
     b.ev({ t: 'emergency', now: 65 });
     expect(sends(b.actions, 'sendStop')).toHaveLength(1);
+    expect(b.s).toMatchObject({ matchKey: 'Q2', latch: 'match', aborted: true });
     b.ev({ t: 'stopAcked', now: 70 });
     b.ev({ t: 'rcNotify', now: 75, kind: 'init', name: STOP_OPMODE });
     b.ev({ t: 'rcNotify', now: 80, kind: 'init', name: 'Auto Near' });
     b.ev({ t: 'emergency', now: 85 });
     expect(sends(b.actions, 'sendStop')).toHaveLength(2);
+  });
+
+  it('in a second match, cleared before the robot reports the INIT: a GO starts nothing', () => {
+    const b = new Bench().started({ go: false });
+    b.ev({ t: 'stopAll', now: 20, byRole: 'desk' });
+    b.ev({ t: 'newMatch', now: 30, matchKey: 'Q2' });
+    b.ev({ t: 'onFieldTap', now: 30 });
+    b.robot = false;
+    b.ev({ t: 'openArenaInit', now: 50, name: 'Auto Near' });
+    b.actions = [];
+    b.ev({ t: 'emergency', now: 55 });
+    b.ev({ t: 'rcNotify', now: 60, kind: 'init', name: 'Auto Near' });
+    b.ev({ t: 'stopAcked', now: 62 });
+    b.ev({ t: 'rcNotify', now: 65, kind: 'init', name: STOP_OPMODE });
+    b.ev({ t: 'go', now: GO });
+    b.tickTo(170_000);
+    expect(sends(b.actions, 'sendStop')).toHaveLength(1);
+    for (const a of ['sendInit', 'sendRun'] as const) expect(sends(b.actions, a), a).toEqual([]);
   });
 
   it('with nothing on the robot sends nothing, and only a tap from after the banner counts', () => {

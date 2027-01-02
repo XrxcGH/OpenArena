@@ -56,18 +56,21 @@ export const driveSilent = (path: string): boolean => [...silent].some((s) => dr
 export const drivesFull = (): boolean => silent.size >= 3 || new Set([...silent].map((s) => driveOf(s.path))).size >= 2;
 /** A read job runs now. */
 let reading = false;
-/** The backups that are being written now, and did not hang yet. */
-let writing = 0;
-/** A backup has to wait for its next turn: one drive holds two calls, and a read of another one may be the third. */
-export const readFirst = (): boolean => silent.size === 2 && reading;
+/** The drive of each backup that is being written now, and did not hang yet. A drive writes one at a time. */
+const writing: string[] = [];
+/** Calls that hold a file thread, or may soon, without the read that runs. */
+const held = (): number => silent.size + new Set(writing).size;
+/** A backup has to wait for its next turn: three calls are out, and one file thread stays free. */
+export const readFirst = (): boolean => held() + (reading ? 1 : 0) >= 3;
 
-/** Waits up to `waitMs` for a backup to be written. False: out of time. */
-export async function writtenWithin(written: Promise<unknown>, waitMs: number): Promise<boolean> {
-  writing += 1;
+/** Waits up to `waitMs` for a backup to be written to `path`. False: out of time. */
+export async function writtenWithin(path: string, written: Promise<unknown>, waitMs: number): Promise<boolean> {
+  const drive = driveOf(path);
+  writing.push(drive);
   try {
     return await endsWithin(written, waitMs);
   } finally {
-    writing -= 1;
+    writing.splice(writing.indexOf(drive), 1);
   }
 }
 
@@ -91,7 +94,7 @@ export async function askOutside<T>(path: string, waitMs: number, job: (ask: Ask
   const mustAnswer = (): void => {
     if (driveSilent(path)) throw new DriveSilentError();
     if (drivesFull()) throw new DrivesFullError();
-    if (performance.now() >= until || (silent.size === 2 && writing > 0)) throw new DriveBusyError();
+    if (performance.now() >= until || held() >= 3) throw new DriveBusyError();
   };
   const ask: Ask = async (call) => {
     mustAnswer();
