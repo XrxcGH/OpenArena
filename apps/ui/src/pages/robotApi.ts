@@ -7,7 +7,7 @@ import { STATE_NOW_EVENT } from '../api.js';
 import { LINK_MS, endAfter, isLate, readSignal, saveLimit, saveSignal } from '../lib/link.js';
 import { coreNow } from '../lib/coreClock.js';
 import { sendStopAll } from '../lib/stopSend.js';
-import { matchName } from '@openarena/domain';
+import { matchName, type LatchCause, type StopPhase } from '@openarena/domain';
 import { parseMatchKey } from '@openarena/event-log';
 
 export interface RobotStationView {
@@ -299,3 +299,28 @@ export const LATCH_WORDS: Record<RobotStationView['latch'], string> = {
   untilTeleop: 'Latched until TeleOp',
   match: 'Latched for this match',
 };
+
+/** The periods and causes of robocol, in words. One that is not here shows as it is. */
+export const PERIOD_WORDS: Record<string, string> = {
+  beforeGo: 'Before GO',
+  auto: 'AUTO',
+  autoEndWindow: 'End of AUTO',
+  transition: 'Between AUTO and TeleOp',
+  teleop: 'TeleOp',
+  afterMatch: 'After the match',
+} satisfies Record<StopPhase, string>;
+export const LATCH_CAUSE_WORDS: Record<string, string> = {
+  teamStopAuto: 'team STOP in AUTO',
+  teamStopTeleop: 'team STOP in TeleOp',
+  stopAll: 'Stop All',
+  operatorDisable: 'stopped from OpenArena',
+  escalation: 'the robot did not confirm STOP',
+  openArenaWatchdog: 'the relay lost OpenArena',
+  dsSilence: 'the Driver Station went silent',
+} satisfies Record<LatchCause, string>;
+
+/** The OpMode on a robot. The stop OpMode is no name for a person, and it runs while the robot stands still. */
+export function opModeWords(opMode: { name: string; state: string } | null): string {
+  if (!opMode) return 'None';
+  return opMode.name === '$Stop$Robot$' ? 'Stopped' : `${opMode.name} (${opMode.state === 'init' ? 'INIT' : opMode.state})`;
+}

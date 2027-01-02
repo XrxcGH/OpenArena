@@ -26,7 +26,7 @@ describe.skipIf(!browser)('the robot page and the restore', () => {
   const see = async (name: string, dialog = false) => {
     const { desk, found } = stand;
     for (const width of [1366, 1024]) {
-      await desk.resize({ width, height: 2400 });
+      await desk.resize({ width, height: 3600 });
       await wait(500);
       found.push(...(await textProblems(desk)).filter((p) => !SPOKEN.test(p) && (!dialog || !/ is under .*modal| overlap$| is cut by #root \.card$/.test(p))).map((p) => `${name}, ${width}: ${p}`));
       if (await desk.run<boolean>(`(() => { const m = document.querySelector('main'); return m.scrollWidth > m.clientWidth + 1; })()`)) found.push(`${name}, ${width}: the page is wider than its place`);
@@ -58,7 +58,7 @@ describe.skipIf(!browser)('the robot page and the restore', () => {
     await act('new-match', { matchKey: 'P1' });
     await act('on-field');
     await act('init-auto', { name: 'Auto Near' });
-    await robotIs('Auto Near (init)');
+    await robotIs('Auto Near (INIT)');
     await see('robot-3-init');
     await press('GO', 'main', true);
     await robotIs('Auto Near (running)');

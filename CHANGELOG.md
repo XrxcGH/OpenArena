@@ -14,6 +14,8 @@ Not released yet. An emergency also stops a robot that OpenArena drives, and one
 - **One dead backup drive** never blocks another one. Before, it could count as two dead drives, and OpenArena then took no new backup folder until you unplugged it.
 - **A pit screen that is opened after a match was stopped** says STOPPED. Before, it showed a sign with no word.
 - **One long pit number** no longer makes the other pit numbers in its column small.
+- **The robot page** says the period, the OpMode, and why a robot is stopped in plain words.
+- **The restore** says one thing at a time. Before, it could say that the restore was ready while the emergency banner held it.
 
 ## 0.1.0-beta.17
 
