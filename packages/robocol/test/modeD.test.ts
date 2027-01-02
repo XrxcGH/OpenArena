@@ -495,3 +495,41 @@ describe('a match that a person ends', () => {
     expect(w.ds.runner.state).toMatchObject({ aborted: true, latch: 'match' });
   });
 });
+
+describe('the emergency banner', () => {
+  it.each([10_000, 32_000, 60_000])('%i ms into a match stops the robot itself, and no START follows', (at) => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.setTeleop('Drive Main');
+    w.ds.go();
+    w.runToMatchTime(at);
+    const from = w.clock.now();
+    w.ds.emergency();
+    w.run(100);
+    expect(w.rc.active.name).toBe(STOP_OPMODE);
+    w.runToMatchTime(170_000);
+    expect(w.rc.active.name).toBe(STOP_OPMODE);
+    expect(w.rc.liveStarts().filter((t) => t > from)).toEqual([]);
+  });
+
+  it.each([150, 3000])('that goes up while the link is gone for %i ms more: the robot is stopped when it is back, and stays so', (gone) => {
+    const w = new ModeDWorld();
+    w.ready();
+    w.ds.setTeleop('Drive Main');
+    w.ds.go();
+    w.runToMatchTime(60_000);
+    const from = w.clock.now();
+    w.net.sever('192.168.43.1');
+    w.run(300);
+    for (let t = 0; t < gone; t += 10) {
+      w.ds.emergency();
+      w.run(10);
+    }
+    w.net.restore('192.168.43.1');
+    w.run(200);
+    expect(w.rc.active.name).toBe(STOP_OPMODE);
+    w.runToMatchTime(170_000);
+    expect(w.rc.active.name).toBe(STOP_OPMODE);
+    expect(w.rc.liveStarts().filter((t) => t > from)).toEqual([]);
+  });
+});

@@ -25,6 +25,8 @@
  *       match latch.
  * - R11 Scheduled AUTO end at 30.0 s: flush, STOP every station still running.
  * - R12 0:00: STOP every station.
+ * - R13 Emergency banner: as R8 for one station, past GO, or before it when an
+ *       OpMode is on the robot or an INIT is on its way. After the match, STOP only.
  * - A1  RUN only when the latest notify is INIT of exactly that name, seen
  *       this match, with no Driver Station INIT forwarded since, plus the
  *       on-field tap.
@@ -184,7 +186,7 @@ export interface StationState {
   /** The link went silent, or this computer went to another hub, since the match was loaded: nothing starts until a new match. */
   linkHeld: LinkHold | null;
   lastAlarm: string | null;
-  /** The emergency banner went up past GO, so this match gets no TeleOp. */
+  /** The emergency banner stopped the robot in this match, and nothing starts until a new one. */
   emergency: boolean;
 }
 
@@ -372,7 +374,7 @@ function stopStateOf(s: StationState) {
   return { disabledThisMatch: s.disabledThisMatch, latchedForMatch: s.latchedForMatch, autoLatched: s.autoLatched };
 }
 
-const EMERGENCY_SAYS = 'The emergency banner went up in this match, so TeleOp does not start. When it is safe, clear the banner, press Stop All, and load a new match.';
+const EMERGENCY_SAYS = 'The emergency banner went up in this match, so OpenArena stopped this robot. When it is safe, clear the banner and load a new match.';
 
 const HELD_SAYS: Record<LinkHold, string> = {
   silent: 'Blocked: nothing came from this robot for 2 s. When its link is back, load the match again here before any INIT or START.',
@@ -503,10 +505,16 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
     }
     case 'emergency': {
       const s = st.s;
-      if (s.emergency || s.autoStartMs === null || s.matchEndDone || s.aborted || s.teleopRunDone) break;
-      st.set({ emergency: true });
-      // After AUTO, a TeleOp INIT may be on its way or on the robot.
-      if (periodAt(s, ev.now) === 'transition' && !s.silent) st.stop('disable', ev.now);
+      // Before GO or after the match, an OpMode can be on the robot, or an INIT on its way. One that the robot reports later is stopped then.
+      const onRobot = s.opMode !== null && s.opMode.name !== STOP_OPMODE;
+      const initOnWay = (s.openArenaInitPending !== null || s.dsInitSinceNotify) && !s.stopSinceInit;
+      if (s.loaded && !s.matchEndDone && !s.aborted && (s.autoStartMs !== null || onRobot || initOnWay)) {
+        st.stop('disable', ev.now);
+        st.latch(openArenaStopLatch('operatorDisable'), 'operatorDisable', 'The emergency banner went up.');
+        st.set({ emergency: true, aborted: true, period: 'afterMatch' });
+        break;
+      }
+      if ((onRobot || initOnWay) && !s.silent && !stopPending(s)) st.stop('disable', ev.now);
       break;
     }
     case 'setOpModes': {

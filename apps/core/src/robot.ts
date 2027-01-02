@@ -729,6 +729,21 @@ export class RobotService {
     }
   }
 
+  /** The emergency banner went up: the robot and a bench test stop now, also when it is cleared again at once, and a start that is on its way is refused. */
+  emergencyRaised(): void {
+    this.stopGen += 1;
+    this.stopForBanner();
+  }
+
+  private stopForBanner(): void {
+    this.engine?.controller.emergency();
+    // Once per run: it still counts as running while its STOP settles.
+    if (this.bench && this.bench !== this.benchStoppedFor && this.bench.running()) {
+      this.benchStoppedFor = this.bench;
+      this.stopBench('emergency');
+    }
+  }
+
   /** In a fun match only the drivers start the robots, and they may still stand on the field after it. */
   private funRefusal(): RobotResult | null {
     const state = this.deps.getState();
@@ -1003,15 +1018,8 @@ export class RobotService {
 
   /** One loop turn. The timer calls this every 10 ms; tests call it by hand. */
   pump(now = systemClock.now()): void {
-    // Before the engine's turn, so that no TeleOp START goes out with the banner up.
-    if (this.deps.getState().alerts.emergency) {
-      this.engine?.controller.emergency();
-      // Once per run: it still counts as running while its STOP settles.
-      if (this.bench && this.bench !== this.benchStoppedFor && this.bench.running()) {
-        this.benchStoppedFor = this.bench;
-        this.stopBench('emergency');
-      }
-    }
+    // Before the engine's turn, so that no START goes out with the banner up.
+    if (this.deps.getState().alerts.emergency) this.stopForBanner();
     if (this.engine) {
       this.checkHub(this.engine);
       this.pumpEngine(this.engine, now);

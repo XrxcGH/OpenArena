@@ -804,6 +804,10 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
 
   const timer = new MatchTimer(engine, () => engine.pack(), () => nowFn().getTime());
   undo.push(() => timer.stopAll());
+  // The robot hears of a banner at once, also of one that is cleared before the next turn of its loop.
+  bus.subscribe((ev) => {
+    if (ev.type === 'emergency.raised') robot.emergencyRaised();
+  });
   bus.subscribe(timer.onEvent);
   timer.resume(state);
   bus.subscribe(clockSet.onEvent);

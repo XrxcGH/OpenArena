@@ -422,15 +422,74 @@ describe('says-why lines are never empty', () => {
 });
 
 describe('the emergency banner in a match', () => {
-  it.each([5_000, 30_500])('raised %i ms after GO, TeleOp never starts, and the match clock runs on', (at) => {
+  it.each([1, 5_000, 30_500, 38_500, 157_000])('raised %i ms after GO, one STOP goes out at once, and nothing starts until a new match', (at) => {
     const b = new Bench().started();
     b.tickTo(at);
-    b.ev({ t: 'emergency', now: GO + at });
+    const now = GO + at;
+    expect(b.ev({ t: 'emergency', now }).map((a) => a.a).slice(0, 2)).toEqual(['flushQueue', 'sendStop']);
+    expect(b.s).toMatchObject({ latch: 'match', aborted: true, stopReceived: true, opModeEnded: true });
     b.actions = [];
-    b.tickTo(at < 30_000 ? 45_000 : 40_000);
-    expect(sends(b.actions, 'sendRun')).toEqual([]);
-    expect(b.s.period).toBe('teleop');
-    expect(stationSays(b.s, GO + 45_000)).toMatch(/TeleOp does not start/);
+    b.ev({ t: 'emergency', now: now + 10 });
+    b.tickTo(at + 130_000);
+    for (const a of ['sendStop', 'sendInit', 'sendRun'] as const) expect(sends(b.actions, a), a).toEqual([]);
+    expect(stationSays(b.s, now)).toMatch(/so OpenArena stopped this robot/);
+    b.ev({ t: 'newMatch', now: now + 140_000, matchKey: 'Q2' });
+    expect(b.s).toMatchObject({ matchKey: 'Q2', emergency: false, latch: 'none', onField: false });
+  });
+
+  it('before GO, stops an OpMode in INIT once, and only a new match starts anything', () => {
+    const b = new Bench().started({ go: false });
+    b.ev({ t: 'emergency', now: 100 });
+    b.ev({ t: 'emergency', now: 110 });
+    expect(sends(b.actions, 'sendStop')).toHaveLength(1);
+    expect(b.s).toMatchObject({ latch: 'match', aborted: true, emergency: true });
+    b.ev({ t: 'openArenaInit', now: 200, name: 'Auto Near' });
+    b.ev({ t: 'go', now: GO });
+    b.tickTo(60_000);
+    for (const a of ['sendInit', 'sendRun'] as const) expect(sends(b.actions, a), a).toEqual([]);
+  });
+
+  it('stops an INIT that is on its way, and one that the robot reports late', () => {
+    const b = new Bench().started({ go: false });
+    b.ev({ t: 'stopAll', now: 20, byRole: 'desk' });
+    b.ev({ t: 'newMatch', now: 30, matchKey: 'Q2' });
+    b.ev({ t: 'onFieldTap', now: 30 });
+    b.ev({ t: 'rcNotify', now: 40, kind: 'init', name: 'Auto Near' });
+    b.ev({ t: 'rcNotify', now: 41, kind: 'init', name: STOP_OPMODE });
+    b.robot = false;
+    b.s = { ...b.s, stopSinceInit: false };
+    b.ev({ t: 'openArenaInit', now: 50, name: 'Auto Near' });
+    b.actions = [];
+    b.ev({ t: 'emergency', now: 55 });
+    b.ev({ t: 'emergency', now: 65 });
+    expect(sends(b.actions, 'sendStop')).toHaveLength(1);
+    b.ev({ t: 'stopAcked', now: 70 });
+    b.ev({ t: 'rcNotify', now: 75, kind: 'init', name: STOP_OPMODE });
+    b.ev({ t: 'rcNotify', now: 80, kind: 'init', name: 'Auto Near' });
+    b.ev({ t: 'emergency', now: 85 });
+    expect(sends(b.actions, 'sendStop')).toHaveLength(2);
+  });
+
+  it('sends nothing to a robot with no OpMode on it', () => {
+    const b = new Bench();
+    b.ev({ t: 'newMatch', now: 0, matchKey: 'Q1' });
+    b.ev({ t: 'link', now: 0, ready: true });
+    b.ev({ t: 'emergency', now: 10 });
+    expect(sends(b.actions, 'sendStop')).toEqual([]);
+  });
+
+  it('goes silent toward a robot that does not answer, and never starts it again', () => {
+    const b = new Bench().started();
+    b.robot = false;
+    b.tickTo(45_000);
+    b.ev({ t: 'emergency', now: GO + 45_000 });
+    b.tickTo(45_600);
+    expect(b.s).toMatchObject({ silent: true, latch: 'match' });
+    b.actions = [];
+    b.ev({ t: 'emergency', now: GO + 45_610 });
+    b.ev({ t: 'link', now: GO + 46_000, ready: true });
+    b.tickTo(170_000);
+    for (const a of ['sendInit', 'sendRun'] as const) expect(sends(b.actions, a), a).toEqual([]);
   });
 });
 

@@ -88,7 +88,7 @@ To change a tablet, press **Free** on its place, then give the new tablet a **Jo
 During the day:
 
 - **Lunch or a delay:** **Event** menu, then **Show a status card…**. Pick the kind, add a line and a return time if you like, and press **Show card**. Press **Clear card** at the top of the window when you resume.
-- **Emergency:** press **Emergency** on the top bar. The banner stays on every public screen and tablet until someone clears it. To change it, press **Emergency** again, choose the new one, and press **Change banner**. If OpenArena does not answer, tell people by voice: the desk keeps sending the banner, and **Take it back** ends that.
+- **Emergency:** press **Emergency** on the top bar. The banner stays on every public screen and tablet until someone clears it. To change it, press **Emergency** again, choose the new one, and press **Change banner**. If OpenArena does not answer, tell people by voice: the desk keeps sending the banner, and **Take it back** ends that. The banner also stops a robot that OpenArena drives, and nothing starts that robot again until you load a new match on its page. The match and its clock go on. Every other robot is stopped by its own drive team, so press **Stop All** too when everything must stop.
 
 ## When the day runs late
 

@@ -114,9 +114,9 @@ export class ModeDController {
     this.runner.dispatch({ t: 'go', now: this.now() });
   }
 
-  /** The emergency banner is up: a match past GO gets no TeleOp. */
+  /** The emergency banner is up: the robot stops. Called again while it is up, for an OpMode that the robot reports late. */
   emergency(): void {
-    if (!this.runner.state.emergency) this.runner.dispatch({ t: 'emergency', now: this.now() });
+    this.runner.dispatch({ t: 'emergency', now: this.now() });
   }
 
   /** The team's STOP: the laptop's STOP control. Sent at once, never gated. */

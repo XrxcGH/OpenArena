@@ -123,7 +123,7 @@ describe('experimental FTC robot control in the core', () => {
     expect((await desk.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
   });
 
-  it('a hold starts no robot outside a running match, and the banner gives a running one no TeleOp', async () => {
+  it('a hold starts no robot outside a running match, and the banner stops a running one for the rest of its match', async () => {
     await new Device(() => url('')).post('/api/wizard/admin-code', { code: CODE, confirm: CODE });
     expect((await lead.post('/api/session', { role: 'fieldLead', code: CODE })).status).toBe(200);
     const desk = new Device(() => url(''));
@@ -143,11 +143,11 @@ describe('experimental FTC robot control in the core', () => {
     run(1000);
     expect(station().opMode?.state).toBe('running');
     expect((await desk.post('/api/emergency/raise', { kind: 'evacuate', confirm: true })).status).toBe(200);
+    run(200);
+    expect(station().opMode?.name).toBe('$Stop$Robot$');
     run(60_000);
     expect(station().opMode?.name).toBe('$Stop$Robot$');
-    expect(station().says.join(' ')).toMatch(/TeleOp does not start/);
-    expect((await post('stop-all', {})).status).toBe(200);
-    run(500);
+    expect(station().says.join(' ')).toMatch(/so OpenArena stopped this robot/);
     expect((await desk.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId })).status).toBe(200);
     await post('setting', { value: 'off' });
     run(2500);

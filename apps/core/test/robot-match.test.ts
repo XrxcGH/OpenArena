@@ -159,3 +159,58 @@ describe('the robot of a match that a person ends', () => {
     stopped();
   });
 });
+
+describe('the robot when the emergency banner goes up', () => {
+  const raise = (body: object = {}) => e.ok('/api/emergency/raise', { kind: 'evacuate', confirm: true, ...body });
+  const clear = () => e.ok('/api/emergency/clear', { confirm: true, id: e.core.state().alerts.emergency?.eventId });
+
+  it.each([['AUTO', 1000], ['the transition', 32_000], ['TeleOp', 45_000]] as const)('stops in %s, stays stopped when the banner is cleared, and starts again only with a new match', async (_when, at) => {
+    const matchKey = await e.qualification(1);
+    await inAuto(matchKey);
+    run(at - 1000);
+    await raise();
+    run(200);
+    expect(robot().opMode?.name).toBe('$Stop$Robot$');
+    // The banner stops the robot only. The match goes on, and the desk is told so.
+    expect(e.core.state().matches.byKey[matchKey]!.state).toBe('running');
+    await clear();
+    expect((await e.core.robot.act('go', {}, LEAD)).ok).toBe(true);
+    stopped();
+    await act('new-match', { matchKey: 'P2' });
+    run(1000);
+    expect(robot().opMode?.name).toBe('$Stop$Robot$');
+    await act('on-field');
+    await act('init-auto', { name: 'Auto Near' });
+    run(500);
+    await act('go');
+    run(500);
+    expect(robot().opMode?.state).toBe('running');
+  });
+
+  it('stops also when the banner is cleared before the next turn of the robot loop', async () => {
+    await inAuto('P1');
+    await raise();
+    await clear();
+    stopped();
+  });
+
+  it('stops before GO, and a GO after it does nothing until a new match', async () => {
+    await ready('P1');
+    await raise();
+    run(200);
+    expect(robot().opMode?.name).toBe('$Stop$Robot$');
+    await clear();
+    await act('go');
+    run(45_000);
+    expect(robot().opMode?.name).toBe('$Stop$Robot$');
+  });
+
+  it('stops while the disk holds or refuses every log line', async () => {
+    await inAuto('P1');
+    disk.hold = true;
+    expect(await raise()).toMatchObject({ saved: false });
+    run(200);
+    expect(robot().opMode?.name).toBe('$Stop$Robot$');
+    disk.release();
+  }, 30_000);
+});
