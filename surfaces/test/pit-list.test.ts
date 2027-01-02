@@ -145,7 +145,7 @@ describe.skipIf(!browser)('the pit list on the pit display', () => {
   });
 
   it('keeps a short pit label large beside a long one', { timeout: 60_000 }, async () => {
-    await page.open(world({ teams: 70, areas: ['Hall 1'] }), HD, '', 'pit');
+    await page.open(world({ teams: 70, areas: ['Hall 1'], early: true }), HD, '', 'pit');
     const sizes = await page.run<Array<[string, number]>>(`(() => { const col = [...document.querySelectorAll('#list > div')].find((c) => c.textContent.includes('AA10048')); return [...col.querySelectorAll('strong')].map((s) => [s.textContent, parseFloat(getComputedStyle(s).fontSize)]); })()`);
     const size = (long: boolean) => sizes.filter(([t]) => t.length > 3 === long).map(([, px]) => px);
     expect(size(true).length).toBeGreaterThan(0);

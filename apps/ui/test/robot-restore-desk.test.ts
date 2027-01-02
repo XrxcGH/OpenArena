@@ -7,6 +7,8 @@ import { textProblems } from '../../../surfaces/test/text-fit.js';
 import { CODE, PROGRAMS, browser, crowdStand, ok, wait } from './crowd-stand.js';
 
 const SIZE = { width: 1366, height: 768 };
+/** Words for a screen reader, and the titles of the small menu: never drawn. */
+const SPOKEN = /^#connbar-emergency-says |\.nav-section-title /;
 const LEAD = { roles: ['fieldLead' as const, 'admin' as const], label: 'fieldLead' };
 
 describe.skipIf(!browser)('the robot page and the restore', () => {
@@ -26,20 +28,20 @@ describe.skipIf(!browser)('the robot page and the restore', () => {
     for (const width of [1366, 1024]) {
       await desk.resize({ width, height: 2400 });
       await wait(500);
-      found.push(...(await textProblems(desk)).filter((p) => !dialog || !/ is under .*modal| overlap$/.test(p)).map((p) => `${name}, ${width}: ${p}`));
+      found.push(...(await textProblems(desk)).filter((p) => !SPOKEN.test(p) && (!dialog || !/ is under .*modal| overlap$| is cut by #root \.card$/.test(p))).map((p) => `${name}, ${width}: ${p}`));
       if (await desk.run<boolean>(`(() => { const m = document.querySelector('main'); return m.scrollWidth > m.clientWidth + 1; })()`)) found.push(`${name}, ${width}: the page is wider than its place`);
       await stand.keep(desk, `${name}-${width}`);
     }
     await desk.resize(SIZE);
     await wait(400);
   };
-  const open = async (name: string) => {
-    await stand.open({ name, program: PROGRAMS[1], startsInMin: 120 });
+  const open = async (name: string, settings = {}) => {
+    await stand.open({ name, program: PROGRAMS[1], startsInMin: 120, settings });
     await stand.desk.visit(stand.url('/app/'), SIZE, "document.querySelector('.nav-item')", stand.admin.cookies);
   };
 
   it('shows the robot page off, ready, in AUTO, stopped by an emergency, and on the bench', { timeout: 180_000 }, async () => {
-    await open('robot-page');
+    await open('robot-page', { hostKind: 'groundworkInHouse' });
     const { core, desk, admin } = stand;
     const act = async (action: string, body: object = {}) => {
       const r = await core.robot.act(action, body as Record<string, unknown>, LEAD);
@@ -79,7 +81,7 @@ describe.skipIf(!browser)('the robot page and the restore', () => {
 
   it('shows the backup, the question before a restore, and the restore that waits', { timeout: 180_000 }, async () => {
     await open('restore-page');
-    const { desk, admin } = stand;
+    const { core, desk, admin } = stand;
     await go('Reports and backup');
     await says(desk, 'RESTORE FROM A BACKUP');
     await see('restore-1-no-folder');
@@ -106,7 +108,12 @@ describe.skipIf(!browser)('the robot page and the restore', () => {
     await see('restore-5-waits');
     await ok(admin.post('/api/emergency/raise', { kind: 'evacuate', confirm: true }));
     await says(desk, 'THE EMERGENCY BANNER IS UP');
+    expect(await desk.run<boolean>("document.querySelector('main').innerText.includes('The restore is ready')")).toBe(false);
     await see('restore-6-banner');
+    await ok(admin.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId }));
+    await press('CANCEL THE RESTORE');
+    await until(desk, "!document.querySelector('main').innerText.includes('Restart now and restore\\n')");
+    await see('restore-7-canceled');
     expect(stand.found).toEqual([]);
   });
 });

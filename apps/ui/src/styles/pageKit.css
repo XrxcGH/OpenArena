@@ -79,6 +79,10 @@
 }
 
 /* ---------------------------------------------------------------- paths */
+/* A line of text under a path or a row of buttons does not touch it. */
+.card-body > :is(.cd-path, .actions) + p {
+  margin-top: var(--space-3, 12px);
+}
 .cd-path {
   display: flex;
   align-items: center;
