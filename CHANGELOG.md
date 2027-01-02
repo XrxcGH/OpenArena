@@ -2,6 +2,19 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.18
+
+Not released yet. An emergency also stops a robot that OpenArena drives, and one dead backup drive no longer blocks a new one.
+
+**Not tested**: on real robots, with a real dead drive, or at a real event. Repeat the bench tests before you use robot control with this version.
+
+**What changed**
+
+- **An emergency stops a robot that OpenArena drives**, in AUTO, in TeleOp, and before the start. Before, AUTO ran to its end, and a TeleOp that ran went on. Clearing the banner starts nothing: load a new match on the robot page first. The match and its clock go on, and every other robot is stopped by its own drive team or with **Stop All**. This has not been tried on a real robot.
+- **One dead backup drive** never blocks another one. Before, it could count as two dead drives, and OpenArena then took no new backup folder until you unplugged it.
+- **A pit screen that is opened after a match was stopped** says STOPPED. Before, it showed a sign with no word.
+- **One long pit number** no longer makes the other pit numbers in its column small.
+
 ## 0.1.0-beta.17
 
 Released 2027-01-01. Stops also reach the robot that OpenArena drives, scorer tablets keep every count, and emergencies show on every page.
