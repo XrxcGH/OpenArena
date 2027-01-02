@@ -91,7 +91,7 @@ describe.skipIf(!browser)('a made-up game on every page', () => {
 
     await audience(['AUTO'], 'auto');
     // Every value of this game is on the scorer's list, each robot's too.
-    await see('redScorer', '/s/score/', TABLET, ['Crates in AUTO', 'Left the dock in AUTO', 'Robots on PIER LEVEL 3', 'Buoy'], 'scorer');
+    await see('redScorer', '/s/score/?station=redScorer', TABLET, ['Crates in AUTO', 'Left the dock in AUTO', 'Robots on PIER LEVEL 3', 'Buoy'], 'scorer');
     await b.run("document.querySelector('button[aria-label=\"One more: Crates in AUTO\"]').click()");
     for (let i = 0; i < 50 && core.state().scoring.entries[k]?.redScorer?.flat?.['s.red.earlyCrates'] !== 1; i += 1) await wait(100);
     expect(core.state().scoring.entries[k]!.redScorer!.flat!['s.red.earlyCrates']).toBe(1);
