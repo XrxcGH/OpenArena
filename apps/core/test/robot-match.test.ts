@@ -194,6 +194,25 @@ describe('the robot when the emergency banner goes up', () => {
     stopped();
   });
 
+  it('under a banner that stays up, refuses every start, queues no more STOPs, and sends nothing by itself when it is cleared', async () => {
+    await inAuto('P1');
+    expect((await raise()).robot).toMatch(/^STOP went to the robot that OpenArena drives/);
+    run(500);
+    expect((await raise({ kind: 'medical' })).robot).toBe('The robot that OpenArena drives is stopped.');
+    run(60_000);
+    expect(e.core.robot.view().hub!.packets.pending).toBe(0);
+    for (const [action, body] of [['new-match', { matchKey: 'P2' }], ['on-field', {}], ['init-auto', { name: 'Auto Near' }], ['team-init', { name: 'Drive Main' }], ['go', {}]] as const) {
+      expect(await e.core.robot.act(action, body, LEAD), action).toMatchObject({ ok: false, status: 409 });
+      run(300);
+      expect(robot().opMode?.name, action).toBe('$Stop$Robot$');
+    }
+    await clear();
+    for (let t = 0; t < 170_000; t += 1000) {
+      run(1000);
+      expect(robot().opMode?.name).toBe('$Stop$Robot$');
+    }
+  }, 30_000);
+
   it('stops before GO, and a GO after it does nothing until a new match', async () => {
     await ready('P1');
     await raise();

@@ -111,6 +111,7 @@ function sayBanner(r: BannerAnswer | null, screens?: ReadonlyArray<Pick<ScreenSe
     return;
   }
   if (r.saved === false) notify(String(r.says), 'warn');
+  if (r.robot) notify(String(r.robot), 'warn');
   if (r.noPlace && !r.over) notify('No shelter place is typed. Tell people by voice where to go.', 'warn');
   if (r.back) notify(r.up ? 'That banner was taken back. Another one is up.' : 'The emergency banner was taken back.', r.up ? 'warn' : 'ok');
   else if (r.over) notify('The banner was up. Since then it was cleared or changed.', 'warn');

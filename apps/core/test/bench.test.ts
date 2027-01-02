@@ -525,6 +525,24 @@ describe('a bench run and what comes after it', () => {
     expect(svc.view().bench!.lastRun).toMatchObject({ aborted: true });
   });
 
+  it('an emergency that is cleared again still stops the start that waits', async () => {
+    const { svc } = service();
+    expect((await svc.act('setting', on('sim'), FL)).ok).toBe(true);
+    let saved = () => {};
+    void storeOf(svc).line.add(() => new Promise<void>((r) => (saved = r)));
+    const going = svc.act('bench-start', start, FL);
+    svc.emergencyRaised();
+    await new Promise((r) => setTimeout(r, 5));
+    saved();
+    expect(await going).toMatchObject({ ok: false, says: expect.stringMatching(/so it did not start/) });
+    expect(svc.benchRunning()).toBe(false);
+    // The same for turning robot control on again.
+    expect((await svc.act('setting', { value: 'off', reason: 'Done' }, FL)).ok).toBe(true);
+    const turning = svc.act('setting', on('sim'), FL);
+    svc.emergencyRaised();
+    expect((await turning).ok).toBe(false);
+  });
+
   it('an emergency ends the run at once, and starts the robot no more', async () => {
     const { svc, state } = service();
     expect((await svc.act('setting', on('sim'), FL)).ok).toBe(true);

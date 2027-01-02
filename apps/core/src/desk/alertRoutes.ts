@@ -98,7 +98,8 @@ export function alertRoutes({ deps, on, write, needDesk }: DeskKit): void {
     // Only a copy can find it cleared or changed already. The place is the one on the banner that is up: it may be typed or removed since.
     const now = deps.state().alerts.emergency;
     const over = press !== undefined && id !== now?.eventId;
-    json(ctx, 200, { ok: true, id, ...(storm && !over && !now?.place ? { noPlace: true } : {}), ...(over ? { over: true } : {}), ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop.` } : {}), ...notSaved('emergency.raisedNotSaved') });
+    const robot = over ? null : deps.robotAfterBanner();
+    json(ctx, 200, { ok: true, id, ...(robot ? { robot } : {}), ...(storm && !over && !now?.place ? { noPlace: true } : {}), ...(over ? { over: true } : {}), ...(running.length > 0 ? { stillRunning: `Still running: ${running.join(', ')}. Press Stop All to stop, and tell every drive team.` } : {}), ...notSaved('emergency.raisedNotSaved') });
   });
 
   on('POST', '/api/emergency/clear', async (ctx) => {

@@ -27,6 +27,7 @@ import {
   MODE_D_TEST2_NOTE,
   ModeDController,
   ModeDWorld,
+  STOP_OPMODE,
   openUdpTransport,
   robotLogSentence,
   sdkWords,
@@ -733,6 +734,15 @@ export class RobotService {
   emergencyRaised(): void {
     this.stopGen += 1;
     this.stopForBanner();
+  }
+
+  /** What the desk is told about its robot when the banner went up. Null: OpenArena drives none. */
+  bannerSays(): string | null {
+    const s = this.engine?.controller.runner.state;
+    if (!s) return this.benchRunning() ? 'STOP went to the robot of the bench test. Watch it until it stands still.' : null;
+    if (s.silent || !s.linkReady) return 'OpenArena does not reach the robot it drives. Stop it by hand now.';
+    if (s.opMode?.name === STOP_OPMODE && (!s.fsStop || s.opModeEnded)) return 'The robot that OpenArena drives is stopped.';
+    return 'STOP went to the robot that OpenArena drives. It has not confirmed it yet, so watch it on the Robot control page.';
   }
 
   private stopForBanner(): void {

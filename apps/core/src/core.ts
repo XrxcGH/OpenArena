@@ -1119,6 +1119,7 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     saved: () => log.settled(),
     safetySaved,
     appendSafety,
+    robotAfterBanner: () => robot.bannerSays(),
     lan: () => lanState,
     port: () => servingPort,
     clients,

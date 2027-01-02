@@ -445,7 +445,7 @@ describe('the emergency banner in a match', () => {
     expect(b.s).toMatchObject({ latch: 'match', aborted: true, emergency: true });
     b.ev({ t: 'openArenaInit', now: 200, name: 'Auto Near' });
     b.ev({ t: 'go', now: GO });
-    b.tickTo(60_000);
+    b.tickTo(170_000);
     for (const a of ['sendInit', 'sendRun'] as const) expect(sends(b.actions, a), a).toEqual([]);
   });
 
@@ -470,12 +470,44 @@ describe('the emergency banner in a match', () => {
     expect(sends(b.actions, 'sendStop')).toHaveLength(2);
   });
 
-  it('sends nothing to a robot with no OpMode on it', () => {
+  it('with nothing on the robot sends nothing, and only a tap from after the banner counts', () => {
+    const b = new Bench();
+    b.ev({ t: 'rcNotify', now: 0, kind: 'init', name: STOP_OPMODE });
+    b.ev({ t: 'newMatch', now: 0, matchKey: 'Q1' });
+    b.ev({ t: 'link', now: 0, ready: true });
+    b.ev({ t: 'robotState', now: 0, state: 2 });
+    b.ev({ t: 'onFieldTap', now: 5 });
+    b.ev({ t: 'emergency', now: 10 });
+    expect(sends(b.actions, 'sendStop')).toEqual([]);
+    expect(b.s).toMatchObject({ latch: 'none', onField: false });
+    // The banner is cleared. An INIT with the old tap does not go out.
+    b.ev({ t: 'openArenaInit', now: 20, name: 'Auto Near' });
+    expect(sends(b.actions, 'sendInit')).toEqual([]);
+    b.ev({ t: 'onFieldTap', now: 30 });
+    b.ev({ t: 'openArenaInit', now: 40, name: 'Auto Near' });
+    b.ev({ t: 'go', now: GO });
+    expect(sends(b.actions, 'sendRun')).toHaveLength(1);
+  });
+
+  it('stops and latches a robot that answers and never said what is on it', () => {
     const b = new Bench();
     b.ev({ t: 'newMatch', now: 0, matchKey: 'Q1' });
     b.ev({ t: 'link', now: 0, ready: true });
     b.ev({ t: 'emergency', now: 10 });
+    expect(sends(b.actions, 'sendStop')).toHaveLength(1);
+    expect(b.s).toMatchObject({ latch: 'match', aborted: true });
+  });
+
+  it('after 0:00 keeps the first deadline of a STOP that is not confirmed', () => {
+    const b = new Bench().started();
+    b.tickTo(157_000);
+    b.robot = false;
+    b.tickTo(158_100);
+    const at = b.s.fsStop!.firstSentAtMs;
+    b.actions = [];
+    for (let t = 158_110; t < 158_300; t += 10) b.ev({ t: 'emergency', now: GO + t });
     expect(sends(b.actions, 'sendStop')).toEqual([]);
+    expect(b.s.fsStop!.firstSentAtMs).toBe(at);
   });
 
   it('goes silent toward a robot that does not answer, and never starts it again', () => {

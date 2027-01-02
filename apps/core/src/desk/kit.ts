@@ -34,6 +34,8 @@ export interface DeskDeps {
   safetySaved: () => Promise<unknown>;
   /** For the emergency banner: on every screen first, then the log, now or once the disk works. */
   appendSafety: (input: EnvelopeInput) => AnyEnvelope;
+  /** What became of the robot that OpenArena drives when the banner went up, or null without one. */
+  robotAfterBanner: () => string | null;
   lan: () => LanState;
   /** The port this core is serving on now. */
   port: () => number;

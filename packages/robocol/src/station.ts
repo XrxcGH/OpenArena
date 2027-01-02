@@ -27,6 +27,7 @@
  * - R12 0:00: STOP every station.
  * - R13 Emergency banner: as R8 for one station, past GO, or before it when an
  *       OpMode is on the robot or an INIT is on its way. After the match, STOP only.
+ *       With nothing on the robot before GO, only the on-field tap is taken back.
  * - A1  RUN only when the latest notify is INIT of exactly that name, seen
  *       this match, with no Driver Station INIT forwarded since, plus the
  *       on-field tap.
@@ -506,7 +507,8 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
     case 'emergency': {
       const s = st.s;
       // Before GO or after the match, an OpMode can be on the robot, or an INIT on its way. One that the robot reports later is stopped then.
-      const onRobot = s.opMode !== null && s.opMode.name !== STOP_OPMODE;
+      // A robot that answers and has not said what is on it may have one too.
+      const onRobot = s.opMode ? s.opMode.name !== STOP_OPMODE : s.linkReady;
       const initOnWay = (s.openArenaInitPending !== null || s.dsInitSinceNotify) && !s.stopSinceInit;
       if (s.loaded && !s.matchEndDone && !s.aborted && (s.autoStartMs !== null || onRobot || initOnWay)) {
         st.stop('disable', ev.now);
@@ -514,6 +516,8 @@ export function reduceStation(state: StationState, ev: StationEvent): StationSte
         st.set({ emergency: true, aborted: true, period: 'afterMatch' });
         break;
       }
+      // People may be on the field now, so a tap from before does not count.
+      st.set({ onField: false });
       if ((onRobot || initOnWay) && !s.silent && !stopPending(s)) st.stop('disable', ev.now);
       break;
     }

@@ -254,7 +254,7 @@ describe('all-in-one event: schedule, timer, scoring, review, rankings, correcti
     // Raised in a running match: the clock goes on, and the desk is told what still runs.
     expect((await d.desk.post('/api/match/start', { matchKey })).status).toBe(200);
     const up = await d.desk.post('/api/emergency/raise', { kind: 'medical', confirm: true });
-    expect(up.body.stillRunning).toBe('Still running: Practice 1 on Field 1. Press Stop All to stop.');
+    expect(up.body.stillRunning).toBe('Still running: Practice 1 on Field 1. Press Stop All to stop, and tell every drive team.');
     expect(core.state().matches.byKey[matchKey]!.state).toBe('running');
     expect((await d.desk.post('/api/robot/stop-all', {})).status).toBe(200);
     expect(core.state().matches.byKey[matchKey]!.state).not.toBe('running');
