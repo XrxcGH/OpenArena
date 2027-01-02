@@ -37,7 +37,7 @@ function useSeason(state: OpenArenaState): { season: DaySeason | null; problem: 
   return useMemo(() => {
     const pack = got?.pack as SeasonPack | null | undefined;
     if (!got || !timeZone) return { season: null, problem: null };
-    if (!pack) return { season: null, problem: got.says ?? (packId ? says('aio.packMissing') : 'This event has no season pack yet. Choose one on the Event page.') };
+    if (!pack) return { season: null, problem: got.says ?? (packId ? says('aio.packMissing') : 'This event has no season. Make a new event, and choose the season in its setup.') };
     const shape = { sideIds: got.sideIds as string[], teamsPerSide: (got.practiceShape as { teamsPerSide: number }).teamsPerSide };
     return { season: daySeason(pack, shape, { fields: JSON.parse(fields) as Array<{ fieldId: string }>, timeZone }, from), problem: null };
   }, [got, fields, timeZone, from]);

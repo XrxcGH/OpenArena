@@ -33,7 +33,6 @@ import {
 } from '@openarena/domain';
 import { funToCancel } from './allinone/Fun.js';
 import type { SeasonPack } from '@openarena/schemas';
-import { useDesk } from '../desk.js';
 import { fetchState } from '../api.js';
 import { PageHeader } from '../shell/AdminGate.js';
 import { Settle } from '../shell/Settle.js';
@@ -67,22 +66,10 @@ export function PlayoffsPage({ state }: PageProps) {
   return <PlayoffsBoard state={state} pack={pack} loaded={loaded} />;
 }
 
-/** No season pack to run selection from: says where to pick one. */
+/** No season pack to run selection from: says what to do. */
 export function NoPack({ packId = null }: { packId?: string | null }) {
-  const { go } = useDesk();
-  // A season was chosen, so this version does not have it, and Settings cannot help.
-  if (packId) return <EmptyState icon="results" title={says('aio.packMissing')} />;
-  return (
-    <EmptyState
-      icon="results"
-      title="Pick a season pack in Settings to run alliance selection."
-      actions={
-        <button type="button" className="btn" onClick={() => go('settings')}>
-          Go to Settings
-        </button>
-      }
-    />
-  );
+  // With a season chosen, this version does not have it.
+  return <EmptyState icon="results" title={packId ? says('aio.packMissing') : 'This event has no season. Make a new event, and choose the season in its setup.'} />;
 }
 
 /** The state, read again right after a press, so the next moment is on the page at once and not at the next poll. */

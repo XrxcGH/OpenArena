@@ -445,7 +445,7 @@ function choiceControl(onPick, label, options) {
 
 /**
  * @typedef {import('./cards.js').Phase} Phase
- * @typedef {{ row: import('./cards.js').Row, el: HTMLElement, value: HTMLElement, handle: { set: (value: unknown, open: boolean, full?: boolean) => void } }} RowView
+ * @typedef {{ row: import('./cards.js').Row, el: HTMLElement, value: HTMLElement, hint: HTMLElement, handle: { set: (value: unknown, open: boolean, full?: boolean) => void } }} RowView
  * @typedef {{ card: import('./cards.js').Card, body: HTMLElement, gate: HTMLElement, sum: HTMLElement }} CardView
  * @typedef {{
  *   el: HTMLElement, struct: string, rows: RowView[], cards: CardView[],
@@ -792,14 +792,15 @@ function buildView(m, struct) {
       const aria = row.tag ? `${row.tag.big} ${row.label}` : row.label;
       const handle = control(m.matchKey, row.path, { label: aria, kind: info.kind, min: info.min, max: info.max, choices: info.choices }, row);
       const value = h('span', { class: 'v' }, []);
+      const hint = h('small', {}, [row.hint]);
       /** @type {Node[]} */
       const kids = [];
       if (row.tag) kids.push(h('span', { class: 'side-tag' }, [h('b', {}, [row.tag.big]), h('span', {}, [row.tag.small])]));
-      kids.push(h('span', { class: 'fl' }, [row.label, ...(row.hint ? [h('small', {}, [row.hint])] : [])]));
+      kids.push(h('span', { class: 'fl' }, [row.label, ...(row.hint ? [hint] : [])]));
       // The control and the value share one place, and the mark keeps its own, so a row never changes size.
       kids.push(h('span', { class: 'miss' }, [SCORER_WORDS.notEntered]), h('span', { class: 'cell' }, [h('span', { class: 'ctl' }, [handle.el]), value]));
       const el = h('div', { class: row.tag ? 'frow sided' : 'frow', 'data-mode': 'edit' }, kids);
-      rows.push({ row, el, value, handle });
+      rows.push({ row, el, value, hint, handle });
       return el;
     });
     const gate = h('span', { class: 'tlabel gate' }, []);
@@ -975,7 +976,8 @@ function updateView(v, m) {
       if (r.el.dataset.mode !== mode) r.el.dataset.mode = mode;
       const most = robotsFull(context.limits, values, r.row.path);
       r.handle.set(shownValue(r.row, values[r.row.path]), open && !gate.off, most !== null);
-      setText(r.value, most === null ? valueText(r.row, values[r.row.path]) : `At most ${most} ${most === 1 ? 'robot' : 'robots'}`);
+      setText(r.value, valueText(r.row, values[r.row.path]));
+      setText(r.hint, most === null ? r.row.hint : `At most ${most} ${most === 1 ? 'robot' : 'robots'}`);
       r.el.toggleAttribute('data-untouched', !isEntered(values[r.row.path]));
       r.el.toggleAttribute('data-missing', (locked || phase === 'check') && !isEntered(values[r.row.path]));
     }
