@@ -203,7 +203,10 @@ export function ReportsPage({ state }: PageProps) {
     if (!checked) return;
     const r = await restore.run('/api/backup/restore', { path: checked.path, confirm: true, adminCode });
     setAdminCode('');
-    if (r?.ok) setChecked(null);
+    if (r?.ok) {
+      setChecked(null);
+      cancel.clear();
+    }
   };
   const staged = backup && backup.status === 200 ? (backup.staged ?? null) : null;
   const banner = state.alerts.emergency !== null;
@@ -310,7 +313,10 @@ export function ReportsPage({ state }: PageProps) {
 
       <Section title="Restore from a backup">
         {staged ? (
-          <StagedRestore staged={staged} failed={Boolean(backup?.restoreFailure)} banner={banner} timeZone={timeZone} restart={() => void restartCore(true)} cancelBusy={cancel.busy} cancel={() => void cancel.run('/api/backup/restore/cancel')} />
+          <StagedRestore staged={staged} failed={Boolean(backup?.restoreFailure)} banner={banner} timeZone={timeZone} restart={() => void restartCore(true)} cancelBusy={cancel.busy} cancel={() => {
+            restore.clear();
+            void cancel.run('/api/backup/restore/cancel');
+          }} />
         ) : null}
         <ReplyLine reply={cancel.reply} />
         <MainOnly>
@@ -343,7 +349,7 @@ export function ReportsPage({ state }: PageProps) {
               </button>
             </div>
             {check.reply && !check.reply.ok ? <ReplyLine reply={check.reply} /> : null}
-            {restore.reply?.ok ? <ReplyLine reply={restore.reply} /> : null}
+            {restore.reply?.ok && !staged ? <ReplyLine reply={restore.reply} /> : null}
           </AdminGate>
         </MainOnly>
         {checked ? (
