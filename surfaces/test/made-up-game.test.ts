@@ -71,7 +71,7 @@ describe.skipIf(!browser)('a made-up game on every page', () => {
     await ok('admin', '/api/schedule/publish', { draftId: draft.result.draftId, acceptFailedChecks: true });
     await ok('desk', '/api/session/sign-in', { role: 'desk', code: CODE });
     const { starting } = (await on('admin').get('/api/crew')).body;
-    await ok('admin', '/api/crew/setup', { setup: { ...starting, headReferee: 'desk' } });
+    await ok('admin', '/api/crew/setup', { setup: starting });
     await ok('admin', '/api/crew/pin', { pin: PIN, confirm: PIN, code: CODE });
     b = await startDisplay(browser!);
   }, 60_000);
@@ -86,12 +86,14 @@ describe.skipIf(!browser)('a made-up game on every page', () => {
     const seats = ((await on('admin').get('/api/crew')).body.fields[0].seats as any[]).filter((s) => ['referee', 'scorer'].includes(s.role)).map((s) => s.seatId as string);
     for (const s of seats) await ok(s, '/api/crew/join', { token: ((await ok('admin', '/api/crew/link', { seatId: s })).path as string).split('#join=')[1] });
     await ok('desk', '/api/match/load', { matchKey: k });
+    await ok('head', '/api/session/sign-in', { role: 'official', code: CODE });
+    await ok('head', '/api/head-referee/claim', { fieldId: '1', pin: PIN });
     for (const s of seats) if (s.startsWith('ref')) await on(s).get('/api/referee/context'); else await ok(s, '/api/score/presence', { stationId: s });
     await ok('desk', '/api/match/start', { matchKey: k });
 
     await audience(['AUTO'], 'auto');
     // Every value of this game is on the scorer's list, each robot's too.
-    await see('redScorer', '/s/score/?station=redScorer', TABLET, ['Crates in AUTO', 'Left the dock in AUTO', 'Robots on PIER LEVEL 3', 'Buoy'], 'scorer');
+    await see('redScorer', '/s/score/?station=redScorer', TABLET, ['RED SCORER', 'Crates in AUTO', 'Left the dock in AUTO', 'Robots on PIER LEVEL 3', 'Buoy'], 'scorer');
     await b.run("document.querySelector('button[aria-label=\"One more: Crates in AUTO\"]').click()");
     for (let i = 0; i < 50 && core.state().scoring.entries[k]?.redScorer?.flat?.['s.red.earlyCrates'] !== 1; i += 1) await wait(100);
     expect(core.state().scoring.entries[k]!.redScorer!.flat!['s.red.earlyCrates']).toBe(1);
@@ -105,14 +107,15 @@ describe.skipIf(!browser)('a made-up game on every page', () => {
     skew += 25_000;
     await audience(['LAST BOAT'], 'last-boat');
     await ok('desk', '/api/match/end', { matchKey: k });
+    skew += 5000;
 
     const more = { 's.red.earlyCrates': 1, 's.red.crates': 24, 's.red.pier3': 2, 'f.buoy.0': 'red' };
     await ok('redScorer', '/api/score/entry', { matchKey: k, stationId: 'redScorer', device: 'late', seq: 1, values: more, final: true });
     await ok('blueScorer', '/api/score/entry', { matchKey: k, stationId: 'blueScorer', device: 'late', seq: 1, values: { 's.blue.crates': 9 }, final: true });
     for (const s of seats.filter((x) => x.startsWith('ref'))) await ok(s, '/api/referee/vote', { matchKey: k, startedAt: core.state().matches.byKey[k]!.startedAt, vote: 'ready', calls: 0 });
-    await ok('admin', '/api/session/sign-in', { role: 'official', code: CODE });
-    await ok('admin', '/api/review/commit', { matchKey: k });
-    await ok('desk', '/api/match/post', { matchKey: k });
+    const { fingerprint } = (await on('head').get('/api/review')).body.crew.submit;
+    await ok('head', '/api/review/submit', { matchKey: k, fingerprint, allSeen: true });
+    await ok('desk', '/api/review/post', { matchKey: k, fingerprint });
     // 6 and 72 for crates, 26 on the pier, and a buoy.
     await audience(['115', '27', 'CRATES', 'PIER', 'BUOYS', 'PIER PTS'], 'posted');
   }, 180_000);

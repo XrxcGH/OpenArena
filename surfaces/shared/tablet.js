@@ -35,16 +35,17 @@ export const LINK_ICONS = {
 
 /**
  * Sets the top bar: station chip, match chip, and link state.
- * @param {{ station?: string | null, match?: string | null, status?: keyof typeof LINK_WORDS, labels?: import('./model.js').SideLabel[] }} bar
+ * `name` and `side`: of a crew's station, whose id does not say them.
+ * @param {{ station?: string | null, name?: string | null, side?: string | null, match?: string | null, status?: keyof typeof LINK_WORDS, labels?: import('./model.js').SideLabel[] }} bar
  */
 export function setBar(bar) {
   const station = document.getElementById('tb-station');
   if (station && bar.station !== undefined) {
     station.classList.toggle('fs-hidden', !bar.station);
     if (bar.station) {
-      const side = /^(.*?)\d*$/.exec(bar.station)?.[1] ?? '';
+      const side = bar.side ?? /^(.*?)\d*$/.exec(bar.station)?.[1] ?? '';
       station.dataset.side = side;
-      station.textContent = /\d$/.test(bar.station) ? stationLabel(bar.station, bar.labels) : sideLabel(bar.station, bar.labels);
+      station.textContent = bar.name ?? (/\d$/.test(bar.station) ? stationLabel(bar.station, bar.labels) : sideLabel(bar.station, bar.labels));
     }
   }
   const match = document.getElementById('tb-match');

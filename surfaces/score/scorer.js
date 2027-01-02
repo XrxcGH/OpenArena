@@ -583,10 +583,11 @@ function draw() {
   if (!context) return;
   const p = ensureParts();
   const labels = season.profile?.sides ?? [];
-  setBar({ station, labels });
+  const stations = /** @type {any[]} */ (context.stations ?? []);
+  const mine = stations.find((s) => s.stationId === station && s.stationId !== s.side);
+  setBar({ station, name: mine?.label, side: mine?.side, labels });
 
   setText(p.pack, context.packName ?? '');
-  const stations = /** @type {any[]} */ (context.stations ?? []);
   const stationsKey = JSON.stringify(stations.map((s) => [s.stationId, s.label, s.field]));
   if (stationsKey !== p.stationsKey && document.activeElement !== p.pick) {
     p.pick.replaceChildren(h('option', { value: '' }, ['Choose this tablet\'s station']), ...stations.map((s) => h('option', { value: s.stationId }, [s.field ? `${s.label}, ${s.field}` : (s.label ?? s.stationId)])));
