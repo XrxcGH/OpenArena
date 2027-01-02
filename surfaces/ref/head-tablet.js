@@ -455,7 +455,7 @@ export function startHead(app, o) {
       out.push(h('div', { class: `r df ${tone(v.paths[d.path]?.side ?? '')}`, style: `grid-template-columns:1fr repeat(${d.values.length + 1},auto)` }, h('span', { class: 'to' }, label(d.path)), ...d.values.map((/** @type {any} */ x) => btn('', () => void adjust(d.path, x.value, `Settled as ${station(x.stationId)} counted`), station(x.stationId), h('b', { class: 'num' }, valueText(x.value, kind)))), btn('', () => typeValue(d.path), icon('pen'), 'TYPE')));
     }
     for (const o of v.overLimits ?? []) {
-      out.push(h('div', { class: `r ask ${tone(o.side)}` }, h('span', { class: 'hi7' }, icon('warn')), h('span', { class: 'to' }, `${o.side.toUpperCase()} ${short(o.label)}: ${o.paths.length} robots, at most ${o.most}`), btn('', () => open({ kind: 'scores', only: o.paths }), icon('pen'), 'PICK')));
+      out.push(h('div', { class: `r ask ${tone(o.side)}` }, h('span', { class: 'hi7' }, icon('warn')), h('span', { class: 'to' }, `${o.side.toUpperCase()} ${short(o.label)}: ${o.paths.length} robots, at most ${o.most}`), btn('', () => open({ kind: 'scores', only: o.paths, most: o.most }), icon('pen'), 'PICK')));
     }
     for (const l of v.lostUnset ?? []) {
       out.push(h('div', { class: 'r ask' }, h('span', { class: 'hi7' }, icon('nolink')), h('span', { class: 'to' }, `${station(l.stationId)}: ${some(l.paths.length, 'number')} missing`), btn('', () => open({ kind: 'scores', only: l.paths }), icon('pen'), 'TYPE'), btn('', () => open({ kind: 'zero', lost: l, label: station(l.stationId) }), 'ZERO')));
@@ -782,7 +782,7 @@ export function startHead(app, o) {
         const [r, bl] = [col('red'), col('blue')];
         if (!b.only) for (let i = 0; i < Math.max(r.length, bl.length); i += 1) order.push(...[r[i], bl[i]].filter((x) => x !== undefined));
         if (!b.only) order.push(...paths.filter(([, i]) => /** @type {any} */ (i).side === null));
-        return ask(b.only ? 'Type what is missing' : 'All scores', m().short, h('div', { class: 'lst two', 'data-scroll': 'scores' }, ...order.map(([p, x]) => {
+        return ask(b.most ? `Pick at most ${b.most}` : b.only ? 'Type what is missing' : 'All scores', m().short, h('div', { class: 'lst two', 'data-scroll': 'scores' }, ...order.map(([p, x]) => {
           const i = /** @type {any} */ (x);
           return h('div', { class: `vl ${tone(i.side ?? '')}` }, h('span', {}, i.team ? h('b', {}, `${i.team} `) : null, short(i.label)), btn('', busy ? null : () => typeValue(p), valueText(v.flat[p], i.kind), icon('pen')));
         })), h('div', { class: 'da' }, btn('go', close, 'CLOSE')));

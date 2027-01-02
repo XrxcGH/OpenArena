@@ -75,11 +75,11 @@ export function syncSetup({ events, program, eventKey, state, append, saved, eng
     const setup = crewSetupProblems(now, { ...c, fieldIds }).length > 0 ? crewForSeason(now, c) : now;
     if (canonicalize(setup) !== canonicalize(now)) {
       append({ ...base, visibility: 'private', type: 'desk.crew.set', data: { setup, byRole: 'admin' } as never });
-      // A place that scores now needs somebody there, as after a save of the crew.
-      for (const f of setup.fields) {
-        const placed = state().crew?.placed[f.fieldId];
-        if (placed && placesProblem(f, placed) !== null) append({ ...base, visibility: 'private', type: 'desk.crew.placed', data: { fieldId: f.fieldId, places: startPlaces(f), cause: 'start', byRole: 'admin' } as never });
-      }
+    }
+    // A place that scores now needs somebody there, as after a save of the crew. Also when the crew is right already: a stop may have come between the two.
+    for (const f of setup.fields) {
+      const placed = state().crew?.placed[f.fieldId];
+      if (placed && placesProblem(f, placed) !== null) append({ ...base, visibility: 'private', type: 'desk.crew.placed', data: { fieldId: f.fieldId, places: startPlaces(f), cause: 'start', byRole: 'admin' } as never });
     }
   }
   logTeams({ events, program, eventKey, state, append }, events.teams);

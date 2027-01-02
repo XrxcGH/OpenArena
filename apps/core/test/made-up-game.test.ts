@@ -158,4 +158,12 @@ describe('a game nobody wrote code for', () => {
     wrong.scoringSchema.fields.find((f: { id: string }) => f.id === 'minorFouls').id = 'minors';
     expect(validatePack(wrong)).toEqual([expect.objectContaining({ path: 'scoringSchema.fields', message: expect.stringContaining('Missing: minorFouls.') })]);
   });
+
+  it('refuses fouls that give no points to the other alliance', () => {
+    const wrong = structuredClone(pack) as any;
+    const foul = (id: string) => wrong.scoringSchema.fields.find((f: { id: string }) => f.id === id);
+    foul('minorFouls').credit = { to: 'self' };
+    foul('majorFouls').points = 0;
+    expect(validatePack(wrong).map((p) => p.path)).toEqual(['scoringSchema.fields.minorFouls', 'scoringSchema.fields.majorFouls']);
+  });
 });

@@ -67,6 +67,15 @@ describe('another season after the crew is set up', () => {
     ok(await season({ newSeason: true }));
   });
 
+  it('fills the places that a stop left as they were', async () => {
+    const places = e.state.crew!.placed['1'];
+    const { program, eventKey } = e.core.log.events.at(-1)!;
+    e.core.append({ program, eventKey, source: 'openarena', confidence: 'authoritative', by: 'admin', visibility: 'private', type: 'desk.crew.placed', data: { fieldId: '1', places: {}, cause: 'start', byRole: 'admin' } } as never);
+    expect(e.state.crew!.placed['1']).toEqual({});
+    ok(await e.on('admin').post('/api/event/settings', { settings: { shortName: 'Crew' } }));
+    expect(e.state.crew!.placed['1']).toEqual(places);
+  });
+
   it('saves every count, and waits for the head referee when two scorers differ or one marks too many', async () => {
     const admin = e.on('admin');
     const gen = ok(await admin.post('/api/schedule/generate', { matchesPerTeam: 2, minGapMatches: 0, seed: 'fixture', startAt: '2027-02-06T09:00:00.000-08:00', iterations: 200 }));

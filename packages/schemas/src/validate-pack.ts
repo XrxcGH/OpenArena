@@ -279,6 +279,9 @@ function checkScoring(add: Add, scoringSchema: Record<string, unknown>, periodId
   if (crewed || (fouls.length > 0 && !fictional)) {
     const missing = ['minorFouls', 'majorFouls'].filter((id) => !fouls.some((f) => f.id === id && f.scope === 'side' && f.kind === 'count' && f.entry === 'headReferee'));
     if (missing.length > 0) add('scoringSchema.fields', `Missing: ${missing.join(' and ')}. Each is a count for a side, with entry headReferee.`);
+    for (const f of fouls) {
+      if ((f.id === 'minorFouls' || f.id === 'majorFouls') && !(f.credit?.to === 'opponent' && f.points > 0)) add(`scoringSchema.fields.${f.id}`, 'A foul needs credit "opponent" and points above 0.');
+    }
   }
   // A second pass, because an owner field may come after the field that names it.
   for (const [id, f] of fieldIds) {

@@ -796,7 +796,7 @@ function buildView(m, struct) {
       /** @type {Node[]} */
       const kids = [];
       if (row.tag) kids.push(h('span', { class: 'side-tag' }, [h('b', {}, [row.tag.big]), h('span', {}, [row.tag.small])]));
-      kids.push(h('span', { class: 'fl' }, [row.label, ...(row.hint ? [hint] : [])]));
+      kids.push(h('span', { class: 'fl' }, [row.label, hint]));
       // The control and the value share one place, and the mark keeps its own, so a row never changes size.
       kids.push(h('span', { class: 'miss' }, [SCORER_WORDS.notEntered]), h('span', { class: 'cell' }, [h('span', { class: 'ctl' }, [handle.el]), value]));
       const el = h('div', { class: row.tag ? 'frow sided' : 'frow', 'data-mode': 'edit' }, kids);
