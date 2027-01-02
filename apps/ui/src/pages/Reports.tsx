@@ -349,7 +349,7 @@ export function ReportsPage({ state }: PageProps) {
               </button>
             </div>
             {check.reply && !check.reply.ok ? <ReplyLine reply={check.reply} /> : null}
-            {restore.reply?.ok && !staged ? <ReplyLine reply={restore.reply} /> : null}
+            {restore.reply?.ok && !staged && !banner ? <ReplyLine reply={restore.reply} /> : null}
           </AdminGate>
         </MainOnly>
         {checked ? (

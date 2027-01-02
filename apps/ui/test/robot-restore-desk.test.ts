@@ -103,12 +103,13 @@ describe.skipIf(!browser)('the robot page and the restore', () => {
     await see('restore-4-question', true);
     await type('Admin code', CODE);
     await press('PREPARE THE RESTORE', 'body');
-    await says(desk, 'RESTART NOW AND RESTORE');
     await says(desk, 'IS READY');
+    // The page asks for the restore that waits every 5 s.
+    await until(desk, "[...document.querySelectorAll('main button')].some((b) => b.textContent.trim() === 'Restart now and restore')");
     await see('restore-5-waits');
     await ok(admin.post('/api/emergency/raise', { kind: 'evacuate', confirm: true }));
-    await says(desk, 'THE EMERGENCY BANNER IS UP');
-    expect(await desk.run<boolean>("document.querySelector('main').innerText.includes('The restore is ready')")).toBe(false);
+    await until(desk, "document.querySelector('main').innerText.includes('is waiting. The emergency banner is up.')");
+    expect(await desk.run<boolean>("/restore[^.]* is ready/i.test(document.querySelector('main').innerText)")).toBe(false);
     await see('restore-6-banner');
     await ok(admin.post('/api/emergency/clear', { confirm: true, id: core.state().alerts.emergency?.eventId }));
     await press('CANCEL THE RESTORE');
