@@ -194,6 +194,25 @@ describe('the robot when the emergency banner goes up', () => {
     stopped();
   });
 
+  it('in a second match stops an INIT on its way, does not call the robot stopped yet, and a GO after it does nothing', async () => {
+    await inAuto('P1');
+    expect(e.core.robot.stopAll('desk').ok).toBe(true);
+    run(500);
+    await act('new-match', { matchKey: 'P2' });
+    await act('on-field');
+    await act('init-auto', { name: 'Auto Near' });
+    // The robot has not reported the INIT yet.
+    expect(robot().opMode?.name).toBe('$Stop$Robot$');
+    expect((await raise()).robot).toMatch(/^STOP went to the robot that OpenArena drives/);
+    await clear();
+    run(500);
+    expect(robot().opMode?.name).toBe('$Stop$Robot$');
+    await e.core.robot.act('on-field', {}, LEAD);
+    await e.core.robot.act('go', {}, LEAD);
+    run(45_000);
+    expect(robot().opMode?.name).toBe('$Stop$Robot$');
+  }, 30_000);
+
   it('under a banner that stays up, refuses every start, queues no more STOPs, and sends nothing by itself when it is cleared', async () => {
     await inAuto('P1');
     expect((await raise()).robot).toMatch(/^STOP went to the robot that OpenArena drives/);
