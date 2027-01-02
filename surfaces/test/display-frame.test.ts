@@ -222,6 +222,9 @@ describe('the posted result', () => {
     expect(cards.map((c) => [c.label, c.values.red, c.values.blue])).toEqual([['AUTO FUEL', '54', '54'], ['FOUL PTS', '+5', '0']]);
     expect(rp?.sides.red).toEqual({ first: true, bars: [{ have: 120, got: true, part: 1 }], total: 4 });
     expect(rp?.sides.blue).toEqual({ first: false, bars: [{ have: 40, got: false, part: 0.4 }], total: 0 });
+    // The number alone, with something else it needs missing: never a full bar.
+    Object.assign(r.sides[0]!, { rankingPoints: { win: 3 } });
+    expect(show(r, {}, p).view.rp?.sides.red).toEqual({ first: true, bars: [{ have: 120, got: false, part: 0.9 }], total: 3 });
   });
 
   it('calls a tie a tie, with no winner', () => {

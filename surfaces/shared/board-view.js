@@ -452,6 +452,9 @@ export function scoreCards(result, pack, level) {
   return rows.length > MOST_CARDS + 1 ? [] : rows.map((r) => ({ id: r.id, label: (r.label.split(',')[0] ?? '').toUpperCase(), icon: null, values: r.values }));
 }
 
+/** The longest bar of a ranking point that was not earned. The number can be there while something else it needs is not. */
+const NOT_EARNED = 0.9;
+
 /** @param {MatchResult} result @param {BoardPack | null} pack @param {boolean} tie @returns {RpCard | null} */
 function rpCard(result, pack, tie) {
   const goals = pack?.rpGoals ?? [];
@@ -467,7 +470,7 @@ function rpCard(result, pack, tie) {
           s.id,
           {
             first: Boolean(earned.win ?? earned.tie),
-            bars: goals.map((g) => ({ have: have[g.aggregate] ?? 0, got: earned[g.id] !== undefined, part: Math.min(1, (have[g.aggregate] ?? 0) / Math.max(1, g.need)) })),
+            bars: goals.map((g) => ({ have: have[g.aggregate] ?? 0, got: earned[g.id] !== undefined, part: Math.min(earned[g.id] !== undefined ? 1 : NOT_EARNED, (have[g.aggregate] ?? 0) / Math.max(1, g.need)) })),
             total: Object.values(earned).reduce((a, b) => a + b, 0),
           },
         ];
