@@ -2,6 +2,27 @@
 
 What changed in each version of OpenArena: the desktop app, the core, the operator UI, and the screens share one version number. Each version is a beta for in-house testing.
 
+## 0.1.0-beta.19
+
+Released 2027-01-02. Tablets say when the desk's disk does not save, and one robot too many no longer holds back a scorer's other counts.
+
+**Not tested**: on real tablets, on real robots, or at a real event. Repeat the bench tests before you use robot control with this version.
+
+**Before you update**
+
+- **Beta 12 to 18 can install this version by themselves**, when you close them or start them with no event in progress. Beta 11.1 and older cannot: install it by hand, once.
+- **Load every open screen, desk page, and tablet again** once after the update.
+
+**What changed**
+
+- **When the desk's disk is full or has a fault**, the tablets of the scorers and the referees say so. Before, a scorer's tablet could say that the link was missing. Every count stays on the tablet and goes out by itself when the desk can save again.
+- **One robot too many**, with a crew: when more robots of an alliance are marked than the season allows, such as three AUTO climbs in FRC 2026, the entry is saved. The score waits until the head referee decides. Before, the whole entry was refused, with every other count in it. The scorer's list also turns off one YES too many and says why.
+- **The Crew page** names each value that nobody scores.
+- **The bar of a ranking point** on the audience screen is full only when the ranking point was earned.
+- **The scorer's list** shows the name of its station as the crew has it.
+- **The Playoffs page, the Day plan, and the Ready check** no longer send you to a season setting that does not exist.
+- **A new season now goes in as one file**, with its words, foul rules, and robot limits. The FRC 2027 game is not in this version. It comes after its manual is out.
+
 ## 0.1.0-beta.18
 
 Released 2027-01-02. An emergency also stops a robot that OpenArena drives, and one dead backup drive no longer blocks a new one.

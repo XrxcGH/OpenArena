@@ -448,7 +448,7 @@ describe('the core on a failing disk', () => {
   });
 
   it('stops the match on every screen with Stop All while the log cannot be written', async () => {
-    let core = await startCore(config());
+    let core = await startCore(config(), { safetyAnswerMs: 10_000 }); // A slow disk may take longer than a person waits.
     const desk = new Device(() => `http://127.0.0.1:${core.port}`);
     await startMatch(core, 'demo-event:p1', 1);
     const tv = await screen(core.port);

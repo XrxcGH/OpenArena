@@ -103,7 +103,7 @@ describe('readinessItems', () => {
     expect(all).toMatchObject({ tone: 'ok', says: 'Red, Blue, and Field here.' });
     const none = item(readinessItems(happy({ scorers: [{ label: 'Red', here: false }, { label: 'Blue', here: false }] })), 'scorers');
     expect(none).toMatchObject({ tone: 'warn', says: 'None here yet. Waiting for Red and Blue.' });
-    expect(item(readinessItems(happy({ scorers: [] })), 'scorers')).toMatchObject({ tone: 'wait', says: 'Pick a season pack to get scorer stations.' });
+    expect(item(readinessItems(happy({ scorers: [] })), 'scorers')).toMatchObject({ tone: 'wait', says: 'This event has no season, so there are no scorer stations. Make a new event, and choose the season in its setup.' });
   });
 
   it('null live parts wait and do not count', () => {

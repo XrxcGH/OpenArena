@@ -624,17 +624,17 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     expect(ftc.posts.filter((p) => p.body?.final)).toEqual([]);
   }, 120_000);
 
-  /** Closes a question with a finger on `words`, waits `ms`, and taps `to(box)`. True once that second tap came between 0.6 and 1 s after the first. */
+  /** Closes a question with a finger on `words`, waits `ms`, and taps `to(box)`. True once that second finger came down 0.6 s after the first at the earliest, and lifted within 1 s: the page goes by the lift. */
   const lateAfter = async (words: string, to: string, during: () => void = () => {}) => {
     const at = await spot(words);
-    const p = await b.run<At>(`(() => { const box = document.querySelector('.dlg').getBoundingClientRect(); window.downs = []; window.addEventListener('pointerdown', (e) => window.downs.push(e.timeStamp), true); const seen = [...document.querySelectorAll('.stage button')].filter((x) => !x.closest('.dlg') && ${JSON.stringify(to)}.split('|').includes(x.textContent.trim())).map((x) => x.getBoundingClientRect()); const r = seen.find((x) => ${at.x} > x.left && ${at.x} < x.right && ${at.y} > x.top && ${at.y} < x.bottom); if (r) return { x: ${at.x}, y: ${at.y} }; const o = seen.map((x) => [Math.max(x.left, box.left), Math.max(x.top, box.top), Math.min(x.right, box.right), Math.min(x.bottom, box.bottom)]).find(([l, t, r2, b2]) => r2 - l > 10 && b2 - t > 10); if (!o) throw new Error('Nothing lies there'); return { x: (o[0] + o[2]) / 2, y: (o[1] + o[3]) / 2 }; })()`);
+    const p = await b.run<At>(`(() => { const box = document.querySelector('.dlg').getBoundingClientRect(); window.downs = []; window.addEventListener('pointerdown', (e) => window.downs.push(e.timeStamp), true); window.addEventListener('pointerup', (e) => (window.up = e.timeStamp), true); const seen = [...document.querySelectorAll('.stage button')].filter((x) => !x.closest('.dlg') && ${JSON.stringify(to)}.split('|').includes(x.textContent.trim())).map((x) => x.getBoundingClientRect()); const r = seen.find((x) => ${at.x} > x.left && ${at.x} < x.right && ${at.y} > x.top && ${at.y} < x.bottom); if (r) return { x: ${at.x}, y: ${at.y} }; const o = seen.map((x) => [Math.max(x.left, box.left), Math.max(x.top, box.top), Math.min(x.right, box.right), Math.min(x.bottom, box.bottom)]).find(([l, t, r2, b2]) => r2 - l > 10 && b2 - t > 10); if (!o) throw new Error('Nothing lies there'); return { x: (o[0] + o[2]) / 2, y: (o[1] + o[3]) / 2 }; })()`);
     await finger(at);
     await expect.poll(() => b.run(`Boolean(document.querySelector('.dlg'))`), { interval: 20 }).toBe(false);
     during();
     await b.run(`new Promise((done) => setTimeout(done, window.downs[0] + 760 - performance.now()))`);
     await finger(p);
-    const gap = await b.run<number>('window.downs[1] - window.downs[0]');
-    return { p, late: gap > 600 && gap < 990 };
+    const [down, up] = await b.run<[number, number]>('[window.downs[1] - window.downs[0], window.up - window.downs[0]]');
+    return { p, late: down > 600 && up < 990 };
   };
   const votes = (d: Desk) => d.posts.filter((x) => x.path === '/api/referee/vote').length;
 

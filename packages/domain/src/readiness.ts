@@ -101,7 +101,7 @@ function defaultCodeItem(i: ReadinessInput): ReadyItem {
 function scorersItem(i: ReadinessInput): ReadyItem {
   const base = { id: 'scorers', label: 'Scorer tablets', page: i.crew ? 'crew' : 'join' } as const;
   if (i.scorers === null) return { ...base, tone: 'wait', says: WAIT_NETWORK };
-  if (i.scorers.length === 0) return { ...base, tone: 'wait', says: 'Pick a season pack to get scorer stations.' };
+  if (i.scorers.length === 0) return { ...base, tone: 'wait', says: 'This event has no season, so there are no scorer stations. Make a new event, and choose the season in its setup.' };
   const here = i.scorers.filter((s) => s.here).map((s) => s.label);
   const missing = i.scorers.filter((s) => !s.here).map((s) => s.label);
   if (missing.length === 0) return { ...base, tone: 'ok', says: `${andList(here)} here.` };
