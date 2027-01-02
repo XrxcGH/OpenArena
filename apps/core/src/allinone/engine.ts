@@ -1296,7 +1296,7 @@ export class Engine {
   #overLimit(record: MatchRecord, stationId: string, values: Record<string, unknown>): CommandResult<never> | null {
     if (!this.crew?.fieldOf(record)) return null;
     const { [stationId]: _own, ...others } = this.state.scoring.entries[record.match.matchKey] ?? {};
-    const over = overLimit(crewLimits(this.pack()?.packId), others, values);
+    const over = overLimit(crewLimits(this.pack()), others, values);
     return over && crewNo('sideLimit', { side: this.sideWord(over.side), count: over.count });
   }
 

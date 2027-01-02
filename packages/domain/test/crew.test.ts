@@ -76,7 +76,7 @@ describe('places and rotation', () => {
 });
 
 describe('fouls and cards', () => {
-  const rules = crewRules('frc-2026-rebuilt');
+  const rules = crewRules(loadPack('frc-2026-rebuilt'));
   const foul = { foulId: 'f-12345678', side: 'red', kind: 'minor', team: null, rule: null };
   it('checks the side, the team, and the kind a rule allows', () => {
     expect(foulProblem(foul, sides, rules)).toBeNull();

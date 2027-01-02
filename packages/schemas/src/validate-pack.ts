@@ -1,6 +1,6 @@
 import { canonicalize } from '@openarena/event-log';
 import { arr, bool, isObject, num, str, type Add, type SchemaProblem } from './check.js';
-import type { SeasonPack, ScoringField, SlotRef } from './pack.js';
+import { CARD_ICONS, type SeasonPack, type ScoringField, type SlotRef } from './pack.js';
 import { MATCH_LEVELS, type ProgramProfile } from './profile.js';
 import { sha256Hex } from './sha256.js';
 
@@ -46,7 +46,9 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
     const aggregateIds = checkScoring(add, p.scoringSchema, periods.ids, context.sideIds);
     checkPlayoffTiebreakers(add, p, aggregateIds);
     checkRanking(add, p.ranking, p.eventTiers, aggregateIds);
+    checkScreenWords(add, p, aggregateIds);
   }
+  checkFoulRules(add, p);
   checkCards(add, p.cardRules);
   checkSchedule(add, p.schedule);
   checkAlliances(add, p.alliances, p.playoffFormats);
@@ -133,6 +135,49 @@ function checkGoalShifts(add: Add, p: Record<string, unknown>, periodIds: Set<st
   if (!fields.some((f) => isObject(f) && f.id === g.countField && f.scope === 'side' && f.kind === 'count')) add('goalShifts.countField', `"${String(g.countField)}" is not a count for each side in this pack.`);
 }
 
+function checkScreenWords(add: Add, p: Record<string, unknown>, aggIds: Set<string>): void {
+  const w = p.screenWords;
+  if (w === undefined) return;
+  if (!isObject(w)) return add('screenWords', 'screenWords must be an object when present.');
+  const fields = isObject(p.scoringSchema) && Array.isArray(p.scoringSchema.fields) ? p.scoringSchema.fields.filter(isObject) : [];
+  const tagged = (tag: unknown) => fields.filter((f) => Array.isArray(f.tags) && f.tags.includes(tag));
+  const icon = (o: Record<string, unknown>, path: string) => {
+    if (!CARD_ICONS.includes(o.icon as never)) add(`${path}.icon`, `icon must be one of ${CARD_ICONS.join(', ')}.`);
+  };
+  for (const [tag, card] of Object.entries(isObject(w.cards) ? w.cards : {})) {
+    const path = `screenWords.cards.${tag}`;
+    if (tagged(tag).length === 0) add(path, `No scoring field has the tag "${tag}".`);
+    if (!isObject(card)) add(path, 'Each score card needs a label and an icon.');
+    else {
+      str(add, card, 'label', `${path}.`);
+      icon(card, path);
+    }
+  }
+  if (isObject(w.pieces)) {
+    for (const key of ['label', 'one']) str(add, w.pieces, key, 'screenWords.pieces.');
+    icon(w.pieces, 'screenWords.pieces');
+    if (!tagged(w.pieces.tag).some((f) => f.scope === 'side' && f.kind === 'count')) add('screenWords.pieces.tag', `No count for each side has the tag "${String(w.pieces.tag)}".`);
+  }
+  for (const [id, word] of Object.entries(isObject(w.goals) ? w.goals : {})) {
+    if (!aggIds.has(id)) add(`screenWords.goals.${id}`, `"${id}" is not an aggregate.`);
+    if (typeof word !== 'string' || word.length === 0) add(`screenWords.goals.${id}`, 'Each goal needs a word.');
+  }
+}
+
+function checkFoulRules(add: Add, p: Record<string, unknown>): void {
+  if (p.foulRules === undefined) return;
+  const codes = new Set<unknown>();
+  arr(add, p, 'foulRules', '').forEach((r, i) => {
+    const path = `foulRules[${i}]`;
+    if (!isObject(r) || typeof r.code !== 'string' || r.code.length === 0) return add(path, 'Each foul rule needs a code.');
+    if (codes.has(r.code)) add(`${path}.code`, `Foul rule "${r.code}" is used twice.`);
+    codes.add(r.code);
+    if (typeof r.label !== 'string') add(`${path}.label`, 'label must be text; it may be empty.');
+    if (!Array.isArray(r.fouls) || r.fouls.some((k) => k !== 'minor' && k !== 'major')) add(`${path}.fouls`, 'fouls must be a list of minor and major.');
+    for (const key of ['card', 'cardNeedsMajor']) bool(add, r, key, `${path}.`);
+  });
+}
+
 function checkClockAxis(add: Add, clockAxis: unknown, periods: Periods): void {
   if (!isObject(clockAxis)) return add('clockAxis', 'clockAxis is required.');
   if (!['down', 'up'].includes(clockAxis.direction as string)) add('clockAxis.direction', 'direction must be down or up.');
@@ -207,6 +252,10 @@ function checkScoring(add: Add, scoringSchema: Record<string, unknown>, periodId
       if (raw.min !== undefined) num(add, raw, 'min', `${path}.`, 0);
       if (raw.max !== undefined) num(add, raw, 'max', `${path}.`, 0);
       if (typeof raw.min === 'number' && typeof raw.max === 'number' && raw.max < raw.min) add(`${path}.max`, 'max must be at least min.');
+    }
+    if (raw.maxRobots !== undefined) {
+      num(add, raw, 'maxRobots', `${path}.`, 1);
+      if (raw.scope !== 'robot' || raw.kind !== 'boolean') add(`${path}.maxRobots`, 'maxRobots is only for a yes or no for each robot.');
     }
     if (raw.tags !== undefined && (!Array.isArray(raw.tags) || raw.tags.some((t) => typeof t !== 'string'))) add(`${path}.tags`, 'tags must be a list of words.');
     if (raw.kind === 'choice') {
@@ -292,6 +341,12 @@ function checkRanking(add: Add, ranking: unknown, eventTiers: unknown, aggIds: S
           if (!tiers.includes(tier)) add(`${path}.atLeast.${tier}`, `"${tier}" is not one of this pack's event tiers.`);
           if (v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0)) add(`${path}.atLeast.${tier}`, 'A threshold is a number of at least 0, or null when not published yet.');
         }
+      if (r.also !== undefined)
+        arr(add, r, 'also', `${path}.`).forEach((a, j) => {
+          if (!isObject(a)) return add(`${path}.also[${j}]`, 'Each extra condition needs an aggregate and atLeast.');
+          if (!aggIds.has(a.aggregate as string)) add(`${path}.also[${j}].aggregate`, `"${String(a.aggregate)}" is not an aggregate.`);
+          num(add, a, 'atLeast', `${path}.also[${j}].`, 0);
+        });
     } else if (!['win', 'tie', 'loss'].includes(r.when as string)) add(`${path}.when`, 'when must be win, tie, loss, or threshold.');
     str(add, r, 'phrase', `${path}.`);
   });

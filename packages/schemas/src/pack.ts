@@ -80,6 +80,8 @@ export interface ScoringField {
   /** Free tags aggregates select by, such as `foul`. */
   tags?: string[];
   entry: 'endOfAuto' | 'endOfMatch' | 'live' | 'headReferee';
+  /** For a yes or no for each robot: how many robots of one alliance may have it. At an event with a crew only. */
+  maxRobots?: number;
   ruleRef?: string;
 }
 
@@ -116,6 +118,8 @@ export type RankingPointRule =
       aggregate: string;
       /** Thresholds by event tier; `standard` is required. Null means "not published yet". */
       atLeast: Record<string, number | null> & { standard: number };
+      /** Every one of these is needed too, at every tier, such as "and all robots left". */
+      also?: Array<{ aggregate: string; atLeast: number }>;
       phrase: string;
       ruleRef?: string;
     };
@@ -272,6 +276,33 @@ export interface GoalShifts {
   ruleRef?: string;
 }
 
+/** The icons a score card or the piece counter may have; the screens draw each of them. */
+export const CARD_ICONS = ['goal', 'climb', 'park', 'hive', 'flower', 'garden', 'auto', 'tele', 'star'] as const;
+export type CardIcon = (typeof CARD_ICONS)[number];
+
+/** What the audience reads for this game. Without them a screen falls back on the periods and the labels of the pack. */
+export interface ScreenWords {
+  /** By field tag: the score card of a posted result that holds the points of the fields with that tag. */
+  cards?: Record<string, { label: string; icon: CardIcon }>;
+  /** The game piece the live score counts: the counts of each side with this tag. */
+  pieces?: { tag: string; label: string; one: string; icon: CardIcon };
+  /** By aggregate: what a viewer calls the number a ranking point needs, such as "FUEL" in "100 FUEL". */
+  goals?: Record<string, string>;
+}
+
+/** A rule a referee can pick for a foul or a card. */
+export interface FoulRule {
+  code: string;
+  /** Empty: the page shows the code alone. */
+  label: string;
+  /** The kinds of foul it can be. Empty: it is not offered for a foul. */
+  fouls: Array<'minor' | 'major'>;
+  /** Offered for a card. */
+  card: boolean;
+  /** A card for it goes with a major foul. */
+  cardNeedsMajor: boolean;
+}
+
 export interface SeasonPack {
   packId: string;
   programId: string;
@@ -301,6 +332,9 @@ export interface SeasonPack {
   eventTiers: string[];
   /** Goals that take turns being active. Absent when every goal always counts. */
   goalShifts?: GoalShifts;
+  screenWords?: ScreenWords;
+  /** The rules the referee pages offer. Absent: a text box only. */
+  foulRules?: FoulRule[];
   fieldResetSec: number;
   explainerSlides?: Array<{ id: string; title: string; body: string }>;
   triviaBankRef?: string | null;

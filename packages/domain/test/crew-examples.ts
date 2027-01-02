@@ -4,6 +4,7 @@
  */
 import type { CardView, CrewMatchView, DeskCrewView, FoulView, HeadJob, HeadRefereeView, NextPlaces, PersonView, PlaceView, RefereeView } from '../src/index.js';
 import { crewRules } from '../src/index.js';
+import { loadPack } from './data.js';
 
 const START = '2026-12-27T10:40:00.000-08:00';
 const at = (time: string) => `2026-12-27T${time}.000-08:00`;
@@ -35,7 +36,7 @@ const head: HeadJob = { mode: 'tablet', holder: 'you', link: 'here', lastSeenMsA
 const deskHead: HeadJob = { ...head, holder: 'other' };
 const person = (p: PlaceView, fouls: number, vote: PersonView['vote'], more: Partial<PersonView> = {}): PersonView => ({ ...p, vote, fouls, link: 'here', heardUntil: null, waitingSec: 0, canGoWithout: false, ...more });
 const [blueNear, blueFar, redFar, redNear] = now as [PlaceView, PlaceView, PlaceView, PlaceView];
-const rules = crewRules('frc-2026-rebuilt');
+const rules = crewRules(loadPack('frc-2026-rebuilt'));
 
 const referee = (v: Pick<RefereeView, 'match' | 'vote' | 'canVote' | 'submit'> & Partial<RefereeView>): RefereeView => ({
   ok: true, now: at('10:43:20'), foulRecord: 'full', you: { ...redNear, sides: ['red'], stationId: 'redNear', boxes: ['autoTower', 'towerLevel'] },

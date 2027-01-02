@@ -6,13 +6,11 @@ import ftcProfile from '@openarena/schemas/data/profiles/ftc.json';
 import frcProfile from '@openarena/schemas/data/profiles/frc.json';
 import tablePlayProfile from '@openarena/schemas/data/profiles/table-play.json';
 import fictionalProfile from '@openarena/schemas/data/profiles/fictional.json';
-import ftc202627Pack from '@openarena/schemas/data/packs/ftc-2026-27-biobuzz.json';
-import demoFictionalFtc from '@openarena/schemas/data/packs/demo-fictional-ftc.json';
-import frc2026Rebuilt from '@openarena/schemas/data/packs/frc-2026-rebuilt.json';
-import frc2026AllianceScore from '@openarena/schemas/data/packs/frc-2026-alliance-score.json';
+import { BUILTIN } from '../packs.js';
 
 export const PROFILES = [ftcProfile, frcProfile, tablePlayProfile, fictionalProfile] as unknown as ProgramProfile[];
-export const PACKS = [ftc202627Pack, demoFictionalFtc, frc2026Rebuilt, frc2026AllianceScore] as unknown as SeasonPack[];
+/** Every built-in pack but the made-up one of the made-up program. */
+export const PACKS: SeasonPack[] = Object.values(BUILTIN.packs).filter((p) => p.packId !== 'fictional-demo');
 
 /** Whether this program's own rules let OpenArena offer FTC robot control. The core's robot gate and the UI both read it. */
 export function offersFtcRobotControl(p: ProgramProfile): boolean {

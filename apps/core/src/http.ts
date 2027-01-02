@@ -20,6 +20,7 @@ import type { EventBus } from './bus.js';
 import { listInterfaces } from './net.js';
 import { isLoopback, matchRoute } from './routes.js';
 import { simulationRefusal } from './simulation.js';
+import { BUILTIN_PACKS } from './allinone/packs.js';
 import { cardPoints } from './score-cards.js';
 import { contentType, readStatic, resolveInside } from './static.js';
 import type { PublicSeason } from './season.js';
@@ -274,7 +275,7 @@ export function publicResults(results: Record<string, MatchResult>, pack: Season
 }
 /** A card, or its event, as anyone may read it: with a rule's code, and never with the head referee's own words. */
 function publicCard<T extends object>(card: T): T {
-  if (!('rule' in card) || isRuleCode(card.rule)) return card;
+  if (!('rule' in card) || isRuleCode(card.rule, BUILTIN_PACKS)) return card;
   const { rule: _rule, ...rest } = card;
   return rest as T;
 }

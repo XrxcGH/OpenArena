@@ -254,7 +254,8 @@ export function resultFlag(scores: Record<string, { score: number }>): MatchResu
 /** Whether these totals reach a ranking bonus at the event's tier. A bonus with no number yet is never reached. */
 export function goalReached(rule: Extract<RankingPointRule, { when: 'threshold' }>, aggregates: Readonly<Record<string, number>>, tier: string): boolean {
   const threshold = rule.atLeast[tier] === undefined ? rule.atLeast.standard : rule.atLeast[tier];
-  return threshold !== null && threshold !== undefined && (aggregates[rule.aggregate] ?? 0) >= threshold;
+  const has = (aggregate: string, n: number): boolean => (aggregates[aggregate] ?? 0) >= n;
+  return threshold !== null && threshold !== undefined && has(rule.aggregate, threshold) && (rule.also ?? []).every((a) => has(a.aggregate, a.atLeast));
 }
 
 /** Ranking points each side earns in one match, by rule id, at the event's tier. */

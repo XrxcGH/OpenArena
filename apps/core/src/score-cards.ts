@@ -1,8 +1,8 @@
 /**
  * The score cards under a posted result: a side's points in the groups a
  * viewer knows (AUTO FUEL, CLIMB, HIVE), and what each ranking point needs.
- * Groups come from the pack's field tags; a field with no known tag counts
- * under its period. Totals only, never a station, a tablet, or a team.
+ * Groups come from the pack's `screenWords`, by field tag; a field with no
+ * known tag counts under its period. Totals only, never a station, a tablet, or a team.
  */
 
 import type { Contribution, MatchBreakdown } from '@openarena/domain';
@@ -30,6 +30,7 @@ export interface RpGoal {
   need: number;
 }
 
+/** The words of the seasons before packs had `screenWords`. */
 const BY_TAG: Record<string, ScoreCard> = {
   tower: { id: 'climb', label: 'CLIMB', icon: 'climb' },
   tips: { id: 'hive', label: 'HIVE', icon: 'hive' },
@@ -54,6 +55,8 @@ const FOULS: ScoreCard = { id: 'foul', label: 'FOUL PTS', icon: 'flag' };
 function cardOf(pack: SeasonPack, field: ScoringField): ScoreCard {
   if (field.credit.to === 'opponent') return FOULS;
   for (const tag of field.tags ?? []) {
+    const own = pack.screenWords?.cards?.[tag];
+    if (own) return { id: `tag-${tag}`, ...own };
     if (BY_TAG[tag]) return BY_TAG[tag];
     if (PIECES[tag]) return field.period === 'auto' ? { id: `auto-${tag}`, label: `AUTO ${PIECES[tag]}`, icon: 'auto' } : { id: `teleop-${tag}`, label: `TELEOP ${PIECES[tag]}`, icon: 'tele' };
   }
@@ -77,7 +80,8 @@ export function scoreCards(pack: SeasonPack): ScoreCard[] {
 
 /** The game piece of the pack, or null when it counts none. */
 export function pieceCounter(pack: SeasonPack): PieceCounter | null {
-  for (const [tag, words] of Object.entries(COUNTERS)) {
+  const own = pack.screenWords?.pieces;
+  for (const [tag, words] of own ? [[own.tag, { label: own.label, one: own.one, icon: own.icon }] as const] : Object.entries(COUNTERS)) {
     const fields = pack.scoringSchema.fields.filter((f) => f.scope === 'side' && f.kind === 'count' && f.tags?.includes(tag)).map((f) => f.id);
     if (fields.length > 0) return { ...words, fields };
   }
@@ -108,6 +112,6 @@ export function rpGoals(pack: SeasonPack, tier = 'standard'): RpGoal[] {
   return pack.ranking.rankingPointRules.flatMap((r) => {
     if (r.when !== 'threshold') return [];
     const need = r.atLeast[tier] === undefined ? r.atLeast.standard : r.atLeast[tier];
-    return need === null || need === undefined ? [] : [{ id: r.id, label: GOAL_WORDS[r.aggregate] ?? r.aggregate.toUpperCase(), aggregate: r.aggregate, need }];
+    return need === null || need === undefined ? [] : [{ id: r.id, label: pack.screenWords?.goals?.[r.aggregate] ?? GOAL_WORDS[r.aggregate] ?? r.aggregate.toUpperCase(), aggregate: r.aggregate, need }];
   });
 }

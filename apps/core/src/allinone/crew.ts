@@ -724,7 +724,7 @@ export class Crew {
     if (m.cm.fouls.some((f) => f.foulId === input.foulId)) return done([], { late: null });
     const closed = this.#foulsClosed(m, input.startedAt);
     if (closed) return closed;
-    const problem = foulProblem(input, m.record.match.sides, crewRules(this.e.pack()?.packId));
+    const problem = foulProblem(input, m.record.match.sides, crewRules(this.e.pack()));
     if (problem) return no('badInput', { problem });
     const { matchKey } = m.record.match;
     const late = this.#late(m);
@@ -749,7 +749,7 @@ export class Crew {
     if ('ok' in m) return m;
     const own = this.#ownFoul(actor, m, input);
     if ('ok' in own) return own;
-    const problem = foulProblem(input, m.record.match.sides, crewRules(this.e.pack()?.packId));
+    const problem = foulProblem(input, m.record.match.sides, crewRules(this.e.pack()));
     if (problem) return no('badInput', { problem });
     const { foul, who } = own;
     const next = { side: input.side, kind: input.kind, team: input.team, rule: input.rule === null ? null : words(input.rule) };
@@ -1425,7 +1425,7 @@ export class Crew {
   }
 
   #rule(code: string): { code: string; label: string } {
-    return { code, label: crewRules(this.e.pack()?.packId).find((r) => r.code === code)?.label ?? '' };
+    return { code, label: crewRules(this.e.pack()).find((r) => r.code === code)?.label ?? '' };
   }
 
   #foulViews(m: Found, only?: string): FoulView[] {
@@ -1454,7 +1454,7 @@ export class Crew {
   }
 
   #cardViews(m: Found): CardView[] {
-    const rules = crewRules(this.e.pack()?.packId);
+    const rules = crewRules(this.e.pack());
     const majors = foulCounts(m.cm.fouls, m.record.match.sides.map((s) => s.id));
     const kinds = { warning: 'Warning', yellow: 'Yellow card', red: 'Red card' } as const;
     return this.#matchCards(m.record).map((c) => {
@@ -1563,8 +1563,8 @@ export class Crew {
       match: m ? this.#matchView(m) : null,
       fouls: m && inMatch && !this.#countOnly() ? this.#foulViews(m, inMatch) : [],
       count: this.#countOnly() ? count : null,
-      rules: crewRules(pack?.packId),
-      limits: crewLimits(pack?.packId),
+      rules: crewRules(pack),
+      limits: crewLimits(pack),
       vote: (m && inMatch && m.cm.votes[inMatch]?.vote) || 'waiting',
       canVote: m !== null && inMatch !== null && this.#over(m) && submit !== 'submitted',
       submit,
@@ -1591,8 +1591,8 @@ export class Crew {
       count: this.#countOnly() ? this.#counted(m) : null,
       cards: this.#cardViews(m),
       redFirst: this.#redFirst(m),
-      rules: crewRules(this.e.pack()?.packId),
-      limits: crewLimits(this.e.pack()?.packId),
+      rules: crewRules(this.e.pack()),
+      limits: crewLimits(this.e.pack()),
       submit: {
         state,
         fingerprint: m.record.state === 'posted' && m.cm.submitted ? m.cm.submitted.fingerprint : this.fingerprint(m),

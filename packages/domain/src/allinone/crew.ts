@@ -6,7 +6,7 @@
  */
 
 import type { CardKind, FoulKind, RefereeVote, ReplayCause, TeamNumber } from '@openarena/event-log';
-import type { SeasonPack } from '@openarena/schemas';
+import type { FoulRule, SeasonPack } from '@openarena/schemas';
 import type { Side } from '../match.js';
 
 /** `placeId` of a call the head referee or the desk made. No place of a crew may have these ids. */
@@ -127,6 +127,9 @@ export function startingRotation(programId: string): CrewRotation {
   return { ...shapeOf(programId).rotation };
 }
 
+/** The values a referee's tablet has boxes for (surfaces/ref/referee-tablet.js). A scorer's list has every other one, or nobody could enter it. */
+const REFEREE_BOXES = ['autoTower', 'towerLevel'];
+
 const scored = (pack: SeasonPack) => pack.scoringSchema.fields.filter((f) => f.entry !== 'headReferee');
 
 /** The full crew for a program: what the Crew page starts from. A second field gets the same crew with `-2` behind each id. */
@@ -134,7 +137,8 @@ export function startingCrew(programId: string, pack: SeasonPack, fieldIds: read
   const shape = shapeOf(programId);
   const byReferee = shape.places.some((p) => p.robotBoxes);
   const ids = (scope: string) => scored(pack).filter((f) => f.scope === scope).map((f) => f.id);
-  const scorerBoxes = [...ids('side'), ...(byReferee ? [] : ids('robot'))];
+  const refereeBoxes = byReferee ? ids('robot').filter((id) => REFEREE_BOXES.includes(id)) : [];
+  const scorerBoxes = [...ids('side'), ...ids('robot').filter((id) => !refereeBoxes.includes(id))];
   const shared = ids('field');
   return {
     headReferee: 'tablet',
@@ -145,7 +149,7 @@ export function startingCrew(programId: string, pack: SeasonPack, fieldIds: read
       return {
         fieldId,
         referees: shape.places.map((_p, n) => ({ refereeId: id(`ref${n + 1}`) })),
-        places: shape.places.map((p) => ({ placeId: id(p.id), label: p.label, sides: [p.side], boxes: p.robotBoxes ? ids('robot') : [] })),
+        places: shape.places.map((p) => ({ placeId: id(p.id), label: p.label, sides: [p.side], boxes: p.robotBoxes ? refereeBoxes : [] })),
         scorers: [
           { stationId: id('redScorer'), label: 'RED SCORER', sides: ['red', ...(shared.length > 0 ? ['field'] : [])], boxes: [...scorerBoxes, ...shared] },
           { stationId: id('blueScorer'), label: 'BLUE SCORER', sides: ['blue'], boxes: scorerBoxes },
@@ -256,21 +260,11 @@ export function placesProblem(field: CrewField, places: unknown): string | null 
 // Rules a page offers
 // ---------------------------------------------------------------------------
 
-export interface CrewRule {
-  code: string;
-  /** Empty: the page shows the code alone. */
-  label: string;
-  /** The kinds of foul it can be. Empty: it is not offered for a foul. */
-  fouls: FoulKind[];
-  /** Offered for a card. */
-  card: boolean;
-  /** A card for it goes with a major foul. */
-  cardNeedsMajor: boolean;
-}
+export type CrewRule = FoulRule;
 
 const rule = (code: string, label: string, fouls: FoulKind[], card = false, cardNeedsMajor = false): CrewRule => ({ code, label, fouls, card, cardNeedsMajor });
 
-/** By season pack id. A season with no list has the text box only. */
+/** The seasons whose pack has no `foulRules` of its own, by pack id. A season with no list has the text box only. */
 const CREW_RULES: Record<string, readonly CrewRule[]> = {
   'frc-2026-rebuilt': [
     rule('G410', 'Bumpers', ['minor', 'major']),
@@ -286,18 +280,19 @@ const CREW_RULES: Record<string, readonly CrewRule[]> = {
   'ftc-2026-27-biobuzz': [rule('G419', '', ['major'], true, true), rule('G420', '', ['major'], true, true), rule('G201', '', [], true)],
 };
 
-export function crewRules(packId: string | null | undefined): readonly CrewRule[] {
-  return CREW_RULES[packId ?? ''] ?? [];
+export function crewRules(pack: SeasonPack | null | undefined): readonly CrewRule[] {
+  return pack?.foulRules ?? CREW_RULES[pack?.packId ?? ''] ?? [];
 }
 
-/** True for a code of a season's list. Anything else is somebody's own words and may name a person, so it stays with the crew. */
-export const isRuleCode = (rule: unknown): boolean => Object.values(CREW_RULES).some((list) => list.some((r) => r.code === rule));
+/** True for a code of one of these seasons' lists. Anything else is somebody's own words and may name a person, so it stays with the crew. */
+export const isRuleCode = (rule: unknown, packs: readonly SeasonPack[]): boolean => packs.some((p) => crewRules(p).some((r) => r.code === rule));
 
-/** By season pack id: how many robots of one side may have a box. At an event with a crew only, so older results stay. */
+/** How many robots of one side may have a box, by pack id, where the pack has no `maxRobots`. At an event with a crew only, so older results stay. */
 const CREW_LIMITS: Record<string, Readonly<Record<string, number>>> = { 'frc-2026-rebuilt': { autoTower: 2 } };
 
-export function crewLimits(packId: string | null | undefined): Readonly<Record<string, number>> {
-  return CREW_LIMITS[packId ?? ''] ?? {};
+export function crewLimits(pack: SeasonPack | null | undefined): Readonly<Record<string, number>> {
+  const own = pack?.scoringSchema.fields.flatMap((f) => (f.maxRobots === undefined ? [] : [[f.id, f.maxRobots] as const])) ?? [];
+  return { ...CREW_LIMITS[pack?.packId ?? ''], ...Object.fromEntries(own) };
 }
 
 /** A rule code from the list, or the person's own words: 1 to 60 characters on one line. */
