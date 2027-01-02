@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { opModeWords } from '../src/pages/robotApi.js';
 
 const files = [
   '../src/pages/Robot.tsx',
@@ -21,6 +22,11 @@ const files = [
 }));
 
 describe('robot control wording', () => {
+  it('says Stopped for the stop OpMode', () => {
+    expect(opModeWords({ name: '$Stop$Robot$', state: 'running' })).toBe('Stopped');
+    expect(opModeWords({ name: 'Auto Near', state: 'init' })).toBe('Auto Near (INIT)');
+  });
+
   it('never claims robot control is safe, and uses no em or en dashes', () => {
     for (const { f, text } of files) {
       const claims = text.split('\n').filter((l) => /\bsafe(ly|ty)?\b/i.test(l) && !/safety test stages|robot or a person safe\.$/i.test(l));

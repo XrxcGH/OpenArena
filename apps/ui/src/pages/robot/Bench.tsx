@@ -46,10 +46,10 @@ export function BenchView({ bench, gate, fieldLead, stops }: { stops?: string; b
         <div className="card-head">
           <h2 className="card-title truncate">Bench tests</h2>
           <span className="spacer" />
-          <button type="button" className="btn" disabled={!fieldLead || !bench.hub} onClick={() => void act('bench-report', { format: 'md' })}>
+          <button type="button" className="btn small" disabled={!fieldLead || !bench.hub} onClick={() => void act('bench-report', { format: 'md' })}>
             Download report
           </button>
-          <button type="button" className="btn" disabled={!fieldLead || !bench.hub} onClick={() => void act('bench-report', { format: 'json' })}>
+          <button type="button" className="btn small" disabled={!fieldLead || !bench.hub} onClick={() => void act('bench-report', { format: 'json' })}>
             Report as JSON
           </button>
         </div>
@@ -409,7 +409,7 @@ function TestDetail({ bench, test, variant, act, fieldLead }: { bench: BenchPane
               ),
             )}
             <fieldset className="row">
-              <legend>Result</legend>
+              <legend>Did it pass?</legend>
               {(['pass', 'fail', 'notRun'] as const).map((r) => (
                 <label key={r}>
                   <input type="radio" name="bench-result" checked={result === r} onChange={() => setResult(r)} /> {r === 'pass' ? 'Pass' : r === 'fail' ? 'Fail' : 'Not run'}

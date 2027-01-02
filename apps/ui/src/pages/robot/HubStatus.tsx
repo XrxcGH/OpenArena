@@ -1,5 +1,5 @@
 import { Callout } from '../../shell/pageKit.js';
-import { HUB_LINK_WORDS, ROBOT_STATE_WORDS, formatAgo, formatFor, type HubPanel, type HubPanelOpMode } from '../robotApi.js';
+import { HUB_LINK_WORDS, ROBOT_STATE_WORDS, formatAgo, formatFor, opModeWords, type HubPanel, type HubPanelOpMode } from '../robotApi.js';
 import { Icon } from '../../shell/icons.js';
 
 /**
@@ -70,7 +70,7 @@ export function HubStatusPanel({ hub }: { hub: HubPanel | null | undefined }) {
             <dt>Robot</dt>
             <dd>{robotState}</dd>
             <dt>OpMode</dt>
-            <dd>{rc.activeOpMode ? `${rc.activeOpMode.name} (${rc.activeOpMode.state === 'init' ? 'INIT' : 'running'})` : rc.isStopOpMode ? 'Stopped (the stop OpMode)' : 'None reported'}</dd>
+            <dd>{rc.isStopOpMode ? 'Stopped' : rc.activeOpMode ? opModeWords(rc.activeOpMode) : 'None reported'}</dd>
             <dt>Battery</dt>
             <dd>{battery.noSensor ? 'No reading from the hub' : battery.volts !== null ? `${battery.volts.toFixed(1)} V, ${formatAgo(battery.agoMs)}` : 'Not reported'}</dd>
             <dt>FTC SDK</dt>

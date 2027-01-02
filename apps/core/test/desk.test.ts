@@ -825,7 +825,7 @@ describe('desk trust, codes file, and staged restores', () => {
       expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: 'Wrong-Code-99' }, { cookie: admin })).status).toBe(403);
       expect((await call('/api/backup/restore', { path: from, confirm: true, adminCode: ADMIN }, { cookie: admin })).status).toBe(200);
       expect((await call('/api/backup')).json.staged).toMatchObject({ label: 'openarena-backup-unconfigured', armed: true });
-      expect((await call('/api/backup/restore/cancel', {}, { cookie: admin })).json.says).toBe('The restore is cancelled. Nothing was changed.');
+      expect((await call('/api/backup/restore/cancel', {}, { cookie: admin })).json.says).toBe('The restore is canceled. Nothing was changed.');
       expect((await call('/api/backup')).json.staged).toBeNull();
 
       // No other stop applies it: a crash, a supervisor kill, or an ordinary close and start with results in between.

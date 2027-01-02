@@ -8,7 +8,7 @@ import { Callout, EmptyState, Segmented } from '../shell/pageKit.js';
 import type { PageProps } from './index.js';
 import { BenchView } from './robot/Bench.js';
 import { HubStatusPanel } from './robot/HubStatus.js';
-import { HUB_LINK_WORDS, LATCH_WORDS, fetchRobot, robotAction, stopAll, type RobotPanel, type RobotStationView } from './robotApi.js';
+import { HUB_LINK_WORDS, LATCH_CAUSE_WORDS, LATCH_WORDS, PERIOD_WORDS, ROBOT_STATE_WORDS, fetchRobot, opModeWords, robotAction, stopAll, type RobotPanel, type RobotStationView } from './robotApi.js';
 import { Icon } from '../shell/icons.js';
 import './Robot.css';
 
@@ -221,15 +221,15 @@ function StationTile({ s, onDisable }: { s: RobotStationView; onDisable: () => v
           <Icon name={link.ok ? 'check' : 'alert'} size={14} /> {link.text}
         </dd>
         <dt>Robot</dt>
-        <dd>{s.robotState ?? 'Unknown'}</dd>
+        <dd>{ROBOT_STATE_WORDS[s.robotState ?? 'UNKNOWN'] ?? s.robotState}</dd>
         <dt>OpMode</dt>
-        <dd>{s.opMode ? `${s.opMode.name} (${s.opMode.state})` : 'None'}</dd>
+        <dd>{opModeWords(s.opMode)}</dd>
         <dt>Period</dt>
-        <dd>{s.period}</dd>
+        <dd>{PERIOD_WORDS[s.period] ?? s.period}</dd>
         <dt>Latch</dt>
         <dd>
           {LATCH_WORDS[s.latch]}
-          {s.latchCause ? ` (${s.latchCause})` : ''}
+          {s.latchCause ? ` (${LATCH_CAUSE_WORDS[s.latchCause] ?? s.latchCause})` : ''}
         </dd>
         <dt>Enabled</dt>
         <dd>{s.enabled ? 'Yes' : 'No'}</dd>
