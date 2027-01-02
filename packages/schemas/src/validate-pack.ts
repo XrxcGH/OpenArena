@@ -43,7 +43,7 @@ export function validatePack(value: unknown, context: PackContext = {}): SchemaP
   checkGoalShifts(add, p, periods.ids);
   if (!isObject(p.scoringSchema)) add('scoringSchema', 'scoringSchema is required.');
   else {
-    const aggregateIds = checkScoring(add, p.scoringSchema, periods.ids, context.sideIds);
+    const aggregateIds = checkScoring(add, p.scoringSchema, periods.ids, context.sideIds, { crewed: p.foulRules !== undefined, fictional: p.fictional === true });
     checkPlayoffTiebreakers(add, p, aggregateIds);
     checkRanking(add, p.ranking, p.eventTiers, aggregateIds);
     checkScreenWords(add, p, aggregateIds);
@@ -233,7 +233,7 @@ function checkStations(add: Add, p: Record<string, unknown>, { sideIds, teamsPer
 }
 
 /** Checks the scoring fields and aggregates, and returns the aggregate ids. */
-function checkScoring(add: Add, scoringSchema: Record<string, unknown>, periodIds: Set<string>, sideIds: string[] | undefined): Set<string> {
+function checkScoring(add: Add, scoringSchema: Record<string, unknown>, periodIds: Set<string>, sideIds: string[] | undefined, { crewed, fictional }: { crewed: boolean; fictional: boolean }): Set<string> {
   const fieldIds = new Map<string, ScoringField>();
   const fields = arr(add, scoringSchema, 'fields', 'scoringSchema.');
   fields.forEach((raw, i) => {
@@ -274,6 +274,12 @@ function checkScoring(add: Add, scoringSchema: Record<string, unknown>, periodId
       if ((credit.to === 'self' || credit.to === 'opponent') && raw.scope === 'field') add(`${path}.credit`, 'A field-scope entry is credited by choice or owner.');
     }
   });
+  // A crew's fouls are counted under these two ids. With any other, they would give no points and nobody would see it.
+  const fouls = [...fieldIds.values()].filter((f) => f.entry === 'headReferee' || (Array.isArray(f.tags) && f.tags.includes('foul')));
+  if (crewed || (fouls.length > 0 && !fictional)) {
+    const missing = ['minorFouls', 'majorFouls'].filter((id) => !fouls.some((f) => f.id === id && f.scope === 'side' && f.kind === 'count' && f.entry === 'headReferee'));
+    if (missing.length > 0) add('scoringSchema.fields', `Missing: ${missing.join(' and ')}. Each is a count for a side, with entry headReferee.`);
+  }
   // A second pass, because an owner field may come after the field that names it.
   for (const [id, f] of fieldIds) {
     if (f.credit?.to === 'owner') {

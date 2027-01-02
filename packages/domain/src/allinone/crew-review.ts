@@ -9,10 +9,9 @@ import type { CardKind, FoulKind } from '@openarena/event-log';
 import type { ScorerStationDefinition } from '../event.js';
 import { isPlayoffLevel } from '../match.js';
 import type { OpenArenaState } from '../state.js';
-import type { StationEntry } from '../scoring.js';
 import type { PublicCards } from './crew-views.js';
 import type { CrewCard, CrewField, CrewFoul, CrewRotation, CrewSetup, FoulCounts } from './crew.js';
-import { FIELD_STATION_SIDE, HEAD_REFEREE_STATION, type FlatValues } from './review.js';
+import { FIELD_STATION_SIDE, type FlatValues } from './review.js';
 
 export const crewField = (setup: CrewSetup | null | undefined, fieldId: string): CrewField | null => setup?.fields.find((f) => f.fieldId === fieldId) ?? null;
 
@@ -70,20 +69,27 @@ export function foulPoints(pack: SeasonPack | null): { minor: number; major: num
   return { minor: (pack && foulField(pack, 'minor')?.points) ?? 0, major: (pack && foulField(pack, 'major')?.points) ?? 0 };
 }
 
-/**
- * The first side where more robots have a box than the season allows, over
- * every station and the head referee, or null. `own` leaves a side alone that
- * the new values did not add to.
- */
-export function overLimit(limits: Readonly<Record<string, number>>, entries: Record<string, Pick<StationEntry, 'flat'>>, own: Readonly<Record<string, unknown>>): { side: string; count: number } | null {
-  const flat: Record<string, unknown> = {};
-  for (const [id, e] of Object.entries(entries)) if (id !== HEAD_REFEREE_STATION) for (const [p, v] of Object.entries(e.flat ?? {})) flat[p] = flat[p] === true || v;
-  Object.assign(flat, entries[HEAD_REFEREE_STATION]?.flat ?? {}, own);
-  for (const [box, count] of Object.entries(limits)) {
-    const has = (m: Readonly<Record<string, unknown>>) => Object.entries(m).filter(([p, v]) => p.startsWith('r.') && p.endsWith(`.${box}`) && v === true).map(([p]) => p.split('.')[1]!);
-    for (const side of new Set(has(own))) if (has(flat).filter((s) => s === side).length > count) return { side, count };
+/** More robots of a side have a box than the season allows. */
+export interface OverLimit {
+  side: string;
+  /** The scoring field. */
+  box: string;
+  most: number;
+  /** The values that say yes. */
+  paths: string[];
+}
+
+/** Every side with more robots in a box than the season allows. The score waits until the head referee decides, and no entry is refused for it. */
+export function overLimits(limits: Readonly<Record<string, number>>, flat: Readonly<Record<string, unknown>>): OverLimit[] {
+  const out: OverLimit[] = [];
+  for (const [box, most] of Object.entries(limits)) {
+    const yes = Object.keys(flat).filter((p) => p.startsWith('r.') && p.endsWith(`.${box}`) && flat[p] === true);
+    for (const side of new Set(yes.map((p) => p.split('.')[1]!))) {
+      const paths = yes.filter((p) => p.startsWith(`r.${side}.`));
+      if (paths.length > most) out.push({ side, box, most, paths });
+    }
   }
-  return null;
+  return out;
 }
 
 // ---------------------------------------------------------------------------

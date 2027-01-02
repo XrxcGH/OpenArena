@@ -207,6 +207,11 @@ export function CrewPage({ state }: PageProps) {
           </div>
         </Row>
       </div>
+      {check(setup).map((p) => (
+        <Callout key={p} kind="err">
+          {p}
+        </Callout>
+      ))}
       <ReplyLine reply={act.reply && !act.reply.ok ? act.reply : null} onRetry={act.retry} />
       <div className="crew-saved">
         <p>

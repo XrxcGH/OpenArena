@@ -1,7 +1,7 @@
 /** Finishing the wizard, event settings, the field system mode, teams, and the events on this computer. */
 
 import { canonicalize, type FieldMode } from '@openarena/event-log';
-import { LEAD_SECS, RESULT_SECS, SHELTER_PLACE_MAX, blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, modeSwitchRefusal, presetForHost, startingCrowd, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
+import { LEAD_SECS, RESULT_SECS, SHELTER_PLACE_MAX, blankEvent, datesSay, duplicateNumbers, eventSettingsProblems, matchName, modeSwitchRefusal, presetForHost, startingCrowd, numberTooHigh, parseTeamsCsv, pitsFreedBy, placeTyped, robotsMayRun, says, settingLock, setupLocked, teamProblems, wizardMissing, typedPitWords, withdrawnTeams, type StoredEvent, type Team } from '@openarena/domain';
 import { packChoices, profileFor } from './catalog.js';
 import type { DeskKit } from './kit.js';
 import type { SwitchTarget } from './eventSwitch.js';
@@ -117,6 +117,15 @@ export function eventRoutes({ deps, on, write, needAdmin, needDesk, noEventOpen,
     if (ctx.body.keepTimes !== true) {
       const times = datesSay(deps.state(), current, next);
       if (times) return refuse(ctx, 409, times, { ask: 'keepTimes' });
+    }
+    if (current.wizardCompletedAt && next.seasonPackId !== current.seasonPackId) {
+      const { matches, scoring } = deps.state();
+      // Its counts have the names of the old season.
+      const open = Object.values(matches.byKey).find((r) => r.state === 'scoring' || r.state === 'underReview');
+      if (open) return refuse(ctx, 409, `SEASON: finish or discard ${matchName(open.match)} first.`);
+      if (ctx.body.newSeason !== true && Object.values(scoring.results).some(Boolean)) {
+        return refuse(ctx, 409, 'Practice matches already have scores. The saved scores, the teams, and the names of the crew stay. The points go back to the values of the new season, and the crew gets the values of the new season on its tablets. Save again to change the season.', { ask: 'newSeason' });
+      }
     }
     const engineProblems = deps.settingsProblems(next);
     if (engineProblems.length > 0) return refuse(ctx, 400, engineProblems[0]!, { problems: engineProblems });

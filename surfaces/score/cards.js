@@ -369,3 +369,14 @@ export function stripWho(o) {
   if (teams.length === 0) return { label, big: o.title, small: '' };
   return { label, big: teams.join(' \u00b7 '), small: teams.map((t) => names[t] ?? '').filter(Boolean).join(' \u00b7 ') };
 }
+
+/**
+ * The most robots of a side that may have this yes, when that many have one and this robot does not. Else null.
+ * @param {Record<string, number> | undefined} limits by scoring field @param {Record<string, unknown>} values @param {string} path
+ */
+export function robotsFull(limits, values, path) {
+  const [scope, side, , box] = path.split('.');
+  const most = scope === 'r' && box ? limits?.[box] : undefined;
+  if (most === undefined || values[path] === true) return null;
+  return Object.entries(values).filter(([p, v]) => v === true && p.startsWith(`r.${side}.`) && p.endsWith(`.${box}`)).length >= most ? most : null;
+}

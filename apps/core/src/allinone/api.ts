@@ -11,7 +11,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AnyEnvelope } from '@openarena/event-log';
 import type { TLSSocket } from 'node:tls';
-import { PLAYOFF_SAYS, ROLE_LABELS, message, says, type Role } from '@openarena/domain';
+import { PLAYOFF_SAYS, ROLE_LABELS, crewLimits, message, says, type Role } from '@openarena/domain';
 import { asking } from '../answers.js';
 import type { EventFolder } from '../folder.js';
 import { rolesOf, type AccessStore } from '../desk/access.js';
@@ -279,7 +279,7 @@ function scoreContext(d: ApiDeps, c: Ctx): Reply {
     }));
   // A GET never claims: it only says whether this tablet holds its station.
   const claim = station ? e.claimOf(station.stationId, c.actor.device, c.actor) : 'free';
-  return ok({ mode: state.mode, packName: pack?.gameName ?? null, ...(state.event.rulesSeq ? { rulesSeq: state.event.rulesSeq } : {}), stations: stations.map((s) => ({ ...s, ...e.crew?.fieldName(s.stationId) })), station, matches: open, says: state.mode.fieldMode !== 'allInOne' ? says('mode.linkedStandby') : null, stationClaim: claim, stationSays: claim === 'other' ? e.stationTakenSays(station!.stationId) : null });
+  return ok({ mode: state.mode, packName: pack?.gameName ?? null, ...(e.crew?.setup ? { limits: crewLimits(pack) } : {}), ...(state.event.rulesSeq ? { rulesSeq: state.event.rulesSeq } : {}), stations: stations.map((s) => ({ ...s, ...e.crew?.fieldName(s.stationId) })), station, matches: open, says: state.mode.fieldMode !== 'allInOne' ? says('mode.linkedStandby') : null, stationClaim: claim, stationSays: claim === 'other' ? e.stationTakenSays(station!.stationId) : null });
 }
 
 function reviewView(d: ApiDeps, c: Ctx): Reply {

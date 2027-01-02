@@ -32,7 +32,6 @@ export const CREW_REFUSALS = {
   countOnly: no(409, 'This event only counts fouls. Team and rule are not saved.'),
   fullDetails: no(409, 'This event saves each foul, not a count.'),
 
-  sideLimit: no(422, '{side} already has {count} robots with this. Clear one first.'),
 
   matchRuns: no(409, '{match} is not over yet.'),
   callsOnTheWay: no(409, 'Some of your calls are not here yet. Wait until they are sent, then press READY again.'),

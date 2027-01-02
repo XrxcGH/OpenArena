@@ -177,6 +177,34 @@ export function crewForFields(setup: CrewSetup, fieldIds: readonly string[]): Cr
   return { ...setup, fields: fieldIds.map((id) => fields.find((f) => f.fieldId === id) ?? copy(id)) };
 }
 
+/**
+ * The same tablets for another season. Each one gets the boxes that its place or side has in the full crew. A crew
+ * that this cannot fit, such as one with no scorers, becomes the full crew. A field that the desk does alone stays so.
+ */
+export function crewForSeason(setup: CrewSetup, c: { programId: string; pack: SeasonPack; sideIds: readonly string[] }): CrewSetup {
+  const full = startingCrew(c.programId, c.pack, setup.fields.map((f) => f.fieldId));
+  const shared = new Set(scored(c.pack).filter((f) => f.scope === 'field').map((f) => f.id));
+  const next = setup.fields.map((f, i) => {
+    if (f.places.length === 0 && f.scorers.length === 0) return f;
+    const like = full.fields[i]!;
+    let given = false;
+    return {
+      ...f,
+      places: f.places.map((p) => ({ ...p, boxes: like.places.find((x) => x.label === p.label)?.boxes ?? [] })),
+      scorers: f.scorers.map((s) => {
+        const sides = s.sides.filter((x) => x !== 'field');
+        const from = like.scorers.filter((x) => x.sides.some((y) => sides.includes(y)));
+        // One scorer has what both sides share, as in the full crew.
+        const both = !given && from.some((x) => x.sides.includes('field'));
+        given ||= both;
+        return { ...s, sides: both ? [...sides, 'field'] : sides, boxes: [...new Set(from.flatMap((x) => x.boxes))].filter((b) => both || !shared.has(b)) };
+      }),
+    };
+  });
+  const fitted = { ...setup, fields: next };
+  return crewSetupProblems(fitted, { ...c, fieldIds: setup.fields.map((f) => f.fieldId) }).length === 0 ? fitted : { ...setup, fields: next.map((f, i) => (f.places.length === 0 && f.scorers.length === 0 ? f : full.fields[i]!)) };
+}
+
 const CREW_ID = /^[A-Za-z0-9-]{1,16}$/;
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const list = (v: unknown): Array<Record<string, unknown>> => (Array.isArray(v) ? v.map((x) => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {})) : []);

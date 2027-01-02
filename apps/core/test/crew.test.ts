@@ -147,7 +147,9 @@ describe('an FRC event with a head referee tablet', () => {
     no(await e.score('redScorer', first, 'redNear'), 'noPlace');
     const climbs = Object.keys(ok(await e.on('ref4').get('/api/score/context?station=redNear')).matches[0].paths).filter((p) => p.endsWith('autoTower'));
     expect(climbs).toHaveLength(3);
-    no(await e.score('ref4', first, 'redNear', Object.fromEntries(climbs.map((p) => [p, true]))), 'sideLimit');
+    // One too many is saved with the rest, and the score waits for the head referee.
+    ok(await e.score('ref4', first, 'redNear', Object.fromEntries(climbs.map((p) => [p, true]))));
+    expect(ok(await e.on('head').get('/api/review')).view.blockers.join()).toContain('at most 2 can count');
     ok(await e.score('ref4', first, 'redNear', { [climbs[0]!]: true }));
     ok(await e.vote('ref4', first, 'ready', { calls: 1 }));
     ok(await e.score('ref1', first, 'blueNear'));

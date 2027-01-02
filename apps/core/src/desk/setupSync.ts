@@ -1,5 +1,5 @@
 import { canonicalize, type AnyEnvelope, type EnvelopeInput } from '@openarena/event-log';
-import { crewForFields, startsInZone, tierWords, type EventSettings, type OpenArenaState, type StoredEvent, type Team } from '@openarena/domain';
+import { crewForFields, crewForSeason, crewSetupProblems, placesProblem, startPlaces, startsInZone, tierWords, type EventSettings, type OpenArenaState, type StoredEvent, type Team } from '@openarena/domain';
 import type { Engine } from '../allinone/engine.js';
 import { loggedTeams, type EventStore } from './eventStore.js';
 
@@ -24,7 +24,7 @@ export interface SetupSyncDeps {
   append: (input: EnvelopeInput) => AnyEnvelope;
   /** Resolves once all that is logged is on the disk; rejects when the disk refused it. */
   saved: () => Promise<void>;
-  engine: Pick<Engine, 'catchUpRankedTeams' | 'catchUpRankings' | 'seasonPack'>;
+  engine: Pick<Engine, 'catchUpRankedTeams' | 'catchUpRankings' | 'seasonPack' | 'sideIds'>;
 }
 
 /**
@@ -65,6 +65,22 @@ export function syncSetup({ events, program, eventKey, state, append, saved, eng
   const crew = state().crew?.setup;
   if (crew && crew.fields.length > 0 && crew.fields.map((f) => f.fieldId).sort().join() !== settings.fields.map((f) => f.fieldId).sort().join()) {
     append({ ...base, visibility: 'private', type: 'desk.crew.set', data: { setup: crewForFields(crew, settings.fields.map((f) => f.fieldId)), byRole: 'admin' } as never });
+  }
+  // After another season the tablets would keep the old boxes, and a value on no tablet counts as zero. By what is wrong, not by the change, so a crash in between heals at the next start.
+  const now = state().crew?.setup;
+  const pack = engine.seasonPack();
+  if (now && pack) {
+    const c = { programId: settings.programId, pack, sideIds: engine.sideIds() };
+    const fieldIds = settings.fields.map((f) => f.fieldId);
+    const setup = crewSetupProblems(now, { ...c, fieldIds }).length > 0 ? crewForSeason(now, c) : now;
+    if (canonicalize(setup) !== canonicalize(now)) {
+      append({ ...base, visibility: 'private', type: 'desk.crew.set', data: { setup, byRole: 'admin' } as never });
+      // A place that scores now needs somebody there, as after a save of the crew.
+      for (const f of setup.fields) {
+        const placed = state().crew?.placed[f.fieldId];
+        if (placed && placesProblem(f, placed) !== null) append({ ...base, visibility: 'private', type: 'desk.crew.placed', data: { fieldId: f.fieldId, places: startPlaces(f), cause: 'start', byRole: 'admin' } as never });
+      }
+    }
   }
   logTeams({ events, program, eventKey, state, append }, events.teams);
   engine.catchUpRankedTeams();

@@ -1221,7 +1221,7 @@ export class Crew {
       ...people.filter((p) => p.vote !== 'talk' && p.open).map((p) => p.link === 'here'),
       ...[...(view?.missing ?? []), ...(view?.notFinal ?? [])].filter((id) => !places.has(id)).map((id) => this.#link(this.e.presence.get(id)) === 'here'),
     ];
-    const pick = (view?.differences.filter((x) => !x.settled).length ?? 0) + (view?.lostUnset ?? []).reduce((n, l) => n + l.paths.length, 0);
+    const pick = (view?.differences.filter((x) => !x.settled).length ?? 0) + (view?.lostUnset ?? []).reduce((n, l) => n + l.paths.length, 0) + (view?.overLimits.length ?? 0);
     const row = (code: SubmitBlockCode, count: number, text: string) => (count > 0 ? [{ code, count, says: `${count} ${text}` }] : []);
     return [
       ...row('talk', people.filter((p) => p.vote === 'talk').length, 'TO TALK'),

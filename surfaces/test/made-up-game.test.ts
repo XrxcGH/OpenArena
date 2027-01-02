@@ -98,6 +98,14 @@ describe.skipIf(!browser)('a made-up game on every page', () => {
     for (let i = 0; i < 50 && core.state().scoring.entries[k]?.redScorer?.flat?.['s.red.earlyCrates'] !== 1; i += 1) await wait(100);
     expect(core.state().scoring.entries[k]!.redScorer!.flat!['s.red.earlyCrates']).toBe(1);
 
+    // One flag for each alliance: the second robot's Yes is off, and the count above went out all the same.
+    const flags = "[...document.querySelectorAll('[role=\"group\"][aria-label^=\"Raised the flag\"]')].map((g) => g.lastElementChild)";
+    await b.run(`${flags}[0].click()`);
+    for (let i = 0; i < 50 && core.state().scoring.entries[k]?.redScorer?.flat?.['r.red.red1.flagUp'] !== true; i += 1) await wait(100);
+    expect(core.state().scoring.entries[k]!.redScorer!.flat).toMatchObject({ 's.red.earlyCrates': 1, 'r.red.red1.flagUp': true });
+    expect(await b.run(`${flags}.map((x) => x.disabled)`)).toEqual([false, true, true]);
+    expect(await text()).toContain('At most 1 robot');
+
     skew += 30_000;
     await audience(['LOADING', 'CRATE'], 'loading');
     await see('ref4', '/s/ref/', TABLET, ['MINOR', 'MAJOR'], 'referee');

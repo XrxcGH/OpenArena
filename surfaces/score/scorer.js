@@ -18,7 +18,7 @@ import { timeText } from '../shared/event-time.js';
 import { icon } from '../shared/icons.js';
 import { clockView } from '../shared/clock.js';
 import { isPractice, matchOnField, matchTitle, sideLabel, stationLabel } from '../shared/model.js';
-import { cardGate, cardTotal, committedScore, confirmShown, endClockText, entryTotal, isEntered, missingRows, scorerCards, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
+import { cardGate, cardTotal, committedScore, confirmShown, endClockText, entryTotal, isEntered, missingRows, scorerCards, robotsFull, scorerPhase, sentBackNow, sentSteps, shownValue, stripWho, unfinalStale, valueText } from './cards.js';
 import { CHECK_BAND, CLOSED_BAND, DONE_BAND, HELD_BAND, LIVE_BAND, REVIEW_BAND, SCORER_WORDS, TAKEN_BAND, checkMissingBand, missingAsk, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, newestRun, reconcileDrafts, sameAttempt, sameEvent, savedDrafts, unknownStationLine, waitingLine } from './drafts.js';
 import { READING_SAYS, SEND_MS } from './entry.js';
@@ -381,7 +381,7 @@ function leave() {
  * @param {string} path
  * @param {{ label: string, kind: string, min: number | null, max: number | null, choices: string[] | null }} info
  * @param {import('./cards.js').Row} row
- * @returns {{ el: HTMLElement, set: (value: unknown, open: boolean) => void }}
+ * @returns {{ el: HTMLElement, set: (value: unknown, open: boolean, full?: boolean) => void }}
  */
 function control(matchKey, path, info, row) {
   if (info.kind === 'boolean') return yesNoControl((v) => setValue(matchKey, path, v), info.label);
@@ -445,7 +445,7 @@ function choiceControl(onPick, label, options) {
 
 /**
  * @typedef {import('./cards.js').Phase} Phase
- * @typedef {{ row: import('./cards.js').Row, el: HTMLElement, value: HTMLElement, handle: { set: (value: unknown, open: boolean) => void } }} RowView
+ * @typedef {{ row: import('./cards.js').Row, el: HTMLElement, value: HTMLElement, handle: { set: (value: unknown, open: boolean, full?: boolean) => void } }} RowView
  * @typedef {{ card: import('./cards.js').Card, body: HTMLElement, gate: HTMLElement, sum: HTMLElement }} CardView
  * @typedef {{
  *   el: HTMLElement, struct: string, rows: RowView[], cards: CardView[],
@@ -973,8 +973,9 @@ function updateView(v, m) {
       // The same controls stay after 0:00, so a tap on its way lands on the button it was meant for.
       const mode = locked ? 'lock' : 'edit';
       if (r.el.dataset.mode !== mode) r.el.dataset.mode = mode;
-      r.handle.set(shownValue(r.row, values[r.row.path]), open && !gate.off);
-      setText(r.value, valueText(r.row, values[r.row.path]));
+      const most = robotsFull(context.limits, values, r.row.path);
+      r.handle.set(shownValue(r.row, values[r.row.path]), open && !gate.off, most !== null);
+      setText(r.value, most === null ? valueText(r.row, values[r.row.path]) : `At most ${most} ${most === 1 ? 'robot' : 'robots'}`);
       r.el.toggleAttribute('data-untouched', !isEntered(values[r.row.path]));
       r.el.toggleAttribute('data-missing', (locked || phase === 'check') && !isEntered(values[r.row.path]));
     }

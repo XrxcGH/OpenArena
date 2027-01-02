@@ -152,7 +152,7 @@ export function yesNo(settings = {}) {
  * place, so a page can keep the same control across polls.
  * @param {(value: boolean) => void} onPick
  * @param {string} label the scoring field the pair answers, read out by a screen reader
- * @returns {{ el: HTMLElement, set: (value: unknown, open: boolean) => void }}
+ * @returns {{ el: HTMLElement, set: (value: unknown, open: boolean, full?: boolean) => void }}
  */
 export function yesNoControl(onPick, label) {
   const no = /** @type {HTMLButtonElement} */ (h('button', { type: 'button' }, 'No'));
@@ -162,11 +162,12 @@ export function yesNoControl(onPick, label) {
   const el = h('div', { class: 'seg', role: 'group', 'aria-label': label }, no, yes);
   return {
     el,
-    set(value, open) {
+    /** @param {unknown} value @param {boolean} open @param {boolean} [full] as many robots as the season allows have a yes */
+    set(value, open, full = false) {
       no.setAttribute('aria-pressed', String(value !== true));
       yes.setAttribute('aria-pressed', String(value === true));
       no.disabled = !open;
-      yes.disabled = !open;
+      yes.disabled = !open || (full && value !== true);
     },
   };
 }

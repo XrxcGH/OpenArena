@@ -55,7 +55,8 @@ import {
   noShowCommit,
   sidesPlayed,
   outcomeWords,
-  overLimit,
+  overLimits,
+  type OverLimit,
   packWithRules,
   planScheduleEdit,
   offeredCycleSec,
@@ -1275,8 +1276,6 @@ export class Engine {
     if (!values || typeof values !== 'object' || Array.isArray(values)) return refuse('The entry has no values.', 422, undefined, 'badEntry');
     const problems = entryProblems(this.pack()!, station, record.match.sides, values as Record<string, unknown>);
     if (problems.length > 0) return refuse('The entry was not saved.', 422, problems, 'badEntry');
-    const over = this.#overLimit(record, station.stationId, values as Record<string, unknown>);
-    if (over) return over;
     const rev = (this.state.scoring.entries[record.match.matchKey]?.[station.stationId]?.rev ?? 0) + 1;
     const enteredAt = typeof input.enteredAt === 'string' && !Number.isNaN(Date.parse(input.enteredAt)) ? input.enteredAt : this.nowIso();
     // Send final: this station is done. With no values it says zero is the answer. A final made before the
@@ -1290,14 +1289,6 @@ export class Engine {
     this.#claim(actor, station.stationId);
     this.presence.set(station.stationId, this.d.now().getTime());
     return { ok: true, events: [ev, ...this.#proposeGoalFirst(record.match.matchKey), ...this.#crewChanged(record.match.matchKey), ...this.#reviewWhenReady(record.match.matchKey)], body: { duplicate: false, rev } };
-  }
-
-  /** The refusal when new values give a side more of something than the season allows, or null. At an event with a crew only. */
-  #overLimit(record: MatchRecord, stationId: string, values: Record<string, unknown>): CommandResult<never> | null {
-    if (!this.crew?.fieldOf(record)) return null;
-    const { [stationId]: _own, ...others } = this.state.scoring.entries[record.match.matchKey] ?? {};
-    const over = overLimit(crewLimits(this.pack()), others, values);
-    return over && crewNo('sideLimit', { side: this.sideWord(over.side), count: over.count });
   }
 
   /** A score that is with the desk goes back when something in it changed. */
@@ -1317,7 +1308,7 @@ export class Engine {
   /** Everything the head referee panel shows for one match. */
   reviewView(
     matchKey: string,
-  ): (MergedEntries & { blockers: string[]; totals: Record<string, number>; record: MatchRecord; practice: boolean; noShows: Array<{ side: string; team: string; counts: NoShowCount }>; dqLoses: { sides: string[] } | null; tiebreak: { winner: string; criterion: string } | null; dqMarks: string[]; foulsChecked: { byRole: string; at: string } | null }) | null {
+  ): (MergedEntries & { blockers: string[]; overLimits: Array<OverLimit & { label: string }>; totals: Record<string, number>; record: MatchRecord; practice: boolean; noShows: Array<{ side: string; team: string; counts: NoShowCount }>; dqLoses: { sides: string[] } | null; tiebreak: { winner: string; criterion: string } | null; dqMarks: string[]; foulsChecked: { byRole: string; at: string } | null }) | null {
     const record = this.#match(matchKey);
     const pack = this.pack();
     if (!record || !pack) return null;
@@ -1329,6 +1320,8 @@ export class Engine {
     // In practice a station with no entry, or one that never sent final, counts as it stands; station differences still block.
     const practice = this.#practice(record);
     const blockers = isFunMatch(record.match) ? [] : commitBlockers(practice ? { ...merged, missing: [], notFinal: [] } : merged, (id) => this.#stationLabel(id));
+    const over = closed || isFunMatch(record.match) || !this.crew?.fieldOf(record) ? [] : overLimits(crewLimits(pack), merged.flat).map((o) => ({ ...o, label: pack.scoringSchema.fields.find((f) => f.id === o.box)!.label }));
+    for (const o of over) blockers.push(`${this.sideWord(o.side)} has ${o.paths.length} robots with "${o.label}", and at most ${o.most} can count. The head referee decides which.`);
     // No-shows the admin marked on Schedule, so the head referee sees them before committing.
     const played = sidesPlayed(record.match.sides, this.state.scoring.results[matchKey]);
     const noShows = played.flatMap((s) => (s.noShows ?? []).map((n) => ({ side: s.id, team: n.team, counts: n.counts })));
@@ -1339,7 +1332,7 @@ export class Engine {
     // How a tied playoff match would be decided if it were committed as it stands with no disqualification.
     const outcome = this.#outcomeOf(matchKey, commit);
     const tiebreak = outcome?.reason === 'tiebreak' && outcome.winner !== null ? { winner: outcome.winner, criterion: outcome.criterion ?? '' } : null;
-    return { ...merged, blockers, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows, dqLoses, tiebreak, dqMarks: this.#dqMarks(record), foulsChecked: this.state.scoring.foulsChecked?.[matchKey] ?? null };
+    return { ...merged, blockers, overLimits: over, totals: Object.fromEntries(commit.sides.map((s) => [s.id, s.score])), record, practice, noShows, dqLoses, tiebreak, dqMarks: this.#dqMarks(record), foulsChecked: this.state.scoring.foulsChecked?.[matchKey] ?? null };
   }
 
   /** True when a commit stopped partway: the match reads committed, but no score is saved for it. Committing it again finishes it. */
@@ -1618,8 +1611,6 @@ export class Engine {
     }
     const flat: Record<string, unknown> = { ...(prev?.flat ?? {}), ...set };
     for (const k of cleared) delete flat[k];
-    const over = this.#overLimit(record, HEAD_REFEREE_STATION, flat);
-    if (over) return over;
     const rev = (prev?.rev ?? 0) + 1;
     const foulsChanged = Object.keys(values).some((k) => own(k) && JSON.stringify(flat[k] ?? zero[k]) !== JSON.stringify(prev?.flat?.[k] ?? zero[k]));
     const pack = { stationId: HEAD_REFEREE_STATION, device: 'panel', seq: rev, flat, enteredAt: this.nowIso(), reason, set: Object.keys(set), ...(foulsChanged ? { foulsChanged: true } : {}), ...(tap || prev?.taps ? { taps: [...(prev?.taps ?? []), ...(tap ? [tap] : [])].slice(-TAPS_KEPT) } : {}) };

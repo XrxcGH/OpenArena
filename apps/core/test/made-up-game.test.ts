@@ -152,4 +152,10 @@ describe('a game nobody wrote code for', () => {
     wrong.scoringSchema.fields[2].maxRobots = 2;
     expect(validatePack(wrong).map((p) => p.path).sort()).toEqual(['foulRules[1].code', 'ranking.rankingPointRules[2].also[0].aggregate', 'scoringSchema.fields[2].maxRobots', 'screenWords.cards.pier.icon', 'screenWords.pieces.tag']);
   });
+
+  it('names the foul fields that a file lacks', () => {
+    const wrong = structuredClone(pack) as any;
+    wrong.scoringSchema.fields.find((f: { id: string }) => f.id === 'minorFouls').id = 'minors';
+    expect(validatePack(wrong)).toEqual([expect.objectContaining({ path: 'scoringSchema.fields', message: expect.stringContaining('Missing: minorFouls.') })]);
+  });
 });
