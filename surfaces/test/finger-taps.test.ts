@@ -26,6 +26,12 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
   const open = async (name: string, size = BIG, more: Partial<Setup> = {}): Promise<Desk> => {
     const s = [...SCENES, ...PLAIN_SCENES].find((x) => x.name === name)!;
     const d = desk({ ...s.make(), ...more });
+    if (more.at) {
+      // The match clock stands still until the page asks for the time, so a slow start uses none of it.
+      const made = Date.now();
+      let asked = 0;
+      d.now = () => made + Date.now() - (asked ||= Date.now());
+    }
     if (two) {
       await b.close();
       b = await startDisplay(browser!);
@@ -262,7 +268,6 @@ describe.skipIf(!browser)('fingers on a tablet', () => {
     const all = () => b.run<number>(`[...document.querySelectorAll('.cnt .lead1, .cnt .au')].reduce((n, x) => n + Number(/\\d+/.exec(x.textContent)[0]), 0)`);
     const word = () => b.run<string>(`document.querySelector('.cnt .fu span').textContent`);
     const teleop = FRC.periods.find((p: any) => p.robotPhase === 'teleop').startSec;
-    // A slow computer takes seconds to open the page.
     const at = { at: teleop - 10, flat: {} };
     await open('01d-scorer-frc-auto', BIG, at);
     let one = await spot('+1');

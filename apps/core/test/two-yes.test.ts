@@ -46,7 +46,7 @@ describe('results that are lost for good', () => {
   const boot = async (lan = false) => {
     core = await openCore(
       { dataDir: join(dir, 'unused'), settingsDir: join(dir, 'machine'), eventsDir: join(dir, 'events'), pinned: false, surfacesDir: null, uiDir: null, host: '127.0.0.1', port: 0, eventKey: 'unconfigured', program: 'ftc', version: 'test', lan },
-      { robotManualLoop: true, now: () => new Date(Date.now() + skew), lanHooks: { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] } },
+      { saveRetryMs: 50, robotManualLoop: true, now: () => new Date(Date.now() + skew), lanHooks: { interfaces: () => [{ name: 'test', address: '127.0.0.2', looksLikeField: false }], teamTools: () => [] } },
     );
   };
   const stop = async () => {
@@ -217,6 +217,8 @@ describe('results that are lost for good', () => {
     expect((await desk.post('/api/robot/stop-all')).status).toBeLessThan(300);
     ok(await desk.post('/api/emergency/raise', { confirm: true, kind: 'medical' }));
     free();
+    // A stop that is still being refused would take the next yes with it: see the test below.
+    await until(() => core!.log.held.length === 0);
     // While the decision waits for the disk, no page says so, and nobody decides it twice.
     disk.hold = true;
     const second = headPin(desk, q);
@@ -227,6 +229,32 @@ describe('results that are lost for good', () => {
     expect(ok(await second)).toMatchObject({ decided: true });
     expect((await again).body.says).toBe('No results are missing any more.');
     expect(await damage()).toMatchObject([{ confirmedLost: true }]);
+  }, 60_000);
+
+  it('says so when a yes comes in while the disk still refuses a stop, and takes the same yes again', async () => {
+    const q = await question();
+    ok(await lead(desk, q));
+    // The write is refused, and taking it back out of the file stands still.
+    disk.refuse = () => (disk.hold = true);
+    ok(await desk.post('/api/emergency/raise', { confirm: true, kind: 'medical' }));
+    expect(disk.hold).toBe(true);
+    // The disk has room again.
+    disk.refuse = null;
+    const refused = headPin(desk, q);
+    await until(() => core!.log.waiting.some((e) => (e.data as { action?: string }).action === 'lost'));
+    expect(core!.log.held.map((e) => e.type)).toEqual(['emergency.raised']);
+    disk.release();
+    expect(await refused).toMatchObject({ status: 500, body: { ok: false, problems: [expect.stringContaining('could not save this to the event log')] } });
+    expect((await damage())[0]!.confirmedLost).toBeUndefined();
+    expect((await agree(desk)).questions[0]!.yes).toHaveProperty('eventLead');
+    await until(() => core!.log.held.length === 0);
+    expect(core!.state().alerts.emergency).toMatchObject({ kind: 'medical' });
+    expect(ok(await headPin(desk, q))).toMatchObject({ decided: true });
+    expect(await damage()).toMatchObject([{ confirmedLost: true }]);
+    const saved = readFileSync(core!.log.file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+    expect(saved.filter((e) => e.type === 'emergency.raised')).toHaveLength(1);
+    expect(saved.filter((e) => e.data.action === 'lost')).toHaveLength(1);
+    expect(saved.map((e) => e.seq)).toEqual(saved.map((_, i) => saved[0].seq + i));
   }, 60_000);
 });
 

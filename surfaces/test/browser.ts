@@ -33,6 +33,8 @@ export interface Shown {
   events?: Array<{ type: string; at: string; data: Record<string, unknown> }>;
   /** What the core answers to a tablet. Null: the link is down. */
   api?(path: string, body: any): { status: number; body: unknown } | null;
+  /** The core's time, in ms; else this computer's. */
+  now?(): number;
   /** Files that do not arrive now. */
   loses?(path: string): boolean;
   /** Files whose request gets no answer now, and no error; a number is how many ms the answer takes. */
@@ -89,7 +91,7 @@ export async function startDisplay(browser: string): Promise<Display> {
     const json = (body: unknown) => void res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
     if (path === '/api/public-state') return shown.holds?.(path) === true ? undefined : json(shown.state);
     if (path === '/api/public-season') return shown.holds?.(path) === true ? undefined : shown.loses?.(path) ? void req.socket.destroy() : json(shown.season);
-    if (path === '/api/time') return json({ now: Date.now() });
+    if (path === '/api/time') return json({ now: shown.now?.() ?? Date.now() });
     if (path.startsWith('/api/') && shown.api) {
       let text = '';
       req.on('data', (d) => (text += String(d)));
