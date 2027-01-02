@@ -22,7 +22,7 @@ import { createOpenArenaServer, publicState, withNow, type RequestActor, type Ro
 import { asking, holdAnswer, savedOf, type Asking } from './answers.js';
 import { EventLog, LogAppendError, LogWriteError, readStreamFile, streamFileName } from './log.js';
 import { knownLogs, withMissing } from './log-known.js';
-import { DriveSilentError, driveOf, driveSilent, drivesFull, holdSilent, readOutside } from './outside.js';
+import { DriveSilentError, driveOf, driveSilent, drivesFull, holdSilent, readFirst, readOutside, writtenWithin } from './outside.js';
 import { withChoices } from './log-loss.js';
 import { TwoYes } from './two-yes.js';
 import { reduce, replay } from './state/reduce.js';
@@ -873,8 +873,9 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
     // A read of this drive hangs already (outside.ts).
     if (at && driveSilent(at.path)) return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.noAnswer, label: at.label });
     if (at && drivesFull()) return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.twoSilent, label: at.label });
+    if (at && readFirst()) return record(why, whole, saved, { ok: false, reason: BACKUP_SAYS.busy, label: at.label });
     const written = backups.write(config.dataDir, engine.eventKey(), saved);
-    if (await endsWithin(written, options.backupWaitMs ?? BACKUP_WAIT_MS)) return record(why, whole, saved, await written);
+    if (await writtenWithin(written, options.backupWaitMs ?? BACKUP_WAIT_MS)) return record(why, whole, saved, await written);
     const drive = driveOf(at?.path ?? config.dataDir);
     let stuck = stuckDrives.get(drive);
     if (!stuck) {

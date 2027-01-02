@@ -17,7 +17,7 @@ import { BACKUP_SAYS, BackupStore } from '../src/allinone/backup.js';
 import { startCore, type RunningCore, type StartOptions } from '../src/core.js';
 import { resolveEventFolder } from '../src/desk/library.js';
 import { Line } from '../src/folder.js';
-import { askOutside, DriveBusyError, DriveSilentError, DrivesFullError, drivesFull, readOutside } from '../src/outside.js';
+import { askOutside, DriveBusyError, DriveSilentError, DrivesFullError, drivesFull, holdSilent, readFirst, readOutside, writtenWithin } from '../src/outside.js';
 import { Device } from './device.js';
 import { until } from './held-disk.js';
 
@@ -287,6 +287,27 @@ describe.skipIf(process.platform !== 'win32')('drives that do not answer', () =>
     await f();
     expect(await answers('G:\\x')).toBe('there');
     rmSync(machine, { recursive: true, force: true });
+  });
+
+  it('hold two calls of one drive, and another drive still works, with one call at a time', async () => {
+    const back = [await hung('E:\\x'), holdSilent('E:\\y')];
+    try {
+      expect(drivesFull()).toBe(false);
+      expect(await answers('F:\\x')).toBe('there');
+      let wrote = (): void => undefined;
+      const backup = writtenWithin(new Promise<void>((done) => (wrote = done)), 5000);
+      await expect(answers('F:\\x')).rejects.toBeInstanceOf(DriveBusyError);
+      wrote();
+      expect(await backup).toBe(true);
+      const read = askOutside('F:\\x', 1000, (ask) => ask(async () => readFirst()));
+      expect(await read).toBe(true);
+      expect(readFirst()).toBe(false);
+      back.push(holdSilent('F:\\x'));
+      await expect(answers('G:\\x')).rejects.toBeInstanceOf(DrivesFullError);
+    } finally {
+      for (const b of back) await b();
+    }
+    expect(await answers('E:\\x')).toBe('there');
   });
 
   it('do not hold up a write to another folder in the line of slow writes', async () => {

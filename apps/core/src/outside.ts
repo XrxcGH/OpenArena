@@ -2,8 +2,9 @@
  * Reads of a backup folder while the core runs. It can be on a USB drive or a network that does not answer, and such a
  * read never ends: it would hold the core's own thread, or for good one of the system's four file threads, which the
  * event log and the admin code use too. So the core reads one outside folder at a time, never waits longer than asked,
- * and while a read has not come back every other one of that drive gets that answer at once. With two calls hanging, no
- * drive is asked, so two file threads stay free.
+ * and while a read has not come back every other one of that drive gets that answer at once. With two drives
+ * hanging, no other is asked. A read and a backup can both hang on one drive, and then another drive gets one of them at
+ * a time. So one file thread always stays free.
  *
  * The folder is read into memory first. Then `use` looks at it with the four calls below, which are the ones of node:fs
  * for every other path.
@@ -52,7 +53,23 @@ export const driveOf = (path: string): string => (process.platform === 'win32' ?
 /** Something on the drive of this folder has not come back yet. */
 export const driveSilent = (path: string): boolean => [...silent].some((s) => driveOf(s.path) === driveOf(path));
 /** As many calls hang as may: no other drive is asked. */
-export const drivesFull = (): boolean => silent.size >= 2;
+export const drivesFull = (): boolean => silent.size >= 3 || new Set([...silent].map((s) => driveOf(s.path))).size >= 2;
+/** A read job runs now. */
+let reading = false;
+/** The backups that are being written now, and did not hang yet. */
+let writing = 0;
+/** A backup has to wait for its next turn: one drive holds two calls, and a read of another one may be the third. */
+export const readFirst = (): boolean => silent.size === 2 && reading;
+
+/** Waits up to `waitMs` for a backup to be written. False: out of time. */
+export async function writtenWithin(written: Promise<unknown>, waitMs: number): Promise<boolean> {
+  writing += 1;
+  try {
+    return await endsWithin(written, waitMs);
+  } finally {
+    writing -= 1;
+  }
+}
 
 /** Says that a call on this folder does not come back. The result says that it did. */
 export function holdSilent(path: string): () => void {
@@ -74,7 +91,7 @@ export async function askOutside<T>(path: string, waitMs: number, job: (ask: Ask
   const mustAnswer = (): void => {
     if (driveSilent(path)) throw new DriveSilentError();
     if (drivesFull()) throw new DrivesFullError();
-    if (performance.now() >= until) throw new DriveBusyError();
+    if (performance.now() >= until || (silent.size === 2 && writing > 0)) throw new DriveBusyError();
   };
   const ask: Ask = async (call) => {
     mustAnswer();
@@ -88,7 +105,8 @@ export async function askOutside<T>(path: string, waitMs: number, job: (ask: Ask
   const mine = line.then(() => {
     if (gone) throw new DriveBusyError();
     until = performance.now() + waitMs;
-    return job(ask, () => gone);
+    reading = true;
+    return job(ask, () => gone).finally(() => (reading = false));
   });
   line = mine.catch(() => undefined);
   if (await endsWithin(mine, waitMs + 50)) return mine;
