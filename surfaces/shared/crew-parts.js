@@ -326,6 +326,8 @@ export const locked = (a, b) => btn('locked', null, icon('lock'), a, b ? h('span
 export const strip = (l, r) => h('div', { class: 'strip' }, h('div', {}, l), h('div', {}, r));
 /** A word in the foot with its icon. @param {CrewIcon} name @param {string} text @param {'ok' | 'bad' | ''} [tone] */
 export const note = (name, text, tone = 'ok') => (tone === 'bad' ? h('span', { class: 'bad' }, icon(name), text) : h('span', {}, h('span', { class: tone }, icon(name)), text));
+/** The note while the desk's disk refuses what a tablet sends. It stays on the tablet and goes again by itself. */
+export const DISK_NOTE = 'DESK DISK NOT SAVING';
 
 /** @param {Array<[string, string]>} tabs id and word @param {string} on @param {(id: string) => void} pick */
 export function tabs(tabs, on, pick) {

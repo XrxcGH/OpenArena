@@ -12,6 +12,7 @@ import {
   CHANGED_OPEN,
   NOTHING_SENT,
   SAVED_SENDING,
+  WAIT_DISK,
   WAIT_OFFLINE,
   WAIT_SIGN_IN,
   afterSend,
@@ -106,6 +107,8 @@ describe('afterSend', () => {
     const s = { queue: [a], held: [] as Held[] };
     for (const [r, why] of [
       [{ status: 0, ok: false }, WAIT_OFFLINE],
+      [{ status: 500, ok: false }, WAIT_OFFLINE],
+      [{ status: 500, ok: false, code: 'diskRefused', says: 'Try again.' }, WAIT_DISK],
       [{ status: 401, ok: false }, WAIT_SIGN_IN],
       [{ status: 409, ok: false, code: 'notScoring', says: 'Not scoring.' }, 'Not scoring.'],
     ] as const) {

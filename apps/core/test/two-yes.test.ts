@@ -244,7 +244,7 @@ describe('results that are lost for good', () => {
     await until(() => core!.log.waiting.some((e) => (e.data as { action?: string }).action === 'lost'));
     expect(core!.log.held.map((e) => e.type)).toEqual(['emergency.raised']);
     disk.release();
-    expect(await refused).toMatchObject({ status: 500, body: { ok: false, problems: [expect.stringContaining('could not save this to the event log')] } });
+    expect(await refused).toMatchObject({ status: 500, body: { ok: false, code: 'diskRefused', problems: [expect.stringContaining('could not save this to the event log')] } });
     expect((await damage())[0]!.confirmedLost).toBeUndefined();
     expect((await agree(desk)).questions[0]!.yes).toHaveProperty('eventLead');
     await until(() => core!.log.held.length === 0);

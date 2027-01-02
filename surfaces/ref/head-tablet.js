@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { ask, band, bar, btn, cardMark, clockOf, draftRule, enterBtn, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, sends, some, stays, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
+import { DISK_NOTE, ask, band, bar, btn, cardMark, clockOf, draftRule, enterBtn, foot, foulBox, foulRow, h, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, numberBox, other, plate, repeats, scrollList, sends, some, stays, teams, toast, tone, typed, waits, whys } from '../shared/crew-parts.js';
 import { tabletLive, tabletNow, tabletState } from '../shared/tablet.js';
 import { sawValues } from './review-words.js';
 import { load, save } from '../score/entry.js';
@@ -104,6 +104,8 @@ export function startHead(app, o) {
   /** @type {any} The answer of GET /api/crew, for the places between matches. */
   let crewPage = null;
   let offline = false;
+  /** The desk's disk refused the last total of this tablet. */
+  let full = false;
   let busy = '';
   /** @type {string | null} The match on this page. It stays until another one is on the field. */
   let shown = o.first.matchKey ?? null;
@@ -343,7 +345,7 @@ export function startHead(app, o) {
     const now = cards().find((c) => c.side === s.id && c.team === team && c.card !== 'warning');
     return now ? (now.card === 'red' ? (now.wait && offline ? 'wait' : 'red') : 'yellow') : s.yellow.includes(team) ? 'yellow' : undefined;
   };
-  const savedNote = () => (unsent(calls.calls).length || (offline && taps.length) ? note('clock', offline ? 'SAVED ON THIS TABLET' : 'SENDING', 'bad') : offline ? note('nolink', 'NO LINK', 'bad') : null);
+  const savedNote = () => (unsent(calls.calls).length || ((offline || full) && taps.length) ? (calls.disk || full) && !offline ? note('warn', DISK_NOTE, 'bad') : note('clock', offline ? 'SAVED ON THIS TABLET' : 'SENDING', 'bad') : offline ? note('nolink', 'NO LINK', 'bad') : null);
   const redCards = () => {
     const n = cards().filter((c) => c.card === 'red').length;
     return n ? h('span', { class: 'card1' }, cardMark('red'), some(n, 'RED CARD', 'RED CARDS')) : null;
@@ -634,9 +636,10 @@ export function startHead(app, o) {
         let moved = '';
         tried = { run: runNow(), side, kind: k, value, n };
         keepTaps();
-        await act('total', '/api/foul/total', { matchKey: key(), startedAt: m().startedAt, side, kind: k, value, saw }, () => { Object.assign(withCount()[side] ?? {}, { [k]: value }); if (tried) rest(); had = asked + 1; }, (r) => {
+        await act('total', '/api/foul/total', { matchKey: key(), startedAt: m().startedAt, side, kind: k, value, saw }, () => { full = false; Object.assign(withCount()[side] ?? {}, { [k]: value }); if (tried) rest(); had = asked + 1; }, (r) => {
           had = asked + 1;
           wait = answerOf(r) === 'wait';
+          full = r.code === 'diskRefused';
           // Also when the same total came twice, as a browser may send it. The next answer shows which it was.
           if (r.code === 'changed') moved = r.says ?? '';
           else if (!wait) dropTaps(taps.length);
@@ -867,7 +870,7 @@ export function startHead(app, o) {
       name: `${p}|${key()}|${m()?.state === 'aborted'}`,
       box: ui.box ? `${ui.box.kind}${ui.box.id ?? ''}` : '',
       cls: p === 'match' ? `${st ? 'al' : ''}${offline ? ' old' : ''}` : '',
-      key: [{ ...c, head: null, people: c?.people.map((/** @type {any} */ x) => ({ ...x, waitingSec: x.vote === 'waiting' ? x.waitingSec : 0 })) }, rv?.view && p === 'review' ? [rv.view.flat, rv.view.differences, rv.view.lostUnset, rv.view.sentFinal, rv.view.lost, rv.stations.map((/** @type {any} */ s) => [s.stationId, s.lastSeenMsAgo === null || s.lastSeenMsAgo > LOST_MS])] : null, crewPage?.fields?.map((/** @type {any} */ f) => [f.now, f.next, f.rotation, f.closed]), offline, busy, taps, pubOf()?.state, pubOf()?.goalFirst, ui, calls.calls.map((x) => [x.body, x.sentAt === undefined]), refused, now?.periodId, now?.phase, Boolean(o.season()?.pack)],
+      key: [{ ...c, head: null, people: c?.people.map((/** @type {any} */ x) => ({ ...x, waitingSec: x.vote === 'waiting' ? x.waitingSec : 0 })) }, rv?.view && p === 'review' ? [rv.view.flat, rv.view.differences, rv.view.lostUnset, rv.view.sentFinal, rv.view.lost, rv.stations.map((/** @type {any} */ s) => [s.stationId, s.lastSeenMsAgo === null || s.lastSeenMsAgo > LOST_MS])] : null, crewPage?.fields?.map((/** @type {any} */ f) => [f.now, f.next, f.rotation, f.closed]), offline, busy, taps, pubOf()?.state, pubOf()?.goalFirst, ui, calls.calls.map((x) => [x.body, x.sentAt === undefined]), calls.disk, full, refused, now?.periodId, now?.phase, Boolean(o.season()?.pack)],
       body: () => [
         ...(p === 'idle' ? idlePage() : p === 'match' ? matchPage() : p === 'review' ? reviewPage() : p === 'replay' ? [top(), h('section', { class: 'said nt' }, icon('redo'), h('div', { class: 'num' }, 'REPLAY'), h('p', {}, `${m().short} starts again from zero.`)), foot([], [locked('WAIT', 'FOR THE FIELD')])] : donePage(p)),
         refused ? toast({ bad: true, text: `Not saved: ${refused.call.says}. ${refused.says}`, close: () => calls.read() }) : ui.line ? toast({ ...ui.line, close: () => { ui.line = null; redraw(); } }) : null,

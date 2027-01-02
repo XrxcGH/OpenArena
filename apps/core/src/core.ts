@@ -1189,9 +1189,11 @@ async function startHeld(config: CoreConfig, options: StartOptions, hold: Folder
         const end = await savedOf(request);
         if (end.saved === 'all') return null;
         const { problems } = end.why as { problems?: Array<{ message: string }> };
-        if (!isDesk) return { status: 500, body: { ok: false, says: request.fileFirst ? says('log.savedNotLogged') : end.saved === 'part' ? says('aio.partlySaved') : 'OpenArena could not do that. Nothing was changed. Try again.', ...(problems ? { problems: problems.map((p) => p.message) } : {}) } };
+        // A tablet sends by itself again, and says meanwhile that it is the disk and not the link.
+        const code = end.why instanceof LogWriteError ? { code: 'diskRefused' } : {};
+        if (!isDesk) return { status: 500, body: { ok: false, ...code, says: request.fileFirst ? says('log.savedNotLogged') : end.saved === 'part' ? says('aio.partlySaved') : 'OpenArena could not do that. Nothing was changed. Try again.', ...(problems ? { problems: problems.map((p) => p.message) } : {}) } };
         const why = !(end.why instanceof LogWriteError) ? 'OpenArena hit an error answering this request. Try again.' : request.fileFirst ? says('log.savedNotLogged') : end.saved === 'part' ? says('log.partlySaved') : end.why.message;
-        return { status: 500, body: { ok: false, says: why } };
+        return { status: 500, body: { ok: false, ...code, says: why } };
       });
       return asking.run(request, run);
     },

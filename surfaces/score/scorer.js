@@ -22,7 +22,7 @@ import { cardGate, cardTotal, committedScore, confirmShown, endClockText, entryT
 import { CHECK_BAND, CLOSED_BAND, DONE_BAND, HELD_BAND, LIVE_BAND, REVIEW_BAND, SCORER_WORDS, TAKEN_BAND, checkMissingBand, missingAsk, opensAt, sentBackBand, sendFinalOpensAt, sendingBand, sentBand, signInTitle } from './words.js';
 import { DRAFTS_KEY, attemptOf, newestRun, reconcileDrafts, sameAttempt, sameEvent, savedDrafts, unknownStationLine, waitingLine } from './drafts.js';
 import { READING_SAYS, SEND_MS } from './entry.js';
-import { DISCARD, DISCARD_CONFIRM, DISCARD_KEEP, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, leftBehind, makeHeld, retryHeld, seenBy, sentDraft, unseenDrafts, valueLines } from './queue.js';
+import { DISCARD, DISCARD_CONFIRM, DISCARD_KEEP, EARLIER_RUN_SAYS, HELD_HEAD, HELD_KEY, HELD_NOTE, OTHER_EVENT, SEND_AGAIN, WAIT_DISK, afterSend, canRetry, discardHeld, entryStatus, heldKey, holdInto, leftBehind, makeHeld, retryHeld, seenBy, sentDraft, unseenDrafts, valueLines } from './queue.js';
 
 restartOnError();
 
@@ -833,6 +833,9 @@ function buildView(m, struct) {
 /** The band with no link: keep going, and what happens to the entries. @param {boolean} check the match is over */
 const offlineBand = (check) => ({ what: check ? CHECK_BAND.what : KEEP_SCORING, todo: check ? `${OFFLINE} ${KEEP_OPEN}` : OFFLINE });
 
+/** The band while the desk's disk refuses what is sent. */
+const DISK_BAND = { what: KEEP_SCORING, todo: WAIT_DISK };
+
 /** As long as a reason can be, in words that wrap like a real one. */
 const LONG_REASON = 'Red 1 did not park. '.repeat(10);
 
@@ -845,7 +848,7 @@ const LONG_REASON = 'Red 1 did not park. '.repeat(10);
 function slotSizes() {
   const words = (/** @type {'b' | 'span'} */ tag, /** @type {string} */ text) => h(tag, { 'data-text': text }, []);
   const size = (/** @type {{ what: string, todo: string }} */ line) => h('div', { class: 'band' }, [h('span', { class: 'g' }, [icon('clock')]), h('div', {}, [words('b', line.what), ...(line.todo ? [words('span', line.todo)] : [])])]);
-  const lines = [CLOSED_BAND, LIVE_BAND, CHECK_BAND, checkMissingBand(99), sentBackBand(), REVIEW_BAND, DONE_BAND, HELD_BAND, TAKEN_BAND, offlineBand(false), offlineBand(true)];
+  const lines = [CLOSED_BAND, LIVE_BAND, CHECK_BAND, checkMissingBand(99), sentBackBand(), REVIEW_BAND, DONE_BAND, HELD_BAND, TAKEN_BAND, offlineBand(false), offlineBand(true), DISK_BAND];
   const sent = h('div', { class: 'sc-now' }, [h('div', { class: 'progress' }, sentSteps('sent').map((s) => h('span', {}, [h('b', {}, []), words('span', s.label)]))), size({ what: sentBand(sentTime('2026-01-01T12:00:00'), 0).what, todo: '' })]);
   const hold = (/** @type {HTMLElement} */ el, cls = 'sc-size') => h('div', { class: cls, 'aria-hidden': 'true' }, [el]);
   return [...lines.map((line) => hold(size(line))), hold(sent), hold(size(sentBackBand(LONG_REASON)), 'sc-size long')];
@@ -947,6 +950,7 @@ function updateView(v, m) {
   // What the scorer must know now takes the band's place, never the head referee's reason; the same words never push the rows down.
   if (phase !== 'sent' && phase !== 'committed' && !reasonShown) {
     if (offline) band = { tone: 'warn', icon: 'bang', line: offlineBand(phase === 'check'), alert: true };
+    else if (waitWhy === WAIT_DISK) band = { tone: 'warn', icon: 'bang', line: DISK_BAND, alert: true };
     else if (held.some((x) => canRetry(x, pub?.meta?.eventKey ?? '') && (phase === 'closed' || phase === 'live' || mine(x.item)))) band = { tone: 'warn', icon: 'bang', line: HELD_BAND, alert: true };
     else if (stationSays) band = { tone: 'warn', icon: 'bang', line: TAKEN_BAND, alert: true };
   }

@@ -124,12 +124,18 @@ export function startCalls(o) {
   };
   /** @type {Promise<boolean> | null} */
   let running = null;
+  let disk = false;
   const run = async () => {
     for (let c = unsent(line.calls)[0]; c; c = unsent(line.calls)[0]) {
       c.tried = true;
       const r = await o.post(c.path, c.body);
       const how = answerOf(r);
-      if (how === 'wait') return false;
+      const was = disk;
+      disk = r.code === 'diskRefused';
+      if (how === 'wait') {
+        if (disk !== was) o.changed();
+        return false;
+      }
       if (how === 'sent') c.sentAt = Date.now();
       else {
         line.calls = line.calls.filter((x) => x !== c);
@@ -150,6 +156,10 @@ export function startCalls(o) {
     },
     get refused() {
       return line.refused;
+    },
+    /** The desk's disk refused the last call. */
+    get disk() {
+      return disk;
     },
     /** Keeps a call and sends it. @param {string} path @param {Record<string, any>} body @param {string} says @param {Record<string, any>} [show] */
     add(path, body, says, show) {

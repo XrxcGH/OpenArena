@@ -41,6 +41,18 @@ describe('the calls of a referee tablet', () => {
     expect(calls.calls.map((c) => c.body.foulId)).toEqual(['b']);
   });
 
+  it('says while the disk of the desk refuses a call, and sends it after', async () => {
+    let full = true;
+    let drawn = 0;
+    const calls = startCalls({ post: (async () => (full ? { ok: false, status: 500, code: 'diskRefused' } : { ok: true, status: 200 })) as any, changed: () => (drawn += 1), store: null });
+    calls.add('/api/foul/add', { foulId: 'a' }, 'A');
+    expect(await calls.flush()).toBe(false);
+    expect([calls.disk, calls.calls.length, drawn]).toEqual([true, 1, 2]);
+    full = false;
+    expect(await calls.flush()).toBe(true);
+    expect(calls.disk).toBe(false);
+  });
+
   it('waits when the core is down or the sign-in ended, and never drops the call then', () => {
     for (const status of [0, 401, 500, 503]) expect(answerOf({ ok: false, status })).toBe('wait');
     expect(answerOf({ ok: false, status: 422, code: 'badInput' })).toBe('refused');

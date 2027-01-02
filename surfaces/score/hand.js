@@ -8,7 +8,7 @@
  */
 
 import { post, signInForm } from '../shared/act.js';
-import { ask, bar, btn, climbs, clockOf, crewLook, enterBtn, foot, h, icon, inAuto, live, locked, mountStage, named, note, numberBox, plate, repeats, sends, some, stays, strip, tabs, toast, tone } from '../shared/crew-parts.js';
+import { DISK_NOTE, ask, bar, btn, climbs, clockOf, crewLook, enterBtn, foot, h, icon, inAuto, live, locked, mountStage, named, note, numberBox, plate, repeats, sends, some, stays, strip, tabs, toast, tone } from '../shared/crew-parts.js';
 import { followSeason, restartOnError } from '../shared/client.js';
 import { goalAt } from '../shared/goal-shifts.js';
 import { matchShort, matchTitle } from '../shared/model.js';
@@ -149,6 +149,7 @@ export function startHand() {
     if (s === 'refused') return note('warn', 'NOT TAKEN', 'bad');
     // Nothing was entered yet, so nothing is saved.
     if (!Object.keys(values()).length) return entry.offline ? note('nolink', 'NO LINK', 'bad') : null;
+    if (entry.disk && !entry.offline && s === 'waiting') return note('warn', DISK_NOTE, 'bad');
     if (entry.offline || s === 'waiting') return note('clock', 'SAVED ON THIS TABLET', 'bad');
     if (s === 'sending') return note('clock', 'SENDING', '');
     return note('check', 'SAVED');
@@ -445,7 +446,7 @@ export function startHand() {
       // The HUB question covers nothing: the count goes on under it.
       box: ui.box && ui.box.kind !== 'switch' ? ui.box.kind : '',
       cls: p === 'fuel' || p === 'tips' ? `side ${side} scr${off ? ' off' : ''}${p === 'fuel' && !shape().climbs ? ' nob' : ''}` : side,
-      key: [Boolean(known()), entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, stoppedNow(), m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], m && first(), c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
+      key: [Boolean(known()), entry.context?.matches, entry.context?.station, entry.context?.stations, entry.taken, entry.offline, entry.disk, stoppedNow(), m && stateOf(m), m && values(), m && entry.status(m.matchKey), entry.held.map((h1) => [h1.item.seq, h1.says]), ui, mem, m && tabletLive()[m.matchKey], m && first(), c.periodId, c.phase, x?.on, x?.late, phase(), Boolean(season.pack)],
       body: () => [
         ...(p === 'station' ? stationPage() : p === 'noPlace' ? noPlacePage() : p === 'wait' ? waitPage(...(stoppedNow() ?? /** @type {[string, string]} */ (!known() ? ['READING THE MATCH', READING_SAYS] : [m ? 'READY' : 'NO MATCH YET', entry.context?.says ?? (m ? 'It opens when the match starts.' : 'The desk loads the next match.')]))) : p === 'sent' ? sentPage() : p === 'fuel' ? frcPage() : p === 'tips' ? ftcPage() : flowersPage()),
         // The line would lie over the buttons of its own box.

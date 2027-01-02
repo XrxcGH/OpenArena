@@ -28,6 +28,7 @@ export const WAIT_CODES = ['notScoring'];
 
 export const SAVED_SENDING = 'Saved on this tablet. Sending.';
 export const WAIT_OFFLINE = 'Saved on this tablet. It sends on its own when the link to the desk is back.';
+export const WAIT_DISK = 'The desk cannot save now: its disk is full or has a fault. Tell the desk. It sends on its own when the desk can save again.';
 export const WAIT_SIGN_IN = 'Saved on this tablet. Sign in again to send it.';
 export const CHANGED_OPEN = 'Changed on this tablet and not sent. Tap Send now.';
 export const CHANGED_CLOSED = 'This tablet shows values the desk does not have. Tell the head referee.';
@@ -49,6 +50,7 @@ export const EARLIER_RUN_SAYS = 'This entry was for an earlier run of this match
  */
 export function classify(r) {
   if (r.ok) return 'sent';
+  if (r.code === 'diskRefused') return 'wait';
   if (r.status === 0 || r.status >= 500) return 'offline';
   if (r.status === 401 || (r.status === 403 && !r.code)) return 'signIn';
   if (r.code && WAIT_CODES.includes(r.code)) return 'wait';
@@ -104,7 +106,7 @@ export function afterSend(s, item, r, meta) {
   if (outcome === 'sent') return { queue: without(), held: s.held, outcome, stop: false, why: '' };
   if (outcome === 'offline') return { queue: s.queue, held: s.held, outcome, stop: true, why: WAIT_OFFLINE };
   if (outcome === 'signIn') return { queue: s.queue, held: s.held, outcome, stop: true, why: WAIT_SIGN_IN };
-  if (outcome === 'wait') return { queue: s.queue, held: s.held, outcome, stop: true, why: r.says ?? '' };
+  if (outcome === 'wait') return { queue: s.queue, held: s.held, outcome, stop: true, why: r.code === 'diskRefused' ? WAIT_DISK : (r.says ?? '') };
   // A newer entry for this match and station, queued while this one was in flight, replaces it: never hold the older values.
   const newer = s.queue.some((q) => q.matchKey === item.matchKey && q.stationId === item.stationId && q.seq > item.seq);
   if (newer) return { queue: without(), held: s.held, outcome, stop: false, why: '' };

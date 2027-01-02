@@ -8,7 +8,7 @@
 
 import { get, post } from '../shared/act.js';
 import { DRAFTS_KEY, attemptOf, newestRun, reconcileDrafts, sameAttempt, sameEvent, savedDrafts } from './drafts.js';
-import { EARLIER_RUN_SAYS, HELD_KEY, afterSend, canRetry, discardHeld, heldKey, holdInto, leftBehind, makeHeld, retryHeld, sameValues, seenBy, sentDraft, unseenDrafts, valueLines } from './queue.js';
+import { EARLIER_RUN_SAYS, HELD_KEY, WAIT_DISK, afterSend, canRetry, discardHeld, heldKey, holdInto, leftBehind, makeHeld, retryHeld, sameValues, seenBy, sentDraft, unseenDrafts, valueLines } from './queue.js';
 
 const PREFIX = 'openarena.score.';
 /** @template T @param {string} key @param {T} otherwise @returns {T} */
@@ -240,6 +240,10 @@ export function startEntry(o) {
     },
     get offline() {
       return offline;
+    },
+    /** The desk's disk refused the last send. */
+    get disk() {
+      return why === WAIT_DISK;
     },
     get taken() {
       return taken;

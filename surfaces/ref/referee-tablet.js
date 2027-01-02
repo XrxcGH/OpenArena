@@ -7,7 +7,7 @@
  */
 
 import { get, post } from '../shared/act.js';
-import { PAGE_MS, ask, band, bar, btn, climbs, clockOf, draftRule, enterBtn, foot, foulBox, foulRow, h, holds, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, sends, some, stays, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
+import { DISK_NOTE, PAGE_MS, ask, band, bar, btn, climbs, clockOf, draftRule, enterBtn, foot, foulBox, foulRow, h, holds, icon, inAuto, kindWord, live, locked, mountStage, named, newPress, note, other, periodStart, plate, pointsWord, repeats, scrollList, sends, some, stays, strip, tabs, teams, toast, tone, waits } from '../shared/crew-parts.js';
 import { tabletNow, tabletState } from '../shared/tablet.js';
 import { robotPaths } from '../score/entry.js';
 import { callId, unsent, unsure, withCalls, withTaps } from './calls.js';
@@ -200,7 +200,7 @@ export function startReferee(app, o) {
         const fill = Object.fromEntries(own().flatMap((s) => levels(s)).flatMap((/** @type {any} */ r) => [...(r.autoPath ? [[r.autoPath, false]] : []), ...(r.telePath ? [[r.telePath, 0]] : [])]));
         if (!(await entry.final(key(), fill))) return say(entry.held.length ? `The climbs were not taken. ${[entry.held.at(-1)?.says, ...(entry.held.at(-1)?.problems ?? [])].join(' ')}` : 'The climbs are not sent yet. Press it again when the link is back.');
       }
-      if (!(await calls.flush())) return say('Some calls are not sent yet. Press it again when the link is back.');
+      if (!(await calls.flush())) return say(calls.disk ? 'The desk cannot save now: its disk is full or has a fault. Tell the desk, and press it again when it can save.' : 'Some calls are not sent yet. Press it again when the link is back.');
       const mine = fouls().filter((f) => !f.removed).length;
       const taps = Object.values(counts()).reduce((n, c) => n + c.minor + c.major, 0);
       const r = await post('/api/referee/vote', { matchKey: key(), startedAt: v.match.startedAt, vote, calls: only() ? taps : mine });
@@ -231,6 +231,7 @@ export function startReferee(app, o) {
   const saved = () => {
     const n = unsent(calls.calls).length + (entry.station ? entry.waiting(key()).length : 0);
     if (offline) return note('clock', n ? 'SAVED ON THIS TABLET' : 'NO LINK', 'bad');
+    if (n && (calls.disk || entry.disk)) return note('warn', DISK_NOTE, 'bad');
     return n ? note('clock', 'SENDING', 'bad') : note('check', 'SAVED');
   };
   const notSent = () => unsent(calls.calls).length + (entry.station ? entry.waiting(key()).length : 0);
@@ -406,7 +407,7 @@ export function startReferee(app, o) {
       name: `${p}|${key()}`,
       box: ui.box ? `${ui.box.kind}` : '',
       cls,
-      key: [{ ...v, now: '' }, offline, busy, ui, calls.calls.map((x) => [x.body, x.sentAt === undefined]), refused, entry.values(key()), entry.waiting(key()), Boolean(entry.match(key())), c.periodId, c.phase, inAuto(o.season(), c, AUTO_LATE_SEC), Boolean(o.season()?.pack)],
+      key: [{ ...v, now: '' }, offline, busy, ui, calls.calls.map((x) => [x.body, x.sentAt === undefined]), calls.disk, entry.disk, refused, entry.values(key()), entry.waiting(key()), Boolean(entry.match(key())), c.periodId, c.phase, inAuto(o.season(), c, AUTO_LATE_SEC), Boolean(o.season()?.pack)],
       body: () => [
         ...(p === 'place' ? placePage() : p === 'match' ? matchPage() : p === 'thumbs' ? thumbsPage() : saidPage()),
         refused ? toast({ bad: true, text: `Not saved: ${refused.call.says}. ${refused.says}`, close: () => calls.read() }) : ui.line ? toast({ ...ui.line, close: () => { ui.line = null; page.draw(); } }) : null,
