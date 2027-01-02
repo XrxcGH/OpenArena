@@ -143,7 +143,8 @@ body:has(.pit[data-stale]) .fs-reconnect { min-height: calc(96 * var(--px)); dis
 .plist strong[data-long] { font-size: calc(30 * var(--px)); }
 .plist strong[data-wrap] { max-width: calc(116 * var(--px)); padding: 0 calc(4 * var(--px)); font-size: calc(24 * var(--px)); letter-spacing: -0.02em; }
 .plist p[data-tight] { gap: calc(6 * var(--px)); padding-left: calc(8 * var(--px)); }
-.plist p[data-tight] strong { padding: 0 calc(5 * var(--px)); font-size: calc(24 * var(--px)); letter-spacing: -0.02em; }
+.plist p[data-tight] strong { padding: 0 calc(5 * var(--px)); letter-spacing: -0.02em; }
+.plist p[data-tight] strong[data-long] { font-size: calc(24 * var(--px)); }
 .brd .missing { position: absolute; left: 0; right: 0; bottom: calc(24 * var(--px)); margin: 0; text-align: center; font-size: calc(34 * var(--px)); color: var(--b-paper); }
 
 /* A screen on its side: the same parts under each other, in larger type. */

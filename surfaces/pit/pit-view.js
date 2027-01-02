@@ -59,7 +59,8 @@ export function pitStrip(state, nowMs, opts) {
     const stoppedAt = opts.stopped?.[record.match.matchKey];
     const lost = Boolean(opts.lost) && record.state === 'running';
     const plate = plateOf(opts.timing ?? null, record, nowMs, { stoppedAt, lost });
-    if (record.state === 'aborted' && !plate.dead) Object.assign(plate, { per: 'STOPPED', sec: '' });
+    // A screen that does not know when the match was stopped has the word in place of the time.
+    if (record.state === 'aborted') Object.assign(plate, plate.dead ? { clock: 'STOPPED', dead: false } : { per: 'STOPPED', sec: '' });
     return { kind: 'field', small: isAgain(record) ? AGAIN : isPractice(record.match) && !isFun(record.match) ? 'PRACTICE' : 'ON FIELD', code: code(record.match), sides: boardSides(state, record, labels), plate, bar: barView(opts.timing ?? null, record, nowMs, stoppedAt), lost };
   }
 

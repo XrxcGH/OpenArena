@@ -125,7 +125,8 @@ describe('the strip at the top of the pit', () => {
     expect(pitStrip(running, start + 60_000, { ...opts, lost: true })).toMatchObject({ lost: true, plate: { clock: '', dead: true } });
     const stopped = schedule(5, 'aborted', { startedAt: iso(start) });
     expect(pitStrip(stopped, start + 90_000, { ...opts, stopped: { 'demo:qm5': start + 60_000 } })).toMatchObject({ plate: { clock: '1:38', per: 'STOPPED' } });
-    expect(pitStrip(stopped, start + 90_000, opts)).toMatchObject({ plate: { clock: '', dead: true } });
+    // A screen opened after the stop does not know the time, and says the word in its place.
+    expect(pitStrip(stopped, start + 90_000, opts)).toMatchObject({ plate: { clock: 'STOPPED', per: '', icon: 'stop', dead: false } });
   });
 
   it('never shows a committed score before the post', () => {
